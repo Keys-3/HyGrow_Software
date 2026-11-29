@@ -252,6 +252,22 @@ jobs:
             find "$RUNNER_TEMP/ios-derived-data/Build/Products" -maxdepth 3 -print >&2 || true
             exit 1
           fi
+          python3 - "$APP_BUNDLE/Info.plist" <<'PY'
+          import json
+          import os
+          import plistlib
+          import sys
+          from pathlib import Path
+
+          config = json.loads(Path('FrontEnd/googleOAuth.json').read_text())
+          client_id = os.environ.get('EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID', '').strip() or config['iosClientId']
+          expected = 'com.googleusercontent.apps.' + client_id.removesuffix('.apps.googleusercontent.com')
+          with open(sys.argv[1], 'rb') as file:
+              bundle = plistlib.load(file)
+          schemes = {scheme for entry in bundle.get('CFBundleURLTypes', []) for scheme in entry.get('CFBundleURLSchemes', [])}
+          if expected not in schemes:
+              raise SystemExit('The iOS bundle is missing its Google sign-in callback scheme.')
+          PY
           echo "Packaging app bundle: $APP_BUNDLE"
           cp -R "$APP_BUNDLE" "Payload/$(basename "$APP_BUNDLE")"
 

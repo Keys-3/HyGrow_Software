@@ -11,6 +11,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { usePathname } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   House,
   Bot,
@@ -69,6 +70,7 @@ export function MobileNavDrawer({ visible, onClose }: MobileNavDrawerProps) {
   const pathname = usePathname();
   const navigateWithTransition = useNavigationTransition();
   const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const user = useAppStore((state) => state.user);
   const farmerFeatures = useAppStore((state) => state.farmerFeatures);
   const isDarkMode = useAppStore((state) => state.isDarkMode);
@@ -93,6 +95,8 @@ export function MobileNavDrawer({ visible, onClose }: MobileNavDrawerProps) {
     <Modal
       visible={visible}
       transparent
+      statusBarTranslucent
+      navigationBarTranslucent
       animationType="fade"
       onRequestClose={onClose}
     >
@@ -107,7 +111,7 @@ export function MobileNavDrawer({ visible, onClose }: MobileNavDrawerProps) {
         {/* Sliding Drawer Container */}
         <View style={styles.drawerContainer}>
           {/* Drawer Header */}
-          <View style={styles.drawerHeader}>
+          <View style={[styles.drawerHeader, { paddingTop: Math.max(spacing.xl, insets.top + spacing.sm) }]}>
             <View style={styles.brandRow}>
               <View style={styles.logoBadge}>
                 <SafeImage
@@ -211,7 +215,7 @@ export function MobileNavDrawer({ visible, onClose }: MobileNavDrawerProps) {
           </ScrollView>
 
           {/* Drawer Footer Controls */}
-          <View style={styles.drawerFooter}>
+          <View style={[styles.drawerFooter, { paddingBottom: spacing.lg + insets.bottom }]}>
             {/* Theme Toggle Pill */}
             <PressableScale
               onPress={toggleTheme}
@@ -306,7 +310,6 @@ const createStyles = (colors: any, windowWidth: number) => {
       alignItems: 'center',
       justifyContent: 'space-between',
       paddingHorizontal: spacing.lg,
-      paddingTop: Platform.OS === 'ios' ? 54 : spacing.xl,
       paddingBottom: spacing.md,
       borderBottomWidth: 1,
       borderColor: colors.border,
@@ -447,7 +450,6 @@ const createStyles = (colors: any, windowWidth: number) => {
       borderColor: colors.border,
       backgroundColor: colors.surfaceLight,
       gap: 10,
-      paddingBottom: Platform.OS === 'ios' ? 36 : spacing.lg,
     },
     themeBtn: {
       flexDirection: 'row',

@@ -1,9 +1,9 @@
 import React, { useState, useMemo } from 'react';
 import { KeyboardAvoidingView, Platform, View, Text, StyleSheet, ScrollView, Pressable, TextInput, ActivityIndicator } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useThemeColors, spacing, borderRadius, typography, shadows } from '../src/theme/theme';
+import { useThemeColors, spacing, borderRadius, typography, shadows } from '../../src/theme/theme';
 import { LinearGradient } from 'expo-linear-gradient';
-import { sendContactMessage } from '../src/services/contactMessages';
+import { sendContactMessage } from '../../src/services/contactMessages';
 
 export default function ContactTeamScreen() {
   const router = useRouter();
@@ -274,7 +274,7 @@ const createStyles = (theme) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: spacing.lg,
-    paddingTop: 60,
+    paddingTop: spacing.md,
     paddingBottom: spacing.md,
     borderBottomWidth: 1,
     borderBottomColor: theme.border,

@@ -118,10 +118,8 @@ export default function DashboardScreen() {
     });
   }, [current, rawHistory, themeColors, visibleSensorKeys, activeSet]);
 
-  const optimalCount = useMemo(() => {
-    return sensorCards.filter((s) => s.status === 'normal').length;
-  }, [sensorCards]);
-  const hasLiveTargets = live && visibleSensorKeys.some(key => activeSet.thresholds[key] && alertEligible(current, key));
+  const targetReadings = live ? sensorCards.filter(card => activeSet.thresholds[card.key] && alertEligible(current, card.key)) : [];
+  const optimalCount = targetReadings.filter(card => card.status === 'normal').length;
 
   return (
     <ScrollView
@@ -228,7 +226,7 @@ export default function DashboardScreen() {
             const hasAlerts = summary && summary.count > 0;
             const isCritical = summary?.hasCritical;
             const assigned = assignedSetIds.includes(set.id);
-            const optimal = isSelected && hasLiveTargets && !hasAlerts;
+            const optimal = isSelected && targetReadings.length > 0 && !hasAlerts;
 
             return (
               <PressableScale
@@ -365,10 +363,10 @@ export default function DashboardScreen() {
             </View>
             <View style={styles.kpiBottom}>
               <Text style={styles.kpiValue}>
-                {`${optimalCount} of ${visibleSensorKeys.length} Optimal`}
+                {targetReadings.length > 0 ? `${optimalCount} of ${targetReadings.length} optimal` : 'No live targets'}
               </Text>
               <Text style={styles.kpiSub}>
-                {sensorCards.length > 0 && optimalCount === sensorCards.length ? 'All readings in range' : 'Waiting for readings'}
+                {targetReadings.length > 0 ? (optimalCount === targetReadings.length ? 'All measured targets in range' : 'Some readings are outside their targets') : 'Waiting for live readings'}
               </Text>
             </View>
           </GlassCard>

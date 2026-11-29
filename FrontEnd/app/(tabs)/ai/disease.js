@@ -53,12 +53,14 @@ export default function DiseaseScreen() {
     busy.current = true;
     setPicking(true);
     try {
-      if (camera && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
+      if (camera && Platform.OS !== 'web' && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
         setError('Enable camera access in Settings or choose a photo from your library.');
         return;
       }
       const options = { mediaTypes: ['images'], quality: 0.7, base64: true };
-      const selection = camera ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
+      const selection = camera
+        ? await ImagePicker.launchCameraAsync({ ...options, cameraType: ImagePicker.CameraType.back })
+        : await ImagePicker.launchImageLibraryAsync(options);
       const asset = selection.assets?.[0];
       if (selection.canceled || !asset) return;
       setPhoto(asset);
@@ -123,11 +125,9 @@ export default function DiseaseScreen() {
       </View>
 
       <View style={styles.buttonRow}>
-        {Platform.OS !== 'web' && (
-          <Pressable accessibilityRole="button" style={styles.actionBtn} onPress={() => selectPhoto(true)} disabled={picking || loading}>
-            <Text style={styles.actionBtnText}>Take Photo</Text>
-          </Pressable>
-        )}
+        <Pressable accessibilityRole="button" style={styles.actionBtn} onPress={() => selectPhoto(true)} disabled={picking || loading}>
+          <Text style={styles.actionBtnText}>Take Photo</Text>
+        </Pressable>
         <Pressable accessibilityRole="button" style={[styles.actionBtn, styles.secondaryBtn]} onPress={() => selectPhoto(false)} disabled={picking || loading}>
           <Text style={styles.actionBtnText}>Choose Photo</Text>
         </Pressable>

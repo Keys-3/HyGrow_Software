@@ -1,0 +1,96 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import ts from 'typescript';
+
+const source = fs.readFileSync(new URL('../src/hooks/useAuth.ts', import.meta.url), 'utf8');
+const code = ts.transpileModule(source, {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText;
+
+function harness() {
+  let authObserver, profileObserver, profileError;
+  const timers = new Set();
+  const auth = { currentUser: null };
+  const user = { uid: 'buyer', email: 'buyer@example.test', isAnonymous: false, getIdTokenResult: async () => ({ claims: {} }) };
+  const state = {
+    authInitialized: false, authRestoreError: null, user: null, logoutCount: 0,
+    logout() { this.logoutCount++; Object.assign(this, { authInitialized: true, user: null, authRestoreError: null }); },
+    beginAuthRestore() { Object.assign(this, { authInitialized: false, user: null, authRestoreError: null }); },
+    login(profile) { Object.assign(this, { user: profile, authInitialized: true, authRestoreError: null }); },
+  };
+  const store = Object.assign(selector => selector(state), {
+    getState: () => state, setState: update => Object.assign(state, update),
+  });
+  const modules = {
+    react: { useCallback: fn => fn, useEffect: fn => fn() },
+    'react-native': { AppState: { addEventListener: () => ({ remove() {} }) } },
+    'firebase/auth': { onAuthStateChanged: (_, observer) => { authObserver = observer; return () => {}; } },
+    'firebase/firestore': { doc: () => ({}), onSnapshot: (_, __, observer, error) => { profileObserver = observer; profileError = error; return () => {}; } },
+    '../../firebase': { auth, db: {} },
+    '../store/useAppStore': { default: store, __esModule: true },
+    '@react-native-async-storage/async-storage': { default: { getItem: async () => null, removeItem: async () => {} }, __esModule: true },
+    '../utils/offlineProfile': { offlineFarmer: () => null, isOfflineFailure: error => error.code === 'unavailable', profileDeadline: result => result },
+  };
+  const module = { exports: {} };
+  vm.runInNewContext(code, {
+    module, exports: module.exports, require: name => modules[name],
+    setTimeout: fn => { timers.add(fn); return fn; }, clearTimeout: fn => timers.delete(fn),
+  });
+  module.exports.AuthBootstrap();
+  return {
+    state, user, auth, hook: module.exports.default,
+    timeout: () => timers.forEach(fn => fn()),
+    restoreUser: () => { auth.currentUser = user; authObserver(user); },
+    reportSignedOut: () => { auth.currentUser = null; authObserver(null); },
+    profileOffline: () => profileError({ code: 'unavailable' }),
+    publishProfile: () => profileObserver({
+      metadata: { fromCache: false, hasPendingWrites: false },
+      data: () => ({ name: 'Buyer', role: 'customer' }),
+    }),
+    async settle() { for (let step = 0; step < 20; step++) await Promise.resolve(); },
+  };
+}
+
+test('slow native Firebase restore never publishes guest prematurely', async () => {
+  const session = harness();
+  session.timeout();
+  assert.equal(session.state.authInitialized, false);
+  assert.equal(session.state.logoutCount, 0);
+  session.restoreUser();
+  await session.settle();
+  session.publishProfile();
+  await session.settle();
+  assert.equal(session.state.user.id, session.user.uid);
+  assert.equal(session.hook().isAuthenticated, true);
+});
+
+test('temporary profile failure retains the Firebase user and can restore without signing in again', async () => {
+  const session = harness();
+  session.restoreUser();
+  await session.settle();
+  session.profileOffline();
+  await session.settle();
+  assert.equal(session.auth.currentUser, session.user);
+  assert.equal(session.state.authInitialized, false);
+  assert.equal(session.state.logoutCount, 0);
+  assert.ok(session.hook().authRestoreError);
+
+  session.hook().retryAuthRestore();
+  await session.settle();
+  session.publishProfile();
+  await session.settle();
+  assert.equal(session.hook().isAuthenticated, true);
+  assert.equal(session.state.user.role, 'customer');
+});
+
+test('confirmed Firebase sign-out ends restoration and leaves the screen signed out', () => {
+  const session = harness();
+  session.timeout();
+  session.reportSignedOut();
+  assert.equal(session.state.authInitialized, true);
+  assert.equal(session.state.logoutCount, 1);
+  assert.equal(session.hook().authRestoreError, null);
+  assert.equal(session.hook().isAuthenticated, false);
+});

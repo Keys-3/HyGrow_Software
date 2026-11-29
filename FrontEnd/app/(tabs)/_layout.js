@@ -8,7 +8,7 @@ import { Sidebar } from '../../src/components/Sidebar';
 import { MobileNavDrawer } from '../../src/components/MobileNavDrawer';
 import { PressableScale } from '../../src/components/PressableScale';
 import AtmosphericBackground from '../../src/components/AtmosphericBackground';
-import SkeletonLoader from '../../src/components/SkeletonLoader';
+import { SessionRestoreNotice } from '../../src/components/SessionRestoreNotice';
 import useAuth from '../../src/hooks/useAuth';
 import useSensorData from '../../src/hooks/useSensorData';
 import useAlerts from '../../src/hooks/useAlerts';
@@ -38,19 +38,14 @@ export default function TabLayout() {
   const { width } = useWindowDimensions();
   const router = useRouter();
   const pathname = usePathname();
-  const { user, isAuthenticated, authInitialized } = useAuth();
+  const { user, isAuthenticated, authInitialized, authRestoreError, retryAuthRestore } = useAuth();
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const toggleTheme = useAppStore((state) => state.toggleTheme);
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors), [themeColors]);
 
   if (!authInitialized) {
-    return (
-      <View style={styles.loadingContainer} accessibilityState={{ busy: true }}>
-        <SkeletonLoader width={140} height={20} />
-        <Text style={styles.loadingText} accessibilityLiveRegion="polite">Restoring session…</Text>
-      </View>
-    );
+    return <SessionRestoreNotice error={authRestoreError} retry={retryAuthRestore} />;
   }
 
   const canManageFarm = isAuthenticated && (user?.role === 'farmer' || user?.role === 'admin');
@@ -62,7 +57,12 @@ export default function TabLayout() {
   const showDesktopNavigation = width >= 768;
 
   return (
-    <View style={styles.desktopContainer}>
+    <View style={[styles.desktopContainer, {
+      paddingTop: showDesktopNavigation ? insets.top : 0,
+      paddingBottom: insets.bottom,
+      paddingLeft: insets.left,
+      paddingRight: insets.right,
+    }]}>
       {showDesktopNavigation && isAuthenticated && (
         <View style={styles.desktopSidebarRail}><Sidebar /></View>
       )}
@@ -121,17 +121,6 @@ export default function TabLayout() {
 }
 
 const createStyles = (colors) => StyleSheet.create({
-  loadingContainer: {
-    flex: 1,
-    backgroundColor: colors.background,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  loadingText: {
-    marginTop: 12,
-    color: colors.textSecondary,
-    fontSize: 15,
-  },
   desktopContainer: {
     flex: 1,
     flexDirection: 'row',

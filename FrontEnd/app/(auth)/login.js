@@ -35,6 +35,7 @@ import { googleAccountError, useGoogleAccount } from '../../src/hooks/useGoogleA
 import { borderRadius, useThemeColors, spacing, typography, shadows } from '../../src/theme/theme';
 import { PressableScale } from '../../src/components/PressableScale';
 import AtmosphericBackground from '../../src/components/AtmosphericBackground';
+import { SessionRestoreNotice } from '../../src/components/SessionRestoreNotice';
 
 const ROLES = [
   { key: 'farmer', label: 'Farmer / Grower', icon: Tractor, description: 'IoT sensors & farm operations' },
@@ -49,7 +50,7 @@ export default function AuthScreen() {
   const isMobile = width <= 600;
   const styles = useMemo(() => createStyles(themeColors, isMobile), [themeColors, isMobile]);
 
-  const { login, signup, authInitialized, user, isAuthenticated } = useAuth();
+  const { login, signup, authInitialized, authRestoreError, retryAuthRestore, user, isAuthenticated } = useAuth();
   const googleAccount = useGoogleAccount();
 
   const [isLoginState, setIsLoginState] = useState(true);
@@ -129,6 +130,20 @@ export default function AuthScreen() {
     }
   };
 
+  const renderGoogleButton = () => (
+    <PressableScale
+      style={styles.googleButton}
+      onPress={handleGoogleLogin}
+      disabled={loading || googleLoading || !googleAccount.configured}
+      accessibilityRole="button"
+      accessibilityState={{ busy: googleLoading, disabled: !googleAccount.configured }}
+    >
+      {googleLoading ? <ActivityIndicator color={themeColors.primary} /> : <Text style={styles.googleButtonText}>
+        {googleAccount.configured ? 'Continue with Google' : 'Google sign-in unavailable in this build'}
+      </Text>}
+    </PressableScale>
+  );
+
   const handleSignup = async () => {
     if (!name.trim() || !email.trim() || password.length < 6 || password !== confirmPassword) {
       setError('Please ensure password has at least 6 characters and matches confirmation');
@@ -158,11 +173,7 @@ export default function AuthScreen() {
   };
 
   if (!authInitialized) {
-    return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={themeColors.primary} />
-      </View>
-    );
+    return <SessionRestoreNotice error={authRestoreError} retry={retryAuthRestore} />;
   }
 
   const renderRoleSpecificFields = () => {
@@ -351,19 +362,7 @@ export default function AuthScreen() {
                     )}
                   </PressableScale>
 
-                  {googleAccount.configured && (
-                    <PressableScale
-                      style={styles.googleButton}
-                      onPress={handleGoogleLogin}
-                      disabled={loading || googleLoading}
-                      accessibilityRole="button"
-                      accessibilityState={{ busy: googleLoading }}
-                    >
-                      {googleLoading
-                        ? <ActivityIndicator color={themeColors.primary} />
-                        : <Text style={styles.googleButtonText}>Continue with Google</Text>}
-                    </PressableScale>
-                  )}
+                  {renderGoogleButton()}
 
                   <Pressable onPress={showSignup} style={styles.switchModeButton} accessibilityRole="button">
                     <Text style={styles.switchModeText}>
@@ -528,17 +527,7 @@ export default function AuthScreen() {
                     </>
                   )}
 
-                  {signupStep === 1 && googleAccount.configured && (
-                    <PressableScale
-                      style={styles.googleButton}
-                      onPress={handleGoogleLogin}
-                      disabled={loading || googleLoading}
-                      accessibilityRole="button"
-                      accessibilityState={{ busy: googleLoading }}
-                    >
-                      {googleLoading ? <ActivityIndicator color={themeColors.primary} /> : <Text style={styles.googleButtonText}>Continue with Google</Text>}
-                    </PressableScale>
-                  )}
+                  {signupStep === 1 && renderGoogleButton()}
 
                   {/* Switch to Sign In */}
                   {signupStep === 1 && (
@@ -568,12 +557,6 @@ const createStyles = (colors, isMobile) =>
   StyleSheet.create({
     container: {
       flex: 1,
-      backgroundColor: 'transparent',
-    },
-    loadingContainer: {
-      flex: 1,
-      justifyContent: 'center',
-      alignItems: 'center',
       backgroundColor: 'transparent',
     },
     centeredContainer: {
@@ -622,6 +605,7 @@ const createStyles = (colors, isMobile) =>
       color: colors.text,
       fontWeight: '700',
       fontSize: 15,
+      textAlign: 'center',
     },
     cardFace: {
       width: '100%',

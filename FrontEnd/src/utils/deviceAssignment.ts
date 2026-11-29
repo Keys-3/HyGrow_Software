@@ -4,7 +4,7 @@ import { resolveMigratedDeviceId } from './telemetry.ts';
 type DeviceAssignments = Pick<StoreState, 'user' | 'sensorSets' | 'activeSensorSetId' | 'deviceIds' | 'deviceIdsBySet'>;
 
 const retiredDemoIds = new Set(['esp32-farm-001', 'esp32-farm-01', 'esp32-farm-02', 'esp32-farm-03']);
-export const isRetiredDemoDeviceId = (id?: string) => retiredDemoIds.has(id?.trim() ?? '');
+export const isRetiredDemoDeviceId = (id?: string) => typeof id === 'string' && retiredDemoIds.has(id.trim());
 
 export function resolveSensorDeviceId(store: DeviceAssignments, uid?: string, sensorSetId?: string): string {
   const user = uid && store.user?.id === uid ? store.user : undefined;
@@ -19,7 +19,7 @@ export function resolveSensorDeviceId(store: DeviceAssignments, uid?: string, se
     user ? store.sensorSets?.find(set => set.id === setId)?.deviceId : undefined,
     main ? process.env.EXPO_PUBLIC_DEVICE_ID : undefined,
   ];
-  const id = candidates.find(candidate => candidate?.trim() && !isRetiredDemoDeviceId(candidate));
+  const id = candidates.find(candidate => typeof candidate === 'string' && candidate.trim() && !isRetiredDemoDeviceId(candidate));
   return resolveMigratedDeviceId(id?.trim() || '');
 }
 

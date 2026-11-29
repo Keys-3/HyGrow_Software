@@ -3,8 +3,8 @@ import { View, Text, StyleSheet, Pressable, Switch, ScrollView } from 'react-nat
 import { useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ArrowLeft, Bot, ChartBar, Warehouse, RadioReceiver, ChevronDown, ChevronUp } from 'lucide-react-native';
-import { useThemeColors, spacing, borderRadius, typography, shadows } from '../src/theme/theme';
-import useAppStore from '../src/store/useAppStore';
+import { useThemeColors, spacing, borderRadius, typography, shadows } from '../../src/theme/theme';
+import useAppStore from '../../src/store/useAppStore';
 
 export default function CustomizationScreen() {
   const router = useRouter();
@@ -183,7 +183,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: spacing.lg,
-    paddingTop: 60,
+    paddingTop: spacing.md,
     paddingBottom: spacing.md,
   },
   backBtn: {

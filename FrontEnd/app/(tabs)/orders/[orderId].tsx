@@ -1,7 +1,8 @@
 import SafeImage from '../../../src/components/SafeImage';
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator, Modal, TextInput, Platform } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator, KeyboardAvoidingView, Modal, TextInput, Platform } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import useOrders from '../../../src/hooks/useOrders';
 import useAppStore from '../../../src/store/useAppStore';
 import { useThemeColors, spacing, borderRadius, typography } from '../../../src/theme/theme';
@@ -25,6 +26,7 @@ const STATUS_FLOW: OrderStatus[] = ['pending', 'confirmed', 'processing', 'out_f
 export default function OrderDetailScreen() {
   const { orderId } = useLocalSearchParams();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const goBack = () => router.canGoBack() ? router.back() : router.replace('/orders');
   const themeColors = useThemeColors();
   const styles = createStyles(themeColors);
@@ -358,12 +360,23 @@ export default function OrderDetailScreen() {
       {/* Manual Tracking Modal */}
       <Modal
         visible={trackingModalVisible}
-        transparent={true}
+        transparent
+        statusBarTranslucent
+        navigationBarTranslucent
         animationType="slide"
         onRequestClose={() => setTrackingModalVisible(false)}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={[styles.modalOverlay, { paddingTop: insets.top + spacing.sm }]}
+        >
+          <ScrollView
+            style={styles.modalContent}
+            contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.lg + insets.bottom }}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            accessibilityViewIsModal
+          >
             <Text style={styles.modalTitle}>Update Order Tracking</Text>
             
             <Text style={styles.inputLabel}>Status</Text>
@@ -371,6 +384,8 @@ export default function OrderDetailScreen() {
               {STATUS_FLOW.map(status => (
                 <Pressable 
                   key={status}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: selectedStatus === status }}
                   style={[
                     styles.statusChip, 
                     selectedStatus === status && { backgroundColor: themeColors.primary, borderColor: themeColors.primary }
@@ -387,6 +402,7 @@ export default function OrderDetailScreen() {
 
             <Text style={styles.inputLabel}>Current Location (Optional)</Text>
             <TextInput
+              accessibilityLabel="Current location"
               style={styles.textInput}
               placeholder="e.g. Warehouse A"
               placeholderTextColor={themeColors.textSecondary}
@@ -396,6 +412,7 @@ export default function OrderDetailScreen() {
 
             <Text style={styles.inputLabel}>Notes (Optional)</Text>
             <TextInput
+              accessibilityLabel="Tracking notes"
               style={[styles.textInput, styles.textArea]}
               placeholder="e.g. Package is ready for dispatch"
               placeholderTextColor={themeColors.textSecondary}
@@ -406,15 +423,15 @@ export default function OrderDetailScreen() {
             />
 
             <View style={styles.modalActions}>
-              <Pressable style={styles.modalCancelBtn} onPress={() => setTrackingModalVisible(false)}>
+              <Pressable accessibilityRole="button" style={styles.modalCancelBtn} onPress={() => setTrackingModalVisible(false)}>
                 <Text style={styles.modalCancelBtnText}>Cancel</Text>
               </Pressable>
-              <Pressable style={styles.modalSubmitBtn} onPress={submitTrackingUpdate}>
+              <Pressable accessibilityRole="button" style={styles.modalSubmitBtn} onPress={submitTrackingUpdate}>
                 <Text style={styles.modalSubmitBtnText}>Save Update</Text>
               </Pressable>
             </View>
-          </View>
-        </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </Modal>
 
       <CustomAlert 
@@ -743,11 +760,11 @@ const createStyles = (colors: any) => StyleSheet.create({
     justifyContent: 'flex-end',
   },
   modalContent: {
+    flexGrow: 0,
+    maxHeight: '100%',
     backgroundColor: colors.background,
     borderTopLeftRadius: borderRadius.xl,
     borderTopRightRadius: borderRadius.xl,
-    padding: spacing.lg,
-    paddingBottom: spacing.lg,
     ...Platform.select({
       web: {
         boxShadow: '0 -2px 10px rgba(0,0,0,0.1)',

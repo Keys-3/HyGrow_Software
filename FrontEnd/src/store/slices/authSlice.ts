@@ -39,10 +39,12 @@ export interface AuthSlice {
   isAuthenticated: boolean;
   loading: boolean;
   authInitialized: boolean;
+  authRestoreError: string | null;
   accountSettingsByUid: Record<string, AccountSettings>;
 
   login: (user: User) => void;
   logout: () => void;
+  beginAuthRestore: () => void;
   setUser: (user: User | null) => void;
   updateUser: (updates: Partial<User>) => void;
   setLoading: (loading: boolean) => void;
@@ -71,6 +73,7 @@ export const createAuthSlice: StateCreator<StoreState, [], [], AuthSlice> = (set
   isAuthenticated: false,
   loading: false,
   authInitialized: false,
+  authRestoreError: null,
   accountSettingsByUid: {},
   login: (user: User) => set(state => {
     const changed = state.user?.id !== user.id;
@@ -90,7 +93,7 @@ export const createAuthSlice: StateCreator<StoreState, [], [], AuthSlice> = (set
       ...(changed ? clearedSession() : {}),
       ...restored,
       accountSettingsByUid,
-      user, isAuthenticated: true, loading: false, authInitialized: true,
+      user, isAuthenticated: true, loading: false, authInitialized: true, authRestoreError: null,
       sensorSets,
       activeSensorSetId: changed || !sensorSets.some(set => set.id === currentSet) ? restoreActiveSensorSet(assignments) : currentSet,
       ...(preferences?.farmerFeatures && { farmerFeatures: preferences.farmerFeatures }),
@@ -100,7 +103,11 @@ export const createAuthSlice: StateCreator<StoreState, [], [], AuthSlice> = (set
   }),
   logout: () => set(state => ({
     ...clearedSession(), accountSettingsByUid: rememberAccountSettings(state),
-    user: null, isAuthenticated: false, loading: false, authInitialized: true,
+    user: null, isAuthenticated: false, loading: false, authInitialized: true, authRestoreError: null,
+  })),
+  beginAuthRestore: () => set(state => ({
+    ...clearedSession(), accountSettingsByUid: rememberAccountSettings(state),
+    user: null, isAuthenticated: false, loading: true, authInitialized: false, authRestoreError: null,
   })),
   setUser: (user: User | null) => {
     if (user) get().login(user);

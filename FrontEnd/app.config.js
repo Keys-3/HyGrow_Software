@@ -1,5 +1,7 @@
+const googleOAuth = require('./googleOAuth.json');
+
 module.exports = ({ config }) => {
-  const clientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID ?? '';
+  const clientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim() || googleOAuth.iosClientId;
   const suffix = '.apps.googleusercontent.com';
   if (!/^[0-9]+-[a-z0-9-]+\.apps\.googleusercontent\.com$/i.test(clientId)) return config;
 

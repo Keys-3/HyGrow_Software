@@ -25,6 +25,8 @@ test('public landing and sign-in resolve to separate Expo Router paths', () => {
   assert.deepEqual(matches('home'), ['./home.js']);
   assert.deepEqual(matches('login'), ['./(auth)/login.js']);
   assert.deepEqual(matches('logout'), ['./logout.js']);
+  assert.deepEqual(matches('customization'), ['./(account)/customization.js']);
+  assert.deepEqual(matches('contact-team'), ['./(account)/contact-team.js']);
 });
 
 test('JavaScript route renders never use an undeclared variable', () => {

@@ -124,8 +124,7 @@ export default function AskAIScreen() {
   return (
     <KeyboardAvoidingView 
       style={styles.container} 
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 90}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <View style={styles.header}>
         <TouchableOpacity onPress={() => router.canGoBack() ? router.back() : router.replace('/ai')} style={styles.backButton}>
@@ -300,7 +299,7 @@ const createStyles = (theme) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: spacing.lg,
-    paddingTop: Platform.OS === 'ios' ? 60 : 40,
+    paddingTop: spacing.md,
     paddingBottom: spacing.md,
     backgroundColor: theme.cardBackground || theme.card,
     borderBottomWidth: 1,
@@ -406,7 +405,6 @@ const createStyles = (theme) => StyleSheet.create({
   },
   inputContainer: {
     padding: spacing.md,
-    paddingBottom: Platform.OS === 'ios' ? spacing.xl : spacing.md,
     backgroundColor: theme.cardBackground || theme.card,
   },
   inputWrapper: {
@@ -425,8 +423,7 @@ const createStyles = (theme) => StyleSheet.create({
     minHeight: 40,
     maxHeight: 120,
     paddingHorizontal: 12,
-    paddingTop: Platform.OS === 'ios' ? 10 : 8,
-    paddingBottom: Platform.OS === 'ios' ? 10 : 8,
+    paddingVertical: 8,
     color: theme.text,
     ...typography.body,
     textAlignVertical: 'center',

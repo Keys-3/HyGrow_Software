@@ -1,11 +1,13 @@
 import { GoogleAuthProvider, linkWithCredential, reauthenticateWithCredential, signInWithCredential, type User } from 'firebase/auth';
 import { Platform } from 'react-native';
 import { auth } from '../../firebase';
+import googleOAuth from '../../googleOAuth.json';
 
-const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
-const iosClientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
+const ios = Platform.OS === 'ios';
+const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() || (ios ? googleOAuth.webClientId : undefined);
+const iosClientId = ios ? (process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim() || googleOAuth.iosClientId) : undefined;
 const validClientId = (id?: string) => typeof id === 'string' && /^[0-9]+-[a-z0-9-]+\.apps\.googleusercontent\.com$/i.test(id);
-export const googleConfigured = validClientId(webClientId) && (Platform.OS !== 'ios' || validClientId(iosClientId));
+export const googleConfigured = validClientId(webClientId) && (!ios || validClientId(iosClientId));
 
 async function googleCredential() {
   if (!googleConfigured) throw new Error('Google sign-in is unavailable in this build.');

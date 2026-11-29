@@ -1,4 +1,5 @@
 import { useCallback, useEffect } from 'react';
+import { AppState } from 'react-native';
 import {
   onAuthStateChanged,
   type User as FirebaseUser,
@@ -46,10 +47,7 @@ function connectProfile(firebaseUser: FirebaseUser) {
   closeProfile();
 
   const store = useAppStore.getState();
-  if (store.user?.id !== firebaseUser.uid) {
-    store.logout();
-    useAppStore.setState({ authInitialized: false, loading: true });
-  }
+  if (store.user?.id !== firebaseUser.uid) store.beginAuthRestore();
 
   let active = true;
   let unsubscribe = () => {};
@@ -131,7 +129,12 @@ function connectProfile(firebaseUser: FirebaseUser) {
         useAppStore.getState().login(cached);
         return firebaseUser;
       }
-      useAppStore.getState().logout();
+      useAppStore.setState({
+        authRestoreError: isOfflineFailure(error)
+          ? 'You are still signed in. Check your connection to finish restoring your profile.'
+          : 'Could not verify your profile. Try restoring your session again.',
+        loading: false,
+      });
       throw error;
     }
   })();
@@ -140,10 +143,19 @@ function connectProfile(firebaseUser: FirebaseUser) {
   return ready;
 }
 
+function retryAuthRestore() {
+  const user = auth.currentUser;
+  if (!useAppStore.getState().authRestoreError || !user || user.isAnonymous) return;
+  closeProfile();
+  void connectProfile(user).catch(() => {});
+}
+
 export function AuthBootstrap() {
   useEffect(() => {
     const deadline = setTimeout(() => {
-      if (!useAppStore.getState().authInitialized) useAppStore.getState().logout();
+      if (!useAppStore.getState().authInitialized) {
+        useAppStore.setState({ authRestoreError: 'Still restoring your session. Check your connection.' });
+      }
     }, AUTH_INIT_TIMEOUT_MS);
     const unsubscribe = onAuthStateChanged(auth, firebaseUser => {
       clearTimeout(deadline);
@@ -157,11 +169,15 @@ export function AuthBootstrap() {
     }, () => {
       clearTimeout(deadline);
       closeProfile();
-      useAppStore.getState().logout();
+      useAppStore.setState({ authRestoreError: 'Could not restore your session. Try again.', loading: false });
+    });
+    const resume = AppState.addEventListener('change', state => {
+      if (state === 'active') retryAuthRestore();
     });
     return () => {
       clearTimeout(deadline);
       unsubscribe();
+      resume.remove();
       closeProfile();
     };
   }, []);
@@ -186,6 +202,7 @@ export default function useAuth() {
   const user = useAppStore(state => state.user);
   const loading = useAppStore(state => state.loading);
   const authInitialized = useAppStore(state => state.authInitialized);
+  const authRestoreError = useAppStore(state => state.authRestoreError);
   const firebaseUser = auth.currentUser;
   const isAuthenticated = Boolean(authInitialized && user && firebaseUser && !firebaseUser.isAnonymous && firebaseUser.uid === user.id);
 
@@ -194,6 +211,7 @@ export default function useAuth() {
     const store = useAppStore.getState();
     store.setLoading(true);
     let firebaseUser: FirebaseUser | undefined;
+    let profileCreated = false;
     try {
       return await completeAuthRegistration(async () => {
         ({ user: firebaseUser } = await createUserWithEmailAndPassword(auth, data.email, data.password));
@@ -212,10 +230,11 @@ export default function useAuth() {
         upi_id: data.role === 'farmer' ? data.upi_id || null : null,
         createdAt: serverTimestamp(),
         });
+        profileCreated = true;
         return firebaseUser;
       });
     } catch (error: any) {
-      if (firebaseUser && auth.currentUser === firebaseUser) {
+      if (!profileCreated && firebaseUser && auth.currentUser === firebaseUser) {
         closeProfile();
         await signOut(auth).catch(() => {});
       }
@@ -258,7 +277,7 @@ export default function useAuth() {
   }, [user]);
 
   return {
-    user, isAuthenticated, loading: loading || !authInitialized, authInitialized,
+    user, isAuthenticated, loading: loading || !authInitialized, authInitialized, authRestoreError, retryAuthRestore,
     signup, login, logout, updateProfile,
   };
 }
