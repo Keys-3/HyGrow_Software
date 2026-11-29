@@ -133,6 +133,7 @@ const createStyles = (colors) => StyleSheet.create({
     width: 82,
     position: 'relative',
     zIndex: 50,
+    backgroundColor: colors.background,
   },
   content: {
     flex: 1,
