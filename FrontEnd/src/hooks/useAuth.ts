@@ -147,7 +147,7 @@ export function AuthBootstrap() {
     }, AUTH_INIT_TIMEOUT_MS);
     const unsubscribe = onAuthStateChanged(auth, firebaseUser => {
       clearTimeout(deadline);
-      if (firebaseUser) {
+      if (firebaseUser && !firebaseUser.isAnonymous) {
         // Login and signup reuse this same profile resolution.
         void connectProfile(firebaseUser).catch(() => {});
       } else {
@@ -184,9 +184,10 @@ export async function completeAuthRegistration(operation: () => Promise<Firebase
 
 export default function useAuth() {
   const user = useAppStore(state => state.user);
-  const isAuthenticated = useAppStore(state => state.isAuthenticated);
   const loading = useAppStore(state => state.loading);
   const authInitialized = useAppStore(state => state.authInitialized);
+  const firebaseUser = auth.currentUser;
+  const isAuthenticated = Boolean(authInitialized && user && firebaseUser && !firebaseUser.isAnonymous && firebaseUser.uid === user.id);
 
   const signup = useCallback(async (data: SignupData) => {
     if (data.role !== 'farmer' && data.role !== 'customer') throw new Error('Select a farmer or buyer account.');

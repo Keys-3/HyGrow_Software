@@ -174,11 +174,10 @@ const createStyles = (theme: any, compact: boolean, showPlant: boolean, width: n
       ...Platform.select({
         web: {
           isolation: 'isolate',
-          boxShadow: theme.isDarkMode ? '0 24px 48px -38px rgba(0,0,0,.8)' : '0 32px 60px -42px rgba(14,79,59,.55)',
+          boxShadow: theme.isDarkMode ? '0 32px 60px -42px rgba(0,0,0,.8)' : '0 32px 60px -42px rgba(14,79,59,.55)',
         } as any,
         default: { elevation: isMarketHero ? 6 : 3 },
       }),
-      ...(isMarketHero ? {} : { borderWidth: theme.isDarkMode ? 1 : 0, borderColor: theme.border }),
       ...(isMarketHero ? Platform.select({ web: {}, default: { elevation: 6 } }) : {}),
     },
     copy: {

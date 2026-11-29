@@ -193,11 +193,11 @@ const createStyles = (theme: any, isSmall: boolean) => StyleSheet.create({
     position: 'relative',
     marginVertical: 12,
     borderRadius: isSmall ? 18 : 24,
-    borderWidth: theme.isDarkMode ? 0 : 1,
-    borderColor: theme.isDarkMode ? 'transparent' : 'rgba(105, 123, 91, 0.28)',
+    borderWidth: 1,
+    borderColor: theme.border,
     overflow: 'hidden',
     ...Platform.select({
-      web: theme.isDarkMode ? {} : { boxShadow: '0 16px 40px rgba(10, 77, 60, 0.12)' },
+      web: { boxShadow: `0 16px 40px ${theme.adapt('rgba(0, 0, 0, 0.26)', 'rgba(10, 77, 60, 0.12)')}` },
     }),
   },
   svgWrapper: {
@@ -276,7 +276,7 @@ const createStyles = (theme: any, isSmall: boolean) => StyleSheet.create({
   },
   cardSubText: {
     fontSize: isSmall ? 9 : 10,
-    color: theme.adapt('#687D70', theme.textMuted),
+    color: theme.textMuted,
     fontWeight: '500',
   },
 });

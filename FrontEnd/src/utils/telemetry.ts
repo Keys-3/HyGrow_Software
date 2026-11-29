@@ -28,6 +28,11 @@ export type HistoryPoint = Telemetry & { time: string; date: string; observedAt:
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 const nonnegative = (value: unknown): value is number => finite(value) && value >= 0;
 
+// The project board moved from a legacy document to its firmware account UID.
+export function resolveMigratedDeviceId(id: string): string {
+  return id === 'ESP32S3_001' ? 'JjPBqTxqgGdhSRmquUBLUhOWg4E2' : id;
+}
+
 export function normalizeTelemetry(raw: any, deviceId: string, source: 'local' | 'cloud', now = Date.now()): Telemetry {
   if (!isRecord(raw) || !deviceId || (typeof raw.deviceId === 'string' && raw.deviceId !== deviceId)) throw new Error('Telemetry device identity does not match the selected Firestore device.');
   const nestedSchema = isRecord(raw.device) && isRecord(raw.sample);

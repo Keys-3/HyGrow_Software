@@ -53,6 +53,21 @@ function harness({deviceId='grow-01',localUrl='',hardwareId=localUrl ? 'esp32-aa
   };
 }
 
+test('the retired board ID resolves to the current Firebase document', () => {
+  const deviceUid = 'JjPBqTxqgGdhSRmquUBLUhOWg4E2';
+  const h = harness({ deviceId: 'ESP32S3_001' });
+  assert.deepEqual(h.paths.at(-1), ['devices', deviceUid]);
+  assert.equal(h.resolve({ user: { id: 'owner' }, deviceIdsBySet: { owner: { 'set-two': 'ESP32S3_001' } } }, 'owner', 'set-two'), deviceUid);
+  h.emit({
+    lastUpdated: { toMillis: () => 100000 },
+    device: { hardwareId: 'esp32-aabb' },
+    sample: { bootId: 'boot-a', sequence: 1, sampledUptimeMs: 2000, ageMs: 20, readIntervalMs: 2000 },
+    sensors: { ph: { value: 6.1, enabled: true, state: 'healthy' } },
+  });
+  assert.equal(h.snapshot().current.deviceId, deviceUid);
+  assert.equal(h.snapshot().current.ph, 6.1);
+});
+
 test('strict local and cloud modes stop the other source and reject late responses',async()=>{
   const h=harness({localUrl:'http://192.168.0.42/status',mode:'local'});await flush();
   assert.equal(h.cloudSubscriptions.length,0);
@@ -96,7 +111,7 @@ test('missing configuration produces an actionable error and no global query',()
   const h=harness({deviceId:''});assert.equal(h.paths.length,0);assert.match(h.snapshot().error,/Settings/);assert.equal(h.snapshot().current,null);h.close();
 });
 test('cloud history stays empty for missing documents and null stays null',()=>{
-  const h=harness();h.emit(null);assert.equal(h.snapshot().history.length,0);assert.match(h.snapshot().error,/No telemetry document/);
+  const h=harness();h.emit(null);assert.equal(h.snapshot().history.length,0);assert.match(h.snapshot().error,/Check the Firebase device ID in Settings/);
   h.emit(sample({temp_c:null,lastUpdated:{toMillis:()=>100000}}));assert.equal(h.snapshot().current.temperature,null);h.close();
 });
 test('stale timer advances without a new cloud snapshot; duplicate uploads do not invent samples',async()=>{

@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 
 const require = createRequire(import.meta.url);
 const { getRoutes } = require('expo-router/build/getRoutes');
 const { stripGroupSegmentsFromPath } = require('expo-router/build/matchers');
+const { parse } = require('@babel/parser');
+const traverse = require('@babel/traverse').default;
 
 test('public landing and sign-in resolve to separate Expo Router paths', () => {
   const files = readdirSync(new URL('../app/', import.meta.url), { recursive: true })
@@ -22,4 +24,27 @@ test('public landing and sign-in resolve to separate Expo Router paths', () => {
   assert.deepEqual(matches(''), ['./index.js']);
   assert.deepEqual(matches('home'), ['./home.js']);
   assert.deepEqual(matches('login'), ['./(auth)/login.js']);
+  assert.deepEqual(matches('logout'), ['./logout.js']);
+});
+
+test('JavaScript route renders never use an undeclared variable', () => {
+  const app = new URL('../app/', import.meta.url);
+  const runtimeGlobals = new Set([
+    '__DEV__', 'require', 'window', 'document', 'localStorage', 'sessionStorage', 'navigator', 'performance', 'self',
+    'Image', 'FormData', 'HTMLElement', 'FileReader', 'WebSocket', 'fetch', 'alert', 'confirm', 'prompt',
+    'MutationObserver', 'IntersectionObserver', 'ResizeObserver', 'requestAnimationFrame', 'cancelAnimationFrame',
+  ]);
+  const unresolved = [];
+  for (const file of readdirSync(app, { recursive: true }).filter(file => file.endsWith('.js'))) {
+    const source = readFileSync(new URL(file.replace(/\\/g, '/'), app), 'utf8');
+    traverse(parse(source, { sourceType: 'module', plugins: ['jsx'] }), {
+      ReferencedIdentifier(path) {
+        const { name, loc } = path.node;
+        if (!path.scope.getBinding(name) && !runtimeGlobals.has(name) && !(name in globalThis)) {
+          unresolved.push(`${file}:${loc.start.line} ${name}`);
+        }
+      },
+    });
+  }
+  assert.deepEqual(unresolved, []);
 });

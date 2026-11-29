@@ -146,7 +146,7 @@ const createStyles = (theme: any, width: number) => {
     pressable: { minHeight: isSmall ? 210 : 280, borderRadius: isSmall ? 24 : 44, overflow: 'hidden', flex: 1 },
     firstWide: { flex: 1.25 },
     secondWide: { flex: 1 },
-    card: { minHeight: isSmall ? 210 : 280, borderRadius: isSmall ? 24 : 44, padding: isSmall ? 20 : 30, overflow: 'hidden', justifyContent: 'flex-end', position: 'relative', borderWidth: theme.isDarkMode ? 1 : 0, borderColor: theme.isDarkMode ? '#243429' : 'transparent' },
+    card: { minHeight: isSmall ? 210 : 280, borderRadius: isSmall ? 24 : 44, padding: isSmall ? 20 : 30, overflow: 'hidden', justifyContent: 'flex-end', position: 'relative' },
     forestCard: { backgroundColor: theme.isDarkMode ? '#202020' : '#0E4F3B', shadowColor: theme.isDarkMode ? '#000000' : '#0E4F3B', shadowOpacity: .28, shadowRadius: 28, elevation: 7 },
     arrow: { position: 'absolute', right: isSmall ? 16 : 26, top: isSmall ? 16 : 26, width: isSmall ? 38 : 46, height: isSmall ? 38 : 46, borderRadius: 999, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
     arrowForest: { backgroundColor: 'rgba(169,189,155,.22)' },

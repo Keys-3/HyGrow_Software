@@ -564,7 +564,7 @@ export default function SettingsScreen() {
           </View>
           <View style={styles.card}>
             <Text style={styles.cardExplainer}>
-              Choose a sensor set and enter the Device ID configured on its ESP32.
+              Choose a sensor set and enter the exact device document ID in Firebase.
             </Text>
 
             <View style={styles.thresholdChipsRow}>
@@ -594,7 +594,7 @@ export default function SettingsScreen() {
                 }}
                 autoCapitalize="none"
                 autoCorrect={false}
-                placeholder="ESP32S3_001"
+                placeholder="Enter the Firebase device ID"
                 placeholderTextColor={themeColors.textMuted}
               />
               <PressableScale
@@ -672,6 +672,7 @@ export default function SettingsScreen() {
             <View style={styles.sensorSetsList}>
               {sensorSets.map((sSet) => {
                 const isActive = sSet.id === activeSensorSetId;
+                const displayed = getPlantTargets(sSet).thresholds;
                 return (
                   <View
                     key={sSet.id}

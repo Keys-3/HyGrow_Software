@@ -19,15 +19,17 @@ export function AtmosphericBackground({ style, children }: AtmosphericBackground
         end={{ x: 1, y: 1 }}
       />
 
-      {!theme.isDarkMode && (
-        <>
-      <View style={[styles.blobSage, { backgroundColor: 'transparent', ...Platform.select({ web: { backgroundImage: 'radial-gradient(circle, ' + '#A9BD9B' + ' 0%, transparent 70%)' } as any }) }]} pointerEvents="none" {...({ className: 'hg-background-sage' } as any)} />
-      <View style={[styles.blobPurple, { backgroundColor: 'transparent', ...Platform.select({ web: { backgroundImage: 'radial-gradient(circle, ' + '#A855F7' + ' 0%, transparent 70%)' } as any }) }]} pointerEvents="none" {...({ className: 'hg-background-purple' } as any)} />
+      <View
+        style={[styles.blobSage, Platform.OS === 'web' && { backgroundImage: `radial-gradient(circle, ${theme.adapt('#383838', '#A9BD9B')} 0%, transparent 70%)` } as ViewStyle]}
+        pointerEvents="none"
+        {...({ className: 'hg-background-sage' } as any)}
+      />
+      <View
+        style={[styles.blobPurple, Platform.OS === 'web' && { backgroundImage: `radial-gradient(circle, ${theme.adapt('#505050', '#A855F7')} 0%, transparent 70%)` } as ViewStyle]}
+        pointerEvents="none"
+        {...({ className: 'hg-background-purple' } as any)}
+      />
 
-        </>
-      )}
-
-      {/* Content */}
       {children}
     </View>
   );

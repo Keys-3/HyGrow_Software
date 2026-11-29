@@ -7,7 +7,7 @@ import { auth, db } from '../../firebase';
 import useAppStore from '../store/useAppStore';
 import { fetchLocalStatus, getConfiguredHardwareId, getConfiguredLocalAddress, getLocalTransportError, resolveLocalEndpoint } from '../services/localIotService';
 import type { ConnectionMode } from '../store/slices/sensorSlice';
-import { appendHistory, freshness, normalizeTelemetry, selectTelemetry } from '../utils/telemetry';
+import { appendHistory, freshness, normalizeTelemetry, resolveMigratedDeviceId, selectTelemetry } from '../utils/telemetry';
 import type { HistoryPoint, Telemetry } from '../utils/telemetry';
 
 type TelemetryState = { current: Telemetry | null; history: HistoryPoint[]; weekly: HistoryPoint[]; loading: boolean; error: string | null;
@@ -29,9 +29,9 @@ export function resolveSensorDeviceId(
       user?.preferences?.deviceId || process.env.EXPO_PUBLIC_DEVICE_ID ||
       (savedSetDevice !== 'esp32-farm-01' ? savedSetDevice : '') || '').trim();
     const configured = process.env.EXPO_PUBLIC_DEVICE_ID?.trim();
-    return configured && ['esp32-farm-001', 'esp32-farm-01'].includes(candidate) ? configured : candidate;
+    return resolveMigratedDeviceId(configured && ['esp32-farm-001', 'esp32-farm-01'].includes(candidate) ? configured : candidate);
   }
-  return (assigned || cloudAssignment || savedSetDevice || '').trim();
+  return resolveMigratedDeviceId((assigned || cloudAssignment || savedSetDevice || '').trim());
 }
 
 function createSensorStream(sensorSetId?: string) {
@@ -138,7 +138,7 @@ function createSensorStream(sensorSetId?: string) {
     }
 
     function syncLocalPolicy() {
-      const binding = localBinding?.deviceId === currentDeviceId ? localBinding : null;
+      const binding = localBinding && resolveMigratedDeviceId(localBinding.deviceId) === currentDeviceId ? localBinding : null;
       const previousHardwareId = trustedHardwareId;
       trustedHardwareId = identity
         ? verifiedHardwareId || binding?.hardwareId || getConfiguredHardwareId(currentDeviceId)
@@ -221,7 +221,7 @@ function createSensorStream(sensorSetId?: string) {
           if (!snapshot.exists()) {
             cloud = null;
             verifiedHardwareId = '';
-            throw new Error('No telemetry document exists at devices/' + deviceId + '.');
+            throw new Error('No readings were found for device ' + deviceId + '. Check the Firebase device ID in Settings.');
           }
 
           const data = normalizeTelemetry(snapshot.data(), deviceId, 'cloud', Date.now());

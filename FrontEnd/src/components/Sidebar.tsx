@@ -381,7 +381,7 @@ const createStyles = (colors: any) =>
       ...Platform.select({
         web: {
           boxShadow: colors.isDarkMode
-            ? '0 16px 40px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.05)'
+            ? '0 12px 32px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.05)'
             : '0 12px 32px rgba(14, 79, 59, 0.12), 0 0 0 1px rgba(14, 79, 59, 0.08)',
         } as any,
         default: {
@@ -623,7 +623,7 @@ const createStyles = (colors: any) =>
       borderRadius: 13,
       borderWidth: 1,
       borderColor: colors.isDarkMode ? colors.border : 'rgba(14, 79, 59, 0.22)',
-      backgroundColor: colors.isDarkMode ? 'rgba(14, 22, 19, 0.94)' : 'rgba(255, 255, 255, 0.96)',
+      backgroundColor: colors.isDarkMode ? 'rgba(25, 25, 25, 0.94)' : 'rgba(255, 255, 255, 0.96)',
       ...Platform.select({
         web: {
           pointerEvents: 'none',
@@ -631,7 +631,7 @@ const createStyles = (colors: any) =>
           backdropFilter: 'blur(16px) saturate(180%)',
           WebkitBackdropFilter: 'blur(16px) saturate(180%)',
           boxShadow: colors.isDarkMode
-            ? '0 12px 32px rgba(0, 0, 0, 0.7), 0 2px 8px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.16)'
+            ? '0 12px 28px rgba(0, 0, 0, 0.7), 0 2px 8px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.16)'
             : '0 12px 28px rgba(14, 79, 59, 0.15), 0 2px 8px rgba(0, 0, 0, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9)',
           transition: 'opacity 0.18s cubic-bezier(0.16, 1, 0.3, 1), transform 0.18s cubic-bezier(0.16, 1, 0.3, 1)',
         } as any,
@@ -644,7 +644,7 @@ const createStyles = (colors: any) =>
       marginTop: -5,
       width: 10,
       height: 10,
-      backgroundColor: colors.isDarkMode ? 'rgba(14, 22, 19, 0.94)' : 'rgba(255, 255, 255, 0.96)',
+      backgroundColor: colors.isDarkMode ? 'rgba(25, 25, 25, 0.94)' : 'rgba(255, 255, 255, 0.96)',
       borderLeftWidth: 1,
       borderBottomWidth: 1,
       borderColor: colors.isDarkMode ? colors.border : 'rgba(14, 79, 59, 0.22)',

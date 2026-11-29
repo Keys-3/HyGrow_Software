@@ -32,7 +32,6 @@ import {
 } from 'lucide-react-native';
 import useAuth from '../../src/hooks/useAuth';
 import { googleAccountError, useGoogleAccount } from '../../src/hooks/useGoogleAccount';
-import useAppStore from '../../src/store/useAppStore';
 import { borderRadius, useThemeColors, spacing, typography, shadows } from '../../src/theme/theme';
 import { PressableScale } from '../../src/components/PressableScale';
 import AtmosphericBackground from '../../src/components/AtmosphericBackground';
@@ -50,10 +49,8 @@ export default function AuthScreen() {
   const isMobile = width <= 600;
   const styles = useMemo(() => createStyles(themeColors, isMobile), [themeColors, isMobile]);
 
-  const { login, signup, authInitialized } = useAuth();
+  const { login, signup, authInitialized, user, isAuthenticated } = useAuth();
   const googleAccount = useGoogleAccount();
-  const user = useAppStore((state) => state.user);
-  const isAuthenticated = useAppStore((state) => state.isAuthenticated);
 
   const [isLoginState, setIsLoginState] = useState(true);
   const [signupStep, setSignupStep] = useState(1);
@@ -600,7 +597,7 @@ const createStyles = (colors, isMobile) =>
       maxWidth: 520,
       borderRadius: isMobile ? 18 : 24,
       ...Platform.select({
-        web: { boxShadow: colors.isDarkMode ? '0 20px 56px #0008' : '0 16px 44px #192b2022' },
+        web: { boxShadow: colors.isDarkMode ? '0 16px 44px #0008' : '0 16px 44px #192b2022' },
         default: {
           shadowColor: '#000000',
           shadowOffset: { width: 0, height: 10 },

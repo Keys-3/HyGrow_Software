@@ -1,7 +1,7 @@
-import { normalizeTelemetry } from '../utils/telemetry';
+import { normalizeTelemetry, resolveMigratedDeviceId } from '../utils/telemetry';
 
 export const configuredLocalAddress = process.env.EXPO_PUBLIC_LOCAL_STATUS_URL?.trim() || '';
-const configuredDeviceId = process.env.EXPO_PUBLIC_DEVICE_ID?.trim() || '';
+const configuredDeviceId = resolveMigratedDeviceId(process.env.EXPO_PUBLIC_DEVICE_ID?.trim() || '');
 const configuredHardwareId = process.env.EXPO_PUBLIC_HARDWARE_ID?.trim() || '';
 
 export function getConfiguredHardwareId(deviceId: string) {

@@ -6,47 +6,29 @@ import { KeyboardAvoidingView,
   ScrollView,
   TextInput,
   ActivityIndicator,
-  ImageBackground,
-  Dimensions,
+  Image,
+  PanResponder,
   Platform,
   useWindowDimensions,
 } from 'react-native';
 import { Stack } from 'expo-router';
-import { useReducedMotion } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   Droplets,
-  Sprout,
-  Activity,
-  Award,
   Radio,
   ShoppingBag,
-  TrendingUp,
   ChevronLeft,
   ChevronRight,
   Send,
   CheckCircle2,
-  Sparkles,
   ArrowRight,
-  Cpu,
-  ShieldCheck,
-  Zap,
-  Gauge,
-  FlaskConical,
-  Thermometer,
-  Layers,
   Bot,
-  CircleDot,
-  Server,
-  Lock,
 } from 'lucide-react-native';
 
 import { sendContactMessage } from '../src/services/contactMessages';
 import { PressableScale } from '../src/components/PressableScale';
-import { GlassCard } from '../src/components/GlassCard';
 import { HeroBotanicalVisual } from '../src/components/HeroBotanicalVisual';
-import StatusBadge from '../src/components/StatusBadge';
-import { useThemeColors, typography, borderRadius, spacing } from '../src/theme/theme';
+import { useThemeColors } from '../src/theme/theme';
 import useAuth from '../src/hooks/useAuth';
 import { PublicHeader } from '../src/components/public/PublicHeader';
 import { PublicFooter } from '../src/components/public/PublicFooter';
@@ -58,22 +40,20 @@ const productFeatures = {
   market: { title: 'Grower listings and orders', description: 'Find available produce, contact growers, and track your orders from your HyGrow account.' },
 };
 
-const BACKGROUND_IMAGES = [
-  require('../assets/images/slide1.jpg'),
-  require('../assets/images/slide2.jpg'),
-  require('../assets/images/slide3.jpg'),
+const GALLERY_PHOTOS = [
+  { source: require('../assets/images/slide1.jpg'), caption: 'Indoor growing racks under LED lights' },
+  { source: require('../assets/images/slide2.jpg'), caption: 'Tomatoes and leafy greens growing side by side' },
+  { source: require('../assets/images/slide3.jpg'), caption: 'Greenhouse growing channels with sensor displays' },
 ];
 
 export default function HomeScreen() {
   const navigateWithTransition = useNavigationTransition();
   const { user, isAuthenticated } = useAuth();
-  const carouselRef = useRef(null);
   const carouselTop = useRef(Number.POSITIVE_INFINITY);
   const scrollBottom = useRef(0);
   const themeColors = useThemeColors();
-  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
-  const reduceMotion = useReducedMotion();
-  const screenWidth = windowWidth || Dimensions.get('window').width || 360;
+  const { width: screenWidth, height: windowHeight } = useWindowDimensions();
+  const isDesktop = screenWidth >= 960;
   const styles = useMemo(() => createStyles(themeColors, screenWidth), [themeColors, screenWidth]);
   const heroBackgroundColors = themeColors.isDarkMode
     ? themeColors.globalBackground
@@ -87,25 +67,22 @@ export default function HomeScreen() {
   const [formError, setFormError] = useState('');
   const [activeSlide, setActiveSlide] = useState(0);
   const [showCarouselImages, setShowCarouselImages] = useState(false);
+  const [contentHeight, setContentHeight] = useState(0);
+  const currentPhoto = GALLERY_PHOTOS[activeSlide];
+  const gallerySwipe = useMemo(() => PanResponder.create({
+    onMoveShouldSetPanResponder: (_, { dx, dy }) => Math.abs(dx) > 16 && Math.abs(dx) > Math.abs(dy) * 1.4,
+    onPanResponderRelease: (_, { dx }) => {
+      if (Math.abs(dx) >= 40) {
+        setActiveSlide((index) => (index + (dx < 0 ? 1 : -1) + GALLERY_PHOTOS.length) % GALLERY_PHOTOS.length);
+      }
+    },
+  }), []);
 
   // Interactive Product Architecture Tab
   const [activeProductTab, setActiveProductTab] = useState('telemetry');
 
-  const handleNextSlide = () => {
-    const nextSlide = (activeSlide + 1) % BACKGROUND_IMAGES.length;
-    carouselRef.current?.scrollTo({ x: nextSlide * screenWidth, animated: !reduceMotion });
-    setActiveSlide(nextSlide);
-  };
-
-  const handlePrevSlide = () => {
-    const prevSlide = activeSlide === 0 ? BACKGROUND_IMAGES.length - 1 : activeSlide - 1;
-    carouselRef.current?.scrollTo({ x: prevSlide * screenWidth, animated: !reduceMotion });
-    setActiveSlide(prevSlide);
-  };
-
-  const handleMomentumScrollEnd = (event) => {
-    const slide = Math.round(event.nativeEvent.contentOffset.x / screenWidth);
-    setActiveSlide(slide);
+  const advancePhoto = (direction) => {
+    setActiveSlide((index) => (index + direction + GALLERY_PHOTOS.length) % GALLERY_PHOTOS.length);
   };
 
   const handlePageScroll = ({ nativeEvent }) => {
@@ -156,8 +133,10 @@ export default function HomeScreen() {
       <PublicHeader activeRoute="home" />
 
       <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
+        style={styles.scroller}
         bounces={false}
         showsVerticalScrollIndicator={false}
+        onLayout={({ nativeEvent }) => setContentHeight(nativeEvent.layout.height)}
         onScroll={showCarouselImages ? undefined : handlePageScroll}
         scrollEventThrottle={100}
         contentContainerStyle={styles.scrollContent}
@@ -165,7 +144,7 @@ export default function HomeScreen() {
         {/* ========================================================================= */}
         {/* SECTION 1: CINEMATIC HERO SECTION                                         */}
         {/* ========================================================================= */}
-        <View style={styles.heroSection}>
+        <View style={[styles.heroSection, isDesktop && contentHeight > 0 && { minHeight: contentHeight }]}>
           <LinearGradient
             colors={heroBackgroundColors}
             style={styles.heroBackgroundGradient}
@@ -178,7 +157,7 @@ export default function HomeScreen() {
             <View style={styles.heroGrid}>
               {/* Left Column: Headlines & Pitch */}
               <View style={styles.heroLeftCol}>
-                <Text style={styles.heroTitle}>
+                <Text style={styles.heroTitle} accessibilityRole="header" aria-level={1}>
                   Monitor your{'\n'}
                   <Text style={styles.heroTitleAccent}>hydroponic farm.</Text>
                 </Text>
@@ -193,6 +172,7 @@ export default function HomeScreen() {
                     style={styles.primaryBtn}
                     onPress={() => navigateWithTransition('/(tabs)/market', 'Marketplace', 'section')}
                     activeScale={0.96}
+                    accessibilityRole="button"
                   >
                     <ShoppingBag size={17} color={themeColors.actionText} />
                     <Text style={styles.primaryBtnText}>Explore Marketplace</Text>
@@ -200,6 +180,7 @@ export default function HomeScreen() {
 
                   <PressableScale
                     style={styles.secondaryBtn}
+                    accessibilityRole="button"
                     onPress={() => {
                       if (isAuthenticated) {
                         navigateWithTransition(
@@ -260,7 +241,7 @@ export default function HomeScreen() {
                   style={[styles.productTabBtn, isActive && styles.productTabBtnActive]}
                   onPress={() => setActiveProductTab(tab.id)}
                 >
-                  <Icon size={14} color={isActive ? '#10B981' : '#687D70'} />
+                  <Icon size={14} color={isActive ? themeColors.primary : themeColors.textSecondary} />
                   <Text style={[styles.productTabText, isActive && styles.productTabTextActive]}>
                     {tab.label}
                   </Text>
@@ -349,62 +330,51 @@ export default function HomeScreen() {
             <View style={styles.pillTag}>
               <Text style={styles.pillTagText}>HYDROPONICS</Text>
             </View>
-            <Text style={styles.sectionTitle}>Inside the Facility</Text>
+            <Text style={styles.sectionTitle} accessibilityRole="header" aria-level={2}>Hydroponics gallery</Text>
             <Text style={styles.sectionSubtitle}>
-              A look at hydroponic channels, reservoirs, and leafy greens.
+              Indoor growing racks, greenhouse channels, and crops.
             </Text>
           </View>
 
           <View style={styles.carouselContainer}>
-            <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
-              ref={carouselRef}
-              horizontal
-              pagingEnabled
-              showsHorizontalScrollIndicator={false}
-              onMomentumScrollEnd={handleMomentumScrollEnd}
+            <View
+              style={styles.carouselImageFrame}
+              {...gallerySwipe.panHandlers}
             >
-              {BACKGROUND_IMAGES.map((img, idx) => (
-                <View key={idx} style={{ width: screenWidth }}>
-                  <View style={styles.carouselImageWrapper}>
-                    {showCarouselImages ? <ImageBackground
-                      source={img}
-                      style={styles.carouselImage}
-                      imageStyle={styles.carouselImageStyle}
-                      resizeMode="cover"
-                    >
-                      <LinearGradient
-                        colors={['transparent', themeColors.adapt('rgba(18, 18, 18, 0.92)', 'rgba(18, 18, 18, 0.85)')]}
-                        style={styles.carouselOverlay}
-                      >
-                        <Text style={styles.carouselCaption}>
-                          {idx === 0 && 'High-Density NFT Channel Systems'}
-                          {idx === 1 && 'Nutrient reservoir'}
-                          {idx === 2 && 'Leafy greens'}
-                        </Text>
-                      </LinearGradient>
-                    </ImageBackground> : <View style={[styles.carouselImage, styles.carouselPlaceholder]} />}
-                  </View>
-                </View>
-              ))}
-            </ScrollView>
-
-            {/* Carousel Controls */}
+              {showCarouselImages && (
+                <Image
+                  source={currentPhoto.source}
+                  style={StyleSheet.absoluteFill}
+                  resizeMode="cover"
+                  fadeDuration={0}
+                  accessibilityRole={Platform.OS === 'web' ? undefined : 'image'}
+                  accessibilityLabel={currentPhoto.caption}
+                />
+              )}
+            </View>
+            <Text style={styles.carouselCaption} accessibilityLiveRegion="polite">{currentPhoto.caption}</Text>
             <View style={styles.carouselControls}>
-              <PressableScale style={styles.controlBtn} onPress={handlePrevSlide} accessibilityRole="button" accessibilityLabel="Previous photo">
-                <ChevronLeft size={20} color={themeColors.actionText} />
+              <PressableScale style={styles.controlBtn} onPress={() => advancePhoto(-1)} accessibilityRole="button" accessibilityLabel="Previous photo">
+                <ChevronLeft size={21} color={themeColors.text} />
               </PressableScale>
 
               <View style={styles.dotsWrap}>
-                {BACKGROUND_IMAGES.map((_, idx) => (
-                  <View
-                    key={idx}
-                    style={[styles.dot, activeSlide === idx && styles.activeDot]}
-                  />
+                {GALLERY_PHOTOS.map(({ caption }, index) => (
+                  <PressableScale
+                    key={caption}
+                    style={styles.dotTarget}
+                    onPress={() => setActiveSlide(index)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Photo ${index + 1}: ${caption}`}
+                    accessibilityState={{ selected: activeSlide === index }}
+                  >
+                    <View style={[styles.dot, activeSlide === index && styles.activeDot]} />
+                  </PressableScale>
                 ))}
               </View>
 
-              <PressableScale style={styles.controlBtn} onPress={handleNextSlide} accessibilityRole="button" accessibilityLabel="Next photo">
-                <ChevronRight size={20} color={themeColors.actionText} />
+              <PressableScale style={styles.controlBtn} onPress={() => advancePhoto(1)} accessibilityRole="button" accessibilityLabel="Next photo">
+                <ChevronRight size={21} color={themeColors.text} />
               </PressableScale>
             </View>
           </View>
@@ -506,6 +476,9 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     flex: 1,
     backgroundColor: themeColors.adapt('#121212', themeColors.background),
   },
+  scroller: {
+    flex: 1,
+  },
   scrollContent: {
     flexGrow: 1,
   },
@@ -514,14 +487,15 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   heroSection: {
     position: 'relative',
     overflow: 'hidden',
-    marginHorizontal: themeColors.isDarkMode ? 0 : (screenWidth < 600 ? 12 : 24),
-    marginTop: themeColors.isDarkMode ? 0 : (screenWidth < 600 ? 12 : 24),
-    borderRadius: themeColors.isDarkMode ? 0 : (screenWidth < 600 ? 16 : 24),
+    marginHorizontal: screenWidth >= 960 ? 0 : 12,
+    marginTop: screenWidth >= 960 ? 0 : 12,
+    borderRadius: screenWidth >= 960 ? 0 : 16,
   },
   heroBackgroundGradient: {
-    paddingTop: screenWidth < 600 ? 24 : 48,
-    paddingBottom: screenWidth < 600 ? 32 : 48,
-    paddingHorizontal: screenWidth < 600 ? 16 : 24,
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingVertical: screenWidth >= 960 ? 44 : 28,
+    paddingHorizontal: screenWidth >= 960 ? 44 : 20,
     position: 'relative',
   },
   glowTopCenter: {
@@ -543,7 +517,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     width: 350,
     height: 350,
     borderRadius: 175,
-    backgroundColor: themeColors.adapt('rgba(10, 77, 60, 0.18)', 'rgba(255, 255, 255, 0.2)'),
+    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.05)', 'rgba(255, 255, 255, 0.2)'),
     ...Platform.select({
       web: { filter: 'blur(90px)' },
     }),
@@ -555,7 +529,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 48,
-    maxWidth: 1200,
+    maxWidth: 1280,
     width: '100%',
     alignSelf: 'center',
   },
@@ -640,21 +614,20 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
 
   // HERO CONTENT
   heroGrid: {
-    maxWidth: 1200,
+    maxWidth: 1280,
     width: '100%',
     alignSelf: 'center',
-    flexDirection: screenWidth > 900 ? 'row' : 'column',
+    flexDirection: screenWidth >= 960 ? 'row' : 'column',
     alignItems: 'center',
-    gap: screenWidth < 600 ? 20 : 36,
-    marginBottom: screenWidth < 600 ? 28 : 48,
+    gap: screenWidth >= 960 ? Math.min(screenWidth * 0.045, 80) : 24,
   },
   heroLeftCol: {
     flex: 1,
-    width: screenWidth > 900 ? undefined : '100%',
+    width: screenWidth >= 960 ? undefined : '100%',
   },
   heroRightCol: {
     flex: 1,
-    width: screenWidth > 900 ? undefined : '100%',
+    width: screenWidth >= 960 ? undefined : '100%',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -678,28 +651,27 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     color: themeColors.adapt('#34D399', themeColors.primaryDark),
   },
   heroTitle: {
-    fontSize: screenWidth > 600 ? 46 : screenWidth < 380 ? 28 : 34,
+    fontSize: screenWidth >= 960 ? Math.min(72, screenWidth * 0.046) : screenWidth >= 620 ? 46 : 36,
     fontWeight: '800',
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
-    letterSpacing: -1.2,
-    lineHeight: screenWidth > 600 ? 54 : screenWidth < 380 ? 34 : 42,
-    marginBottom: 16,
+    color: themeColors.text,
+    letterSpacing: screenWidth >= 960 ? -2 : -1,
+    lineHeight: screenWidth >= 960 ? Math.min(80, screenWidth * 0.052) : screenWidth >= 620 ? 53 : 41,
+    marginBottom: 20,
   },
   heroTitleAccent: {
     color: themeColors.adapt(themeColors.primary, themeColors.primaryDark),
   },
   heroSubtitle: {
-    fontSize: 16,
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
-    lineHeight: 24,
-    marginBottom: 28,
+    fontSize: screenWidth >= 960 ? 19 : 16,
+    color: themeColors.adapt(themeColors.textSecondary, themeColors.primaryDark),
+    lineHeight: screenWidth >= 960 ? 29 : 24,
+    marginBottom: 30,
     maxWidth: 540,
   },
   heroActions: {
     flexDirection: screenWidth < 460 ? 'column' : 'row',
     flexWrap: 'wrap',
     gap: 12,
-    marginBottom: 24,
   },
   primaryBtn: {
     flexDirection: 'row',
@@ -842,7 +814,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   },
   sectionSubtitle: {
     fontSize: 15,
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
     textAlign: 'center',
     lineHeight: 22,
     maxWidth: 620,
@@ -863,21 +835,21 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    backgroundColor: themeColors.surface,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: themeColors.borderStrong,
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: 9999,
   },
   productTabBtnActive: {
-    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.15)', themeColors.primaryGlow),
-    borderColor: 'rgba(16, 185, 129, 0.4)',
+    backgroundColor: themeColors.activeTint,
+    borderColor: themeColors.primary,
   },
   productTabText: {
     fontSize: 13,
     fontWeight: '600',
-    color: themeColors.adapt('#687D70', themeColors.textMuted),
+    color: themeColors.textSecondary,
   },
   productTabTextActive: {
     color: themeColors.primary,
@@ -959,7 +931,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   },
   demoSub: {
     fontSize: 13,
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
     marginTop: 2,
   },
   demoGrid: {
@@ -1187,75 +1159,74 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   },
   stepDesc: {
     fontSize: 14,
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
     lineHeight: 19,
   },
 
   // CAROUSEL SECTION
   carouselSection: {
     backgroundColor: themeColors.adapt('#121212', themeColors.background),
-    paddingVertical: 64,
+    paddingVertical: screenWidth < 600 ? 48 : 64,
+    paddingHorizontal: screenWidth < 600 ? 16 : 24,
   },
   carouselContainer: {
-    width: '100%',
-    alignItems: 'center',
-  },
-  carouselImageWrapper: {
-    paddingHorizontal: 20,
-    maxWidth: 900,
+    maxWidth: 1080,
     width: '100%',
     alignSelf: 'center',
+    alignItems: 'center',
   },
-  carouselImage: {
-    height: 380,
+  carouselImageFrame: {
+    width: '100%',
+    aspectRatio: 16 / 9,
+    position: 'relative',
     borderRadius: 16,
     overflow: 'hidden',
-  },
-  carouselImageStyle: {
-    borderRadius: 16,
-  },
-  carouselPlaceholder: {
     backgroundColor: themeColors.surfaceMuted,
-  },
-  carouselOverlay: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    padding: 24,
+    ...Platform.select({ web: { touchAction: 'pan-y' } }),
   },
   carouselCaption: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: themeColors.adapt('#FFFFFF', themeColors.text),
-    letterSpacing: -0.3,
+    marginTop: 14,
+    color: themeColors.text,
+    fontSize: 16,
+    fontWeight: '600',
+    lineHeight: 22,
+    textAlign: 'center',
   },
   carouselControls: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 16,
-    marginTop: 20,
+    gap: 10,
+    marginTop: 10,
   },
   controlBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: themeColors.adapt('#FFFFFF', themeColors.surface),
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: themeColors.surface,
+    borderWidth: 1,
+    borderColor: themeColors.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
   },
   dotsWrap: {
     flexDirection: 'row',
-    gap: 8,
+  },
+  dotTarget: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   dot: {
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    backgroundColor: themeColors.textMuted,
   },
   activeDot: {
     width: 24,
-    backgroundColor: themeColors.secondary,
+    backgroundColor: themeColors.primary,
   },
 
   // FEEDBACK SECTION
