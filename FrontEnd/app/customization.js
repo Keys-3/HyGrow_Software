@@ -72,7 +72,7 @@ export default function CustomizationScreen() {
   return (
     <View style={[styles.container, { backgroundColor: themeColors.background }]}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} style={styles.backBtn}>
+        <Pressable onPress={() => router.canGoBack() ? router.back() : router.replace('/settings')} style={styles.backBtn}>
           <ArrowLeft size={24} color={themeColors.text} />
         </Pressable>
         <Text style={[styles.headerTitle, { color: themeColors.text }]}>App Features</Text>

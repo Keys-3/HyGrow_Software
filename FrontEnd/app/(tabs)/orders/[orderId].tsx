@@ -25,6 +25,7 @@ const STATUS_FLOW: OrderStatus[] = ['pending', 'confirmed', 'processing', 'out_f
 export default function OrderDetailScreen() {
   const { orderId } = useLocalSearchParams();
   const router = useRouter();
+  const goBack = () => router.canGoBack() ? router.back() : router.replace('/orders');
   const themeColors = useThemeColors();
   const styles = createStyles(themeColors);
   const { orders, loading: ordersLoading, cancelOrder, updateOrderStatus, deleteOrder } = useOrders();
@@ -55,7 +56,7 @@ export default function OrderDetailScreen() {
           <Text style={styles.errorEmoji}>😕</Text>
           <Text style={styles.errorTitle}>Order not found</Text>
           <Text style={styles.errorSubtitle}>This order may have been removed or does not exist</Text>
-          <Pressable style={styles.errorBackBtn} onPress={() => router.back()}>
+          <Pressable style={styles.errorBackBtn} onPress={goBack}>
             <Text style={styles.errorBackBtnText}>Go Back</Text>
           </Pressable>
         </View>
@@ -193,7 +194,7 @@ export default function OrderDetailScreen() {
             try {
               setUpdating(true);
               await deleteOrder(order.id);
-              router.back();
+              goBack();
             } catch (err: any) {
               setCustomAlert({
                 visible: true,
@@ -213,7 +214,7 @@ export default function OrderDetailScreen() {
   return (
     <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.content}>
-        <Pressable onPress={() => router.back()} style={styles.backBtn}>
+        <Pressable onPress={goBack} style={styles.backBtn}>
           <Text style={styles.backText}>Back</Text>
         </Pressable>
 

@@ -42,7 +42,8 @@ import {
 } from 'lucide-react-native';
 import { applySensorSetThresholds, DEFAULT_SENSOR_SETS, SENSOR_METRIC_CONFIG } from '../../src/utils/sensorSets';
 import { getPlantTargets } from '../../src/utils/plantThresholds';
-import useSensorData, { resolveSensorDeviceId } from '../../src/hooks/useSensorData';
+import useSensorData from '../../src/hooks/useSensorData';
+import { isRetiredDemoDeviceId, resolveSensorDeviceId } from '../../src/utils/deviceAssignment';
 
 import { useThemeColors, spacing, borderRadius, typography } from '../../src/theme/theme';
 import useAppStore from '../../src/store/useAppStore';
@@ -164,8 +165,8 @@ export default function SettingsScreen() {
     }
     const setId = editingSet ? editingSet.id : `set-${Date.now()}`;
     const deviceId = setDeviceDraftVal.trim();
-    if (deviceId && (deviceId.includes('/') || deviceId === '.' || deviceId === '..')) {
-      setSensorError('Enter one device ID without slashes.');
+    if (deviceId && (deviceId.includes('/') || deviceId === '.' || deviceId === '..' || isRetiredDemoDeviceId(deviceId))) {
+      setSensorError('Enter the exact Firebase device ID.');
       return;
     }
     const newSet = {
@@ -616,7 +617,7 @@ export default function SettingsScreen() {
               <Text style={styles.cardExplainer}>
                 {deviceConnection.cloudAvailable ? 'Firebase receiving device updates.' : deviceConnection.localAvailable ? 'Receiving locally. Waiting for Firebase updates.' : deviceConnection.error || 'Waiting for the first device update.'}
               </Text>
-            ) : null}
+            ) : sensorSets.length > 0 ? <Text style={styles.cardExplainer}>No device assigned to this sensor set.</Text> : null}
             {Boolean(deviceFeedback) && (
               <View
                 style={[
@@ -1436,10 +1437,10 @@ export default function SettingsScreen() {
               </View>
 
               <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Hardware Node ID (Optional)</Text>
+                <Text style={styles.inputLabel}>Firebase Device ID (Optional)</Text>
                 <TextInput
                   style={styles.modalInput}
-                  placeholder="e.g. esp32-farm-04"
+                  placeholder="Enter the Firebase device ID"
                   placeholderTextColor={themeColors.textMuted}
                   value={setDeviceDraftVal}
                   onChangeText={setSetDeviceDraftVal}

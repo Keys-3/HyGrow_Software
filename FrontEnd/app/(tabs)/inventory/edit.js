@@ -33,6 +33,7 @@ const UNITS = ['kg', 'g', 'piece', 'bundle', 'tray', 'pack', 'set', 'L'];
 
 export default function EditInventoryScreen() {
   const router = useRouter();
+  const goBack = () => router.canGoBack() ? router.back() : router.replace('/inventory');
   const { inventoryId } = useLocalSearchParams();
   const {
     inventory,
@@ -124,7 +125,7 @@ export default function EditInventoryScreen() {
         await addInventoryItem(itemData);
       }
 
-      router.back();
+      goBack();
     } catch (err) {
       setError(err.message || 'Failed to save item');
     } finally {
@@ -136,7 +137,7 @@ export default function EditInventoryScreen() {
     try {
       setLoading(true);
       await deleteInventoryItem(inventoryId);
-      router.back();
+      goBack();
     } catch (err) {
       setError(err.message || 'Failed to delete item');
       setLoading(false);
@@ -173,7 +174,7 @@ export default function EditInventoryScreen() {
       setError('');
       await listItemToMarket(editingItem);
       Alert.alert('Success', 'Item has been listed to the market!');
-      router.back();
+      goBack();
     } catch (err) {
       setError(err.message || 'Failed to list item');
       setLoading(false);
@@ -204,7 +205,7 @@ export default function EditInventoryScreen() {
       }
 
       Alert.alert('Success', 'Item has been unlisted from the market.');
-      router.back();
+      goBack();
     } catch (err) {
       setError(err.message || 'Failed to unlist item');
       setLoading(false);
@@ -221,7 +222,7 @@ export default function EditInventoryScreen() {
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
       >
-        <Pressable onPress={() => router.back()} style={styles.backBtn}>
+        <Pressable onPress={goBack} style={styles.backBtn}>
           <ArrowLeft size={16} color={themeColors.primary} />
           <Text style={styles.backText}>Inventory</Text>
         </Pressable>

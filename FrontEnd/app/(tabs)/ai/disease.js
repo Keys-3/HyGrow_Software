@@ -88,7 +88,7 @@ export default function DiseaseScreen() {
       contentContainerStyle={styles.content}
     >
       <Pressable
-        onPress={() => router.back()}
+        onPress={() => router.canGoBack() ? router.back() : router.replace('/ai')}
         style={styles.backBtn}
       >
         <Text style={styles.backText}>← Back</Text>

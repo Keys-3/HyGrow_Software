@@ -29,6 +29,7 @@ import {
   Layers,
 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
+import { useShallow } from 'zustand/react/shallow';
 
 import { useMultiSensorSets } from '../../../src/hooks/useMultiSensorSets';
 import useAppStore from '../../../src/store/useAppStore';
@@ -49,6 +50,7 @@ import {
   getSensorStatus,
 } from '../../../src/utils/helpers';
 import { alertEligible } from '../../../src/utils/telemetry';
+import { resolveSensorDeviceId } from '../../../src/utils/deviceAssignment';
 import { useNavigationTransition } from '../../../src/components/transitions/ScreenTransitionProvider';
 
 export default function DashboardScreen() {
@@ -79,6 +81,9 @@ export default function DashboardScreen() {
   const live = !!current && !isOffline && !stale && !isLastKnown;
   const activeSource = live ? current.source : null;
   const [showConnectionModal, setShowConnectionModal] = useState(false);
+  const assignedSetIds = useAppStore(useShallow(state => sensorSets
+    .filter(set => resolveSensorDeviceId(state, state.user?.id, set.id))
+    .map(set => set.id)));
 
   const themeColors = useThemeColors();
   const { width: windowWidth } = useWindowDimensions();
@@ -116,6 +121,7 @@ export default function DashboardScreen() {
   const optimalCount = useMemo(() => {
     return sensorCards.filter((s) => s.status === 'normal').length;
   }, [sensorCards]);
+  const hasLiveTargets = live && visibleSensorKeys.some(key => activeSet.thresholds[key] && alertEligible(current, key));
 
   return (
     <ScrollView
@@ -221,6 +227,8 @@ export default function DashboardScreen() {
             const summary = allSetAlertSummaries[set.id];
             const hasAlerts = summary && summary.count > 0;
             const isCritical = summary?.hasCritical;
+            const assigned = assignedSetIds.includes(set.id);
+            const optimal = isSelected && hasLiveTargets && !hasAlerts;
 
             return (
               <PressableScale
@@ -243,7 +251,7 @@ export default function DashboardScreen() {
                             ? isCritical
                               ? '#EF4444'
                               : '#F59E0B'
-                            : '#22C55E',
+                            : optimal ? '#22C55E' : themeColors.textMuted,
                         },
                       ]}
                     />
@@ -270,11 +278,13 @@ export default function DashboardScreen() {
                         {summary.count} {summary.count === 1 ? 'Alert' : 'Alerts'}
                       </Text>
                     </View>
-                  ) : (
+                  ) : optimal ? (
                     <View style={styles.setOptimalPill}>
                       <CheckCircle2 size={11} color="#10B981" />
                       <Text style={styles.setOptimalPillText}>OPTIMAL</Text>
                     </View>
+                  ) : (
+                    <Text style={styles.setZoneText}>{assigned ? (isSelected ? 'Waiting for readings' : 'Assigned') : 'Unassigned'}</Text>
                   )}
                 </View>
 
@@ -370,7 +380,7 @@ export default function DashboardScreen() {
         <View style={styles.errorCard}>
           <View style={styles.errorHeader}>
             <AlertTriangle size={18} color={themeColors.dangerDark} />
-            <Text style={styles.errorTitle}>Device readings unavailable</Text>
+            <Text style={styles.errorTitle}>{deviceId ? 'Device readings unavailable' : 'No device assigned'}</Text>
           </View>
           <Text style={styles.errorText}>{error}</Text>
           {typeof error === 'string' && error.includes('Settings') && (

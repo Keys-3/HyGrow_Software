@@ -3,6 +3,7 @@ import { StoreState } from '../useAppStore';
 import { db } from '../../../firebase';
 import { doc, FieldPath, updateDoc } from 'firebase/firestore';
 import { applySensorSetThresholds, DEFAULT_SENSOR_SETS, SensorSet, SensorSetThresholds } from '../../utils/sensorSets';
+import { isRetiredDemoDeviceId } from '../../utils/deviceAssignment';
 
 export interface SettingsSlice {
   deviceIds: Record<string, string>;
@@ -84,6 +85,7 @@ export const createSettingsSlice: StateCreator<StoreState, [], [], SettingsSlice
     if (!get().sensorSets.some((sensorSet) => sensorSet.id === setId)) throw new Error('Select a sensor set.');
     const value = id.trim();
     if (!value || value.includes('/') || value === '.' || value === '..') throw new Error('Enter one device ID without slashes.');
+    if (isRetiredDemoDeviceId(value)) throw new Error('Enter the exact Firebase device ID.');
     set(state => ({
       deviceIdsBySet: {
         ...state.deviceIdsBySet,

@@ -6,11 +6,12 @@ const source = await readFile(new URL('../src/store/slices/authSlice.ts', import
 const settings = await readFile(new URL('../src/store/slices/settingsSlice.ts', import.meta.url), 'utf8');
 const defaults = settings.slice(settings.indexOf('export const createDefaultFarmerFeatures'), settings.indexOf('export const createSettingsSlice'));
 const standalone = source.replace(/import (?:\{ createDefaultFarmerFeatures \}|\{ DEFAULT_SENSOR_SETS \})[^\n]+\n/g, '')
+  .replace("'../../utils/deviceAssignment'", JSON.stringify(new URL('../src/utils/deviceAssignment.ts', import.meta.url).href))
   + '\n' + defaults + '\nconst DEFAULT_SENSOR_SETS = [{ id: "set-main" }];';
 const compiled = ts.transpileModule(standalone, { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText;
 const { createAuthSlice } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 function makeStore() {
- let state = { sensorData: { temperature: 27 }, lastUpdated: 'today', isDeviceOnline: true,
+ let state = { sensorSets: [], activeSensorSetId: '', deviceIds: {}, deviceIdsBySet: {}, sensorData: { temperature: 27 }, lastUpdated: 'today', isDeviceOnline: true,
    activeAlerts: [{ message: 'Alice sensor alert' }], adminSelectedFarmerId: 'alice', adminSelectedCustomerId: 'customer-a' };
  const set = update => Object.assign(state, typeof update === 'function' ? update(state) : update);
  Object.assign(state, createAuthSlice(set, () => state, {}));
@@ -53,4 +54,20 @@ test('remembered LAN settings are available only to their account', () => {
  state.login(alice);
  assert.deepEqual(state.localDevice, device);
  assert.equal(state.connectionMode, 'local');
+});
+
+test('account restore skips a retired selected device and preserves real saved assignments', () => {
+ const state = makeStore();
+ const sensorSets = [{ id: 'set-main', deviceId: 'main-board' }, { id: 'set-nursery', deviceId: 'esp32-farm-03' }];
+ const user = { id: 'owner', role: 'farmer', preferences: {
+   sensorSets, deviceIdsBySet: { 'set-main': 'esp32-farm-01', 'set-nursery': 'esp32-farm-03' },
+ } };
+ state.deviceIdsBySet = { owner: { 'set-main': 'owner-board' } };
+ state.accountSettingsByUid = { owner: { sensorSets, activeSensorSetId: 'set-nursery' } };
+ state.login(user);
+ assert.equal(state.activeSensorSetId, 'set-main');
+ assert.equal(state.deviceIdsBySet.owner['set-main'], 'owner-board');
+ state.activeSensorSetId = 'set-nursery';
+ state.login(user);
+ assert.equal(state.activeSensorSetId, 'set-nursery');
 });

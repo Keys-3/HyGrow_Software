@@ -96,7 +96,7 @@ export default function YieldScreen() {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <Pressable onPress={() => router.back()} style={styles.backBtn}>
+      <Pressable onPress={() => router.canGoBack() ? router.back() : router.replace('/ai')} style={styles.backBtn}>
         <Text style={styles.backText}>← Back</Text>
       </Pressable>
 

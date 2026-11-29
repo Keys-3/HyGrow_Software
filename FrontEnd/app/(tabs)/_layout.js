@@ -1,5 +1,5 @@
 import SafeImage from '../../src/components/SafeImage';
-import { Redirect, Tabs, usePathname, useRouter } from 'expo-router';
+import { Redirect, Tabs, useIsFocused, usePathname, useRouter } from 'expo-router';
 import { House, Menu, Moon, Sun } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
@@ -21,6 +21,16 @@ function LiveSensorConnection() {
   useAlerts(current, stale);
   usePlantProfiles({ automaticLogging: true });
   return null;
+}
+
+const webSceneStyles = StyleSheet.create({
+  scene: { flex: 1 },
+  hidden: { display: 'none' },
+});
+
+function WebTabScene({ children }) {
+  const focused = useIsFocused();
+  return <View style={[webSceneStyles.scene, !focused && webSceneStyles.hidden]}>{children}</View>;
 }
 
 export default function TabLayout() {
@@ -84,7 +94,11 @@ export default function TabLayout() {
             </PressableScale>
           </View>
         )}
-        <Tabs screenOptions={{ headerShown: false, lazy: true, tabBarStyle: { display: 'none' }, sceneStyle: { backgroundColor: 'transparent' } }}>
+        <Tabs
+          // The web tabs fallback retains inactive scenes. Hide them while preserving their state.
+          screenLayout={Platform.OS === 'web' ? ({ children }) => <WebTabScene>{children}</WebTabScene> : undefined}
+          screenOptions={{ headerShown: false, lazy: true, tabBarStyle: { display: 'none' }, sceneStyle: { backgroundColor: 'transparent' } }}
+        >
           <Tabs.Protected guard={canManageFarm}>
             <Tabs.Screen name="dashboard" options={{ title: 'Dashboard' }} />
             <Tabs.Screen name="plants" options={{ title: 'Plant Logs' }} />

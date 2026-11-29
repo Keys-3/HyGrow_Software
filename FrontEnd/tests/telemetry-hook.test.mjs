@@ -8,8 +8,9 @@ const require=createRequire(import.meta.url);
 const ts=require('typescript');
 const source=fs.readFileSync(new URL('../src/hooks/useSensorData.ts',import.meta.url),'utf8');
 const serviceSource=fs.readFileSync(new URL('../src/services/localIotService.ts',import.meta.url),'utf8');
+const assignmentsSource=fs.readFileSync(new URL('../src/utils/deviceAssignment.ts',import.meta.url),'utf8');
 const transpile=text=>ts.transpileModule(text,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-const code=transpile(source),serviceCode=transpile(serviceSource);
+const code=transpile(source),serviceCode=transpile(serviceSource),assignmentsCode=transpile(assignmentsSource);
 const sample=(extra={})=>({schemaVersion:1,deviceId:'grow-01',hardwareId:'esp32-aabb',bootId:'boot-a',sampleSequence:1,sampledUptimeMs:2000,sampleAgeMs:20,readIntervalMs:2000,temp_c:24,humidity:60,ph_val:6,tds_ppm:950,wl_percent:0,lux:null,vpd_kpa:1,water_temp_c:22,sensorStatus:Object.fromEntries(['dht','ph','tds','water_level','light','water_temp'].map(key=>[key,{enabled:true,simulated:false,state:'healthy'}])),tds_comp_using_fake_water_temp:false,...extra});
 const flush=async()=>{for(let i=0;i<15;i++) await Promise.resolve();};
 function harness({deviceId='grow-01',localUrl='',hardwareId=localUrl ? 'esp32-aabb' : '',mode='auto',fetcher=async()=>({ok:true,json:async()=>sample()})}={}) {
@@ -27,6 +28,7 @@ function harness({deviceId='grow-01',localUrl='',hardwareId=localUrl ? 'esp32-aa
     '../../firebase':{auth:{currentUser:{uid:'owner'}},db:{}},
     '../store/useAppStore':{default:storeApi,__esModule:true},
     '../utils/telemetry':telemetry,
+    './telemetry.ts':telemetry,
   };
   class Clock extends Date { constructor(...args){super(...(args.length?args:[now]));} static now(){return now;} }
   const setTimer=(fn,delay,repeat=false)=>{const key=++id;timers.set(key,{fn,at:now+delay,delay,repeat});return key;};
@@ -36,9 +38,18 @@ function harness({deviceId='grow-01',localUrl='',hardwareId=localUrl ? 'esp32-aa
     return module.exports;
   }
   const service=modules['../services/localIotService']=run(serviceCode);
+  const assignments=modules['../utils/deviceAssignment']=run(assignmentsCode);
   const hook=run(code);
   const mount=(setId)=>hook.default(setId);mount();
-  return {resolve: hook.resolveSensorDeviceId,service,
+  return {resolve: assignments.resolveSensorDeviceId,service,
+    configureLegacySets: () => {
+      store.sensorSets = [
+        { id: 'set-main', deviceId: 'esp32-farm-01' },
+        { id: 'set-nursery', deviceId: 'esp32-farm-03' },
+      ];
+      store.activeSensorSetId = 'set-nursery';
+      settingsListener();
+    },
     configureSets: (activeSensorSetId) => {
       store.activeSensorSetId = activeSensorSetId;
       store.deviceIdsBySet = { owner: { 'set-main': 'methi-esp', 'set-dwc': 'basil-esp' } };
@@ -109,6 +120,27 @@ test('one shared subscription selects only the configured devices document',()=>
 });
 test('missing configuration produces an actionable error and no global query',()=>{
   const h=harness({deviceId:''});assert.equal(h.paths.length,0);assert.match(h.snapshot().error,/Settings/);assert.equal(h.snapshot().current,null);h.close();
+});
+test('retired demo assignments never open telemetry listeners', () => {
+  const h = harness({ deviceId: 'esp32-farm-001' });
+  h.configureLegacySets();
+  h.mount('set-main');
+  assert.equal(h.paths.length, 0);
+  assert.equal(h.snapshot().current, null);
+  assert.match(h.snapshot().error, /Assign a Firebase device ID/);
+  h.close();
+});
+
+test('a real saved set takes priority over the build default and survives retired preference values', () => {
+  const h = harness({ deviceId: 'ESP32S3_001' });
+  const store = {
+    user: { id: 'owner', preferences: { deviceId: 'esp32-farm-001' } },
+    sensorSets: [{ id: 'set-main', deviceId: 'saved-board' }, { id: 'set-dwc', deviceId: 'esp32-farm-02' }],
+    deviceIdsBySet: { owner: { 'set-main': 'esp32-farm-01' }, other: { 'set-dwc': 'other-board' } },
+  };
+  assert.equal(h.resolve(store, 'owner', 'set-main'), 'saved-board');
+  assert.equal(h.resolve(store, 'owner', 'set-dwc'), '');
+  h.close();
 });
 test('cloud history stays empty for missing documents and null stays null',()=>{
   const h=harness();h.emit(null);assert.equal(h.snapshot().history.length,0);assert.match(h.snapshot().error,/Check the Firebase device ID in Settings/);

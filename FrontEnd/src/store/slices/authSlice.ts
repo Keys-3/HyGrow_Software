@@ -3,6 +3,7 @@ import type { StateCreator } from 'zustand';
 import type { StoreState } from '../useAppStore';
 import type { SensorSet } from '../../utils/sensorSets';
 import { DEFAULT_SENSOR_SETS } from '../../utils/sensorSets';
+import { isRetiredDemoDeviceId, restoreActiveSensorSet } from '../../utils/deviceAssignment';
 
 export type UserRole = 'farmer' | 'customer' | 'admin';
 
@@ -78,18 +79,23 @@ export const createAuthSlice: StateCreator<StoreState, [], [], AuthSlice> = (set
     const preferences = user.preferences;
     const sensorSets = preferences?.sensorSets ?? restored?.sensorSets ?? (changed ? DEFAULT_SENSOR_SETS : state.sensorSets);
     const currentSet = restored?.activeSensorSetId ?? (changed ? '' : state.activeSensorSetId);
+    const savedAssignments = state.deviceIdsBySet[user.id];
+    const cloudAssignments = Object.entries(preferences?.deviceIdsBySet ?? {}).filter(([, id]) => !isRetiredDemoDeviceId(id));
+    const deviceIdsBySet = cloudAssignments.length ? {
+      ...state.deviceIdsBySet,
+      [user.id]: { ...savedAssignments, ...Object.fromEntries(cloudAssignments) },
+    } : state.deviceIdsBySet;
+    const assignments = { user, sensorSets, activeSensorSetId: currentSet, deviceIds: state.deviceIds, deviceIdsBySet };
     return {
       ...(changed ? clearedSession() : {}),
       ...restored,
       accountSettingsByUid,
       user, isAuthenticated: true, loading: false, authInitialized: true,
       sensorSets,
-      activeSensorSetId: sensorSets.some(set => set.id === currentSet) ? currentSet : sensorSets[0]?.id || '',
+      activeSensorSetId: changed || !sensorSets.some(set => set.id === currentSet) ? restoreActiveSensorSet(assignments) : currentSet,
       ...(preferences?.farmerFeatures && { farmerFeatures: preferences.farmerFeatures }),
       ...(typeof preferences?.isDarkMode === 'boolean' && { isDarkMode: preferences.isDarkMode }),
-      ...(preferences?.deviceIdsBySet && { deviceIdsBySet: {
-        ...state.deviceIdsBySet, [user.id]: { ...state.deviceIdsBySet[user.id], ...preferences.deviceIdsBySet },
-      } }),
+      deviceIdsBySet,
     };
   }),
   logout: () => set(state => ({

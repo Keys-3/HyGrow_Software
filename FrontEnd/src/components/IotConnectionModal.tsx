@@ -9,6 +9,7 @@ import {
   fetchLocalStatus, getConfiguredLocalAddress, getLocalTransportError, parseLocalStatusUrl, resolveLocalEndpoint,
 } from '../services/localIotService';
 import { useThemeColors, borderRadius, shadows, spacing, typography } from '../theme/theme';
+import { resolveMigratedDeviceId } from '../utils/telemetry';
 import type { ConnectionMode } from '../store/slices/sensorSlice';
 
 interface IotConnectionModalProps {
@@ -46,7 +47,7 @@ export default function IotConnectionModal({
   useEffect(() => {
     if (!visible) return;
     const binding = useAppStore.getState().localDevice;
-    const address = binding?.deviceId === deviceId && binding.hardwareId
+    const address = binding && resolveMigratedDeviceId(binding.deviceId) === deviceId && binding.hardwareId
       ? binding.ip
       : getConfiguredLocalAddress(deviceId);
     try {

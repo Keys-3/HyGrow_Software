@@ -6,33 +6,13 @@ import { AppState, Platform } from 'react-native';
 import { auth, db } from '../../firebase';
 import useAppStore from '../store/useAppStore';
 import { fetchLocalStatus, getConfiguredHardwareId, getConfiguredLocalAddress, getLocalTransportError, resolveLocalEndpoint } from '../services/localIotService';
+import { resolveSensorDeviceId } from '../utils/deviceAssignment';
 import type { ConnectionMode } from '../store/slices/sensorSlice';
 import { appendHistory, freshness, normalizeTelemetry, resolveMigratedDeviceId, selectTelemetry } from '../utils/telemetry';
 import type { HistoryPoint, Telemetry } from '../utils/telemetry';
 
 type TelemetryState = { current: Telemetry | null; history: HistoryPoint[]; weekly: HistoryPoint[]; loading: boolean; error: string | null;
   stale: boolean; source: 'local' | 'cloud' | null; localAvailable: boolean; cloudAvailable: boolean; localError: string | null; cloudError: string | null; trustedHardwareId: string };
-
-export function resolveSensorDeviceId(
-  store: ReturnType<typeof useAppStore.getState>,
-  uid: string | undefined,
-  sensorSetId?: string,
-): string {
-  const user = uid && store.user?.id === uid ? store.user : undefined;
-  if (user && store.sensorSets?.length === 0) return '';
-  const setId = sensorSetId || (user ? store.activeSensorSetId : undefined) || 'set-main';
-  const assigned = uid ? store.deviceIdsBySet?.[uid]?.[setId] : undefined;
-  const cloudAssignment = user?.preferences?.deviceIdsBySet?.[setId];
-  const savedSetDevice = user ? store.sensorSets?.find((set) => set.id === setId)?.deviceId : undefined;
-  if (setId === 'set-main') {
-    const candidate = (assigned || cloudAssignment || (uid && store.deviceIds?.[uid]) ||
-      user?.preferences?.deviceId || process.env.EXPO_PUBLIC_DEVICE_ID ||
-      (savedSetDevice !== 'esp32-farm-01' ? savedSetDevice : '') || '').trim();
-    const configured = process.env.EXPO_PUBLIC_DEVICE_ID?.trim();
-    return resolveMigratedDeviceId(configured && ['esp32-farm-001', 'esp32-farm-01'].includes(candidate) ? configured : candidate);
-  }
-  return resolveMigratedDeviceId((assigned || cloudAssignment || savedSetDevice || '').trim());
-}
 
 function createSensorStream(sensorSetId?: string) {
   const listeners = new Set<() => void>();
@@ -82,8 +62,8 @@ function createSensorStream(sensorSetId?: string) {
     const stale = !current || !reachable || freshness(current, now).stale;
     const nextState = {...state,current,history,weekly:history,stale,source:current?.source ?? null,
       localAvailable,cloudAvailable,localError,cloudError,trustedHardwareId,
-      error: !deviceId ? 'Configure a device in Settings or set EXPO_PUBLIC_DEVICE_ID to select a device.' :
-        deviceId.includes('/') ? 'EXPO_PUBLIC_DEVICE_ID must be one Firestore document ID.' :
+      error: !deviceId ? 'Assign a Firebase device ID to this sensor set in Settings.' :
+        deviceId.includes('/') ? 'Enter one Firebase device ID in Settings.' :
         stale ? [localError,cloudError].filter(Boolean).join(' · ') || (current ? 'The last sensor sample is stale.' : null) : null };
     if (publishedState && Object.keys(nextState).every((key) => nextState[key as keyof TelemetryState] === publishedState![key as keyof TelemetryState])) return;
     state = nextState;

@@ -128,7 +128,7 @@ export default function AskAIScreen() {
       keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 90}
     >
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
+        <TouchableOpacity onPress={() => router.canGoBack() ? router.back() : router.replace('/ai')} style={styles.backButton}>
           <ArrowLeft color={themeColors.text} size={24} />
         </TouchableOpacity>
         <View style={styles.headerTitleContainer}>

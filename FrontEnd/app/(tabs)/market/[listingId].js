@@ -44,6 +44,7 @@ import { useNavigationTransition } from '../../../src/components/transitions/Scr
 export default function ListingDetailScreen() {
   const { listingId } = useLocalSearchParams();
   const router = useRouter();
+  const goBack = () => router.canGoBack() ? router.back() : router.replace('/market');
   const navigateWithTransition = useNavigationTransition();
   const themeColors = useThemeColors();
   const { width } = useWindowDimensions();
@@ -142,7 +143,7 @@ export default function ListingDetailScreen() {
       <View style={styles.errorContainer}>
         <Text style={styles.errorEmoji}>😕</Text>
         <Text style={styles.errorText}>{error || 'Listing not found'}</Text>
-        <Pressable style={styles.errorBackBtn} onPress={() => router.back()}>
+        <Pressable style={styles.errorBackBtn} onPress={goBack}>
           <Text style={styles.errorBackBtnText}>Go Back</Text>
         </Pressable>
       </View>
@@ -405,7 +406,7 @@ export default function ListingDetailScreen() {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <Pressable onPress={() => router.back()} style={styles.backBtn}>
+      <Pressable onPress={goBack} style={styles.backBtn}>
         <ArrowLeft size={16} color={themeColors.primary} />
         <Text style={styles.backText}>Marketplace</Text>
       </Pressable>

@@ -10,6 +10,12 @@ import api from '../../../src/services/api';
 export default function ContactSellerScreen() {
   const { listingId, listingTitle, farmerName } = useLocalSearchParams();
   const router = useRouter();
+  const hasListing = typeof listingId === 'string' && Boolean(listingId.trim());
+  const goBack = () => {
+    if (router.canGoBack()) router.back();
+    else if (hasListing) router.replace({ pathname: '/market/[listingId]', params: { listingId } });
+    else router.replace('/market');
+  };
   const themeColors = useThemeColors();
   const styles = createStyles(themeColors);
   const [sending, setSending] = useState(false);
@@ -64,12 +70,12 @@ export default function ContactSellerScreen() {
     }
   };
 
-  if (typeof listingId !== 'string' || !listingId.trim()) {
+  if (!hasListing) {
     return (
       <View style={styles.errorContainer}>
         <Text style={styles.errorEmoji}>😕</Text>
         <Text style={styles.errorText}>Listing information is missing.</Text>
-        <Pressable style={styles.errorBackBtn} onPress={() => router.back()}>
+        <Pressable style={styles.errorBackBtn} onPress={goBack}>
           <Text style={styles.errorBackBtnText}>Go Back</Text>
         </Pressable>
       </View>
@@ -82,7 +88,7 @@ export default function ContactSellerScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.content}>
-        <Pressable onPress={() => router.back()} style={styles.backBtn}>
+        <Pressable onPress={goBack} style={styles.backBtn}>
           <Text style={styles.backText}>← Back to Listing</Text>
         </Pressable>
 
