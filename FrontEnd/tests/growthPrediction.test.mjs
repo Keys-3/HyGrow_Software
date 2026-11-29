@@ -4,7 +4,16 @@ import { readFile } from 'node:fs/promises';
 
 const source = await readFile(new URL('../src/services/growthPrediction.js', import.meta.url), 'utf8');
 const standalone = source.replace(/import\s+.*?from\s+['"].*?['"];?/g, '');
-const { computeAgronomicGrowthFallback } = await import(`data:text/javascript;base64,${Buffer.from(standalone).toString('base64')}`);
+const { buildGrowthInput, computeAgronomicGrowthFallback } = await import(`data:text/javascript;base64,${Buffer.from(standalone).toString('base64')}`);
+
+test('prediction payload excludes hidden and unknown sensor fields', () => {
+  const values = { temperature: '23', humidity: '65', ph: '6', tds: '850', lightIntensity: '12000', co2: '800', ec: '1.5' };
+  const required = ['temperature', 'humidity', 'ph', 'tds'];
+  assert.deepEqual(buildGrowthInput('Basil', values, [...required, 'lightIntensity', 'ec']), {
+    crop: 'Basil', temperature: 23, humidity: 65, ph: 6, tds: 850, lightIntensity: 12000,
+  });
+  assert.equal(buildGrowthInput('Basil', values, required.slice(0, 3)), null);
+});
 
 test('computeAgronomicGrowthFallback returns expected structure for optimal conditions', () => {
   const result = computeAgronomicGrowthFallback({
@@ -51,10 +60,9 @@ test('computeAgronomicGrowthFallback detects sub-optimal microclimates and provi
   assert.match(recs, /TDS/i);
 });
 
-test('computeAgronomicGrowthFallback safely handles empty/missing inputs with defaults', () => {
-  const result = computeAgronomicGrowthFallback({});
+test('offline estimates require measurements and omit unavailable optional metrics', () => {
+  assert.equal(computeAgronomicGrowthFallback({}).success, false);
+  const result = computeAgronomicGrowthFallback({ temperature: 23, humidity: 65, ph: 6, tds: 850 });
   assert.equal(result.success, true);
-  assert.ok(result.prediction.harvestTime);
-  assert.ok(result.prediction.growthStatus);
-  assert.ok(result.prediction.recommendations.length > 0);
+  assert.doesNotMatch(result.prediction.recommendations.join(' '), /VPD|CO₂|water temperature|light intensity/i);
 });

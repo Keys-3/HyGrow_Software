@@ -1,4 +1,5 @@
 import type { PlantLogReading } from './plantLogUtils';
+import { SENSOR_CHANNELS, canonicalSensorChannel, type SensorChannel } from './sensorPreferences.ts';
 
 export interface OptimalRange {
   min: number;
@@ -9,7 +10,7 @@ export interface PlantOptimalThresholds {
   temperature: OptimalRange;
   humidity: OptimalRange;
   ph: OptimalRange;
-  ec: OptimalRange;
+  tds?: OptimalRange;
   waterTemp: OptimalRange;
 }
 
@@ -42,7 +43,6 @@ export interface PlantSensorReadingRecord {
   temperature: number;
   humidity: number;
   ph: number;
-  ec: number;
   tds: number;
   waterTemp: number;
   waterLevel: number;
@@ -106,7 +106,7 @@ export interface PlantProfileSummaryStats {
   avgTemp: number;
   avgHumidity: number;
   avgPh: number;
-  avgEc: number;
+  avgTds: number;
   avgWaterTemp: number;
   optimalCompliancePercent: number;
   currentStage: string;
@@ -122,7 +122,7 @@ export const METHI_PROFILE: PlantProfile = {
   category: 'Leafy Greens',
   growingSystem: 'Hydroponic System',
   sensorSetId: 'set-main',
-  sensorIds: ['temp-a-01', 'humidity-a-01', 'ph-a-01', 'ec-a-01', 'water-a-01', 'lux-a-01'],
+  sensorIds: ['temp-a-01', 'humidity-a-01', 'ph-a-01', 'water-a-01', 'lux-a-01'],
   plantingDate: new Date().toISOString(),
   currentStage: 'Seedling',
   harvestCycleDays: 30,
@@ -132,7 +132,7 @@ export const METHI_PROFILE: PlantProfile = {
     temperature: { min: 20, max: 26 },
     humidity: { min: 55, max: 70 },
     ph: { min: 5.6, max: 6.4 },
-    ec: { min: 1.2, max: 1.8 },
+    tds: { min: 600, max: 900 },
     waterTemp: { min: 18, max: 22 },
   },
 };
@@ -147,7 +147,7 @@ export const INITIAL_PLANT_PROFILES: PlantProfile[] = [
     category: 'Leafy Greens',
     growingSystem: 'NFT (Nutrient Film Technique)',
     sensorSetId: 'set-main',
-    sensorIds: ['temp-a-01', 'humidity-a-01', 'ph-a-01', 'ec-a-01', 'water-a-01', 'lux-a-01'],
+    sensorIds: ['temp-a-01', 'humidity-a-01', 'ph-a-01', 'water-a-01', 'lux-a-01'],
     plantingDate: new Date(Date.now() - 365 * 86400000).toISOString(),
     currentStage: 'Harvest Ready',
     harvestCycleDays: 42,
@@ -157,7 +157,7 @@ export const INITIAL_PLANT_PROFILES: PlantProfile[] = [
       temperature: { min: 20.0, max: 24.0 },
       humidity: { min: 55, max: 68 },
       ph: { min: 5.8, max: 6.2 },
-      ec: { min: 1.2, max: 1.6 },
+      tds: { min: 600, max: 800 },
       waterTemp: { min: 19.0, max: 21.5 },
     },
   },
@@ -170,7 +170,7 @@ export const INITIAL_PLANT_PROFILES: PlantProfile[] = [
     category: 'Aromatic Culinary Herbs',
     growingSystem: 'DWC (Deep Water Culture)',
     sensorSetId: 'set-dwc',
-    sensorIds: ['temp-b-02', 'humidity-b-02', 'ph-b-02', 'ec-b-02', 'water-b-02', 'lux-b-02'],
+    sensorIds: ['temp-b-02', 'humidity-b-02', 'ph-b-02', 'water-b-02', 'lux-b-02'],
     plantingDate: new Date(Date.now() - 330 * 86400000).toISOString(),
     currentStage: 'Flowering',
     harvestCycleDays: 35,
@@ -180,7 +180,7 @@ export const INITIAL_PLANT_PROFILES: PlantProfile[] = [
       temperature: { min: 23.0, max: 27.0 },
       humidity: { min: 60, max: 72 },
       ph: { min: 5.9, max: 6.4 },
-      ec: { min: 1.4, max: 1.9 },
+      tds: { min: 700, max: 950 },
       waterTemp: { min: 20.5, max: 22.5 },
     },
   },
@@ -193,7 +193,7 @@ export const INITIAL_PLANT_PROFILES: PlantProfile[] = [
     category: 'Vine Fruiting Crops',
     growingSystem: 'Dutch Bucket Substrate System',
     sensorSetId: 'set-main',
-    sensorIds: ['temp-a-01', 'humidity-a-01', 'ph-a-01', 'ec-a-01', 'water-a-01', 'lux-a-01'],
+    sensorIds: ['temp-a-01', 'humidity-a-01', 'ph-a-01', 'water-a-01', 'lux-a-01'],
     plantingDate: new Date(Date.now() - 365 * 86400000).toISOString(),
     currentStage: 'Fruiting',
     harvestCycleDays: 85,
@@ -203,7 +203,7 @@ export const INITIAL_PLANT_PROFILES: PlantProfile[] = [
       temperature: { min: 22.0, max: 27.5 },
       humidity: { min: 55, max: 68 },
       ph: { min: 5.8, max: 6.3 },
-      ec: { min: 1.8, max: 2.5 },
+      tds: { min: 900, max: 1250 },
       waterTemp: { min: 19.5, max: 22.0 },
     },
   },
@@ -216,7 +216,7 @@ export const INITIAL_PLANT_PROFILES: PlantProfile[] = [
     category: 'Soft Berries',
     growingSystem: 'Vertical Aeroponic Tower',
     sensorSetId: 'set-nursery',
-    sensorIds: ['temp-c-03', 'humidity-c-03', 'ph-c-03', 'ec-c-03', 'water-c-03', 'lux-c-03'],
+    sensorIds: ['temp-c-03', 'humidity-c-03', 'ph-c-03', 'water-c-03', 'lux-c-03'],
     plantingDate: new Date(Date.now() - 290 * 86400000).toISOString(),
     currentStage: 'Fruiting',
     harvestCycleDays: 70,
@@ -226,7 +226,7 @@ export const INITIAL_PLANT_PROFILES: PlantProfile[] = [
       temperature: { min: 20.0, max: 24.5 },
       humidity: { min: 55, max: 65 },
       ph: { min: 5.6, max: 6.1 },
-      ec: { min: 1.3, max: 1.8 },
+      tds: { min: 650, max: 900 },
       waterTemp: { min: 18.5, max: 21.0 },
     },
   },
@@ -239,7 +239,7 @@ export const INITIAL_PLANT_PROFILES: PlantProfile[] = [
     category: 'Leafy Greens',
     growingSystem: 'NFT (Nutrient Film Technique)',
     sensorSetId: 'set-main',
-    sensorIds: ['temp-a-01', 'humidity-a-01', 'ph-a-01', 'ec-a-01', 'water-a-01', 'lux-a-01'],
+    sensorIds: ['temp-a-01', 'humidity-a-01', 'ph-a-01', 'water-a-01', 'lux-a-01'],
     plantingDate: new Date(Date.now() - 365 * 86400000).toISOString(),
     currentStage: 'Vegetative',
     harvestCycleDays: 50,
@@ -249,7 +249,7 @@ export const INITIAL_PLANT_PROFILES: PlantProfile[] = [
       temperature: { min: 21.0, max: 25.0 },
       humidity: { min: 58, max: 70 },
       ph: { min: 6.0, max: 6.5 },
-      ec: { min: 1.5, max: 2.0 },
+      tds: { min: 750, max: 1000 },
       waterTemp: { min: 19.0, max: 22.0 },
     },
   },
@@ -262,7 +262,7 @@ export const INITIAL_PLANT_PROFILES: PlantProfile[] = [
     category: 'Fruiting Crops',
     growingSystem: 'Dutch Bucket Substrate System',
     sensorSetId: 'set-main',
-    sensorIds: ['temp-a-01', 'humidity-a-01', 'ph-a-01', 'ec-a-01', 'water-a-01', 'lux-a-01'],
+    sensorIds: ['temp-a-01', 'humidity-a-01', 'ph-a-01', 'water-a-01', 'lux-a-01'],
     plantingDate: new Date(Date.now() - 340 * 86400000).toISOString(),
     currentStage: 'Fruiting',
     harvestCycleDays: 90,
@@ -272,7 +272,7 @@ export const INITIAL_PLANT_PROFILES: PlantProfile[] = [
       temperature: { min: 22.5, max: 27.0 },
       humidity: { min: 55, max: 70 },
       ph: { min: 5.8, max: 6.3 },
-      ec: { min: 1.7, max: 2.3 },
+      tds: { min: 850, max: 1150 },
       waterTemp: { min: 20.0, max: 22.5 },
     },
   },
@@ -285,7 +285,7 @@ export const INITIAL_PLANT_PROFILES: PlantProfile[] = [
     category: 'Aromatic Culinary Herbs',
     growingSystem: 'DWC (Deep Water Culture)',
     sensorSetId: 'set-dwc',
-    sensorIds: ['temp-b-02', 'humidity-b-02', 'ph-b-02', 'ec-b-02', 'water-b-02', 'lux-b-02'],
+    sensorIds: ['temp-b-02', 'humidity-b-02', 'ph-b-02', 'water-b-02', 'lux-b-02'],
     plantingDate: new Date(Date.now() - 365 * 86400000).toISOString(),
     currentStage: 'Vegetative',
     harvestCycleDays: 30,
@@ -295,7 +295,7 @@ export const INITIAL_PLANT_PROFILES: PlantProfile[] = [
       temperature: { min: 20.0, max: 24.5 },
       humidity: { min: 55, max: 70 },
       ph: { min: 6.0, max: 6.5 },
-      ec: { min: 1.3, max: 1.7 },
+      tds: { min: 650, max: 850 },
       waterTemp: { min: 18.5, max: 21.5 },
     },
   },
@@ -308,7 +308,7 @@ export const INITIAL_PLANT_PROFILES: PlantProfile[] = [
     category: 'Leafy Greens',
     growingSystem: 'Deep Flow Float Bed',
     sensorSetId: 'set-nursery',
-    sensorIds: ['temp-c-03', 'humidity-c-03', 'ph-c-03', 'ec-c-03', 'water-c-03', 'lux-c-03'],
+    sensorIds: ['temp-c-03', 'humidity-c-03', 'ph-c-03', 'water-c-03', 'lux-c-03'],
     plantingDate: new Date(Date.now() - 310 * 86400000).toISOString(),
     currentStage: 'Harvest Ready',
     harvestCycleDays: 32,
@@ -318,7 +318,7 @@ export const INITIAL_PLANT_PROFILES: PlantProfile[] = [
       temperature: { min: 19.0, max: 23.0 },
       humidity: { min: 55, max: 65 },
       ph: { min: 5.8, max: 6.3 },
-      ec: { min: 1.2, max: 1.6 },
+      tds: { min: 600, max: 800 },
       waterTemp: { min: 17.5, max: 20.5 },
     },
   },
@@ -379,7 +379,8 @@ export function generatePlantAnnualSensorReadings(
 
     const midTemp = (thresh.temperature.min + thresh.temperature.max) / 2;
     const midPh = (thresh.ph.min + thresh.ph.max) / 2;
-    const midEc = (thresh.ec.min + thresh.ec.max) / 2;
+    const tdsTarget = thresh.tds ?? { min: 600, max: 900 };
+    const midTds = (tdsTarget.min + tdsTarget.max) / 2;
     const midHum = (thresh.humidity.min + thresh.humidity.max) / 2;
     const midWater = (thresh.waterTemp.min + thresh.waterTemp.max) / 2;
 
@@ -388,17 +389,16 @@ export function generatePlantAnnualSensorReadings(
     const humVar = Math.cos(week * 0.95) * 2.5;
     const phVar = Math.sin(week * 0.6) * 0.12;
 
-    // Stage EC offset
-    let stageEc = 0;
-    if (stage === 'Seedling') stageEc = -0.2;
-    else if (stage === 'Fruiting') stageEc = 0.3;
-    else if (stage === 'Harvest Ready') stageEc = -0.1;
+    // Stage adjustment in ppm
+    let stageTds = 0;
+    if (stage === 'Seedling') stageTds = -100;
+    else if (stage === 'Fruiting') stageTds = 150;
+    else if (stage === 'Harvest Ready') stageTds = -50;
 
     const temperature = Number((midTemp + seasonTempDelta * 0.6 + tempVar).toFixed(1));
     const humidity = Math.round(midHum + seasonHumDelta + humVar);
     const ph = Number((midPh + phVar).toFixed(2));
-    const ec = Number(Math.max(1.0, midEc + stageEc + (Math.sin(week * 1.8) * 0.06)).toFixed(2));
-    const tds = Math.round(ec * 500);
+    const tds = Math.round(Math.max(500, midTds + stageTds + Math.sin(week * 1.8) * 30));
     const waterTemp = Number((midWater + seasonTempDelta * 0.3 + Math.cos(week * 1.1) * 0.25).toFixed(1));
     const waterLevel = Math.round(76 + ((week * 9) % 20));
     const lightIntensity = Math.round(14000 + seasonLightDelta + (Math.sin(week) * 1200));
@@ -407,8 +407,8 @@ export function generatePlantAnnualSensorReadings(
     // Check compliance with optimal ranges
     const isTempOpt = temperature >= thresh.temperature.min && temperature <= thresh.temperature.max;
     const isPhOpt = ph >= thresh.ph.min && ph <= thresh.ph.max;
-    const isEcOpt = ec >= thresh.ec.min - 0.25 && ec <= thresh.ec.max + 0.35;
-    const isOptimal = isTempOpt && isPhOpt && isEcOpt;
+    const isTdsOpt = tds >= tdsTarget.min - 125 && tds <= tdsTarget.max + 175;
+    const isOptimal = isTempOpt && isPhOpt && isTdsOpt;
 
     records.push({
       id: `${profile.id}-w${week.toString().padStart(2, '0')}`,
@@ -420,7 +420,7 @@ export function generatePlantAnnualSensorReadings(
       temperature,
       humidity,
       ph,
-      ec,
+
       tds,
       waterTemp,
       waterLevel,
@@ -445,6 +445,7 @@ export function generatePlantGrowthPhotos(
   const DAY_MS = 24 * 60 * 60 * 1000;
 
   // Curated photo steps corresponding to growth milestones of this plant
+  const tdsTarget = profile.optimalThresholds.tds ?? { min: 600, max: 900 };
   const milestones = [
     {
       stage: 'Seedling',
@@ -453,7 +454,7 @@ export function generatePlantGrowthPhotos(
       note: 'Rockwool seed plugs sprouted under germination chamber with 12,500 lux gentle spectrum. Root hairs clearly visible through cube mesh.',
       temp: (profile.optimalThresholds.temperature.min + 0.8),
       ph: 5.9,
-      ec: (profile.optimalThresholds.ec.min - 0.15),
+      tds: tdsTarget.min - 75,
     },
     {
       stage: 'Vegetative',
@@ -462,7 +463,7 @@ export function generatePlantGrowthPhotos(
       note: 'Transplanted into main production gullies. Vigorous vegetative growth with thick stem caliper and dense chlorophyll accumulation.',
       temp: (profile.optimalThresholds.temperature.min + 1.2),
       ph: 6.05,
-      ec: profile.optimalThresholds.ec.min,
+      tds: tdsTarget.min,
     },
     {
       stage: 'Flowering',
@@ -471,7 +472,7 @@ export function generatePlantGrowthPhotos(
       note: 'Branching nodes canopy fully developed. First floral cluster set pollinated under 18,500 lux light photoperiod with balanced potassium dosing.',
       temp: (profile.optimalThresholds.temperature.min + 1.8),
       ph: 6.15,
-      ec: (profile.optimalThresholds.ec.max - 0.1),
+      tds: tdsTarget.max - 50,
     },
     {
       stage: 'Fruiting',
@@ -480,7 +481,7 @@ export function generatePlantGrowthPhotos(
       note: 'Uniform fruit swelling and canopy transpiration peak. Chiller maintaining water reservoir at optimal 20.4°C with pristine nutrient flow.',
       temp: (profile.optimalThresholds.temperature.min + 2.0),
       ph: 6.1,
-      ec: profile.optimalThresholds.ec.max,
+      tds: tdsTarget.max,
     },
     {
       stage: 'Harvest Ready',
@@ -489,7 +490,7 @@ export function generatePlantGrowthPhotos(
       note: 'Peak organoleptic maturity achieved. Ready for batch collection. Clean roots with zero brown tips or foliar spotting.',
       temp: (profile.optimalThresholds.temperature.min + 1.5),
       ph: 6.0,
-      ec: (profile.optimalThresholds.ec.min + 0.1),
+      tds: tdsTarget.min + 50,
     },
   ];
 
@@ -507,8 +508,7 @@ export function generatePlantGrowthPhotos(
         temperature: Number(m.temp.toFixed(1)),
         humidity: Math.round((profile.optimalThresholds.humidity.min + profile.optimalThresholds.humidity.max) / 2),
         ph: Number(m.ph.toFixed(2)),
-        ec: Number(m.ec.toFixed(2)),
-        tds: Math.round(m.ec * 500),
+        tds: m.tds,
         waterTemp: Number(((profile.optimalThresholds.waterTemp.min + profile.optimalThresholds.waterTemp.max) / 2).toFixed(1)),
         waterLevel: 86,
         lightIntensity: m.stage === 'Seedling' ? 12500 : 18500,
@@ -534,7 +534,7 @@ export function calculatePlantProfileStats(
       avgTemp: 0,
       avgHumidity: 0,
       avgPh: 0,
-      avgEc: 0,
+      avgTds: 0,
       avgWaterTemp: 0,
       optimalCompliancePercent: 100,
       currentStage: profile.currentStage,
@@ -546,19 +546,9 @@ export function calculatePlantProfileStats(
     const values = readings.map((record) => record[key]).filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
     return values.length ? Number((values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(decimals)) : 0;
   };
-  let totalTemp = 0;
-  let totalHum = 0;
-  let totalPh = 0;
-  let totalEc = 0;
-  let totalWater = 0;
   let optimalCount = 0;
 
   for (const r of readings) {
-    totalTemp += r.temperature;
-    totalHum += r.humidity;
-    totalPh += r.ph;
-    totalEc += r.ec;
-    totalWater += r.waterTemp;
     if (r.isOptimal) optimalCount++;
   }
 
@@ -572,7 +562,7 @@ export function calculatePlantProfileStats(
     avgTemp: average('temperature', 1),
     avgHumidity: average('humidity', 0),
     avgPh: average('ph', 2),
-    avgEc: average('ec', 2),
+    avgTds: average('tds', 0),
     avgWaterTemp: average('waterTemp', 1),
     optimalCompliancePercent: Math.round((optimalCount / count) * 100),
     currentStage: profile.currentStage,
@@ -645,7 +635,8 @@ export function generatePlantDailyLogs(
 
     const midTemp = (thresh.temperature.min + thresh.temperature.max) / 2;
     const midPh = (thresh.ph.min + thresh.ph.max) / 2;
-    const midEc = (thresh.ec.min + thresh.ec.max) / 2;
+    const tdsTarget = thresh.tds ?? { min: 600, max: 900 };
+    const midTds = (tdsTarget.min + tdsTarget.max) / 2;
     const midHum = (thresh.humidity.min + thresh.humidity.max) / 2;
     const midWater = (thresh.waterTemp.min + thresh.waterTemp.max) / 2;
 
@@ -654,16 +645,15 @@ export function generatePlantDailyLogs(
     const humVar = Math.cos(dayIdx * 0.35) * 2.2;
     const phVar = Math.sin(dayIdx * 0.2) * 0.08;
 
-    let stageEc = 0;
-    if (stage === 'Seedling') stageEc = -0.2;
-    else if (stage === 'Fruiting') stageEc = 0.25;
-    else if (stage === 'Harvest Ready') stageEc = -0.1;
+    let stageTds = 0;
+    if (stage === 'Seedling') stageTds = -100;
+    else if (stage === 'Fruiting') stageTds = 125;
+    else if (stage === 'Harvest Ready') stageTds = -50;
 
     const temperature = Number((midTemp + seasonTempDelta * 0.5 + tempVar).toFixed(1));
     const humidity = Math.round(midHum + seasonHumDelta + humVar);
     const ph = Number((midPh + phVar).toFixed(2));
-    const ec = Number(Math.max(0.8, midEc + stageEc + Math.sin(dayIdx * 0.5) * 0.05).toFixed(2));
-    const tds = Math.round(ec * 500);
+    const tds = Math.round(Math.max(400, midTds + stageTds + Math.sin(dayIdx * 0.5) * 25));
     const waterTemp = Number((midWater + seasonTempDelta * 0.3 + Math.cos(dayIdx * 0.4) * 0.2).toFixed(1));
     const waterLevel = Math.round(78 + ((dayIdx * 7) % 18));
     const lightIntensity = Math.round(13500 + seasonLightDelta + Math.sin(dayIdx * 0.6) * 1100);
@@ -673,8 +663,8 @@ export function generatePlantDailyLogs(
 
     const isTempOpt = temperature >= thresh.temperature.min && temperature <= thresh.temperature.max;
     const isPhOpt = ph >= thresh.ph.min && ph <= thresh.ph.max;
-    const isEcOpt = ec >= thresh.ec.min - 0.25 && ec <= thresh.ec.max + 0.35;
-    const isOptimal = isTempOpt && isPhOpt && isEcOpt;
+    const isTdsOpt = tds >= tdsTarget.min - 125 && tds <= tdsTarget.max + 175;
+    const isOptimal = isTempOpt && isPhOpt && isTdsOpt;
 
     // Photos attached to THIS specific day
     const dayEntries = photos.filter((p) => {
@@ -694,7 +684,6 @@ export function generatePlantDailyLogs(
         temperature: loggedAvg.readings.temperature,
         humidity: loggedAvg.readings.humidity,
         ph: loggedAvg.readings.ph,
-        ec: loggedAvg.readings.ec,
         tds: loggedAvg.readings.tds,
         waterTemp: loggedAvg.readings.waterTemp,
         waterLevel: loggedAvg.readings.waterLevel,
@@ -705,7 +694,7 @@ export function generatePlantDailyLogs(
         temperature,
         humidity,
         ph,
-        ec,
+
         tds,
         waterTemp,
         waterLevel,
@@ -818,6 +807,46 @@ export function withMethiProfile(profiles: PlantProfile[], deletedPlantIds: Reco
 }
 
 
+type RecordedMetrics = {
+  readings: PlantLogReading;
+  minReadings?: PlantLogReading;
+  maxReadings?: PlantLogReading;
+  isOptimal: boolean;
+  compliancePercent?: number;
+  periodAverages?: Record<string, RecordedMetrics>;
+};
+
+function normalizeRecordedMetrics(record: any, inheritedMissing: Set<string> = new Set()): RecordedMetrics {
+  const keys = Object.keys(SENSOR_CHANNELS) as SensorChannel[];
+  const missing = new Set(inheritedMissing);
+  for (const key of Array.isArray(record.missingMetrics) ? record.missingMetrics : []) {
+    if (typeof key === 'string') missing.add(canonicalSensorChannel(key) ?? key);
+  }
+  for (const [key, status] of Object.entries(record.sensorStatuses ?? {})) {
+    if (status !== 'online' && status !== 'healthy') missing.add(canonicalSensorChannel(key) ?? key);
+  }
+  const invalid = (key: SensorChannel) => missing.has(key) || record.isSimulated || record.source === 'simulated';
+  const read = (values?: Record<string, unknown>): PlantLogReading => {
+    const result = {} as PlantLogReading;
+    for (const key of keys) {
+      const value = values?.[key];
+      result[key] = !invalid(key) && typeof value === 'number' && Number.isFinite(value) ? value : null;
+    }
+    return result;
+  };
+  const readings = read(record.readings);
+  const replacedFallback = keys.some(key => invalid(key) && Number.isFinite(record.readings?.[key])) || Number.isFinite(record.readings?.ec);
+  return {
+    ...record, readings,
+    minReadings: record.minReadings ? read(record.minReadings) : undefined,
+    maxReadings: record.maxReadings ? read(record.maxReadings) : undefined,
+    isOptimal: !replacedFallback && record.isOptimal === true,
+    compliancePercent: replacedFallback ? undefined : record.compliancePercent,
+    periodAverages: record.periodAverages ? Object.fromEntries(Object.entries(record.periodAverages)
+      .filter(([, period]) => period).map(([key, period]) => [key, normalizeRecordedMetrics(period, missing)])) : undefined,
+  };
+}
+
 /** Build history only from saved measurements or user log entries. */
 export function buildRecordedPlantDailyLogs(
   profile: PlantProfile,
@@ -841,7 +870,7 @@ export function buildRecordedPlantDailyLogs(
     const timestamp = record.timestamp || date + 'T12:00:00.000Z';
     const dayEntries = realEntries.filter((entry) => entry.timestamp.startsWith(date));
     return {
-      ...record,
+      ...normalizeRecordedMetrics(record),
       id: profile.id + '_' + date,
       plantId: profile.id,
       cropName: profile.name,
@@ -852,7 +881,6 @@ export function buildRecordedPlantDailyLogs(
       dayNumber: Math.max(1, Math.floor((Date.parse(date) - Date.parse(profile.plantingDate.slice(0, 10))) / 86400000) + 1),
       season: record.season || getSeasonFromDate(new Date(timestamp)),
       stage: record.stage || dayEntries[0]?.stage || profile.currentStage,
-      readings: record.readings || {},
       photos: [...new Map([...(record.photos || []), ...dayEntries.filter((entry) => entry.imageUrl)]
         .map((photo) => [photo.id || photo.timestamp + ':' + photo.imageUrl, photo])).values()],
       notes: record.notes || dayEntries.find((entry) => entry.notes)?.notes,
@@ -860,7 +888,6 @@ export function buildRecordedPlantDailyLogs(
       loggingStatus: record.loggingStatus || 'complete',
       isSimulated: false,
       sampleCount: record.sampleCount || 0,
-      isOptimal: record.isOptimal ?? false,
       sensorSetId: record.sensorSetId || profile.sensorSetId,
       zone: record.zone || profile.zone,
     };

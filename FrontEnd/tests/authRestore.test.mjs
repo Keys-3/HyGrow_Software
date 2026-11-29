@@ -19,6 +19,7 @@ function harness() {
     logout() { this.logoutCount++; Object.assign(this, { authInitialized: true, user: null, authRestoreError: null }); },
     beginAuthRestore() { Object.assign(this, { authInitialized: false, user: null, authRestoreError: null }); },
     login(profile) { Object.assign(this, { user: profile, authInitialized: true, authRestoreError: null }); },
+    syncPendingSensorFlags() {},
   };
   const store = Object.assign(selector => selector(state), {
     getState: () => state, setState: update => Object.assign(state, update),

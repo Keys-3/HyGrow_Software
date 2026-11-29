@@ -78,6 +78,7 @@ function connectProfile(firebaseUser: FirebaseUser) {
       preferences: data?.preferences,
     };
     useAppStore.getState().login(user);
+    void useAppStore.getState().syncPendingSensorFlags();
     const cachedFarmer = offlineFarmer(user, firebaseUser.uid, firebaseUser.email);
     void (cachedFarmer
       ? AsyncStorage.setItem(offlineKey, JSON.stringify(cachedFarmer))
@@ -127,6 +128,7 @@ function connectProfile(firebaseUser: FirebaseUser) {
       }
       if (cached) {
         useAppStore.getState().login(cached);
+        void useAppStore.getState().syncPendingSensorFlags();
         return firebaseUser;
       }
       useAppStore.setState({
@@ -172,7 +174,10 @@ export function AuthBootstrap() {
       useAppStore.setState({ authRestoreError: 'Could not restore your session. Try again.', loading: false });
     });
     const resume = AppState.addEventListener('change', state => {
-      if (state === 'active') retryAuthRestore();
+      if (state === 'active') {
+        retryAuthRestore();
+        void useAppStore.getState().syncPendingSensorFlags();
+      }
     });
     return () => {
       clearTimeout(deadline);

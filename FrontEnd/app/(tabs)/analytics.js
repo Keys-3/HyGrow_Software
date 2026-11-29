@@ -47,16 +47,12 @@ const TABS = [
 const SENSOR_ICONS = {
   temperature: Thermometer,
   humidity: Droplets,
-  water_temperature: Droplets,
   waterTemp: Droplets,
   ph: FlaskConical,
-  ec: Gauge,
   tds: Gauge,
   waterLevel: Droplets,
-  light: Sun,
   lightIntensity: Sun,
   vpd: Wind,
-  co2: Wind,
 };
 
 export default function AnalyticsScreen() {
@@ -205,7 +201,7 @@ export default function AnalyticsScreen() {
       )}
 
       {/* Fallback Telemetry Simulation Notice */}
-      {isFallback && (
+      {isFallback && visibleSensorKeys.length > 0 && (
         <View style={styles.demoBanner}>
           <Sparkles size={16} color={themeColors.primary} style={{ marginTop: 2 }} />
           <View style={{ flex: 1 }}>
@@ -230,6 +226,9 @@ export default function AnalyticsScreen() {
       </View>
 
       {/* Sensor Chart Cards */}
+      {visibleSensorKeys.length === 0 && (
+        <Text style={styles.infoText}>No sensor channels are enabled for this view. Manage sensors in Settings.</Text>
+      )}
       <View style={styles.chartsGrid}>
         {visibleSensorKeys.map((sensor) => {
           const config = SENSOR_CONFIG[sensor] || {

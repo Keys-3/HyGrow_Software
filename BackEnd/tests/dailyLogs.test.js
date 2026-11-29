@@ -7,7 +7,12 @@ import { authenticated, request } from './helpers.js';
 
 function setup() {
   const data = new Map(Object.entries({
-    'plant_daily_logs/mine': { userId: 'buyer', plantId: 'lettuce', dateString: '2026-11-29' },
+    'plant_daily_logs/mine': {
+      userId: 'buyer', plantId: 'lettuce', dateString: '2026-11-29',
+      readings: { ec: 1.5, ph: 6, tds: null },
+      periodAverages: { day: { readings: { ec: 1.5, ph: 6 } } },
+      thresholdContext: { thresholds: { ec: { min: 1.2, max: 1.8 }, ph: { min: 5.8, max: 6.2 } } },
+    },
     'plant_daily_logs/theirs': { userId: 'other', plantId: 'lettuce', dateString: '2026-11-29' },
     'plant_logs/photo-mine': { userId: 'buyer', plantId: 'lettuce' },
     'plant_logs/photo-other': { userId: 'other', plantId: 'lettuce' },
@@ -16,7 +21,8 @@ function setup() {
   }));
   function query(name, conditions = [], count = Infinity) {
     return {
-      doc: id => ({ path: `${name}/${id}`, delete: async () => data.delete(`${name}/${id}`) }),
+      doc: id => ({ path: `${name}/${id}`, delete: async () => data.delete(`${name}/${id}`),
+        set: async val => data.set(`${name}/${id}`, structuredClone(val)) }),
       where: (field, operator, value) => {
         assert.equal(operator, '==');
         return query(name, [...conditions, [field, value]], count);
@@ -47,13 +53,30 @@ function setup() {
 }
 
 test('daily log lists return only the signed-in account’s records', async () => {
-  const { app } = setup();
+  const { app, data } = setup();
   const logs = await request(app, '/plant-logs?plantId=lettuce', {}, { method: 'GET' });
   assert.equal(logs.status, 200);
   assert.deepEqual(logs.body.logs.map(({ id }) => id), ['mine']);
+  assert.deepEqual(logs.body.logs[0].readings, { ph: 6, tds: null });
+  assert.deepEqual(logs.body.logs[0].periodAverages.day.readings, { ph: 6 });
+  assert.deepEqual(Object.keys(logs.body.logs[0].thresholdContext.thresholds), ['ph']);
+  assert.equal(data.get('plant_daily_logs/mine').readings.ec, 1.5);
   const history = await request(app, '/history', {}, { method: 'GET' });
   assert.equal(history.status, 200);
   assert.deepEqual(history.body.history.map(({ id }) => id), ['run-mine']);
+});
+
+test('daily log writes require a real channel and never make TDS from EC', async () => {
+  const { app, data } = setup();
+  const body = { date: '2026-11-29', plantId: 'lettuce' };
+  const rejected = await request(app, '/', { ...body, readings: { ec: 1.5, tds: null } });
+  assert.equal(rejected.status, 400);
+  const saved = await request(app, '/', { ...body, readings: { ec: 1.5, waterLevel: 0 } });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.record.readings.tds, null);
+  assert.equal(saved.body.record.readings.waterLevel, 0);
+  assert.equal(Object.hasOwn(saved.body.record.readings, 'ec'), false);
+  assert.deepEqual(data.get('plant_logs/daily-avg-buyer_lettuce_2026-11-29').readings, saved.body.record.readings);
 });
 
 test('daily log deletion only changes documents owned by the signed-in account', async () => {

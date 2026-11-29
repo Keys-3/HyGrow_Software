@@ -14,7 +14,6 @@ export type SensorKey =
   | 'temperature'
   | 'humidity'
   | 'ph'
-  | 'ec'
   | 'tds'
   | 'waterLevel'
   | 'lightIntensity'
@@ -44,7 +43,6 @@ export const SENSOR_THRESHOLDS: Record<SensorKey, Threshold> = {
     criticalMin: 4.0,
     criticalMax: 8.0,
   },
-  ec: { min: 1.0, max: 2.5, unit: 'mS/cm', criticalMin: 0.5, criticalMax: 4 },
   tds: { min: 150, max: 500, unit: 'ppm', criticalMin: 50, criticalMax: 1000 },
   waterLevel: {
     min: 20,
@@ -114,8 +112,7 @@ export const SENSOR_CONFIG: Record<
     icon: '🧪',
     description: 'Acidity / alkalinity of the nutrient solution or water.',
   },
-  ec: { label: 'EC', unit: 'mS/cm', color: '#F59E0B', icon: '?', description: 'Not supplied by this device firmware.' },
-  tds: { label: 'TDS', unit: 'ppm', color: '#F59E0B', icon: '?', description: 'Total dissolved solids measured in ppm; no EC conversion is assumed.' },
+  tds: { label: 'TDS', unit: 'ppm', color: '#F59E0B', icon: '?', description: 'Total dissolved solids measured in ppm.' },
   waterLevel: {
     label: 'Water Level',
     unit: '%',

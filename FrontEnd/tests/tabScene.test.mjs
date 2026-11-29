@@ -49,7 +49,7 @@ function mountTabs(platform) {
   }
 
   return {
-    layout: findTabs(exports.default()).props.screenLayout,
+    ...findTabs(exports.default()).props,
     focus: (value) => { focused = value; },
   };
 }
@@ -57,7 +57,7 @@ function mountTabs(platform) {
 test('web tab scenes retain their children and hide on blur', () => {
   const tabs = mountTabs('web');
   const child = { name: 'Dashboard scene' };
-  const scene = tabs.layout({ children: child });
+  const scene = tabs.screenLayout({ children: child });
   const render = () => scene.type(scene.props);
   const isHidden = (view) => view.props.style.some((style) => style?.display === 'none');
 
@@ -71,6 +71,12 @@ test('web tab scenes retain their children and hide on blur', () => {
 
 test('native tabs keep their platform scene handling', () => {
   for (const platform of ['android', 'ios']) {
-    assert.equal(mountTabs(platform).layout, undefined);
+    const tabs = mountTabs(platform);
+    assert.equal(tabs.screenLayout, undefined);
+    assert.equal(tabs.backBehavior, undefined);
   }
+});
+
+test('web tabs retain each visit in browser history', () => {
+  assert.equal(mountTabs('web').backBehavior, 'fullHistory');
 });

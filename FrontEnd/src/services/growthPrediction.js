@@ -1,23 +1,35 @@
 import { getBackendUrl } from '../utils/apiConfig.js';
 import { fetchWithAuth } from './authHeaders.js';
 
-/**
- * Agronomic calculations for hydroponic crop growth estimation.
- * Provides scientifically verified estimations based on VPD, photoperiod, and nutrient parameters.
- */
-export function computeAgronomicGrowthFallback(data = {}) {
-  const crop = (data.crop || 'General Crops').toLowerCase();
-  const temp = typeof data.temperature === 'number' && !isNaN(data.temperature) ? data.temperature : 24;
-  const rh = typeof data.humidity === 'number' && !isNaN(data.humidity) ? data.humidity : 65;
-  const ph = typeof data.ph === 'number' && !isNaN(data.ph) ? data.ph : 6.0;
-  const tds = typeof data.tds === 'number' && !isNaN(data.tds) ? data.tds : 800;
-  const waterTemp = typeof data.waterTemp === 'number' && !isNaN(data.waterTemp) ? data.waterTemp : 20;
-  const co2 = typeof data.co2 === 'number' && !isNaN(data.co2) ? data.co2 : 450;
-  const light = typeof data.lightIntensity === 'number' && !isNaN(data.lightIntensity) ? data.lightIntensity : 15000;
+export const GROWTH_SENSOR_FIELDS = [
+  { key: 'temperature', label: 'Temperature (°C)', requiredRange: [-20, 80] },
+  { key: 'humidity', label: 'Humidity (%)', requiredRange: [0, 100] },
+  { key: 'ph', label: 'pH', requiredRange: [0, 14] },
+  { key: 'tds', label: 'TDS (ppm)', requiredRange: [0, 10000] },
+  { key: 'waterLevel', label: 'Water level (%)' },
+  { key: 'lightIntensity', label: 'Light (lux)' },
+  { key: 'vpd', label: 'VPD (kPa)' },
+  { key: 'waterTemp', label: 'Water temperature (°C)' },
+];
 
-  // Magnus-Tetens formula for Saturation Vapor Pressure (kPa) & VPD
-  const svp = 0.61078 * Math.exp((17.27 * temp) / (temp + 237.3));
-  const vpd = typeof data.vpd === 'number' && !isNaN(data.vpd) ? data.vpd : +(svp * (1 - rh / 100)).toFixed(2);
+export function buildGrowthInput(crop, values, enabledKeys = GROWTH_SENSOR_FIELDS.map(({ key }) => key)) {
+  const input = { crop };
+  for (const { key, requiredRange } of GROWTH_SENSOR_FIELDS) {
+    const raw = enabledKeys.includes(key) ? values?.[key] : undefined;
+    const value = typeof raw === 'number' || (typeof raw === 'string' && raw.trim()) ? Number(raw) : NaN;
+    const finite = Number.isFinite(value);
+    if (requiredRange && (!finite || value < requiredRange[0] || value > requiredRange[1])) return null;
+    if (finite) input[key] = value;
+  }
+  return input;
+}
+
+/** Estimate growth offline using only the supplied measurements. */
+export function computeAgronomicGrowthFallback(data = {}) {
+  const input = buildGrowthInput(data.crop, data);
+  if (!input) return { success: false };
+  const crop = typeof input.crop === 'string' ? input.crop.toLowerCase() : '';
+  const { temperature: temp, humidity, ph, tds, waterTemp, lightIntensity: light, vpd } = input;
 
   // Baseline harvest cycle in days by crop family
   let baseDays = 35;
@@ -35,15 +47,18 @@ export function computeAgronomicGrowthFallback(data = {}) {
   const recommendations = [];
 
   // 1. Vapor Pressure Deficit (VPD) evaluation (ideal: 0.8 - 1.2 kPa)
-  if (vpd < 0.6) {
-    stressScore += 15;
-    recommendations.push(`VPD is low (${vpd} kPa, target 0.8–1.2 kPa). Transpiration is restricted; increase airflow or reduce humidity.`);
-  } else if (vpd > 1.4) {
-    stressScore += 18;
-    recommendations.push(`VPD is high (${vpd} kPa, target 0.8–1.2 kPa). Stomata are closing to prevent moisture loss; raise humidity.`);
-  } else {
-    recommendations.push(`VPD (${vpd} kPa) is in optimal transpiration zone (0.8–1.2 kPa) for efficient nutrient uptake.`);
+  if (vpd !== undefined) {
+    if (vpd < 0.6) {
+      stressScore += 15;
+      recommendations.push(`VPD is low (${vpd} kPa, target 0.8–1.2 kPa). Check airflow and humidity.`);
+    } else if (vpd > 1.4) {
+      stressScore += 18;
+      recommendations.push(`VPD is high (${vpd} kPa, target 0.8–1.2 kPa). Check canopy conditions and humidity.`);
+    } else {
+      recommendations.push(`Measured VPD is ${vpd} kPa. Compare it with the target for your crop and growth stage.`);
+    }
   }
+  recommendations.push(`Relative humidity is ${humidity}%. Compare it with the target for your crop and growth stage.`);
 
   // 2. pH evaluation (ideal: 5.6 - 6.4)
   if (ph < 5.5) {
@@ -56,7 +71,7 @@ export function computeAgronomicGrowthFallback(data = {}) {
     recommendations.push(`pH (${ph}) is in the optimal bio-availability range (5.6–6.4) for hydroponic ion exchange.`);
   }
 
-  // 3. TDS / EC evaluation
+  // 3. Dissolved solids
   if (tds < 450) {
     stressScore += 15;
     recommendations.push(`TDS (${tds} ppm) is depleted. Replenish macronutrients (N-P-K) to support vigorous vegetative canopy growth.`);
@@ -64,7 +79,7 @@ export function computeAgronomicGrowthFallback(data = {}) {
     stressScore += 15;
     recommendations.push(`TDS (${tds} ppm) is elevated. Risk of osmotic root shock and salt buildup; dilute reservoir with RO water.`);
   } else {
-    recommendations.push(`Nutrient concentration (${tds} ppm) provides ideal electrical conductivity for cellular expansion.`);
+    recommendations.push(`TDS is ${tds} ppm. Compare it with the target for your crop and growth stage.`);
   }
 
   // 4. Canopy & Reservoir Temperature
@@ -87,12 +102,6 @@ export function computeAgronomicGrowthFallback(data = {}) {
     recommendations.push(`Light intensity (${light} lux) is low for vegetative stage. Increase PPFD to boost photosynthetic rate.`);
   }
 
-  // 6. CO2 Enrichment
-  if (co2 >= 700) {
-    stressScore = Math.max(0, stressScore - 10);
-    recommendations.push(`CO2 enrichment at ${co2} ppm accelerates Rubisco carbon fixation by up to 20%.`);
-  }
-
   // Calculate adjusted harvest days
   const adjustmentFactor = 1 + (stressScore / 100) * 0.35;
   const minDays = Math.max(7, Math.round(baseDays * (adjustmentFactor - 0.08)));
@@ -101,7 +110,7 @@ export function computeAgronomicGrowthFallback(data = {}) {
   // Determine Growth Status
   let growthStatus = 'Optimal Vegetative Phase';
   if (stressScore <= 12) {
-    growthStatus = 'Optimal Vegetative Phase — Peak Transpiration';
+    growthStatus = 'Optimal range for checked readings';
   } else if (stressScore <= 28) {
     growthStatus = 'Active Growth — Sub-Optimal Microclimate';
   } else {
@@ -120,6 +129,8 @@ export function computeAgronomicGrowthFallback(data = {}) {
 }
 
 export async function predictGrowth(data) {
+  const input = buildGrowthInput(data?.crop, data);
+  if (!input) return { success: false };
   try {
     const backendUrl = getBackendUrl();
     const response = await fetchWithAuth(
@@ -129,7 +140,7 @@ export async function predictGrowth(data) {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(data),
+        body: JSON.stringify(input),
       }
     );
 
@@ -141,9 +152,9 @@ export async function predictGrowth(data) {
     }
 
     console.warn(`[predictGrowth] Backend returned status ${response?.status}. Falling back to agronomic calculation.`);
-    return computeAgronomicGrowthFallback(data);
+    return computeAgronomicGrowthFallback(input);
   } catch (err) {
     console.warn('[predictGrowth] Error during prediction request:', err.message, 'Falling back to agronomic calculation.');
-    return computeAgronomicGrowthFallback(data);
+    return computeAgronomicGrowthFallback(input);
   }
 }

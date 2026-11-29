@@ -9,6 +9,12 @@
 
 import { getDatabase } from './firebase.js';
 
+export const DAILY_SENSOR_KEYS = ['temperature', 'humidity', 'ph', 'tds', 'waterTemp', 'waterLevel', 'lightIntensity', 'vpd'];
+export const hasMeasuredDailyReadings = readings => DAILY_SENSOR_KEYS.some(key => Number.isFinite(readings?.[key]));
+export const normalizeDailyReadings = readings => Object.fromEntries(
+  DAILY_SENSOR_KEYS.map(key => [key, Number.isFinite(readings?.[key]) ? readings[key] : null])
+);
+
 export const DEFAULT_BACKEND_SENSOR_SETS = [
   {
     id: 'set-main',
@@ -19,20 +25,9 @@ export const DEFAULT_BACKEND_SENSOR_SETS = [
     growingSystem: 'NFT (Nutrient Film Technique)',
     deviceId: 'esp32-farm-01',
     associatedPlantIds: ['plant-methi'],
-    sensorIds: ['temp-a-01', 'humidity-a-01', 'ph-a-01', 'ec-a-01', 'water-a-01', 'lux-a-01'],
-    sensorTypes: ['DHT22 Air Temp/RH', 'Glass pH Electrode', 'Toroidal EC Probe', 'Submersible Temp', 'BH1750 Lux'],
+    sensorIds: ['temp-a-01', 'humidity-a-01', 'ph-a-01', 'tds-a-01', 'water-a-01', 'lux-a-01'],
+    sensorTypes: ['DHT22 Air Temp/RH', 'Glass pH Electrode', 'TDS Probe', 'Submersible Temp', 'BH1750 Lux'],
     status: 'active',
-    defaultTelemetry: {
-      temperature: 23.4,
-      humidity: 62.5,
-      ph: 6.05,
-      ec: 1.52,
-      tds: 760,
-      waterTemp: 20.6,
-      waterLevel: 85,
-      lightIntensity: 14800,
-      vpd: 1.08,
-    },
   },
   {
     id: 'set-dwc',
@@ -43,20 +38,9 @@ export const DEFAULT_BACKEND_SENSOR_SETS = [
     growingSystem: 'DWC (Deep Water Culture)',
     deviceId: 'esp32-farm-02',
     associatedPlantIds: ['plant-genovese-basil'],
-    sensorIds: ['temp-b-02', 'humidity-b-02', 'ph-b-02', 'ec-b-02', 'water-b-02', 'lux-b-02'],
-    sensorTypes: ['DHT22 Air Temp/RH', 'Glass pH Electrode', 'Toroidal EC Probe', 'Submersible Temp', 'BH1750 Lux'],
+    sensorIds: ['temp-b-02', 'humidity-b-02', 'ph-b-02', 'tds-b-02', 'water-b-02', 'lux-b-02'],
+    sensorTypes: ['DHT22 Air Temp/RH', 'Glass pH Electrode', 'TDS Probe', 'Submersible Temp', 'BH1750 Lux'],
     status: 'active',
-    defaultTelemetry: {
-      temperature: 24.6,
-      humidity: 66.0,
-      ph: 5.95,
-      ec: 1.60,
-      tds: 800,
-      waterTemp: 21.0,
-      waterLevel: 90,
-      lightIntensity: 15100,
-      vpd: 1.05,
-    },
   },
   {
     id: 'set-nursery',
@@ -67,20 +51,9 @@ export const DEFAULT_BACKEND_SENSOR_SETS = [
     growingSystem: 'Vertical Aeroponic Column & Plug Trays',
     deviceId: 'esp32-farm-03',
     associatedPlantIds: ['plant-baby-spinach'],
-    sensorIds: ['temp-c-03', 'humidity-c-03', 'ph-c-03', 'ec-c-03', 'water-c-03', 'lux-c-03'],
-    sensorTypes: ['DHT22 Air Temp/RH', 'Glass pH Electrode', 'Toroidal EC Probe', 'Submersible Temp', 'BH1750 Lux'],
+    sensorIds: ['temp-c-03', 'humidity-c-03', 'ph-c-03', 'tds-c-03', 'water-c-03', 'lux-c-03'],
+    sensorTypes: ['DHT22 Air Temp/RH', 'Glass pH Electrode', 'TDS Probe', 'Submersible Temp', 'BH1750 Lux'],
     status: 'active',
-    defaultTelemetry: {
-      temperature: 25.4,
-      humidity: 73.5,
-      ph: 6.20,
-      ec: 1.35,
-      tds: 675,
-      waterTemp: 21.5,
-      waterLevel: 94,
-      lightIntensity: 12500,
-      vpd: 0.88,
-    },
   },
 ];
 
@@ -136,107 +109,56 @@ export function formatHumanDate(dateString) {
  * Calculates avg, min, max, sample count, first and last timestamps.
  * If sensor is offline or has missing measurements, flags missingMetrics and marks partial.
  */
-export function aggregateSensorTelemetry(samples, { sensorSet, fallbackSource = 'hardware' } = {}) {
-  const sampleList = Array.isArray(samples) && samples.length > 0 ? samples : [];
+export function aggregateSensorTelemetry(samples, { fallbackSource = 'hardware' } = {}) {
+  const measured = (Array.isArray(samples) ? samples : [])
+    .filter(sample => hasMeasuredDailyReadings(sample?.readings ?? sample));
+  const sampleList = measured.filter(sample => !sample.isSimulated && (sample.source || fallbackSource) !== 'simulated'
+    && !sample.readings?.isSimulated && sample.readings?.source !== 'simulated');
+  const isSimulated = measured.length > 0 && sampleList.length === 0;
+  const effectiveSource = isSimulated ? 'simulated' : sampleList[0]?.source || fallbackSource;
 
-  if (sampleList.length === 0) {
-    // If no samples at all, return simulated fallback telemetry if sensor set has it
-    const defaultData = sensorSet?.defaultTelemetry || {
-      temperature: 24.0,
-      humidity: 65,
-      ph: 6.0,
-      ec: 1.5,
-      tds: 750,
-      waterTemp: 21.0,
-      waterLevel: 85,
-      lightIntensity: 14000,
-      vpd: 1.05,
-    };
-
-    return {
-      readings: defaultData,
-      minReadings: { ...defaultData },
-      maxReadings: { ...defaultData },
-      sampleCount: 1,
-      source: 'simulated',
-      isSimulated: true,
-      loggingStatus: 'simulated',
-      sensorStatuses: {
-        temperature: 'simulated',
-        humidity: 'simulated',
-        ph: 'simulated',
-        ec: 'simulated',
-        waterTemp: 'simulated',
-      },
-      missingMetrics: [],
-      firstReadingAt: new Date().toISOString(),
-      lastReadingAt: new Date().toISOString(),
-    };
-  }
-
-  // Check source: if all samples or at least one is explicitly 'simulated', flag appropriately
-  const isAnySimulated = sampleList.some((s) => s.source === 'simulated' || s.isSimulated);
-  const effectiveSource = isAnySimulated ? 'simulated' : fallbackSource;
-
-  const metrics = ['temperature', 'humidity', 'ph', 'ec', 'tds', 'waterTemp', 'waterLevel', 'lightIntensity', 'vpd'];
-  const sums = {};
-  const counts = {};
-  const mins = {};
-  const maxs = {};
+  const readingStats = Object.fromEntries(DAILY_SENSOR_KEYS.map(key => [key, { sum: 0, count: 0, min: Infinity, max: -Infinity }]));
   const sensorStatuses = {};
   const missingMetrics = [];
 
-  metrics.forEach((m) => {
-    sums[m] = 0;
-    counts[m] = 0;
-    mins[m] = Infinity;
-    maxs[m] = -Infinity;
-  });
-
   sampleList.forEach((sample) => {
-    const r = sample.readings || sample;
-    metrics.forEach((m) => {
-      const val = Number(r[m]);
-      if (!isNaN(val) && val !== null && val !== undefined) {
-        sums[m] += val;
-        counts[m] += 1;
-        if (val < mins[m]) mins[m] = val;
-        if (val > maxs[m]) maxs[m] = val;
-      }
-    });
+    const reading = sample.readings ?? sample;
+    for (const key of DAILY_SENSOR_KEYS) {
+      const value = reading[key];
+      if (!Number.isFinite(value)) continue;
+      const stats = readingStats[key];
+      stats.sum += value;
+      stats.count += 1;
+      stats.min = Math.min(value, stats.min);
+      stats.max = Math.max(value, stats.max);
+    }
   });
 
   const readings = {};
   const minReadings = {};
   const maxReadings = {};
 
-  metrics.forEach((m) => {
-    if (counts[m] > 0) {
-      const avg = sums[m] / counts[m];
-      readings[m] = m === 'humidity' || m === 'tds' || m === 'lightIntensity' || m === 'waterLevel'
-        ? Math.round(avg)
-        : Number(avg.toFixed(2));
-      minReadings[m] = m === 'humidity' || m === 'tds' || m === 'lightIntensity' || m === 'waterLevel'
-        ? Math.round(mins[m])
-        : Number(mins[m].toFixed(2));
-      maxReadings[m] = m === 'humidity' || m === 'tds' || m === 'lightIntensity' || m === 'waterLevel'
-        ? Math.round(maxs[m])
-        : Number(maxs[m].toFixed(2));
-      sensorStatuses[m] = effectiveSource === 'simulated' ? 'simulated' : 'online';
+  DAILY_SENSOR_KEYS.forEach((key) => {
+    const { count, sum, min, max } = readingStats[key];
+    if (count) {
+      const wholeNumber = ['humidity', 'tds', 'lightIntensity', 'waterLevel'].includes(key);
+      const round = wholeNumber ? Math.round : value => Number(value.toFixed(2));
+      readings[key] = round(sum / count);
+      minReadings[key] = round(min);
+      maxReadings[key] = round(max);
+      sensorStatuses[key] = 'online';
     } else {
-      sensorStatuses[m] = 'offline';
-      missingMetrics.push(m);
-      // Use fallback default for reading so downstream math doesn't crash, but status is marked offline
-      const defVal = sensorSet?.defaultTelemetry?.[m] ?? 0;
-      readings[m] = defVal;
-      minReadings[m] = defVal;
-      maxReadings[m] = defVal;
+      sensorStatuses[key] = 'offline';
+      missingMetrics.push(key);
+      readings[key] = null;
+      minReadings[key] = null;
+      maxReadings[key] = null;
     }
   });
 
-  const firstTimestamp = sampleList[0]?.timestamp || new Date().toISOString();
-  const lastTimestamp = sampleList[sampleList.length - 1]?.timestamp || new Date().toISOString();
-  const loggingStatus = missingMetrics.length > 0 ? 'partial' : (effectiveSource === 'simulated' ? 'simulated' : 'complete');
+  const firstTimestamp = sampleList[0]?.timestamp || (sampleList.length ? new Date().toISOString() : null);
+  const lastTimestamp = sampleList.at(-1)?.timestamp || (sampleList.length ? new Date().toISOString() : null);
+  const loggingStatus = isSimulated ? 'simulated' : missingMetrics.length > 0 ? 'partial' : 'complete';
 
   return {
     readings,
@@ -244,7 +166,7 @@ export function aggregateSensorTelemetry(samples, { sensorSet, fallbackSource = 
     maxReadings,
     sampleCount: sampleList.length,
     source: effectiveSource,
-    isSimulated: effectiveSource === 'simulated',
+    isSimulated,
     loggingStatus,
     sensorStatuses,
     missingMetrics,
@@ -363,13 +285,8 @@ class DailySchedulerService {
       // Process each sensor set independently
       for (const set of sensorSets) {
         // Skip sets that have no readings for this run.
-        const samples = rawReadingsBySet[set.id].filter(reading => reading && !reading.isSimulated && reading.source !== 'simulated');
-        if (!samples.length) continue;
-        const aggregation = aggregateSensorTelemetry(samples, {
-          sensorSet: set,
-          fallbackSource: samples[0]?.source || 'hardware',
-        });
-        if (aggregation.isSimulated || !Object.values(aggregation.readings).some(Number.isFinite)) continue;
+        const aggregation = aggregateSensorTelemetry(rawReadingsBySet[set.id]);
+        if (!aggregation.sampleCount) continue;
 
         // Associated plants for this sensor set
         const plantIds = set.associatedPlantIds || [];
@@ -387,7 +304,8 @@ class DailySchedulerService {
 
           const snapshot = await plantLogDocRef.get();
           const existingData = snapshot.exists ? snapshot.data() : null;
-          if (existingData?.userId === userId && !existingData.isSimulated && existingData.sampleCount >= aggregation.sampleCount) continue;
+          if (existingData?.userId === userId && !existingData.isSimulated && hasMeasuredDailyReadings(existingData.readings)
+            && existingData.sampleCount >= aggregation.sampleCount) continue;
 
           const recordPayload = {
             id: docId,
@@ -512,11 +430,7 @@ class DailySchedulerService {
       targetSet = DEFAULT_BACKEND_SENSOR_SETS.find((s) => s.associatedPlantIds?.includes(plantId)) || DEFAULT_BACKEND_SENSOR_SETS[0];
     }
 
-    const samples = rawReading ? [rawReading] : [];
-    const aggregation = aggregateSensorTelemetry(samples, {
-      sensorSet: targetSet,
-      fallbackSource: rawReading?.source || (rawReading ? 'hardware' : 'simulated'),
-    });
+    const aggregation = aggregateSensorTelemetry(rawReading ? [rawReading] : []);
 
     const plantMeta = PLANT_CROP_METADATA[plantId] || {
       name: targetSet.crop || 'Hydroponic Plant',
@@ -527,12 +441,13 @@ class DailySchedulerService {
     const docId = `${userId}_${plantId}_${dateString}`;
     const docRef = db.collection('plant_daily_logs').doc(docId);
 
-    if (aggregation.isSimulated || !Object.values(aggregation.readings).some(Number.isFinite)) {
+    if (!aggregation.sampleCount) {
       return { success: false, message: 'A measured sensor reading is required.' };
     }
     const snapshot = await docRef.get();
     const existingData = snapshot.exists ? snapshot.data() : null;
-    if (existingData?.userId === userId && !existingData.isSimulated && existingData.sampleCount >= aggregation.sampleCount) {
+    if (existingData?.userId === userId && !existingData.isSimulated && hasMeasuredDailyReadings(existingData.readings)
+      && existingData.sampleCount >= aggregation.sampleCount) {
       return { success: true, id: docId, sensorSetId: existingData.sensorSetId, record: existingData };
     }
 

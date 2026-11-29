@@ -24,7 +24,7 @@ test('initial demo plant logs have valid structure, photos, and matching reading
     assert.equal(typeof log.readings.temperature, 'number');
     assert.equal(typeof log.readings.humidity, 'number');
     assert.equal(typeof log.readings.ph, 'number');
-    assert.equal(typeof log.readings.ec, 'number');
+    assert.equal('ec' in log.readings, false);
     assert.equal(typeof log.readings.waterTemp, 'number');
   }
 });
@@ -57,7 +57,8 @@ test('telemetry packaging locks valid readings with an ISO timestamp', () => {
   assert.equal(packaged.readings.temperature, 24.3);
   assert.equal(packaged.readings.humidity, 65);
   assert.equal(packaged.readings.ph, 6.15);
-  assert.equal(packaged.readings.ec, 1.5);
+  assert.equal(packaged.readings.tds, 750);
+  assert.equal("ec" in packaged.readings, false);
   assert.equal(packaged.readings.waterTemp, 20.8);
   assert.equal(typeof packaged.timestamp, 'string');
   assert.equal(isNaN(Date.parse(packaged.timestamp)), false);

@@ -53,6 +53,12 @@ blocked while LAN requests remained allowed; a full page reload passed and
 Local HTTP samples advanced from sequence 155 to 158. The PC network and router
 WAN were not disconnected. See the IoT hardware verification receipt.
 
+## Sensor visibility
+
+Open **Settings → Feature Customization → Sensor Dashboard** to switch off individual readings or hide all of them. The preference applies to Dashboard, Analytics, Plant Logs, newly generated exports, and alerts. The device keeps collecting measurements. Readings become visible again when you turn their channels on. Yield Prediction requires air temperature, humidity, pH, and TDS to be enabled.
+
+HyGrow measures TDS in ppm. Older records can still contain a retired EC field. The app omits that field and uses measured TDS where available.
+
 ## Google sign-in
 
 Web sign-in uses the Firebase Google provider. The web host must be in the Firebase Authentication authorized domains list.

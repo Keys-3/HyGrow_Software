@@ -2,14 +2,33 @@ import { Router } from 'express';
 import { getDatabase } from '../services/firebase.js';
 import { HttpError } from '../utils/errors.js';
 import { identifier } from '../utils/validation.js';
-import { dailyScheduler, DEFAULT_BACKEND_SENSOR_SETS } from '../services/dailyScheduler.js';
+import {
+  dailyScheduler, DAILY_SENSOR_KEYS, DEFAULT_BACKEND_SENSOR_SETS, hasMeasuredDailyReadings, normalizeDailyReadings,
+} from '../services/dailyScheduler.js';
 
-const sensorKeys = ['temperature', 'humidity', 'ph', 'ec', 'tds', 'waterTemp', 'waterLevel', 'lightIntensity', 'vpd'];
 const validReadings = readings => readings?.isSimulated !== true && readings?.source !== 'simulated'
-  && sensorKeys.some(key => typeof readings?.[key] === 'number' && Number.isFinite(readings[key]));
+  && hasMeasuredDailyReadings(readings);
 
-function normalizeReadings(readings) {
-  return Object.fromEntries(sensorKeys.map(key => [key, Number.isFinite(readings?.[key]) ? readings[key] : null]));
+function availableKeys(sensorFields) {
+  return Object.fromEntries(DAILY_SENSOR_KEYS.filter(key => Object.hasOwn(sensorFields, key))
+    .map(key => [key, sensorFields[key]]));
+}
+
+function logResponse(record) {
+  const result = { ...record };
+  for (const field of ['readings', 'minReadings', 'maxReadings', 'sensorStatuses']) {
+    if (record[field]) result[field] = availableKeys(record[field]);
+  }
+  if (Array.isArray(record.missingMetrics)) result.missingMetrics = record.missingMetrics.filter(key => DAILY_SENSOR_KEYS.includes(key));
+  if (record.thresholdContext) {
+    result.thresholdContext = { ...record.thresholdContext };
+    for (const field of ['thresholds', 'day', 'night']) {
+      if (record.thresholdContext[field]) result.thresholdContext[field] = availableKeys(record.thresholdContext[field]);
+    }
+  }
+  if (record.periodAverages) result.periodAverages = Object.fromEntries(Object.entries(record.periodAverages)
+    .filter(([, period]) => period).map(([key, period]) => [key, logResponse(period)]));
+  return result;
 }
 
 export function createDailyLogsRouter({ database = getDatabase } = {}) {
@@ -58,9 +77,10 @@ export function createDailyLogsRouter({ database = getDatabase } = {}) {
         userId,
         userEmail,
         rawReadingsBySet,
+        db: await database(),
       });
 
-      res.json(result);
+      res.json({ ...result, records: result.records?.map(logResponse) });
     } catch (err) {
       console.error('[dailyLogs] Error executing manual trigger:', err);
       res.status(500).json({
@@ -91,9 +111,10 @@ export function createDailyLogsRouter({ database = getDatabase } = {}) {
         source: 'manual-plant-fetch',
         userId,
         userEmail,
+        db: await database(),
       });
 
-      res.json(result);
+      res.json({ ...result, record: result.record ? logResponse(result.record) : undefined });
     } catch (err) {
       next(err);
     }
@@ -125,7 +146,7 @@ export function createDailyLogsRouter({ database = getDatabase } = {}) {
       snapshot.forEach((doc) => {
         logs.push({
           id: doc.id,
-          ...doc.data(),
+          ...logResponse(doc.data()),
         });
       });
 
@@ -267,7 +288,7 @@ export function createDailyLogsRouter({ database = getDatabase } = {}) {
       snapshot.forEach((doc) => {
         logs.push({
           id: doc.id,
-          ...doc.data(),
+          ...logResponse(doc.data()),
         });
       });
 
@@ -335,9 +356,9 @@ export function createDailyLogsRouter({ database = getDatabase } = {}) {
         sampleCount: Number(sampleCount) || 1,
         isAutomatedDailyAvg: true,
         isFirestoreSynced: true,
-        readings: normalizeReadings(readings),
-        minReadings: normalizeReadings(minReadings || readings),
-        maxReadings: normalizeReadings(maxReadings || readings),
+        readings: normalizeDailyReadings(readings),
+        minReadings: normalizeDailyReadings(minReadings || readings),
+        maxReadings: normalizeDailyReadings(maxReadings || readings),
         isOptimal: isOptimal !== undefined ? Boolean(isOptimal) : true,
         notes: notes || `Automated daily average recorded for ${date}.`,
         updatedAt: new Date(),

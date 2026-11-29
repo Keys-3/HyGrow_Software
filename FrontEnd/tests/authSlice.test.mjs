@@ -7,6 +7,7 @@ const settings = await readFile(new URL('../src/store/slices/settingsSlice.ts', 
 const defaults = settings.slice(settings.indexOf('export const createDefaultFarmerFeatures'), settings.indexOf('export const createSettingsSlice'));
 const standalone = source.replace(/import (?:\{ createDefaultFarmerFeatures \}|\{ DEFAULT_SENSOR_SETS \})[^\n]+\n/g, '')
   .replace("'../../utils/deviceAssignment'", JSON.stringify(new URL('../src/utils/deviceAssignment.ts', import.meta.url).href))
+  .replace("'../../utils/sensorPreferences'", JSON.stringify(new URL('../src/utils/sensorPreferences.ts', import.meta.url).href))
   + '\n' + defaults + '\nconst DEFAULT_SENSOR_SETS = [{ id: "set-main" }];';
 const compiled = ts.transpileModule(standalone, { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText;
 const { createAuthSlice } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
@@ -70,4 +71,26 @@ test('account restore skips a retired selected device and preserves real saved a
  state.activeSensorSetId = 'set-nursery';
  state.login(user);
  assert.equal(state.activeSensorSetId, 'set-nursery');
+});
+
+test('older partial preferences restore independent sensor choices and default feature controls', () => {
+ const state = makeStore();
+ state.login({ id: 'owner', role: 'farmer', preferences: { farmerFeatures: { sensors: { ec: false, ph: false }, aiTools: { yieldPrediction: false } } } });
+ assert.equal(state.farmerFeatures.sensors.ph, false);
+ assert.equal(state.farmerFeatures.sensors.tds, false);
+ assert.equal(state.farmerFeatures.sensors.waterTemp, true);
+ assert.equal(Object.hasOwn(state.farmerFeatures.sensors, 'ec'), false);
+ assert.equal(state.farmerFeatures.aiTools.yieldPrediction, false);
+ assert.equal(state.farmerFeatures.aiTools.enabled, true);
+});
+
+test('an offline sensor change overrides stale cloud preferences only for its own account', () => {
+ const state = makeStore();
+ state.pendingSensorFlagsByUid = { owner: { ph: false } };
+ const preferences = { farmerFeatures: { sensors: { ph: true, lightIntensity: false } } };
+ state.login({ id: 'other', role: 'farmer', preferences });
+ assert.equal(state.farmerFeatures.sensors.ph, true);
+ state.login({ id: 'owner', role: 'farmer', preferences });
+ assert.equal(state.farmerFeatures.sensors.ph, false);
+ assert.equal(state.farmerFeatures.sensors.lightIntensity, false);
 });

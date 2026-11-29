@@ -5,6 +5,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { ArrowLeft, Bot, ChartBar, Warehouse, RadioReceiver, ChevronDown, ChevronUp } from 'lucide-react-native';
 import { useThemeColors, spacing, borderRadius, typography, shadows } from '../../src/theme/theme';
 import useAppStore from '../../src/store/useAppStore';
+import { SENSOR_CHANNELS } from '../../src/utils/sensorPreferences';
 
 export default function CustomizationScreen() {
   const router = useRouter();
@@ -29,19 +30,9 @@ export default function CustomizationScreen() {
     {
       key: 'sensors',
       title: 'Sensor Dashboard',
-      description: 'Real-time telemetry, alerts, and environment monitoring.',
+      description: 'Choose which readings and alerts appear throughout HyGrow.',
       Icon: RadioReceiver,
-      subFeatures: [
-        { key: 'temperature', label: 'Temperature' },
-        { key: 'humidity', label: 'Humidity' },
-        { key: 'ph', label: 'pH' },
-        { key: 'ec', label: 'TDS / EC' },
-        { key: 'waterLevel', label: 'Water Level' },
-        { key: 'lightIntensity', label: 'Light Intensity' },
-        { key: 'vpd', label: 'VPD' },
-        { key: 'waterTemp', label: 'Water Temp' },
-        { key: 'co2', label: 'CO2 Levels' },
-      ],
+      subFeatures: Object.entries(SENSOR_CHANNELS).map(([key, label]) => ({ key, label })),
     },
     {
       key: 'aiTools',
@@ -115,6 +106,7 @@ export default function CustomizationScreen() {
                   </View>
                   <View style={styles.cardRight}>
                     <Switch
+                      accessibilityLabel={feature.title}
                       value={isEnabled}
                       onValueChange={() => toggleFarmerFeature(feature.key)}
                       trackColor={{ false: themeColors.surfaceLight, true: themeColors.primary + '60' }}
@@ -155,6 +147,7 @@ export default function CustomizationScreen() {
                           {sub.label}
                         </Text>
                         <Switch
+                          accessibilityLabel={sub.label}
                           value={isSubEnabled}
                           onValueChange={() => toggleFarmerSubFeature(feature.key, sub.key)}
                           trackColor={{ false: themeColors.surface, true: themeColors.primary + '40' }}

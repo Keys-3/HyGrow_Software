@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_BACKEND_SENSOR_SETS,
   getDateStringInTimezone,
   aggregateSensorTelemetry,
   dailyScheduler,
@@ -88,7 +87,8 @@ test('aggregateSensorTelemetry computes accurate mathematical averages, min, and
   assert.equal(result.minReadings.humidity, 60);
   assert.equal(result.maxReadings.humidity, 70);
   assert.equal(result.readings.ph, 6.1);
-  assert.equal(result.readings.ec, 1.5);
+  assert.equal(result.readings.tds, 750);
+  assert.equal(Object.hasOwn(result.readings, 'ec'), false);
   assert.equal(result.source, 'hardware');
   assert.equal(result.isSimulated, false);
   assert.equal(result.loggingStatus, 'complete');
@@ -143,8 +143,7 @@ test('aggregateSensorTelemetry flags offline sensor metrics and marks partial st
     },
   ];
 
-  const setA = DEFAULT_BACKEND_SENSOR_SETS[0];
-  const result = aggregateSensorTelemetry(partialSample, { sensorSet: setA });
+  const result = aggregateSensorTelemetry(partialSample);
 
   assert.equal(result.loggingStatus, 'partial');
   assert.equal(result.sensorStatuses.ph, 'offline');
@@ -152,6 +151,9 @@ test('aggregateSensorTelemetry flags offline sensor metrics and marks partial st
   assert.equal(result.sensorStatuses.temperature, 'online');
   assert(result.missingMetrics.includes('ph'));
   assert(result.missingMetrics.includes('waterLevel'));
+  assert.equal(result.readings.ph, null);
+  assert.equal(result.minReadings.waterLevel, null);
+  assert.equal(result.maxReadings.waterLevel, null);
 });
 
 test('aggregateSensorTelemetry distinguishes simulated fallback data', () => {
@@ -170,6 +172,25 @@ test('aggregateSensorTelemetry distinguishes simulated fallback data', () => {
   const result = aggregateSensorTelemetry(simulatedSample);
   assert.equal(result.isSimulated, true);
   assert.equal(result.source, 'simulated');
+  assert.equal(result.sampleCount, 0);
+  assert.equal(result.readings.temperature, null);
+});
+
+test('aggregateSensorTelemetry keeps a measured zero and ignores invalid or retired-only samples', () => {
+  const result = aggregateSensorTelemetry([
+    { readings: { ec: 1.3, ph: null, temperature: '25' } },
+    { readings: { tds: 900, isSimulated: true } },
+    { readings: { waterLevel: 0, lightIntensity: Infinity, ph: false } },
+  ]);
+
+  assert.equal(result.sampleCount, 1);
+  assert.equal(result.readings.waterLevel, 0);
+  assert.equal(result.minReadings.waterLevel, 0);
+  assert.equal(result.maxReadings.waterLevel, 0);
+  assert.equal(result.readings.tds, null);
+  assert.equal(result.readings.temperature, null);
+  assert.equal(result.readings.ph, null);
+  assert.equal(result.readings.lightIntensity, null);
 });
 
 test('fetchAndLogSinglePlant routes to assigned sensor set with deterministic docId', async () => {
@@ -212,4 +233,14 @@ test('executeDailyPlantLogging does not create plant logs when no readings arriv
   const result = await dailyScheduler.executeDailyPlantLogging({ date: '2026-11-18', db });
   assert.equal(result.sensorSetsProcessed, 0);
   assert.equal(result.recordsLogged, 0);
+});
+
+test('manual and bulk logging do not write EC-only samples', async () => {
+  const db = createMockDb();
+  const sample = { ec: 1.3, tds: null };
+  const manual = await dailyScheduler.fetchAndLogSinglePlant({ plantId: 'plant-methi', rawReading: sample, db });
+  assert.equal(manual.success, false);
+  const bulk = await dailyScheduler.executeDailyPlantLogging({ rawReadingsBySet: { 'set-main': [sample] }, db });
+  assert.equal(bulk.recordsLogged, 0);
+  assert.equal([...db.store.keys()].some(key => key.startsWith('plant_daily_logs/')), false);
 });

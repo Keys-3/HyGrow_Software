@@ -2,6 +2,7 @@ import { usePlantTargets } from './usePlantTargets';
 import { useMemo } from 'react';
 import useAppStore from '../store/useAppStore';
 import { getVisibleSensorKeys, alertEligible } from '../utils/telemetry';
+import { isSensorEnabled } from '../utils/sensorPreferences';
 import useEffectiveSensorData from './useEffectiveSensorData';
 import {
   DEFAULT_SENSOR_SETS,
@@ -45,15 +46,16 @@ export function useMultiSensorSets() {
 
   // Set-specific alerts for the active set
   const activeSetAlerts = useMemo(() => {
-    return isOffline || stale ? [] : evaluateSetAlerts(activeTelemetry, activeSet).filter(alert => alertEligible(activeTelemetry, alert.sensorKey));
-  }, [activeTelemetry, activeSet, isOffline, stale]);
+    return isOffline || stale ? [] : evaluateSetAlerts(activeTelemetry, activeSet, undefined, targetContext).filter(alert =>
+      isSensorEnabled(alert.sensorKey, sensorPreferences) && alertEligible(activeTelemetry, alert.sensorKey));
+  }, [activeTelemetry, activeSet, isOffline, stale, sensorPreferences, targetContext]);
 
   // Alert summary across all sets (to show alert status dots on inactive set pills)
   const allSetAlertSummaries = useMemo(() => {
     const map: Record<string, { count: number; hasCritical: boolean; alerts: SetAlert[] }> = {};
     sensorSets.forEach((set) => {
       const setTel = set.id === activeSet.id && !isOffline && !stale ? activeTelemetry : null;
-      const alerts = evaluateSetAlerts(setTel, set).filter(alert => alertEligible(setTel, alert.sensorKey));
+      const alerts = setTel ? activeSetAlerts : [];
       map[set.id] = {
         count: alerts.length,
         hasCritical: alerts.some((a) => a.type === 'critical'),
@@ -61,7 +63,7 @@ export function useMultiSensorSets() {
       };
     });
     return map;
-  }, [sensorSets, activeSet.id, activeTelemetry, isOffline, stale]);
+  }, [sensorSets, activeSet.id, activeTelemetry, isOffline, stale, activeSetAlerts]);
 
   return {
     sensorSets,

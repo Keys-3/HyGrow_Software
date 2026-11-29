@@ -6,7 +6,7 @@ export const EMPTY_TELEMETRY: Telemetry = {
   sampledUptimeMs: 0, sampleAgeMs: null, readIntervalMs: 2000, source: 'cloud',
   receivedAt: 0, uploadedAt: null, lastSensorTimestamp: null, sensorStatus: {},
   temperature: null, humidity: null, ph: null, tds: null, waterLevel: null,
-  lightIntensity: null, vpd: null, waterTemp: null, co2: null, ec: null,
+  lightIntensity: null, vpd: null, waterTemp: null, co2: null,
   pumpStatus: null, autoMode: null, tdsCompensationFallback: false,
 };
 

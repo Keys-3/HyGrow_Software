@@ -23,7 +23,6 @@ const SENSOR_ICONS = {
   temperature: Thermometer,
   humidity: Droplets,
   ph: FlaskConical,
-  ec: Zap,
   tds: Zap,
   waterLevel: Waves,
   lightIntensity: Sun,

@@ -27,6 +27,7 @@ const useAppStore = create<StoreState>()(
     {
       name: 'hygrow-app-storage',
       storage: createJSONStorage(() => AsyncStorage),
+      onRehydrateStorage: () => state => { void state?.syncPendingSensorFlags(); },
       merge: (persisted, current) => {
         const saved = persisted as Partial<StoreState> | undefined;
         const legacyNames: Record<string, string> = {
@@ -48,6 +49,11 @@ const useAppStore = create<StoreState>()(
         // The old global selection and LAN endpoint carry no account identifier.
         return {
           ...current, accountSettingsByUid,
+          pendingSensorFlagsByUid: saved?.pendingSensorFlagsByUid ?? current.pendingSensorFlagsByUid,
+          ...(current.user && saved?.pendingSensorFlagsByUid?.[current.user.id] && { farmerFeatures: {
+            ...current.farmerFeatures,
+            sensors: { ...current.farmerFeatures.sensors, ...saved.pendingSensorFlagsByUid[current.user.id] },
+          } }),
           isDarkMode: saved?.isDarkMode ?? current.isDarkMode,
           deviceIds: saved?.deviceIds ?? current.deviceIds,
           deviceIdsBySet: saved?.deviceIdsBySet ?? current.deviceIdsBySet,
@@ -56,6 +62,7 @@ const useAppStore = create<StoreState>()(
       partialize: (state) => ({ 
         deviceIds: state.deviceIds,
         deviceIdsBySet: state.deviceIdsBySet,
+        pendingSensorFlagsByUid: state.pendingSensorFlagsByUid,
         isDarkMode: state.isDarkMode,
         accountSettingsByUid: rememberAccountSettings(state),
       }),

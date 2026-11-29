@@ -51,8 +51,7 @@ test('every annual sensor log contains valid telemetry within realistic biologic
     assert.equal(typeof r.ph, 'number');
     assert.equal(r.ph >= 5.5 && r.ph <= 6.8, true);
 
-    assert.equal(typeof r.ec, 'number');
-    assert.equal(r.ec >= 1.0 && r.ec <= 3.0, true);
+    assert.equal('ec' in r, false);
 
     assert.equal(typeof r.tds, 'number');
     assert.equal(r.tds >= 500 && r.tds <= 1500, true);
@@ -97,7 +96,7 @@ test('calculateAnnualStats computes correct aggregates and stage breakdown', () 
   assert.equal(stats.avgTemp >= 20 && stats.avgTemp <= 28, true);
   assert.equal(stats.avgHumidity >= 50 && stats.avgHumidity <= 75, true);
   assert.equal(stats.avgPh >= 5.8 && stats.avgPh <= 6.3, true);
-  assert.equal(stats.avgEc >= 1.3 && stats.avgEc <= 2.2, true);
+  assert.equal(stats.avgTds >= 650 && stats.avgTds <= 1100, true);
   assert.equal(stats.avgWaterTemp >= 19 && stats.avgWaterTemp <= 23, true);
 
   // All 5 stages should be present in distribution

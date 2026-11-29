@@ -1,4 +1,6 @@
 /** Normalize both the legacy flat device payload and the current nested Firebase document. */
+import { isSensorEnabled } from './sensorPreferences.ts';
+
 export type SensorHealth = { enabled: boolean; simulated: boolean; state: 'disabled' | 'waiting' | 'healthy' | 'error' | 'failing' };
 export const SENSOR_HEALTH_KEYS: Record<string, string> = { temperature:'dht', humidity:'dht', vpd:'dht', ph:'ph', tds:'tds', waterLevel:'water_level', lightIntensity:'light', waterTemp:'water_temp' };
 const LEGACY_FIELDS: Record<string, string> = { temperature:'temp_c', humidity:'humidity', ph:'ph_val', tds:'tds_ppm', waterLevel:'wl_percent', lightIntensity:'lux', vpd:'vpd_kpa', waterTemp:'water_temp_c' };
@@ -22,7 +24,7 @@ export type Telemetry = {
   lastSensorTimestamp: string | null; sensorStatus: Record<string, SensorHealth>;
   temperature: number | null; humidity: number | null; ph: number | null; tds: number | null;
   waterLevel: number | null; lightIntensity: number | null; vpd: number | null; waterTemp: number | null;
-  ec: null | number; co2: null | number; pumpStatus: null | boolean; autoMode: null | boolean; tdsCompensationFallback: boolean;
+  co2: null | number; pumpStatus: null | boolean; autoMode: null | boolean; tdsCompensationFallback: boolean;
 };
 export type HistoryPoint = Telemetry & { time: string; date: string; observedAt: number };
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
@@ -83,7 +85,7 @@ export function normalizeTelemetry(raw: any, deviceId: string, source: 'local' |
       ? raw.uploadIntervalMs : undefined,
     source, receivedAt:now, uploadedAt, lastSensorTimestamp:sampledAt !== null ? new Date(sampledAt).toISOString() : null,
     sensorStatus, temperature:null, humidity:null, ph:null, tds:null, waterLevel:null, lightIntensity:null, vpd:null, waterTemp:null,
-    ec:null, co2:null, pumpStatus:null, autoMode:null,
+    co2:null, pumpStatus:null, autoMode:null,
     tdsCompensationFallback: nestedSchema ? sensors.tds?.usesFallbackWaterTemperature === true : raw.tds_comp_using_fake_water_temp === true };
   for (const [key, field] of Object.entries(LEGACY_FIELDS)) {
     const health = sensorStatus[SENSOR_HEALTH_KEYS[key]];
@@ -125,7 +127,7 @@ export function selectTelemetry(local: Telemetry | null, cloud: Telemetry | null
 }
 
 export function sensorNote(data: Telemetry | null, key: string, stale = false): string {
-  if (key === 'ec' || key === 'co2') return 'Unsupported by device';
+  if (key === 'co2') return 'Unsupported by device';
   if (!data) return 'Waiting for telemetry';
   const health = data.sensorStatus[SENSOR_HEALTH_KEYS[key]];
   const notes = [stale ? 'Stale' : '', health?.simulated ? 'Simulated' : '', health?.state !== 'healthy' ? health?.state : '', (data as any)[key] === null && health?.state === 'healthy' ? 'Unavailable' : '', key === 'tds' && data.tdsCompensationFallback ? '25°C fallback compensation' : ''];
@@ -141,6 +143,6 @@ export function alertEligible(data: Telemetry | null, key: string, now = Date.no
 
 export function getVisibleSensorKeys(telemetry: Telemetry | null, preferences: Record<string, unknown> = {}) {
   return Object.keys(SENSOR_HEALTH_KEYS).filter((key) =>
-    preferences[key] !== false && telemetry?.sensorStatus[SENSOR_HEALTH_KEYS[key]]?.enabled !== false
+    isSensorEnabled(key, preferences) && telemetry?.sensorStatus[SENSOR_HEALTH_KEYS[key]]?.enabled !== false
   );
 }

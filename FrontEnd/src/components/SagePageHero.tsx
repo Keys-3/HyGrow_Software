@@ -46,7 +46,7 @@ export function SagePageHero({
   const isMarketHero = scene === 'market';
   const isInventoryHero = scene === 'inventory';
   const styles = createStyles(theme, compact, showPlant, width, isMarketHero);
-  const ticker = tickerItems?.length ? tickerItems : defaultTicker[scene];
+  const ticker = tickerItems ?? defaultTicker[scene];
 
   return (
     <View style={styles.shell}>
@@ -122,7 +122,7 @@ export function SagePageHero({
           </View>
         ) : null}
 
-        <View style={[styles.ticker, isMarketHero && styles.marketTicker]} accessibilityElementsHidden {...(isMarketHero ? ({ className: 'hg-market-ticker' } as any) : {})}>
+        {ticker.length > 0 && <View style={[styles.ticker, isMarketHero && styles.marketTicker]} accessibilityElementsHidden {...(isMarketHero ? ({ className: 'hg-market-ticker' } as any) : {})}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tickerTrack}>
             {ticker.map((item, index) => (
               <View key={index} style={styles.tickerItem}>
@@ -131,14 +131,14 @@ export function SagePageHero({
               </View>
             ))}
           </ScrollView>
-        </View>
+        </View>}
       </LinearGradient>
     </View>
   );
 }
 
 const defaultTicker: Record<SageSceneName, string[]> = {
-  dashboard: ['pH', 'EC', 'Temperature', 'Humidity'],
+  dashboard: [],
   ai: ['Hugging Face', 'Sensor fusion', 'Vision analysis'],
   inventory: ['Seed trays', 'Nutrients', 'Harvest batches', 'Stock levels'],
   analytics: ['Sensor drift', 'Nutrient balance', 'Historical trends', 'Equilibrium'],

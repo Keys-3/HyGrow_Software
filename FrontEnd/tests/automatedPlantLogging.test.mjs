@@ -201,7 +201,8 @@ test('Scenario F: Offline Sensor Channel is flagged without inventing fake 0 or 
   assert.equal(dailyRecord.readings.temperature, 23.8);
   assert.equal(dailyRecord.readings.humidity, 65);
   // Probes that were online have valid readings
-  assert.ok(dailyRecord.readings.ec > 0);
+  assert.ok(dailyRecord.readings.tds > 0);
+  assert.equal(Object.hasOwn(dailyRecord.readings, 'ec'), false);
   assert.ok(dailyRecord.readings.temperature > 0);
 });
 

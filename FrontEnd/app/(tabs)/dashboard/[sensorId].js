@@ -7,7 +7,7 @@ import {
   StyleSheet,
   Platform,
 } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ArrowLeft,
   Thermometer,
@@ -23,7 +23,8 @@ import {
   CheckCircle2,
 } from 'lucide-react-native';
 
-import { sensorNote } from '../../../src/utils/telemetry';
+import { sensorNote, SENSOR_HEALTH_KEYS } from '../../../src/utils/telemetry';
+import { canonicalSensorChannel, isSensorEnabled } from '../../../src/utils/sensorPreferences';
 import ChartWidget from '../../../src/components/ChartWidget';
 import useEffectiveSensorData from '../../../src/hooks/useEffectiveSensorData';
 import useAppStore from '../../../src/store/useAppStore';
@@ -45,21 +46,26 @@ import {
 const SENSOR_ICONS = {
   temperature: Thermometer,
   humidity: Droplets,
-  water_temperature: Droplets,
   waterTemp: Droplets,
   ph: FlaskConical,
-  ec: Gauge,
   tds: Gauge,
   waterLevel: Droplets,
-  light: Sun,
   lightIntensity: Sun,
   vpd: Wind,
-  co2: Wind,
 };
 
 export default function SensorDetailScreen() {
-  const router = useRouter();
   const { sensorId } = useLocalSearchParams();
+  const sensorPreferences = useAppStore((state) => state.farmerFeatures?.sensors);
+  const channel = typeof sensorId === 'string' ? canonicalSensorChannel(sensorId) : undefined;
+  if (!channel || !isSensorEnabled(channel, sensorPreferences)) {
+    return <Redirect href="/dashboard" />;
+  }
+  return <SensorDetail sensorId={channel} />;
+}
+
+function SensorDetail({ sensorId }) {
+  const router = useRouter();
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors), [themeColors]);
 
@@ -67,16 +73,9 @@ export default function SensorDetailScreen() {
 
   const configuredSet = useAppStore((state) => state.sensorSets.find((set) => set.id === state.activeSensorSetId));
   const targetContext = usePlantTargets(configuredSet);
+  if (current?.sensorStatus?.[SENSOR_HEALTH_KEYS[sensorId]]?.enabled === false) return <Redirect href="/dashboard" />;
   const activeThresholds = targetContext.thresholds;
   const config = SENSOR_CONFIG[sensorId];
-
-  if (!config) {
-    return (
-      <View style={styles.center}>
-        <Text style={{ color: themeColors.text }}>Sensor not found.</Text>
-      </View>
-    );
-  }
 
   const threshold = activeThresholds?.[sensorId] || SENSOR_THRESHOLDS?.[sensorId];
   const IconComponent = SENSOR_ICONS[sensorId] || Activity;

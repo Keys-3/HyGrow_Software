@@ -4,6 +4,7 @@ import type { StoreState } from '../useAppStore';
 import type { SensorSet } from '../../utils/sensorSets';
 import { DEFAULT_SENSOR_SETS } from '../../utils/sensorSets';
 import { isRetiredDemoDeviceId, restoreActiveSensorSet } from '../../utils/deviceAssignment';
+import { normalizeSensorPreferences } from '../../utils/sensorPreferences';
 
 export type UserRole = 'farmer' | 'customer' | 'admin';
 
@@ -89,6 +90,14 @@ export const createAuthSlice: StateCreator<StoreState, [], [], AuthSlice> = (set
       [user.id]: { ...savedAssignments, ...Object.fromEntries(cloudAssignments) },
     } : state.deviceIdsBySet;
     const assignments = { user, sensorSets, activeSensorSetId: currentSet, deviceIds: state.deviceIds, deviceIdsBySet };
+    const features = preferences?.farmerFeatures ?? restored?.farmerFeatures ?? (changed ? undefined : state.farmerFeatures);
+    const featureDefaults = createDefaultFarmerFeatures();
+    const farmerFeatures = {
+      sensors: normalizeSensorPreferences({ ...features?.sensors, ...state.pendingSensorFlagsByUid?.[user.id] }),
+      aiTools: { ...featureDefaults.aiTools, ...features?.aiTools },
+      inventory: { ...featureDefaults.inventory, ...features?.inventory },
+      analytics: { ...featureDefaults.analytics, ...features?.analytics },
+    };
     return {
       ...(changed ? clearedSession() : {}),
       ...restored,
@@ -96,7 +105,7 @@ export const createAuthSlice: StateCreator<StoreState, [], [], AuthSlice> = (set
       user, isAuthenticated: true, loading: false, authInitialized: true, authRestoreError: null,
       sensorSets,
       activeSensorSetId: changed || !sensorSets.some(set => set.id === currentSet) ? restoreActiveSensorSet(assignments) : currentSet,
-      ...(preferences?.farmerFeatures && { farmerFeatures: preferences.farmerFeatures }),
+      farmerFeatures,
       ...(typeof preferences?.isDarkMode === 'boolean' && { isDarkMode: preferences.isDarkMode }),
       deviceIdsBySet,
     };

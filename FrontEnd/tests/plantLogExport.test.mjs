@@ -35,3 +35,13 @@ test('duplicate photo references export once and HTTPS photo links remain usable
 test('missing photo bytes cannot silently produce a broken private link', () => {
  assert.throws(() => buildPlantLogExport(plant, [record], {}), /has not loaded/);
 });
+
+test('archive CSV and preview omit disabled sensor values while preserving the original record', () => {
+ const stored = { ...record, readings: { temperature: 24, ph: 6.37, ec: 4.38 }, periodAverages: { day: { readings: { ph: 6.37 } } } };
+ const result = buildPlantLogExport(plant, [stored], { [uri]: data }, ['temperature']);
+ const csv = Buffer.from(fflate.unzipSync(result.archive)['plant_logs.csv']).toString('utf8');
+ assert.equal(csv, result.csv);
+ assert.ok(csv.includes('AirTemp_C'));
+ assert.ok(!csv.includes('6.37') && !csv.includes('EC_mS') && !csv.includes('4.38'));
+ assert.equal(stored.readings.ph, 6.37);
+});

@@ -89,6 +89,14 @@ html, body { min-height:100%; margin:0; background:var(--hg-bg); color:var(--hg-
 @media (hover: none) { .hg-card-description { opacity: .84 !important; max-height: 60px !important; margin-top: 8px !important; } }
 @media (max-width: 999px) { .hg-market-feature-grid { grid-template-columns:1fr; } }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  /* Web modals use the animation end event to finish dismissing. */
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
   .hg-motion-stem { stroke-dashoffset: 0 !important; }
 }

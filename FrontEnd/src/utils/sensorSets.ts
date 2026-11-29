@@ -5,7 +5,6 @@ export interface SensorSetThresholds {
   temperature?: { min: number; max: number };
   humidity?: { min: number; max: number };
   ph?: { min: number; max: number };
-  ec?: { min: number; max: number };
   tds?: { min: number; max: number };
   waterTemp?: { min: number; max: number };
   waterLevel?: { min: number; max: number };
@@ -37,7 +36,6 @@ export interface SensorSet {
     temperature?: number;
     humidity?: number;
     ph?: number;
-    ec?: number;
     tds?: number;
     waterTemp?: number;
     waterLevel?: number;
@@ -45,6 +43,22 @@ export interface SensorSet {
     vpd?: number;
     co2?: number;
     [key: string]: number | undefined;
+  };
+}
+
+export function withoutRetiredSensorFields(sensorSet: SensorSet): SensorSet {
+  const omitRetired = <T extends object>(values: T): T => Object.fromEntries(Object.entries(values).filter(([key]) => key !== 'ec')) as T;
+  return {
+    ...sensorSet,
+    thresholds: omitRetired(sensorSet.thresholds),
+    ...(sensorSet.calibrationOffsets && { calibrationOffsets: omitRetired(sensorSet.calibrationOffsets) }),
+    ...(sensorSet.sensorIds && { sensorIds: sensorSet.sensorIds.filter(id => !/^ec(?:-|$)/i.test(id)) }),
+    ...(sensorSet.sensorTypes && { sensorTypes: sensorSet.sensorTypes.filter(type => !/\bEC\b|electroconductivity|electrical conductivity/i.test(type)) }),
+    ...(sensorSet.thresholdPolicy && { thresholdPolicy: {
+      ...sensorSet.thresholdPolicy,
+      ...(sensorSet.thresholdPolicy.day && { day: omitRetired(sensorSet.thresholdPolicy.day) }),
+      ...(sensorSet.thresholdPolicy.night && { night: omitRetired(sensorSet.thresholdPolicy.night) }),
+    } }),
   };
 }
 
@@ -86,7 +100,6 @@ export const SENSOR_SET_KEYS = [
   'temperature',
   'humidity',
   'ph',
-  'ec',
   'tds',
   'waterTemp',
   'waterLevel',
@@ -102,7 +115,6 @@ export const SENSOR_METRIC_CONFIG: Record<
   temperature: { label: 'Air Temperature', unit: '°C', min: 20, max: 26 },
   humidity: { label: 'Relative Humidity', unit: '%', min: 55, max: 70 },
   ph: { label: 'Nutrient pH', unit: 'pH', min: 5.6, max: 6.4 },
-  ec: { label: 'Electroconductivity', unit: 'mS/cm', min: 1.2, max: 1.8 },
   tds: { label: 'TDS Concentration', unit: 'ppm', min: 600, max: 900 },
   waterTemp: { label: 'Water Temp', unit: '°C', min: 18, max: 22 },
   waterLevel: { label: 'Reservoir Level', unit: '%', min: 40, max: 100 },
@@ -129,13 +141,12 @@ export const DEFAULT_SENSOR_SETS: SensorSet[] = [
       'plant-cherry-tomatoes',
       'plant-crisp-peppers',
     ],
-    sensorIds: ['temp-a-01', 'humidity-a-01', 'ph-a-01', 'ec-a-01', 'water-a-01', 'lux-a-01'],
-    sensorTypes: ['DHT22 Air Temp/RH', 'Glass pH Electrode', 'Toroidal EC Probe', 'Submersible Temp', 'BH1750 Lux'],
+    sensorIds: ['temp-a-01', 'humidity-a-01', 'ph-a-01', 'tds-a-01', 'water-a-01', 'lux-a-01'],
+    sensorTypes: ['DHT22 Air Temp/RH', 'Glass pH Electrode', 'TDS probe', 'Submersible Temp', 'BH1750 Lux'],
     thresholds: {
       temperature: { min: 20.0, max: 25.5 },
       humidity: { min: 55.0, max: 68.0 },
       ph: { min: 5.6, max: 6.4 },
-      ec: { min: 1.2, max: 1.8 },
       tds: { min: 600, max: 900 },
       waterTemp: { min: 18.0, max: 22.0 },
       waterLevel: { min: 40.0, max: 100.0 },
@@ -146,7 +157,6 @@ export const DEFAULT_SENSOR_SETS: SensorSet[] = [
       temperature: 0,
       humidity: 0,
       ph: 0,
-      ec: 0,
       tds: 0,
       waterTemp: 0,
       waterLevel: 0,
@@ -165,13 +175,12 @@ export const DEFAULT_SENSOR_SETS: SensorSet[] = [
     isPrimary: false,
     status: 'active',
     associatedPlantIds: ['plant-genovese-basil', 'plant-spearmint'],
-    sensorIds: ['temp-b-02', 'humidity-b-02', 'ph-b-02', 'ec-b-02', 'water-b-02', 'lux-b-02'],
-    sensorTypes: ['DHT22 Air Temp/RH', 'Glass pH Electrode', 'Toroidal EC Probe', 'Submersible Temp', 'BH1750 Lux'],
+    sensorIds: ['temp-b-02', 'humidity-b-02', 'ph-b-02', 'tds-b-02', 'water-b-02', 'lux-b-02'],
+    sensorTypes: ['DHT22 Air Temp/RH', 'Glass pH Electrode', 'TDS probe', 'Submersible Temp', 'BH1750 Lux'],
     thresholds: {
       temperature: { min: 21.0, max: 27.0 },
       humidity: { min: 60.0, max: 72.0 },
       ph: { min: 5.8, max: 6.6 },
-      ec: { min: 1.4, max: 2.2 },
       tds: { min: 700, max: 1100 },
       waterTemp: { min: 19.0, max: 23.5 },
       waterLevel: { min: 50.0, max: 100.0 },
@@ -182,7 +191,6 @@ export const DEFAULT_SENSOR_SETS: SensorSet[] = [
       temperature: 1.4,
       humidity: 5,
       ph: 0.22,
-      ec: 0.25,
       tds: 125,
       waterTemp: 0.8,
       waterLevel: -6,
@@ -201,13 +209,12 @@ export const DEFAULT_SENSOR_SETS: SensorSet[] = [
     isPrimary: false,
     status: 'active',
     associatedPlantIds: ['plant-hydro-strawberries', 'plant-baby-spinach'],
-    sensorIds: ['temp-c-03', 'humidity-c-03', 'ph-c-03', 'ec-c-03', 'water-c-03', 'lux-c-03'],
-    sensorTypes: ['DHT22 Air Temp/RH', 'Glass pH Electrode', 'Toroidal EC Probe', 'Submersible Temp', 'BH1750 Lux'],
+    sensorIds: ['temp-c-03', 'humidity-c-03', 'ph-c-03', 'tds-c-03', 'water-c-03', 'lux-c-03'],
+    sensorTypes: ['DHT22 Air Temp/RH', 'Glass pH Electrode', 'TDS probe', 'Submersible Temp', 'BH1750 Lux'],
     thresholds: {
       temperature: { min: 23.0, max: 28.5 },
       humidity: { min: 68.0, max: 82.0 },
       ph: { min: 5.5, max: 6.2 },
-      ec: { min: 0.6, max: 1.3 },
       tds: { min: 300, max: 650 },
       waterTemp: { min: 21.0, max: 25.0 },
       waterLevel: { min: 60.0, max: 100.0 },
@@ -218,7 +225,6 @@ export const DEFAULT_SENSOR_SETS: SensorSet[] = [
       temperature: 2.8,
       humidity: 12,
       ph: -0.28,
-      ec: -0.55,
       tds: -275,
       waterTemp: 2.1,
       waterLevel: 5,
@@ -268,7 +274,6 @@ export function getEffectiveSetTelemetry(
   const temp = applyOffset(base.temperature, offsets.temperature || 0);
   const hum = applyOffset(base.humidity, offsets.humidity || 0);
   const ph = applyOffset(base.ph, offsets.ph || 0);
-  const ec = applyOffset(base.ec, offsets.ec || 0);
   const tds = applyOffset(base.tds, offsets.tds || 0);
   const waterTemp = applyOffset(base.waterTemp, offsets.waterTemp || 0);
   const waterLevel = applyOffset(base.waterLevel, offsets.waterLevel || 0);
@@ -281,7 +286,6 @@ export function getEffectiveSetTelemetry(
     temperature: temp,
     humidity: hum,
     ph,
-    ec,
     tds,
     waterTemp,
     waterLevel,
@@ -294,7 +298,7 @@ export function getEffectiveSetTelemetry(
  * Format a sensor reading according to its precision requirements
  */
 function formatSetSensorValue(key: string, val: number): string {
-  if (key === 'ph' || key === 'ec') return val.toFixed(2);
+  if (key === 'ph') return val.toFixed(2);
   if (key === 'temperature' || key === 'waterTemp' || key === 'vpd') return val.toFixed(1);
   return String(Math.round(val));
 }
@@ -305,12 +309,12 @@ function formatSetSensorValue(key: string, val: number): string {
 export function evaluateSetAlerts(
   sensorData: Telemetry | null,
   sensorSet: SensorSet,
-  at: Date = new Date()
+  at: Date = new Date(),
+  context = getPlantTargets(sensorSet, at),
 ): SetAlert[] {
   if (!sensorData) return [];
 
   const alerts: SetAlert[] = [];
-  const context = getPlantTargets(sensorSet, at);
   const setThresholds = context.thresholds;
 
   SENSOR_SET_KEYS.forEach((key) => {
@@ -328,10 +332,6 @@ export function evaluateSetAlerts(
 
     if (isLow || isHigh) {
       const limit = isHigh ? limits.max : limits.min;
-      const deviation = Math.abs(rawVal - limit);
-      const span = Math.max(1, Math.abs(limits.max - limits.min));
-      const isCritical = deviation / span > 0.25;
-
       const type: 'warning' | 'critical' = targetStatus(rawVal, limits) === 'critical' ? 'critical' : 'warning';
       const formattedVal = formatSetSensorValue(key, rawVal);
       const formattedLimit = formatSetSensorValue(key, limit);

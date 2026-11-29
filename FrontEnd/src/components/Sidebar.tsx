@@ -36,7 +36,6 @@ const getNavItems = (role: string, features: any): NavItemDef[] => {
       icon: House,
       href: '/dashboard',
       roles: ['farmer', 'admin'],
-      featureKey: 'sensors',
       description: 'Live telemetry & system controls',
     },
     {

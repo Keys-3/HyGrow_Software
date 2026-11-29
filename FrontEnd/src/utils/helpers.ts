@@ -54,9 +54,6 @@ export function formatSensorValue(
     case 'vpd':
       return value.toFixed(2);
 
-    case 'ec':
-      return value.toFixed(1);
-
     case 'waterLevel':
       return value.toFixed(1);
 

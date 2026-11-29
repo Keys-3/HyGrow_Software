@@ -97,6 +97,7 @@ export default function TabLayout() {
         <Tabs
           // The web tabs fallback retains inactive scenes. Hide them while preserving their state.
           screenLayout={Platform.OS === 'web' ? ({ children }) => <WebTabScene>{children}</WebTabScene> : undefined}
+          backBehavior={Platform.OS === 'web' ? 'fullHistory' : undefined}
           screenOptions={{ headerShown: false, lazy: true, tabBarStyle: { display: 'none' }, sceneStyle: { backgroundColor: 'transparent' } }}
         >
           <Tabs.Protected guard={canManageFarm}>

@@ -32,11 +32,11 @@ function ScenePlant() {
 
 function DashboardScene({ data = {} }: Props) {
   const badges = [
-    { x: 6, y: 80, label: 'pH', value: data.ph ?? '—', color: '#A855F7' },
-    { x: 176, y: 56, label: 'TDS', value: data.tds ?? '—', color: leaf },
-    { x: 3, y: 236, label: 'Temp', value: data.temperature ?? '—', color: '#0E4F3B' },
-    { x: 177, y: 225, label: 'Humidity', value: data.humidity ?? '—', color: '#0E4F3B' },
-  ];
+    { x: 6, y: 80, label: 'pH', value: data.ph, color: '#A855F7' },
+    { x: 176, y: 56, label: 'TDS', value: data.tds, color: leaf },
+    { x: 3, y: 236, label: 'Temp', value: data.temperature, color: '#0E4F3B' },
+    { x: 177, y: 225, label: 'Humidity', value: data.humidity, color: '#0E4F3B' },
+  ].filter(badge => badge.value !== undefined);
   return <>
     <Ellipse cx="150" cy="205" rx="143" ry="116" stroke={white} strokeOpacity=".4" strokeDasharray="5 8" />
     <ScenePlant />

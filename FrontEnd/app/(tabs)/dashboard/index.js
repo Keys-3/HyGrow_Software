@@ -120,6 +120,7 @@ export default function DashboardScreen() {
 
   const targetReadings = live ? sensorCards.filter(card => activeSet.thresholds[card.key] && alertEligible(current, card.key)) : [];
   const optimalCount = targetReadings.filter(card => card.status === 'normal').length;
+  const heroChannels = ['ph', 'tds', 'temperature', 'humidity'].filter(key => visibleSensorKeys.includes(key));
 
   return (
     <ScrollView
@@ -179,13 +180,8 @@ export default function DashboardScreen() {
         actionIcon={<RotateCcw color={themeColors.actionText} size={22} />}
         onAction={refresh}
         scene="dashboard"
-        tickerItems={['pH', 'TDS', 'Temperature', 'Humidity']}
-        sceneData={{
-          ph: current?.ph ?? '--',
-          tds: current?.tds ?? '--',
-          temperature: current?.temperature != null ? `${formatSensorValue('temperature', current.temperature)}°` : '--',
-          humidity: current?.humidity != null ? `${formatSensorValue('humidity', current.humidity)}%` : '--',
-        }}
+        tickerItems={heroChannels.map(key => SENSOR_CONFIG[key].label)}
+        sceneData={Object.fromEntries(heroChannels.map(key => [key, current?.[key] == null ? '—' : `${formatSensorValue(key, current[key])}${SENSOR_CONFIG[key].unit}`]))}
         chips={[
           `${activeSet.name} (${activeSet.crop})`,
           `${targetContext.period} targets · ${targetContext.timeZone}`,
@@ -194,7 +190,7 @@ export default function DashboardScreen() {
       />
 
       <SageFeatureCards cards={[
-        { tag: 'Readings', title: 'Sensor trends', description: 'View changes in pH, TDS, temperature, and humidity.', graphic: 'telemetry', onPress: () => navigateWithTransition('/analytics', 'Analytics', 'tab') },
+        { tag: 'Readings', title: 'Sensor trends', description: 'View trends for your enabled sensors.', graphic: 'telemetry', onPress: () => navigateWithTransition('/analytics', 'Analytics', 'tab') },
         { tag: 'Settings', title: 'Device connection', description: 'Choose direct Wi-Fi or Firebase.', graphic: 'settings', onPress: () => setShowConnectionModal(true) },
       ]} />
 
@@ -366,7 +362,7 @@ export default function DashboardScreen() {
                 {targetReadings.length > 0 ? `${optimalCount} of ${targetReadings.length} optimal` : 'No live targets'}
               </Text>
               <Text style={styles.kpiSub}>
-                {targetReadings.length > 0 ? (optimalCount === targetReadings.length ? 'All measured targets in range' : 'Some readings are outside their targets') : 'Waiting for live readings'}
+                {targetReadings.length > 0 ? (optimalCount === targetReadings.length ? 'All measured targets in range' : 'Some readings are outside their targets') : sensorCards.length ? 'Waiting for live readings' : 'No enabled sensor channels'}
               </Text>
             </View>
           </GlassCard>
@@ -393,23 +389,30 @@ export default function DashboardScreen() {
         </View>
       ) : null}
 
-      {isLastKnown && !error ? (
+      {sensorCards.length > 0 && isLastKnown && !error ? (
         <View style={styles.placeholderCard}>
           <Text style={styles.placeholderTitle}>Showing last saved readings</Text>
           <Text style={styles.placeholderText}>Fresh readings will appear when the device reconnects.</Text>
         </View>
       ) : null}
-      {!current && !firstLoad && !error ? (
+      {!current && !firstLoad && !error && sensorCards.length > 0 ? (
         <View style={styles.placeholderCard}>
           <Text style={styles.placeholderTitle}>No sensor readings yet</Text>
           <Text style={styles.placeholderText}>Connect a device to see readings here.</Text>
         </View>
       ) : null}
 
-      {firstLoad ? (
+      {!sensorCards.length && (
+        <View style={styles.placeholderCard}>
+          <Text style={styles.placeholderTitle}>No enabled sensor channels</Text>
+          <Text style={styles.placeholderText}>Check your sensor visibility and device configuration in Settings.</Text>
+        </View>
+      )}
+
+      {firstLoad && sensorCards.length > 0 ? (
         <View style={styles.cardsGrid} accessibilityLiveRegion="polite" accessibilityState={{ busy: true }}>
           <Text style={styles.loadingLabel}>Loading sensor readings</Text>
-          {Array.from({ length: 4 }, (_, index) => (
+          {Array.from({ length: Math.min(4, sensorCards.length) }, (_, index) => (
             <View key={index} style={styles.sensorCardWrap}>
               <SkeletonLoader height={116} radius={borderRadius.lg} />
             </View>
@@ -418,7 +421,7 @@ export default function DashboardScreen() {
       ) : null}
 
       {/* Sensor Cards Telemetry Grid */}
-      {current ? (
+      {current && sensorCards.length > 0 ? (
         <>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>Sensor readings</Text>

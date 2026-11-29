@@ -1,8 +1,9 @@
 /** Global notifications share the same plant schedule as the dashboard. */
 import { useEffect, useMemo } from 'react';
-import { evaluateSetAlerts, DEFAULT_SENSOR_SETS } from '../utils/sensorSets';
+import { evaluateSetAlerts, getEffectiveSetTelemetry, DEFAULT_SENSOR_SETS } from '../utils/sensorSets';
 import { alertEligible, freshness } from '../utils/telemetry';
 import type { Telemetry } from '../utils/telemetry';
+import { isSensorEnabled } from '../utils/sensorPreferences';
 import useAppStore from '../store/useAppStore';
 import { usePlantTargets } from './usePlantTargets';
 export default function useAlerts(sensorData: Telemetry | null, stale = sensorData ? freshness(sensorData).stale : true) {
@@ -14,7 +15,9 @@ export default function useAlerts(sensorData: Telemetry | null, stale = sensorDa
   const context = usePlantTargets(set);
   const currentAlerts = useMemo(() => {
     if (!sensorData || stale || preferences.enabled === false) return [];
-    return evaluateSetAlerts(sensorData, set).filter(alert => alertEligible(sensorData, alert.sensorKey) && (preferences as any)[alert.sensorKey] !== false);
+    const calibrated = getEffectiveSetTelemetry(sensorData, set);
+    return evaluateSetAlerts(calibrated, set, undefined, context).filter(alert =>
+      isSensorEnabled(alert.sensorKey, preferences) && alertEligible(calibrated, alert.sensorKey));
   }, [sensorData, stale, set, context, preferences]);
   useEffect(() => {
     const ids = new Set(currentAlerts.map(alert => alert.id));

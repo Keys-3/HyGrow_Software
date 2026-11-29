@@ -6,7 +6,6 @@ export type SensorData = Telemetry | {
   temperature: number | null;
   humidity: number | null;
   ph: number | null;
-  ec?: number | null;
   tds?: number | null;
   waterLevel: number | null;
   lightIntensity: number | null;

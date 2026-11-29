@@ -13,6 +13,21 @@ import {
   getSeasonFromDate,
 } from '../src/utils/plantProfileData.ts';
 
+test('legacy logged fallback values are hidden from history without losing a measured zero', () => {
+  const saved = { plantId: METHI_PROFILE.id, dateString: '2026-11-28', readings: { ph: 6.1, temperature: 0, tds: 700, ec: 1.4 },
+    missingMetrics: ['ph'], sensorStatuses: { tds: 'simulated', temperature: 'online' }, minReadings: { ph: 6.0, temperature: 0 },
+    periodAverages: { day: { readings: { ph: 6.1, temperature: 0 } } }, compliancePercent: 96 };
+  const [history] = buildRecordedPlantDailyLogs(METHI_PROFILE, [], { sample: saved });
+  assert.equal(history.readings.temperature, 0);
+  assert.equal(history.readings.ph, null);
+  assert.equal(history.readings.tds, null);
+  assert.equal(Object.hasOwn(history.readings, 'ec'), false);
+  assert.equal(history.minReadings.ph, null);
+  assert.equal(history.periodAverages.day.readings.ph, null);
+  assert.equal(history.compliancePercent, undefined);
+  assert.equal(saved.readings.ph, 6.1);
+});
+
 test('INITIAL_PLANT_PROFILES contains 8 valid agricultural plant profiles', () => {
   assert.equal(INITIAL_PLANT_PROFILES.length, 8);
 
@@ -29,7 +44,7 @@ test('INITIAL_PLANT_PROFILES contains 8 valid agricultural plant profiles', () =
     assert.notEqual(thresh, null);
     assert.equal(thresh.temperature.min < thresh.temperature.max, true);
     assert.equal(thresh.ph.min < thresh.ph.max, true);
-    assert.equal(thresh.ec.min < thresh.ec.max, true);
+    assert.equal(thresh.tds.min < thresh.tds.max, true);
   }
 });
 
@@ -53,7 +68,7 @@ test('generatePlantAnnualSensorReadings creates 52 weekly sensor records for a s
     assert.equal(typeof r.temperature, 'number');
     assert.equal(typeof r.humidity, 'number');
     assert.equal(typeof r.ph, 'number');
-    assert.equal(typeof r.ec, 'number');
+    assert.equal('ec' in r, false);
     assert.equal(typeof r.tds, 'number');
     assert.equal(typeof r.waterTemp, 'number');
     assert.equal(typeof r.waterLevel, 'number');
@@ -81,7 +96,7 @@ test('generatePlantGrowthPhotos provides chronological progression with matching
     assert.equal(typeof r.temperature, 'number');
     assert.equal(typeof r.humidity, 'number');
     assert.equal(typeof r.ph, 'number');
-    assert.equal(typeof r.ec, 'number');
+    assert.equal(typeof r.tds, 'number');
     assert.equal(typeof r.waterTemp, 'number');
   }
 
@@ -102,7 +117,7 @@ test('calculatePlantProfileStats computes summary for plant item profile', () =>
   assert.equal(stats.totalPhotos, photos.length);
   assert.equal(stats.avgTemp >= 20 && stats.avgTemp <= 28, true);
   assert.equal(stats.avgPh >= 5.8 && stats.avgPh <= 6.3, true);
-  assert.equal(stats.avgEc >= 1.6 && stats.avgEc <= 2.5, true);
+  assert.equal(stats.avgTds >= 800 && stats.avgTds <= 1250, true);
   assert.equal(stats.optimalCompliancePercent >= 60, true);
   assert.equal(stats.daysGrown >= 300, true);
 });
@@ -127,7 +142,7 @@ test('generatePlantDailyLogs creates 365 day-wise continuous records with photos
     assert.equal(typeof day.readings.temperature, 'number');
     assert.equal(typeof day.readings.humidity, 'number');
     assert.equal(typeof day.readings.ph, 'number');
-    assert.equal(typeof day.readings.ec, 'number');
+    assert.equal(typeof day.readings.tds, 'number');
     assert.equal(typeof day.readings.waterTemp, 'number');
     assert.equal(typeof day.readings.lightIntensity, 'number');
     assert.equal(Array.isArray(day.photos), true);
@@ -275,7 +290,7 @@ test('new crops start empty and recorded history never manufactures missing days
   const logs = buildRecordedPlantDailyLogs(plant, [], saved);
   assert.equal(logs.length, 1);
   assert.equal(logs[0].readings.temperature, 24);
-  assert.equal(logs[0].readings.ph, undefined);
+  assert.equal(logs[0].readings.ph, null);
   assert.equal(logs[0].isSimulated, false);
   // A stale snapshot with an arbitrary document ID cannot resurrect a deleted day.
   const deleted = JSON.parse(JSON.stringify({ 'new-crop_2026-11-19': true }));

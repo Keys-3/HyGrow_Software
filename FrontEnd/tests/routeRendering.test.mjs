@@ -5,6 +5,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { DEFAULT_SENSOR_SETS, SENSOR_METRIC_CONFIG } from '../src/utils/sensorSets.ts';
 import { getPlantTargets } from '../src/utils/plantThresholds.ts';
+import * as sensorPreferences from '../src/utils/sensorPreferences.ts';
 
 const require = createRequire(import.meta.url);
 const ts = require('typescript');
@@ -47,11 +48,17 @@ test('signed-in Settings renders a sensor set and its effective range', () => {
     '../../src/hooks/useAdminUsers': { __esModule: true, default: () => ({ users: [] }) },
     '../../src/hooks/useSensorData': { __esModule: true, default: () => ({}) },
     '../../src/utils/deviceAssignment': { resolveSensorDeviceId: () => set.deviceId },
+    '../../src/utils/sensorPreferences': sensorPreferences,
     '../../src/components/transitions/ScreenTransitionProvider': { useNavigationTransition: () => noop },
     '../../src/utils/plantThresholds': { getPlantTargets },
     '../../src/utils/sensorSets': { DEFAULT_SENSOR_SETS, SENSOR_METRIC_CONFIG },
   });
   assert.match(JSON.stringify(Settings()), /Verified test sensor set/);
+  assert.match(JSON.stringify(Settings()), /"pH"/);
+  state.farmerFeatures = { sensors: { ph: false } };
+  const hidden = JSON.stringify(Settings());
+  assert.doesNotMatch(hidden, /"pH"/);
+  assert.match(hidden, /"TDS"/);
 });
 
 test('a direct logout waits for Firebase and signs out before leaving the route', async () => {

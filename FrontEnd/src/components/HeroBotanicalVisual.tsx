@@ -129,7 +129,7 @@ export function HeroBotanicalVisual() {
       </View>
 
       {/* Floating Telemetry Chips */}
-      {/* 1. Top Right: EC & Nutrient Equilibrium */}
+      {/* Dissolved solids */}
       <View style={[styles.floatingCard, styles.cardTopRight]}>
         <View style={styles.cardHeaderRow}>
           <View style={[styles.dotCircle, { backgroundColor: theme.success }]} />

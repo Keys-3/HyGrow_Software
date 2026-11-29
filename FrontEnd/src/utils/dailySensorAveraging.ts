@@ -7,17 +7,28 @@
 import type { Telemetry } from './telemetry';
 import type { PlantLogReading } from './plantLogUtils';
 import type { PlantDailyLogRecord } from './plantProfileData';
+import { SENSOR_CHANNELS, type SensorChannel } from './sensorPreferences.ts';
 
-export interface DailySensorAverages {
-  temperature: number | null;
-  humidity: number | null;
-  ph: number | null;
-  ec: number | null;
-  tds: number | null;
-  waterTemp: number | null;
-  waterLevel: number | null;
-  lightIntensity: number | null;
-  vpd: number | null;
+const dailyChannels = Object.keys(SENSOR_CHANNELS) as SensorChannel[];
+const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const mapReadings = <T>(value: (key: SensorChannel) => T) =>
+  Object.fromEntries(dailyChannels.map(key => [key, value(key)])) as Record<SensorChannel, T>;
+export type DailySensorAverages = Record<SensorChannel, number | null>;
+
+export const hasDailySensorReadings = (readings?: Partial<DailySensorAverages>) =>
+  dailyChannels.some(key => finite(readings?.[key]));
+
+const currentReadings = (readings?: Partial<DailySensorAverages>) =>
+  mapReadings(key => finite(readings?.[key]) ? readings[key]! : null);
+
+function currentTargetContext(context: any) {
+  if (!context) return context;
+  const result = { ...context };
+  for (const field of ['thresholds', 'day', 'night']) {
+    if (context[field]) result[field] = Object.fromEntries(dailyChannels.filter(key => context[field][key] != null)
+      .map(key => [key, context[field][key]]));
+  }
+  return result;
 }
 
 export interface DailySensorAccumulator {
@@ -33,39 +44,17 @@ export interface DailySensorAccumulator {
   sampleCount: number;
   firstSampleAt: string;
   lastSampleAt: string;
-  sums: {
-    temperature: number;
-    humidity: number;
-    ph: number;
-    ec: number;
-    tds: number;
-    waterTemp: number;
-    waterLevel: number;
-    lightIntensity: number;
-    vpd: number;
-  };
-  mins: {
-    temperature: number;
-    humidity: number;
-    ph: number;
-    ec: number;
-    tds: number;
-    waterTemp: number;
-    waterLevel: number;
-    lightIntensity: number;
-    vpd: number;
-  };
-  maxs: {
-    temperature: number;
-    humidity: number;
-    ph: number;
-    ec: number;
-    tds: number;
-    waterTemp: number;
-    waterLevel: number;
-    lightIntensity: number;
-    vpd: number;
-  };
+  sums: Record<SensorChannel, number>;
+  mins: Record<SensorChannel, number>;
+  maxs: Record<SensorChannel, number>;
+}
+
+function measurementCount(acc: DailySensorAccumulator, key: SensorChannel) {
+  if (acc.metricCounts) return acc.metricCounts[key] ?? 0;
+  // Older caches used initial min/max sentinels instead of counting each channel.
+  const min = acc.mins[key];
+  const max = acc.maxs[key];
+  return finite(min) && finite(max) && min <= max ? acc.sampleCount : 0;
 }
 
 export interface DailySensorLogRecord {
@@ -115,95 +104,6 @@ export function formatReadableDate(date: Date = new Date()): string {
 }
 
 /**
- * Extract numerical sensor values from telemetry, applying fallbacks for missing channels
- */
-export function extractSampleReadings(telemetry: Telemetry | Partial<PlantLogReading>): DailySensorAverages {
-  const temperature = Number(
-    typeof telemetry.temperature === 'number'
-      ? telemetry.temperature
-      : typeof (telemetry as any).temp === 'number'
-      ? (telemetry as any).temp
-      : 23.5
-  );
-
-  const humidity = Math.round(
-    typeof telemetry.humidity === 'number'
-      ? telemetry.humidity
-      : typeof (telemetry as any).hum === 'number'
-      ? (telemetry as any).hum
-      : 64
-  );
-
-  const ph = Number(
-    typeof telemetry.ph === 'number'
-      ? telemetry.ph
-      : typeof (telemetry as any).ph_val === 'number'
-      ? (telemetry as any).ph_val
-      : 6.05
-  );
-
-  const ec = Number(
-    typeof telemetry.ec === 'number'
-      ? telemetry.ec
-      : typeof (telemetry as any).tds === 'number'
-      ? (telemetry as any).tds / 500
-      : 1.5
-  );
-
-  const tds = Math.round(
-    typeof telemetry.tds === 'number'
-      ? telemetry.tds
-      : typeof (telemetry as any).tds_ppm === 'number'
-      ? (telemetry as any).tds_ppm
-      : ec * 500
-  );
-
-  const waterTemp = Number(
-    typeof telemetry.waterTemp === 'number'
-      ? telemetry.waterTemp
-      : typeof (telemetry as any).water_temp_c === 'number'
-      ? (telemetry as any).water_temp_c
-      : 20.4
-  );
-
-  const waterLevel = Math.round(
-    typeof telemetry.waterLevel === 'number'
-      ? telemetry.waterLevel
-      : typeof (telemetry as any).wl_percent === 'number'
-      ? (telemetry as any).wl_percent
-      : 84
-  );
-
-  const lightIntensity = Math.round(
-    typeof telemetry.lightIntensity === 'number'
-      ? telemetry.lightIntensity
-      : typeof (telemetry as any).lux === 'number'
-      ? (telemetry as any).lux
-      : 14500
-  );
-
-  const vpd = Number(
-    typeof telemetry.vpd === 'number'
-      ? telemetry.vpd
-      : typeof (telemetry as any).vpd_kpa === 'number'
-      ? (telemetry as any).vpd_kpa
-      : Math.max(0.7, Math.min(1.5, 1.05 + (temperature - 23.0) * 0.04 - (humidity - 62) * 0.015))
-  );
-
-  return {
-    temperature: Number(temperature.toFixed(1)),
-    humidity,
-    ph: Number(ph.toFixed(2)),
-    ec: Number(ec.toFixed(2)),
-    tds,
-    waterTemp: Number(waterTemp.toFixed(1)),
-    waterLevel,
-    lightIntensity,
-    vpd: Number(vpd.toFixed(2)),
-  };
-}
-
-/**
  * Initialize a blank accumulator for a specific date
  */
 export function createEmptyDailyAccumulator(
@@ -224,39 +124,10 @@ export function createEmptyDailyAccumulator(
     sampleCount: 0,
     firstSampleAt: new Date().toISOString(),
     lastSampleAt: new Date().toISOString(),
-    sums: {
-      temperature: 0,
-      humidity: 0,
-      ph: 0,
-      ec: 0,
-      tds: 0,
-      waterTemp: 0,
-      waterLevel: 0,
-      lightIntensity: 0,
-      vpd: 0,
-    },
-    mins: {
-      temperature: 999,
-      humidity: 999,
-      ph: 999,
-      ec: 999,
-      tds: 99999,
-      waterTemp: 999,
-      waterLevel: 999,
-      lightIntensity: 999999,
-      vpd: 999,
-    },
-    maxs: {
-      temperature: -999,
-      humidity: -999,
-      ph: -999,
-      ec: -999,
-      tds: -99999,
-      waterTemp: -999,
-      waterLevel: -999,
-      lightIntensity: -999999,
-      vpd: -999,
-    },
+    sums: mapReadings(() => 0),
+    mins: mapReadings(() => 0),
+    maxs: mapReadings(() => 0),
+    metricCounts: {},
   };
 }
 
@@ -269,29 +140,38 @@ export function addReadingToDailyAccumulator(
   sampleTimestamp: string = new Date().toISOString(),
   context?: { period: 'day' | 'night'; thresholds: Record<string, { min: number; max: number }>; [key: string]: any }
 ): DailySensorAccumulator {
+  if (!hasDailySensorReadings(telemetry)) return acc;
+  const countFor = (key: SensorChannel) => measurementCount(acc, key);
   const updated: DailySensorAccumulator = {
     ...acc,
-    metricCounts: { ...acc.metricCounts },
-    sums: { ...acc.sums }, mins: { ...acc.mins }, maxs: { ...acc.maxs },
+    metricCounts: mapReadings(countFor),
+    sums: mapReadings(key => acc.sums[key] ?? 0),
+    mins: mapReadings(key => acc.mins[key] ?? 0),
+    maxs: mapReadings(key => acc.maxs[key] ?? 0),
     sampleCount: acc.sampleCount + 1,
     firstSampleAt: acc.sampleCount === 0 ? sampleTimestamp : acc.firstSampleAt,
     lastSampleAt: sampleTimestamp,
   };
-  for (const key of Object.keys(acc.sums) as (keyof DailySensorAverages)[]) {
+  for (const key of dailyChannels) {
     const value = telemetry[key];
-    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
-    updated.metricCounts![key] = (acc.metricCounts?.[key] ?? (acc.metricCounts ? 0 : acc.sampleCount)) + 1;
+    if (!finite(value)) continue;
+    const previousCount = countFor(key);
+    updated.metricCounts![key] = previousCount + 1;
     updated.sums[key] += value;
-    updated.mins[key] = Math.min(acc.mins[key], value);
-    updated.maxs[key] = Math.max(acc.maxs[key], value);
+    updated.mins[key] = previousCount ? Math.min(acc.mins[key] ?? value, value) : value;
+    updated.maxs[key] = previousCount ? Math.max(acc.maxs[key] ?? value, value) : value;
   }
   if (context) {
     const period = acc.periods?.[context.period] || createEmptyDailyAccumulator(acc.dateString, { plantId: acc.plantId, plantName: acc.plantName, zone: acc.zone, deviceId: acc.deviceId });
-    const measured = Object.entries(context.thresholds).filter(([key]) => typeof (telemetry as any)[key] === 'number' && Number.isFinite((telemetry as any)[key]));
-    const optimal = measured.length > 0 && measured.every(([key, limits]) => (telemetry as any)[key] >= limits.min && (telemetry as any)[key] <= limits.max);
+    const measured = dailyChannels.filter(key => context.thresholds[key] && finite(telemetry[key]));
+    const optimal = measured.length > 0 && measured.every(key => {
+      const limits = context.thresholds[key];
+      return telemetry[key]! >= limits.min && telemetry[key]! <= limits.max;
+    });
     const compliance = { samples: (acc.compliance?.samples || 0) + 1, optimalSamples: (acc.compliance?.optimalSamples || 0) + (optimal ? 1 : 0) };
-    updated.periods = { ...acc.periods, [context.period]: { ...addReadingToDailyAccumulator(period, telemetry, sampleTimestamp), targetContext: context, compliance: { samples: (period.compliance?.samples || 0) + 1, optimalSamples: (period.compliance?.optimalSamples || 0) + (optimal ? 1 : 0) } } };
-    updated.targetContext = context;
+    const targetContext = currentTargetContext(context);
+    updated.periods = { ...acc.periods, [context.period]: { ...addReadingToDailyAccumulator(period, telemetry, sampleTimestamp), targetContext, compliance: { samples: (period.compliance?.samples || 0) + 1, optimalSamples: (period.compliance?.optimalSamples || 0) + (optimal ? 1 : 0) } } };
+    updated.targetContext = targetContext;
     updated.compliance = compliance;
   }
   return updated;
@@ -307,45 +187,32 @@ export function computeDailyAveragesFromAccumulator(
     userEmail?: string;
     isFirestoreSynced?: boolean;
     syncedAt?: string;
-    thresholds?: {
-      temperature?: { min: number; max: number };
-      ph?: { min: number; max: number };
-      ec?: { min: number; max: number };
-    };
+    thresholds?: Partial<Record<SensorChannel, { min: number; max: number }>>;
   } = {}
 ): DailySensorLogRecord {
-  const count = Math.max(1, acc.sampleCount);
-
-  const avgTemperature = Number((acc.sums.temperature / count).toFixed(1));
-  const avgHumidity = Math.round(acc.sums.humidity / count);
-  const avgPh = Number((acc.sums.ph / count).toFixed(2));
-  const avgEc = Number((acc.sums.ec / count).toFixed(2));
-  const avgTds = Math.round(acc.sums.tds / count);
-  const avgWaterTemp = Number((acc.sums.waterTemp / count).toFixed(1));
-  const avgWaterLevel = Math.round(acc.sums.waterLevel / count);
-  const avgLightIntensity = Math.round(acc.sums.lightIntensity / count);
-  const avgVpd = Number((acc.sums.vpd / count).toFixed(2));
-
-  // Determine if daily averages stayed within optimal agronomic equilibrium
-  const thresh = options.thresholds || {
+  const countFor = (key: SensorChannel) => measurementCount(acc, key);
+  const readings = mapReadings(key => {
+    const samples = countFor(key);
+    const sum = acc.sums[key];
+    return samples && finite(sum) ? Number((sum / samples).toFixed(2)) : null;
+  });
+  const thresh: NonNullable<typeof options.thresholds> = options.thresholds || {
     temperature: { min: 20.0, max: 26.0 },
     ph: { min: 5.6, max: 6.5 },
-    ec: { min: 1.2, max: 2.2 },
   };
-
-  const isTempOpt = thresh.temperature
-    ? avgTemperature >= thresh.temperature.min && avgTemperature <= thresh.temperature.max
-    : true;
-  const isPhOpt = thresh.ph ? avgPh >= thresh.ph.min && avgPh <= thresh.ph.max : true;
-  const isEcOpt = thresh.ec ? avgEc >= thresh.ec.min && avgEc <= thresh.ec.max : true;
-  const isOptimal = isTempOpt && isPhOpt && isEcOpt;
+  const measuredTargets = dailyChannels.filter(key => thresh[key] && readings[key] != null);
+  const sampleCount = hasDailySensorReadings(readings) ? acc.sampleCount : 0;
+  const isOptimal = measuredTargets.length > 0 && measuredTargets.every(key => {
+    const { min, max } = thresh[key]!;
+    return readings[key]! >= min && readings[key]! <= max;
+  });
 
   const idPrefix = acc.plantId ? `daily-${acc.plantId}-${acc.dateString}` : `daily-${acc.dateString}`;
   const [year, month, day] = acc.dateString.split('-').map(Number);
   const localDate = new Date(year, (month || 1) - 1, day || 1);
 
-  const result: DailySensorLogRecord = {
-    ...(acc.targetContext ? { thresholdContext: acc.targetContext } : {}),
+  return {
+    ...(acc.targetContext ? { thresholdContext: currentTargetContext(acc.targetContext) } : {}),
     ...(acc.compliance ? { compliancePercent: Math.round(1000 * acc.compliance.optimalSamples / Math.max(1, acc.compliance.samples)) / 10 } : {}),
     ...(acc.periods ? { periodAverages: Object.fromEntries(Object.entries(acc.periods).map(([period, value]) => [period, computeDailyAveragesFromAccumulator(value!, { ...options, thresholds: value!.targetContext?.thresholds || options.thresholds })])) } : {}),
     id: idPrefix,
@@ -358,57 +225,16 @@ export function computeDailyAveragesFromAccumulator(
     deviceId: acc.deviceId,
     userId: options.userId,
     userEmail: options.userEmail,
-    sampleCount: acc.sampleCount,
+    sampleCount,
     isAutomatedDailyAvg: true,
     isFirestoreSynced: Boolean(options.isFirestoreSynced),
     syncedAt: options.syncedAt,
-    readings: {
-      temperature: avgTemperature,
-      humidity: avgHumidity,
-      ph: avgPh,
-      ec: avgEc,
-      tds: avgTds,
-      waterTemp: avgWaterTemp,
-      waterLevel: avgWaterLevel,
-      lightIntensity: avgLightIntensity,
-      vpd: avgVpd,
-    },
-    minReadings: {
-      temperature: acc.sampleCount > 0 ? Number(acc.mins.temperature.toFixed(1)) : avgTemperature,
-      humidity: acc.sampleCount > 0 ? acc.mins.humidity : avgHumidity,
-      ph: acc.sampleCount > 0 ? Number(acc.mins.ph.toFixed(2)) : avgPh,
-      ec: acc.sampleCount > 0 ? Number(acc.mins.ec.toFixed(2)) : avgEc,
-      tds: acc.sampleCount > 0 ? acc.mins.tds : avgTds,
-      waterTemp: acc.sampleCount > 0 ? Number(acc.mins.waterTemp.toFixed(1)) : avgWaterTemp,
-      waterLevel: acc.sampleCount > 0 ? acc.mins.waterLevel : avgWaterLevel,
-      lightIntensity: acc.sampleCount > 0 ? acc.mins.lightIntensity : avgLightIntensity,
-      vpd: acc.sampleCount > 0 ? Number(acc.mins.vpd.toFixed(2)) : avgVpd,
-    },
-    maxReadings: {
-      temperature: acc.sampleCount > 0 ? Number(acc.maxs.temperature.toFixed(1)) : avgTemperature,
-      humidity: acc.sampleCount > 0 ? acc.maxs.humidity : avgHumidity,
-      ph: acc.sampleCount > 0 ? Number(acc.maxs.ph.toFixed(2)) : avgPh,
-      ec: acc.sampleCount > 0 ? Number(acc.maxs.ec.toFixed(2)) : avgEc,
-      tds: acc.sampleCount > 0 ? acc.maxs.tds : avgTds,
-      waterTemp: acc.sampleCount > 0 ? Number(acc.maxs.waterTemp.toFixed(1)) : avgWaterTemp,
-      waterLevel: acc.sampleCount > 0 ? acc.maxs.waterLevel : avgWaterLevel,
-      lightIntensity: acc.sampleCount > 0 ? acc.maxs.lightIntensity : avgLightIntensity,
-      vpd: acc.sampleCount > 0 ? Number(acc.maxs.vpd.toFixed(2)) : avgVpd,
-    },
-    isOptimal: acc.compliance ? acc.compliance.samples > 0 && acc.compliance.samples === acc.compliance.optimalSamples : isOptimal,
-    notes: `Automated daily average from ${acc.sampleCount} sensor telemetry readings for ${acc.dateString}.`,
+    readings,
+    minReadings: mapReadings(key => countFor(key) && finite(acc.mins[key]) ? acc.mins[key] : null),
+    maxReadings: mapReadings(key => countFor(key) && finite(acc.maxs[key]) ? acc.maxs[key] : null),
+    isOptimal,
+    notes: `Automated daily average from ${sampleCount} sensor telemetry readings for ${acc.dateString}.`,
   };
-  for (const key of Object.keys(acc.sums) as (keyof DailySensorAverages)[]) {
-    const samples = acc.metricCounts?.[key] ?? (acc.metricCounts ? 0 : acc.sampleCount);
-    result.readings[key] = samples ? Number((acc.sums[key] / samples).toFixed(2)) : null;
-    result.minReadings[key] = samples ? acc.mins[key] : null;
-    result.maxReadings[key] = samples ? acc.maxs[key] : null;
-  }
-  result.isOptimal = Object.entries(thresh).every(([key, range]) => {
-    const value = result.readings[key as keyof DailySensorAverages];
-    return value === null || !range || (value >= range.min && value <= range.max);
-  });
-  return result;
 }
 
 /**
@@ -430,25 +256,38 @@ export function mergeDailyAveragesIntoPlantDailyLogs(
 
     return {
       ...log,
-      readings: {
-        ...log.readings,
-        ...avgRecord.readings,
-      },
+      readings: currentReadings({ ...log.readings, ...avgRecord.readings }),
       isOptimal: avgRecord.isOptimal,
       isAutomatedDailyAvg: true,
       sampleCount: avgRecord.sampleCount,
-      minReadings: avgRecord.minReadings,
-      maxReadings: avgRecord.maxReadings,
+      minReadings: currentReadings(avgRecord.minReadings),
+      maxReadings: currentReadings(avgRecord.maxReadings),
       isFirestoreSynced: avgRecord.isFirestoreSynced,
       notes: log.notes || avgRecord.notes,
     };
   });
 }
 
+/** Remove retired channels when reusing a legacy log from the offline queue. */
+export function currentDailySensorRecord(record: DailySensorLogRecord): DailySensorLogRecord {
+  const periods: DailySensorLogRecord['periodAverages'] = {};
+  if (record.periodAverages?.day) periods.day = currentDailySensorRecord(record.periodAverages.day);
+  if (record.periodAverages?.night) periods.night = currentDailySensorRecord(record.periodAverages.night);
+  return {
+    ...record,
+    ...(record.periodAverages ? { periodAverages: periods } : {}),
+    ...(record.thresholdContext ? { thresholdContext: currentTargetContext(record.thresholdContext) } : {}),
+    readings: currentReadings(record.readings),
+    minReadings: currentReadings(record.minReadings ?? record.readings),
+    maxReadings: currentReadings(record.maxReadings ?? record.readings),
+  };
+}
+
 /**
  * Prepare Firestore payload for daily_sensor_logs collection
  */
-export function buildDailyLogFirestorePayload(record: DailySensorLogRecord) {
+export function buildDailyLogFirestorePayload(saved: DailySensorLogRecord) {
+  const record = currentDailySensorRecord(saved);
   return {
     date: record.dateString,
     dateString: record.dateString,
@@ -482,7 +321,7 @@ export function getLatestStoredPlantReading(
 ): DailySensorLogRecord | null {
   return records.filter((record) => record.userId === userId && record.plantId === plantId &&
     (!record.deviceId || !deviceId || record.deviceId === deviceId) && record.sampleCount > 0 &&
-    Object.values(record.readings || {}).some((value) => typeof value === 'number' && Number.isFinite(value)) &&
+    hasDailySensorReadings(record.readings) &&
     Number.isFinite(Date.parse(record.timestamp)))
     .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))[0] || null;
 }
@@ -490,10 +329,10 @@ export function getLatestStoredPlantReading(
 /** A replay must preserve the device attribution and completeness of a saved day. */
 export function shouldReplaceDailyReading(candidate: DailySensorLogRecord, saved: Partial<DailySensorLogRecord>) {
   if (saved.deviceId && candidate.deviceId && saved.deviceId !== candidate.deviceId) return false;
-  const hasReading = (value: unknown) => typeof value === 'number' && Number.isFinite(value);
-  const savedReadings = Object.entries(saved.readings || {}).filter(([, value]) => hasReading(value));
-  if (savedReadings.some(([metric]) => !hasReading(candidate.readings[metric as keyof DailySensorLogRecord['readings']]))) return false;
-  const previousCount = saved.sampleCount || (savedReadings.length ? 1 : 0);
+  if (!hasDailySensorReadings(candidate.readings)) return false;
+  const savedReadings = dailyChannels.filter(key => finite(saved.readings?.[key]));
+  if (savedReadings.some(key => !finite(candidate.readings[key]))) return false;
+  const previousCount = savedReadings.length ? saved.sampleCount || 1 : 0;
   if (previousCount !== candidate.sampleCount) return candidate.sampleCount > previousCount;
   const savedTimestamp = Date.parse(saved.timestamp || '');
   return !Number.isFinite(savedTimestamp) || Date.parse(candidate.timestamp) > savedTimestamp;

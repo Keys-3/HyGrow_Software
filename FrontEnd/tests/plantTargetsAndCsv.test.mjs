@@ -24,7 +24,7 @@ test('crop identity wins over old set labels and category, with distinct day and
   assert.equal(methi.cropKey, 'fenugreek'); assert.equal(methi.period, 'day');
   const tomato = getPlantTargets({ name: 'Methi sensor set', crop: 'Tomato' }, day);
   assert.equal(getPlantTargets({ name: 'Basil', variety: 'Fenugreek' }, day).cropKey, 'basil');
-  assert.equal(tomato.cropKey, 'tomato'); assert.notDeepEqual(methi.thresholds.ec, tomato.thresholds.ec);
+  assert.equal(tomato.cropKey, 'tomato'); assert.notDeepEqual(methi.thresholds.tds, tomato.thresholds.tds);
   const dark = getPlantTargets({ crop: 'Methi' }, night);
   assert.equal(dark.period, 'night'); assert.equal(dark.thresholds.lightIntensity.min, 0);
   assert.ok(dark.thresholds.temperature.max < methi.thresholds.temperature.max);
@@ -76,10 +76,26 @@ test('CSV includes readable photo links, quotes correctly, and preserves missing
   const cells = [...csv.matchAll(/"((?:[^"]|"")*)"(?:,|\r\n|$)/g)].map(match => match[1].replace(/""/g, '"'));
   const count = cells.length / 2; const field = (name) => cells[count + cells.indexOf(name)];
   assert.equal(field('PlantName'), "'=unsafe"); assert.equal(field('AirTemp_C'), '0');
-  assert.equal(field('WaterLevel_Pct'), ''); assert.equal(field('Light_Lux'), '0'); assert.equal(field('EC_mS'), '');
+  assert.equal(field('WaterLevel_Pct'), ''); assert.equal(field('Light_Lux'), '0'); assert.equal(cells.includes('EC_mS'), false);
   assert.equal(field('PhotoLinks'), 'photos/1_methi.jpg');
   assert.equal(field('PhotoGallery'), 'photos.html');
   assert.ok(!csv.includes('base64'));
   assert.ok(!csv.includes('hygrow-photo:'));
   assert.equal(field('Notes'), notes);
+});
+
+test('CSV omits disabled sensor columns, target ranges, and period averages', () => {
+  const readings = { temperature: 0, ph: 6.37, ec: 4.38 };
+  const log = { readings, compliancePercent: 27, thresholdContext: { thresholds: { temperature: { min: 0, max: 30 }, ph: { min: 6.33, max: 6.44 }, ec: { min: 4.28, max: 5.19 } } }, periodAverages: { day: { readings }, night: { readings } } };
+  const csv = buildPlantLogCsv({ id: 'plant', name: 'Methi' }, [log], {}, ['temperature']);
+  assert.ok(csv.includes('"AirTemp_C"'));
+  for (const absent of ['"pH"', 'EC_mS', '6.37', '6.33', '4.38', '4.28', 'OptimalStatus', 'CompliancePercent']) {
+    assert.ok(!csv.includes(absent), `CSV leaked ${absent}`);
+  }
+  assert.ok(csv.includes('""temperature"":0'));
+  const noSensors = buildPlantLogCsv({ id: 'plant', name: 'Methi' }, [log], {}, []);
+  assert.ok(noSensors.includes('"PlantName"'));
+  for (const absent of ['AirTemp_C', 'AppliedTargets_JSON', 'DayAverages_JSON', 'SampleCount']) {
+    assert.ok(!noSensors.includes(absent));
+  }
 });

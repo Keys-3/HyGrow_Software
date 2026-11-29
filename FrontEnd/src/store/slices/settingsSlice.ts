@@ -2,12 +2,15 @@ import type { StateCreator } from 'zustand';
 import { StoreState } from '../useAppStore';
 import { db } from '../../../firebase';
 import { doc, FieldPath, updateDoc } from 'firebase/firestore';
-import { applySensorSetThresholds, DEFAULT_SENSOR_SETS, SensorSet, SensorSetThresholds } from '../../utils/sensorSets';
+import { applySensorSetThresholds, DEFAULT_SENSOR_SETS, SensorSet, SensorSetThresholds, withoutRetiredSensorFields } from '../../utils/sensorSets';
 import { isRetiredDemoDeviceId } from '../../utils/deviceAssignment';
+import { normalizeSensorPreferences, SENSOR_CHANNELS, type SensorPreferences } from '../../utils/sensorPreferences';
 
 export interface SettingsSlice {
   deviceIds: Record<string, string>;
   deviceIdsBySet: Record<string, Record<string, string>>;
+  pendingSensorFlagsByUid: Record<string, Partial<SensorPreferences>>;
+  syncPendingSensorFlags: () => Promise<void>;
   setDeviceId: (setId: string, id: string) => void;
   sensorSets: SensorSet[];
   activeSensorSetId: string;
@@ -22,18 +25,7 @@ export interface SettingsSlice {
   adminSelectedCustomerId: string | null;
   setAdminSelectedCustomerId: (id: string | null) => void;
   farmerFeatures: {
-    sensors: {
-      enabled: boolean;
-      temperature: boolean;
-      humidity: boolean;
-      ph: boolean;
-      ec: boolean;
-      waterLevel: boolean;
-      lightIntensity: boolean;
-      vpd: boolean;
-      waterTemp: boolean;
-      co2: boolean;
-    };
+    sensors: SensorPreferences;
     aiTools: {
       enabled: boolean;
       diseaseDetection: boolean;
@@ -51,18 +43,7 @@ export interface SettingsSlice {
 }
 
 export const createDefaultFarmerFeatures = (): SettingsSlice['farmerFeatures'] => ({
-  sensors: {
-    enabled: true,
-    temperature: true,
-    humidity: true,
-    ph: true,
-    ec: true,
-    waterLevel: true,
-    lightIntensity: true,
-    vpd: true,
-    waterTemp: true,
-    co2: true,
-  },
+  sensors: normalizeSensorPreferences(),
   aiTools: {
     enabled: true,
     diseaseDetection: true,
@@ -76,9 +57,55 @@ export const createDefaultFarmerFeatures = (): SettingsSlice['farmerFeatures'] =
   },
 });
 
-export const createSettingsSlice: StateCreator<StoreState, [], [], SettingsSlice> = (set, get) => ({
+type SettingsCreator = StateCreator<StoreState, [], [], SettingsSlice>;
+const syncingAccounts = new Set<string>();
+function toggleSensorFlag(key: keyof SensorPreferences, set: Parameters<SettingsCreator>[0], get: Parameters<SettingsCreator>[1]) {
+  set(state => {
+    const uid = state.user?.id;
+    const value = !state.farmerFeatures.sensors[key];
+    return {
+      farmerFeatures: { ...state.farmerFeatures, sensors: { ...state.farmerFeatures.sensors, [key]: value } },
+      ...(uid && { pendingSensorFlagsByUid: {
+        ...state.pendingSensorFlagsByUid, [uid]: { ...state.pendingSensorFlagsByUid[uid], [key]: value },
+      } }),
+    };
+  });
+  void get().syncPendingSensorFlags();
+}
+
+export const createSettingsSlice: SettingsCreator = (set, get) => ({
   deviceIds: {},
   deviceIdsBySet: {},
+  pendingSensorFlagsByUid: {},
+  syncPendingSensorFlags: async () => {
+    const uid = get().user?.id;
+    if (!uid || syncingAccounts.has(uid)) return;
+    syncingAccounts.add(uid);
+    try {
+      while (get().user?.id === uid) {
+        const flags = Object.entries(get().pendingSensorFlagsByUid[uid] ?? {}).filter(([key, value]) =>
+          typeof value === 'boolean' && (key === 'enabled' || Object.hasOwn(SENSOR_CHANNELS, key)));
+        if (!flags.length) break;
+        const updates = Object.fromEntries(flags.map(([key, value]) => [`preferences.farmerFeatures.sensors.${key}`, value]));
+        await updateDoc(doc(db, 'users', uid), updates);
+        set(state => {
+          const pending = { ...state.pendingSensorFlagsByUid[uid] };
+          for (const [key, value] of flags) {
+            const channel = key as keyof SensorPreferences;
+            if (pending[channel] === value) delete pending[channel];
+          }
+          const pendingByUid = { ...state.pendingSensorFlagsByUid };
+          if (Object.keys(pending).length) pendingByUid[uid] = pending;
+          else delete pendingByUid[uid];
+          return { pendingSensorFlagsByUid: pendingByUid };
+        });
+      }
+    } catch (error) {
+      console.warn('Sensor visibility was saved on this device and will be retried:', error);
+    } finally {
+      syncingAccounts.delete(uid);
+    }
+  },
   setDeviceId: (setId, id) => {
     const user = get().user;
     if (!user || !['farmer', 'admin'].includes(user.role)) throw new Error('Sign in to assign an IoT device.');
@@ -103,6 +130,7 @@ export const createSettingsSlice: StateCreator<StoreState, [], [], SettingsSlice
     set({ activeSensorSetId: id });
   },
   saveSensorSet: async (newOrUpdatedSet: SensorSet) => {
+    newOrUpdatedSet = withoutRetiredSensorFields(newOrUpdatedSet);
     for (const range of Object.values(newOrUpdatedSet.thresholds)) {
       if (range && (!Number.isFinite(range.min) || !Number.isFinite(range.max) || range.min >= range.max)) {
         throw new Error('Each threshold needs a numeric minimum lower than its maximum.');
@@ -110,9 +138,9 @@ export const createSettingsSlice: StateCreator<StoreState, [], [], SettingsSlice
     }
     const currentSets = get().sensorSets || DEFAULT_SENSOR_SETS;
     const exists = currentSets.some((s) => s.id === newOrUpdatedSet.id);
-    const updatedSets = exists
+    const updatedSets = (exists
       ? currentSets.map((s) => (s.id === newOrUpdatedSet.id ? newOrUpdatedSet : s))
-      : [...currentSets, newOrUpdatedSet];
+      : [...currentSets, newOrUpdatedSet]).map(withoutRetiredSensorFields);
 
     set({ sensorSets: updatedSets });
 
@@ -123,7 +151,7 @@ export const createSettingsSlice: StateCreator<StoreState, [], [], SettingsSlice
   },
   deleteSensorSet: async (id: string) => {
     const currentSets = get().sensorSets || DEFAULT_SENSOR_SETS;
-    const updatedSets = currentSets.filter((s) => s.id !== id);
+    const updatedSets = currentSets.filter((s) => s.id !== id).map(withoutRetiredSensorFields);
     const nextActive = get().activeSensorSetId === id ? (updatedSets[0]?.id || '') : get().activeSensorSetId;
     set({ sensorSets: updatedSets, activeSensorSetId: nextActive });
 
@@ -164,6 +192,7 @@ export const createSettingsSlice: StateCreator<StoreState, [], [], SettingsSlice
   setAdminSelectedCustomerId: (id) => set({ adminSelectedCustomerId: id }),
   farmerFeatures: createDefaultFarmerFeatures(),
   toggleFarmerFeature: async (category) => {
+    if (category === 'sensors') return toggleSensorFlag('enabled', set, get);
     set((state) => ({
       farmerFeatures: {
         ...state.farmerFeatures,
@@ -177,9 +206,7 @@ export const createSettingsSlice: StateCreator<StoreState, [], [], SettingsSlice
     const userId = get().user?.id;
     if (userId) {
       try {
-        await updateDoc(doc(db, 'users', userId), {
-          'preferences.farmerFeatures': get().farmerFeatures
-        });
+        await updateDoc(doc(db, 'users', userId), new FieldPath('preferences', 'farmerFeatures', category, 'enabled'), get().farmerFeatures[category].enabled);
       } catch (err) {
         console.error('Failed to sync farmer features:', err);
       }
@@ -187,6 +214,7 @@ export const createSettingsSlice: StateCreator<StoreState, [], [], SettingsSlice
   },
   toggleFarmerSubFeature: async (category, feature) => {
     if (!Object.hasOwn(get().farmerFeatures[category], feature)) return;
+    if (category === 'sensors') return toggleSensorFlag(feature as keyof SensorPreferences, set, get);
     set((state) => ({
       farmerFeatures: {
         ...state.farmerFeatures,
@@ -200,9 +228,8 @@ export const createSettingsSlice: StateCreator<StoreState, [], [], SettingsSlice
     const userId = get().user?.id;
     if (userId) {
       try {
-        await updateDoc(doc(db, 'users', userId), {
-          'preferences.farmerFeatures': get().farmerFeatures
-        });
+        await updateDoc(doc(db, 'users', userId), new FieldPath('preferences', 'farmerFeatures', category, feature),
+          (get().farmerFeatures[category] as Record<string, boolean>)[feature]);
       } catch (err) {
         console.error('Failed to sync farmer features:', err);
       }

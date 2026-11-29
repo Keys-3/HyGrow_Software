@@ -11,7 +11,7 @@ const read = (extra = {}, source = 'local', now = 100000) => normalizeTelemetry(
 test('canonical readings preserve null and zero without inventing EC, CO2 or actuators', () => {
   const result = read();
   assert.equal(result.temperature, 0); assert.equal(result.waterLevel, 0); assert.equal(result.humidity, null);
-  assert.equal(result.tds, 950); assert.equal(result.ec, null); assert.equal(result.co2, null);
+  assert.equal(result.tds, 950); assert.equal(Object.hasOwn(result, 'ec'), false); assert.equal(result.co2, null);
   assert.equal(result.pumpStatus, null); assert.equal(result.autoMode, null);
   assert.equal(read({temp_c: Infinity}).temperature, null);
   assert.equal(read({sensorStatus: {...sample().sensorStatus, dht: {enabled:true,simulated:false,state:'failing'}}}).temperature, null);
@@ -51,7 +51,7 @@ test('local fresh sample wins, stale local falls back to cloud without cross-dev
 });
 test('provenance labels simulation, fallback compensation and unsupported measurements', () => {
   const data=read(); assert.match(sensorNote(data,'ph'),/Simulated/);
-  assert.match(sensorNote(data,'tds'),/25/); assert.match(sensorNote(data,'ec'),/Unsupported/);
+  assert.match(sensorNote(data,'tds'),/25/); assert.match(sensorNote(data,'co2'),/Unsupported/);
 });
 test('chart points preserve missing positions and never coerce null to zero', () => {
   assert.deepEqual(chartPoints([null,0,'4',NaN,5]),[null,0,null,null,5]);
@@ -78,4 +78,5 @@ test('shared visible channels follow device enablement and user preferences', as
  assert.equal(keys.includes('temperature'), true);
  assert.equal(keys.includes('co2'), false);
  assert.equal(keys.includes('ec'), false);
+ assert.deepEqual(getVisibleSensorKeys(data, { enabled: false, tds: true }), []);
 });

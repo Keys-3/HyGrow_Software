@@ -7,7 +7,7 @@ import {
   computeDailyAveragesFromAccumulator,
   mergeDailyAveragesIntoPlantDailyLogs,
   buildDailyLogFirestorePayload,
-  extractSampleReadings,
+  shouldReplaceDailyReading,
   getLocalDateString,
 } from '../src/utils/dailySensorAveraging.ts';
 import { generatePlantDailyLogs, INITIAL_PLANT_PROFILES } from '../src/utils/plantProfileData.ts';
@@ -25,33 +25,29 @@ test('createEmptyDailyAccumulator initializes zeroed accumulator with correct da
   assert.equal(acc.sums.temperature, 0);
   assert.equal(acc.sums.humidity, 0);
   assert.equal(acc.sums.ph, 0);
-  assert.equal(acc.sums.ec, 0);
+  assert.equal(acc.sums.tds, 0);
+  assert.equal(Object.hasOwn(acc.sums, 'ec'), false);
 });
 
-test('extractSampleReadings extracts numerical sensor telemetry and applies safe bounds', () => {
-  const telemetry = {
-    temperature: 24.2,
-    humidity: 65,
-    ph: 6.12,
-    ec: 1.55,
-    tds: 775,
-    waterTemp: 20.8,
-    waterLevel: 88,
-    lightIntensity: 15200,
-    vpd: 1.08,
-  };
+test('EC-only observations do not start a daily record or generate TDS', () => {
+  const empty = createEmptyDailyAccumulator('2026-11-18');
+  const unchanged = addReadingToDailyAccumulator(empty, { ec: 1.55, tds: null });
+  assert.equal(unchanged, empty);
+  const result = computeDailyAveragesFromAccumulator(unchanged);
+  assert.equal(result.sampleCount, 0);
+  assert.equal(result.readings.tds, null);
+  assert.equal(result.minReadings.tds, null);
+  assert.equal(Object.hasOwn(result.readings, 'ec'), false);
 
-  const sample = extractSampleReadings(telemetry);
+  const cached = computeDailyAveragesFromAccumulator({
+    ...empty, metricCounts: undefined, sampleCount: 5,
+    sums: { ec: 7.5, tds: 0 }, mins: { ec: 1.5, tds: 99999 }, maxs: { ec: 1.5, tds: -99999 },
+  });
+  assert.equal(cached.sampleCount, 0);
+  assert.equal(cached.readings.tds, null);
 
-  assert.equal(sample.temperature, 24.2);
-  assert.equal(sample.humidity, 65);
-  assert.equal(sample.ph, 6.12);
-  assert.equal(sample.ec, 1.55);
-  assert.equal(sample.tds, 775);
-  assert.equal(sample.waterTemp, 20.8);
-  assert.equal(sample.waterLevel, 88);
-  assert.equal(sample.lightIntensity, 15200);
-  assert.equal(sample.vpd, 1.08);
+  const measured = computeDailyAveragesFromAccumulator(addReadingToDailyAccumulator(empty, { tds: 0 }));
+  assert.equal(shouldReplaceDailyReading(measured, { sampleCount: 5, readings: { ec: 1.5 } }), true);
 });
 
 test('addReadingToDailyAccumulator accumulates samples, maintains min/max, and updates sums', () => {
@@ -64,7 +60,7 @@ test('addReadingToDailyAccumulator accumulates samples, maintains min/max, and u
       temperature: 22.0,
       humidity: 60,
       ph: 5.9,
-      ec: 1.4,
+      tds: 700,
       waterTemp: 19.5,
     },
     '2026-11-18T08:00:00Z'
@@ -82,7 +78,7 @@ test('addReadingToDailyAccumulator accumulates samples, maintains min/max, and u
       temperature: 26.0,
       humidity: 70,
       ph: 6.1,
-      ec: 1.6,
+      tds: 800,
       waterTemp: 21.5,
     },
     '2026-11-18T14:00:00Z'
@@ -105,9 +101,9 @@ test('computeDailyAveragesFromAccumulator calculates daily averages and formats 
   });
 
   // Add 3 samples
-  acc = addReadingToDailyAccumulator(acc, { temperature: 21.0, humidity: 60, ph: 6.0, ec: 1.4 });
-  acc = addReadingToDailyAccumulator(acc, { temperature: 23.0, humidity: 65, ph: 6.1, ec: 1.5 });
-  acc = addReadingToDailyAccumulator(acc, { temperature: 25.0, humidity: 70, ph: 6.2, ec: 1.6 });
+  acc = addReadingToDailyAccumulator(acc, { temperature: 21.0, humidity: 60, ph: 6.0, tds: 700 });
+  acc = addReadingToDailyAccumulator(acc, { temperature: 23.0, humidity: 65, ph: 6.1, tds: 750 });
+  acc = addReadingToDailyAccumulator(acc, { temperature: 25.0, humidity: 70, ph: 6.2, tds: 800 });
 
   const record = computeDailyAveragesFromAccumulator(acc, {
     userId: 'farmer-alice',
@@ -126,8 +122,7 @@ test('computeDailyAveragesFromAccumulator calculates daily averages and formats 
   assert.equal(record.readings.humidity, 65);
   // pH: (6.0 + 6.1 + 6.2) / 3 = 6.10
   assert.equal(record.readings.ph, 6.1);
-  // EC: (1.4 + 1.5 + 1.6) / 3 = 1.50
-  assert.equal(record.readings.ec, 1.5);
+  assert.equal(record.readings.tds, 750);
 
   // Min / Max
   assert.equal(record.minReadings.temperature, 21.0);
@@ -196,7 +191,8 @@ test('mergeDailyAveragesIntoPlantDailyLogs merges real daily average records int
   assert.notEqual(todayLog, undefined);
   assert.equal(todayLog?.readings.temperature, 24.7);
   assert.equal(todayLog?.readings.ph, 6.02);
-  assert.equal(todayLog?.readings.ec, 1.58);
+  assert.equal(todayLog?.readings.tds, 790);
+  assert.equal(Object.hasOwn(todayLog.readings, 'ec'), false);
   assert.equal(todayLog?.isAutomatedDailyAvg, true);
   assert.equal(todayLog?.sampleCount, 42);
   assert.equal(todayLog?.isFirestoreSynced, true);
@@ -253,7 +249,11 @@ test('buildDailyLogFirestorePayload prepares valid payload for Firestore', () =>
     isOptimal: true,
   };
 
-  const payload = buildDailyLogFirestorePayload(record);
+  const legacyThresholds = { ec: { min: 1.2, max: 1.8 }, ph: { min: 5.8, max: 6.2 } };
+  const payload = buildDailyLogFirestorePayload({ ...record,
+    thresholdContext: { day: legacyThresholds, thresholds: legacyThresholds },
+    periodAverages: { day: { ...record, thresholdContext: { thresholds: legacyThresholds } } },
+  });
 
   assert.equal(payload.date, '2026-11-18');
   assert.equal(payload.userId, 'farmer-alice');
@@ -263,6 +263,12 @@ test('buildDailyLogFirestorePayload prepares valid payload for Firestore', () =>
   assert.equal(payload.readings.temperature, 23.5);
   assert.equal(payload.minReadings.temperature, 21.0);
   assert.equal(payload.maxReadings.temperature, 25.5);
+  assert.equal(Object.hasOwn(payload.readings, 'ec'), false);
+  assert.equal(Object.hasOwn(payload.minReadings, 'ec'), false);
+  assert.equal(Object.hasOwn(payload.maxReadings, 'ec'), false);
+  assert.deepEqual(Object.keys(payload.thresholdContext.day), ['ph']);
+  assert.deepEqual(Object.keys(payload.periodAverages.day.thresholdContext.thresholds), ['ph']);
+  assert.equal(Object.hasOwn(payload.periodAverages.day.readings, 'ec'), false);
 });
 
 
@@ -274,7 +280,7 @@ test('daily averages count each available sensor independently and preserve unav
  assert.equal(record.readings.temperature, 24);
  assert.equal(record.readings.ph, 6);
  assert.equal(record.readings.tds, 400);
- assert.equal(record.readings.ec, null);
+ assert.equal(Object.hasOwn(record.readings, 'ec'), false);
  assert.equal(record.readings.waterTemp, null);
  assert.equal(record.minReadings.tds, 0);
 });
@@ -287,4 +293,5 @@ test('offline log fallback selects the newest stored reading without changing it
   assert.equal(getLatestStoredPlantReading([record], 'farmer', 'methi', 'board').dateString, '2026-11-18');
   assert.equal(getLatestStoredPlantReading([{ ...newer, plantId: 'basil' }, { ...record, userId: 'other' }, { ...record, deviceId: 'another-board' }], 'farmer', 'methi', 'board'), null);
   assert.equal(getLatestStoredPlantReading([{ ...record, readings: { temperature: null } }], 'farmer', 'methi', 'board'), null);
+  assert.equal(getLatestStoredPlantReading([{ ...record, readings: { ec: 1.5 } }], 'farmer', 'methi', 'board'), null);
 });

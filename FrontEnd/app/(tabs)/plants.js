@@ -5,7 +5,7 @@ import { getPlantTargets, validateThresholdPolicy, getFarmDateString } from '../
 import { exportLogPhotoDataUri } from '../../src/services/plantLogPhotos';
 import CustomAlert from '../../src/components/CustomAlert';
 import SafeImage from '../../src/components/SafeImage';
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -31,7 +31,6 @@ import {
   Clock,
   Thermometer,
   Droplets,
-  Zap,
   Sun,
   Activity,
   Trash2,
@@ -63,9 +62,30 @@ import { getSeasonForDate } from '../../src/utils/annualSensorLogs';
 import { filterPlantDailyLogs } from '../../src/utils/plantProfileData';
 import { DEFAULT_SENSOR_SETS, getAssignedSensorSetForPlant } from '../../src/utils/sensorSets';
 import { getLocalDateString } from '../../src/utils/dailySensorAveraging';
+import { isSensorEnabled } from '../../src/utils/sensorPreferences';
+import useAppStore from '../../src/store/useAppStore';
 
 const loadPlantLogExport = () => import('../../src/utils/plantLogExport');
 
+const LOG_METRICS = [
+  { key: 'temperature', label: 'Air Temperature', short: 'Air Temp', icon: Thermometer, color: '#EF4444', unit: '°C', decimals: 1, scale: 2.8, offset: 15 },
+  { key: 'humidity', label: 'Relative Humidity', short: 'Humidity', icon: Droplets, color: '#3B82F6', unit: '%', decimals: 0, scale: 0.9, offset: 40 },
+  { key: 'ph', label: 'Nutrient pH', short: 'pH', icon: Sparkles, color: '#10B981', unit: '', decimals: 2, scale: 18, offset: 5 },
+  { key: 'tds', label: 'Total Dissolved Solids', short: 'TDS', icon: Activity, color: '#8B5CF6', unit: 'ppm', decimals: 0, scale: 0.05, offset: 0 },
+  { key: 'waterTemp', label: 'Reservoir Temperature', short: 'Water Temp', icon: Droplets, color: '#06B6D4', unit: '°C', decimals: 1, scale: 2.8, offset: 15 },
+  { key: 'waterLevel', label: 'Reservoir Water Level', short: 'Water Level', icon: Layers, color: '#14B8A6', unit: '%', decimals: 0, scale: 0.36, offset: 0 },
+  { key: 'lightIntensity', label: 'Light Intensity', short: 'Light', icon: Sun, color: '#FBBF24', unit: 'lx', decimals: 0, scale: 0.002, offset: 0 },
+  { key: 'vpd', label: 'Vapor Pressure Deficit', short: 'VPD', icon: Activity, color: '#EC4899', unit: 'kPa', decimals: 2, scale: 22, offset: 0 },
+];
+const getVisibleLogMetrics = (preferences) => LOG_METRICS.filter(({ key }) => isSensorEnabled(key, preferences));
+const getExportKeys = () => getVisibleLogMetrics(useAppStore.getState().farmerFeatures.sensors).map(({ key }) => key);
+const isMeasured = (value) => typeof value === 'number' && Number.isFinite(value);
+const formatLogReading = (value, metric) => isMeasured(value)
+  ? value.toFixed(metric.decimals) + (metric.unit ? ' ' + metric.unit : '')
+  : '—';
+const formatLogRange = (min, max, metric) => isMeasured(min) && isMeasured(max)
+  ? formatLogReading(min, metric) + ' – ' + formatLogReading(max, metric)
+  : '—';
 const GROWTH_STAGES = ['Seedling', 'Vegetative', 'Flowering', 'Fruiting', 'Harvest Ready'];
 
 const TIME_RANGES = [
@@ -81,6 +101,11 @@ export default function PlantPhotosScreen() {
   const insets = useSafeAreaInsets();
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors, width), [themeColors, width]);
+
+  const sensorPreferences = useAppStore(state => state.farmerFeatures.sensors);
+  const visibleMetrics = useMemo(() => getVisibleLogMetrics(sensorPreferences), [sensorPreferences]);
+  const visibleSensorKeys = useMemo(() => visibleMetrics.map(({ key }) => key), [visibleMetrics]);
+  const showCompliance = visibleMetrics.length === LOG_METRICS.length;
 
   const [appAlert, setAppAlert] = useState({ visible: false, title: '', message: '', buttons: [] });
   const dismissAlert = () => setAppAlert((previous) => ({ ...previous, visible: false }));
@@ -154,8 +179,6 @@ export default function PlantPhotosScreen() {
   const [formHumMax, setFormHumMax] = useState('70');
   const [formPhMin, setFormPhMin] = useState('5.6');
   const [formPhMax, setFormPhMax] = useState('6.4');
-  const [formEcMin, setFormEcMin] = useState('1.2');
-  const [formEcMax, setFormEcMax] = useState('1.8');
   const [formWaterMin, setFormWaterMin] = useState('18');
   const [formWaterMax, setFormWaterMax] = useState('22');
   const [isSavingPlant, setIsSavingPlant] = useState(false);
@@ -182,9 +205,19 @@ export default function PlantPhotosScreen() {
   const [isAssigningSet, setIsAssigningSet] = useState(false);
 
   // CSV Export Modal
-  const [csvModalVisible, setCsvModalVisible] = useState(false);
+  const [csvSensorScope, setCsvSensorScope] = useState(null);
+  const sensorScope = visibleSensorKeys.join(',');
+  const csvModalVisible = csvSensorScope === sensorScope;
   const [csvTextContent, setCsvTextContent] = useState('');
   const [csvArchive, setCsvArchive] = useState(null);
+  function closeCsvModal() {
+    setCsvSensorScope(null);
+    setCsvTextContent('');
+    setCsvArchive(null);
+  }
+  useEffect(() => {
+    if (csvSensorScope !== null && csvSensorScope !== sensorScope) closeCsvModal();
+  }, [csvSensorScope, sensorScope]);
 
   // Action busy states
   const [isFetchingSinglePlant, setIsFetchingSinglePlant] = useState(false);
@@ -250,7 +283,7 @@ export default function PlantPhotosScreen() {
         if (photo.imageUrl && !photos[photo.imageUrl] && (photo.imageUrl.startsWith('hygrow-photo:') || photo.imageUrl.startsWith('data:image/'))) photos[photo.imageUrl] = await exportLogPhotoDataUri(photo.imageUrl);
       }
       const { buildPlantLogExport } = await loadPlantLogExport();
-      const exported = buildPlantLogExport(openedPlant, [dayLog], photos);
+      const exported = buildPlantLogExport(openedPlant, [dayLog], photos, getExportKeys());
       await downloadLogArchive(openedPlant.id + '_' + dayLog.dateString + '_record.zip', exported.archive);
     } catch (error) { showAlert('Download Failed', error.message || 'Could not download this day.'); }
     finally { setDownloadingDay(null); }
@@ -530,8 +563,6 @@ export default function PlantPhotosScreen() {
     setFormHumMax(String(plant.optimalThresholds?.humidity?.max ?? 70));
     setFormPhMin(String(plant.optimalThresholds?.ph?.min ?? 5.6));
     setFormPhMax(String(plant.optimalThresholds?.ph?.max ?? 6.4));
-    setFormEcMin(String(plant.optimalThresholds?.ec?.min ?? 1.2));
-    setFormEcMax(String(plant.optimalThresholds?.ec?.max ?? 1.8));
     setFormWaterMin(String(plant.optimalThresholds?.waterTemp?.min ?? 18));
     setFormWaterMax(String(plant.optimalThresholds?.waterTemp?.max ?? 22));
     setEditPlantModalVisible(true);
@@ -561,8 +592,6 @@ export default function PlantPhotosScreen() {
     setFormHumMax('70');
     setFormPhMin('5.6');
     setFormPhMax('6.4');
-    setFormEcMin('1.2');
-    setFormEcMax('1.8');
     setFormWaterMin('18');
     setFormWaterMax('22');
     setEditPlantModalVisible(true);
@@ -586,7 +615,6 @@ export default function PlantPhotosScreen() {
         temperature: { min: parseFloat(formTempMin), max: parseFloat(formTempMax) },
         humidity: { min: parseFloat(formHumMin), max: parseFloat(formHumMax) },
         ph: { min: parseFloat(formPhMin), max: parseFloat(formPhMax) },
-        ec: { min: parseFloat(formEcMin), max: parseFloat(formEcMax) },
         waterTemp: { min: parseFloat(formWaterMin), max: parseFloat(formWaterMax) },
       };
 
@@ -704,10 +732,11 @@ export default function PlantPhotosScreen() {
         if (reference.startsWith('hygrow-photo:') || reference.startsWith('data:image/')) photos[reference] = await exportLogPhotoDataUri(reference);
       }
       const { buildPlantLogExport } = await loadPlantLogExport();
-      const exported = buildPlantLogExport(openedPlant, activePlantDailyLogs, photos);
+      const exportKeys = getExportKeys();
+      const exported = buildPlantLogExport(openedPlant, activePlantDailyLogs, photos, exportKeys);
       setCsvTextContent(exported.csv);
       setCsvArchive(exported.archive);
-      setCsvModalVisible(true);
+      setCsvSensorScope(exportKeys.join(','));
     } catch (error) { showAlert('Export Failed', error?.message || 'Reconnect to load the saved photos before exporting.'); }
     finally { setExportingCsv(false); }
   };
@@ -875,28 +904,24 @@ export default function PlantPhotosScreen() {
                 <Text style={styles.openedPlantStatLabel}>PHOTOS</Text>
                 <Text style={styles.openedPlantStatValue}>{activePlantGrowthPhotos.filter((entry) => entry.imageUrl).length} Snaps</Text>
               </View>
-              <View style={styles.openedPlantStatItem}>
-                <Text style={styles.openedPlantStatLabel}>1-YR TEMP</Text>
-                <Text style={styles.openedPlantStatValue}>{activePlantStats.avgTemp}°C</Text>
-              </View>
-              <View style={styles.openedPlantStatItem}>
-                <Text style={styles.openedPlantStatLabel}>1-YR RH</Text>
-                <Text style={styles.openedPlantStatValue}>{activePlantStats.avgHumidity}%</Text>
-              </View>
-              <View style={styles.openedPlantStatItem}>
-                <Text style={styles.openedPlantStatLabel}>1-YR pH</Text>
-                <Text style={styles.openedPlantStatValue}>{activePlantStats.avgPh}</Text>
-              </View>
-              <View style={styles.openedPlantStatItem}>
-                <Text style={styles.openedPlantStatLabel}>1-YR EC</Text>
-                <Text style={styles.openedPlantStatValue}>{activePlantStats.avgEc} mS</Text>
-              </View>
-              <View style={styles.openedPlantStatItem}>
-                <Text style={styles.openedPlantStatLabel}>COMPLIANCE</Text>
-                <Text style={[styles.openedPlantStatValue, { color: '#10B981' }]}>
-                  {activePlantStats.optimalCompliancePercent}%
-                </Text>
-              </View>
+              {visibleMetrics.filter(({ key }) => ['temperature', 'humidity', 'ph'].includes(key)).map(metric => {
+                const values = activePlantDailyLogs.map(log => log.readings?.[metric.key]).filter(isMeasured);
+                const average = values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+                return (
+                  <View key={metric.key} style={styles.openedPlantStatItem}>
+                    <Text style={styles.openedPlantStatLabel}>{metric.short} average</Text>
+                    <Text style={styles.openedPlantStatValue}>{formatLogReading(average, metric)}</Text>
+                  </View>
+                );
+              })}
+              {showCompliance && activePlantDailyLogs.length > 0 && (
+                <View style={styles.openedPlantStatItem}>
+                  <Text style={styles.openedPlantStatLabel}>COMPLIANCE</Text>
+                  <Text style={[styles.openedPlantStatValue, { color: '#10B981' }]}>
+                    {activePlantStats.optimalCompliancePercent}%
+                  </Text>
+                </View>
+              )}
             </View>
           </View>
 
@@ -1012,152 +1037,53 @@ export default function PlantPhotosScreen() {
             </View>
           </View>
 
-          {/* 7-DAY ENVIRONMENTAL TREND TELEMETRY CHARTS */}
-          <View style={styles.environmentalTrendsCard}>
-            <View style={styles.trendsHeader}>
-              <View style={styles.trendsHeaderLeft}>
-                <Activity size={15} color={themeColors.primary} />
-                <Text style={styles.trendsTitle}>7-DAY ENVIRONMENTAL TRENDS</Text>
+          {visibleMetrics.length > 0 ? (
+            <View style={styles.environmentalTrendsCard}>
+              <View style={styles.trendsHeader}>
+                <View style={styles.trendsHeaderLeft}>
+                  <Activity size={15} color={themeColors.primary} />
+                  <Text style={styles.trendsTitle}>7-DAY ENVIRONMENTAL TRENDS</Text>
+                </View>
+                <Text style={styles.trendsSubtitle}>Historical readings from {assignedSensorSet.name}</Text>
               </View>
-              <Text style={styles.trendsSubtitle}>Historical readings from {assignedSensorSet.name}</Text>
-            </View>
-
-            <View style={styles.trendsGrid}>
-              {/* Temp Trend */}
-              <View style={styles.trendTile}>
-                <View style={styles.trendTileTop}>
-                  <Thermometer size={12} color="#EF4444" />
-                  <Text style={styles.trendTileLabel}>Air Temp</Text>
-                  <Text style={styles.trendTileAvg}>
-                    {(recent7Days.reduce((a, c) => a + c.readings.temperature, 0) / (recent7Days.length || 1)).toFixed(1)}°C
-                  </Text>
-                </View>
-                <View style={styles.barsContainer}>
-                  {recent7Days.map((d, idx) => {
-                    const h = Math.max(10, Math.min(36, (d.readings.temperature - 15) * 2.8));
-                    return (
-                      <View key={d.id || idx} style={styles.barCol}>
-                        <View style={[styles.barFill, { height: h, backgroundColor: '#EF4444' }]} />
-                        <Text style={styles.barDayText}>{d.dateString.slice(8)}</Text>
+              <View style={styles.trendsGrid}>
+                {visibleMetrics.map(metric => {
+                  const values = recent7Days.map(record => record.readings?.[metric.key]).filter(isMeasured);
+                  const average = values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+                  const Icon = metric.icon;
+                  return (
+                    <View key={metric.key} style={styles.trendTile}>
+                      <View style={styles.trendTileTop}>
+                        <Icon size={12} color={metric.color} />
+                        <Text style={styles.trendTileLabel}>{metric.short}</Text>
+                        <Text style={styles.trendTileAvg}>{formatLogReading(average, metric)}</Text>
                       </View>
-                    );
-                  })}
-                </View>
-              </View>
-
-              {/* Humidity Trend */}
-              <View style={styles.trendTile}>
-                <View style={styles.trendTileTop}>
-                  <Droplets size={12} color="#3B82F6" />
-                  <Text style={styles.trendTileLabel}>Humidity</Text>
-                  <Text style={styles.trendTileAvg}>
-                    {Math.round(recent7Days.reduce((a, c) => a + c.readings.humidity, 0) / (recent7Days.length || 1))}%
-                  </Text>
-                </View>
-                <View style={styles.barsContainer}>
-                  {recent7Days.map((d, idx) => {
-                    const h = Math.max(10, Math.min(36, (d.readings.humidity - 40) * 0.9));
-                    return (
-                      <View key={d.id || idx} style={styles.barCol}>
-                        <View style={[styles.barFill, { height: h, backgroundColor: '#3B82F6' }]} />
-                        <Text style={styles.barDayText}>{d.dateString.slice(8)}</Text>
-                      </View>
-                    );
-                  })}
-                </View>
-              </View>
-
-              {/* pH Trend */}
-              <View style={styles.trendTile}>
-                <View style={styles.trendTileTop}>
-                  <Sparkles size={12} color="#10B981" />
-                  <Text style={styles.trendTileLabel}>pH</Text>
-                  <Text style={styles.trendTileAvg}>
-                    {(recent7Days.reduce((a, c) => a + c.readings.ph, 0) / (recent7Days.length || 1)).toFixed(2)}
-                  </Text>
-                </View>
-                <View style={styles.barsContainer}>
-                  {recent7Days.map((d, idx) => {
-                    const h = Math.max(10, Math.min(36, (d.readings.ph - 5.0) * 18));
-                    return (
-                      <View key={d.id || idx} style={styles.barCol}>
-                        <View style={[styles.barFill, { height: h, backgroundColor: '#10B981' }]} />
-                        <Text style={styles.barDayText}>{d.dateString.slice(8)}</Text>
-                      </View>
-                    );
-                  })}
-                </View>
-              </View>
-
-              {/* EC Trend */}
-              <View style={styles.trendTile}>
-                <View style={styles.trendTileTop}>
-                  <Zap size={12} color="#F59E0B" />
-                  <Text style={styles.trendTileLabel}>EC</Text>
-                  <Text style={styles.trendTileAvg}>
-                    {(recent7Days.reduce((a, c) => a + c.readings.ec, 0) / (recent7Days.length || 1)).toFixed(2)} mS
-                  </Text>
-                </View>
-                <View style={styles.barsContainer}>
-                  {recent7Days.map((d, idx) => {
-                    const h = Math.max(10, Math.min(36, (d.readings.ec - 0.5) * 22));
-                    return (
-                      <View key={d.id || idx} style={styles.barCol}>
-                        <View style={[styles.barFill, { height: h, backgroundColor: '#F59E0B' }]} />
-                        <Text style={styles.barDayText}>{d.dateString.slice(8)}</Text>
-                      </View>
-                    );
-                  })}
-                </View>
-              </View>
-
-              {/* Water Temp Trend */}
-              <View style={styles.trendTile}>
-                <View style={styles.trendTileTop}>
-                  <Droplets size={12} color="#06B6D4" />
-                  <Text style={styles.trendTileLabel}>Water</Text>
-                  <Text style={styles.trendTileAvg}>
-                    {(recent7Days.reduce((a, c) => a + c.readings.waterTemp, 0) / (recent7Days.length || 1)).toFixed(1)}°C
-                  </Text>
-                </View>
-                <View style={styles.barsContainer}>
-                  {recent7Days.map((d, idx) => {
-                    const h = Math.max(10, Math.min(36, (d.readings.waterTemp - 15) * 2.8));
-                    return (
-                      <View key={d.id || idx} style={styles.barCol}>
-                        <View style={[styles.barFill, { height: h, backgroundColor: '#06B6D4' }]} />
-                        <Text style={styles.barDayText}>{d.dateString.slice(8)}</Text>
-                      </View>
-                    );
-                  })}
-                </View>
-              </View>
-
-              {/* VPD Trend */}
-              <View style={styles.trendTile}>
-                <View style={styles.trendTileTop}>
-                  <Activity size={12} color="#EC4899" />
-                  <Text style={styles.trendTileLabel}>VPD</Text>
-                  <Text style={styles.trendTileAvg}>
-                    {(recent7Days.reduce((a, c) => a + c.readings.vpd, 0) / (recent7Days.length || 1)).toFixed(2)} kPa
-                  </Text>
-                </View>
-                <View style={styles.barsContainer}>
-                  {recent7Days.map((d, idx) => {
-                    const h = Math.max(10, Math.min(36, d.readings.vpd * 22));
-                    return (
-                      <View key={d.id || idx} style={styles.barCol}>
-                        <View style={[styles.barFill, { height: h, backgroundColor: '#EC4899' }]} />
-                        <Text style={styles.barDayText}>{d.dateString.slice(8)}</Text>
-                      </View>
-                    );
-                  })}
-                </View>
+                      {values.length > 0 && (
+                        <View style={styles.barsContainer}>
+                          {recent7Days.map(record => {
+                            const value = record.readings?.[metric.key];
+                            return (
+                              <View key={record.id} style={styles.barCol}>
+                                {isMeasured(value) && <View style={[styles.barFill, {
+                                  height: Math.max(10, Math.min(36, (value - metric.offset) * metric.scale)),
+                                  backgroundColor: metric.color,
+                                }]} />}
+                                <Text style={styles.barDayText}>{record.dateString.slice(8)}</Text>
+                              </View>
+                            );
+                          })}
+                        </View>
+                      )}
+                    </View>
+                  );
+                })}
               </View>
             </View>
-          </View>
+          ) : (
+            <Text style={styles.trendsSubtitle}>No sensors are enabled in Settings.</Text>
+          )}
 
-          {openedPlant.id === sensorPlant.id && <View style={styles.dailyLoggerPanel}>
+          {visibleMetrics.length > 0 && openedPlant.id === sensorPlant.id && <View style={styles.dailyLoggerPanel}>
             <View style={styles.dailyLoggerTopRow}>
               <View style={styles.dailyLoggerTitleGroup}>
                 <View style={styles.dailyLoggerPulseDot} />
@@ -1197,72 +1123,23 @@ export default function PlantPhotosScreen() {
             </View>
 
             <Text style={styles.dailyLoggerDesc}>
-              Methi sensor readings for {dailyLogger.todayDateString} are averaged and synced to Firestore. {dailyLogger.isOffline ? dailyLogger.connectionError || (dailyLogger.connectionStatus === 'connected' ? 'Device connected. Waiting for a fresh sensor sample.' : 'Waiting for the assigned device.') : 'Receiving sensor readings.'}
+              {openedPlant.name} readings for {dailyLogger.todayDateString} are averaged and synced to Firestore. {dailyLogger.isOffline ? dailyLogger.connectionError || (dailyLogger.connectionStatus === 'connected' ? 'Device connected. Waiting for a fresh sensor sample.' : 'Waiting for the assigned device.') : 'Receiving sensor readings.'}
             </Text>
 
             {dailyLogger.syncError ? <Text style={styles.dailyLoggerDesc}>{dailyLogger.syncError}</Text> : null}
-            {/* Today's Running Daily Average Chips */}
-            {dailyLogger.sampleCount > 0 && <View style={styles.dailyLoggerAveragesRow}>
-              <View style={styles.dailyAvgChip}>
-                <Text style={styles.dailyAvgChipLabel}>AVG TEMP</Text>
-                <Text style={styles.dailyAvgChipVal}>
-                  {(dailyLogger.todayRecord.readings.temperature?.toFixed(1) ?? '—')}°C
-                </Text>
-                <Text style={styles.dailyAvgChipRange}>
-                  {dailyLogger.todayRecord.minReadings.temperature}° - {dailyLogger.todayRecord.maxReadings.temperature}°
-                </Text>
+            {dailyLogger.sampleCount > 0 && (
+              <View style={styles.dailyLoggerAveragesRow}>
+                {visibleMetrics.map(metric => (
+                  <View key={metric.key} style={styles.dailyAvgChip}>
+                    <Text style={styles.dailyAvgChipLabel}>{metric.short} average</Text>
+                    <Text style={styles.dailyAvgChipVal}>{formatLogReading(dailyLogger.todayRecord.readings?.[metric.key], metric)}</Text>
+                    <Text style={styles.dailyAvgChipRange}>
+                      {formatLogRange(dailyLogger.todayRecord.minReadings?.[metric.key], dailyLogger.todayRecord.maxReadings?.[metric.key], metric)}
+                    </Text>
+                  </View>
+                ))}
               </View>
-
-              <View style={styles.dailyAvgChip}>
-                <Text style={styles.dailyAvgChipLabel}>AVG RH</Text>
-                <Text style={styles.dailyAvgChipVal}>
-                  {(dailyLogger.todayRecord.readings.humidity == null ? '—' : Math.round(dailyLogger.todayRecord.readings.humidity))}%
-                </Text>
-                <Text style={styles.dailyAvgChipRange}>
-                  {dailyLogger.todayRecord.minReadings.humidity}% - {dailyLogger.todayRecord.maxReadings.humidity}%
-                </Text>
-              </View>
-
-              <View style={styles.dailyAvgChip}>
-                <Text style={styles.dailyAvgChipLabel}>AVG pH</Text>
-                <Text style={styles.dailyAvgChipVal}>
-                  {(dailyLogger.todayRecord.readings.ph?.toFixed(2) ?? '—')}
-                </Text>
-                <Text style={styles.dailyAvgChipRange}>
-                  {dailyLogger.todayRecord.minReadings.ph} - {dailyLogger.todayRecord.maxReadings.ph}
-                </Text>
-              </View>
-
-              <View style={styles.dailyAvgChip}>
-                <Text style={styles.dailyAvgChipLabel}>AVG EC</Text>
-                <Text style={styles.dailyAvgChipVal}>
-                  {(dailyLogger.todayRecord.readings.ec?.toFixed(2) ?? '—')} mS
-                </Text>
-                <Text style={styles.dailyAvgChipRange}>
-                  {dailyLogger.todayRecord.minReadings.ec} - {dailyLogger.todayRecord.maxReadings.ec}
-                </Text>
-              </View>
-
-              <View style={styles.dailyAvgChip}>
-                <Text style={styles.dailyAvgChipLabel}>AVG WATER</Text>
-                <Text style={styles.dailyAvgChipVal}>
-                  {(dailyLogger.todayRecord.readings.waterTemp?.toFixed(1) ?? '—')}°C
-                </Text>
-                <Text style={styles.dailyAvgChipRange}>
-                  {dailyLogger.todayRecord.minReadings.waterTemp}° - {dailyLogger.todayRecord.maxReadings.waterTemp}°
-                </Text>
-              </View>
-
-              <View style={styles.dailyAvgChip}>
-                <Text style={styles.dailyAvgChipLabel}>AVG VPD</Text>
-                <Text style={styles.dailyAvgChipVal}>
-                  {(dailyLogger.todayRecord.readings.vpd?.toFixed(2) ?? '—')} kPa
-                </Text>
-                <Text style={styles.dailyAvgChipRange}>
-                  {dailyLogger.todayRecord.minReadings.vpd} - {dailyLogger.todayRecord.maxReadings.vpd}
-                </Text>
-              </View>
-            </View>}
+            )}
 
             {/* Action Buttons Row */}
             <View style={styles.dailyLoggerActionRow}>
@@ -1408,6 +1285,8 @@ export default function PlantPhotosScreen() {
                   plantProfile={openedPlant}
                   colors={themeColors}
                   windowWidth={width}
+                  visibleMetrics={visibleMetrics}
+                  showCompliance={showCompliance}
                   onInspectTelemetry={() =>
                     setInspectItem({
                       type: 'daily',
@@ -1483,14 +1362,10 @@ export default function PlantPhotosScreen() {
                 <Sprout size={13} color={themeColors.primary} />
                 <Text style={styles.badgeText}>CROPS ARCHIVE</Text>
               </View>
-              <View style={styles.syncPill}>
-                <View style={styles.syncDot} />
-                <Text style={styles.syncText}>DATABASE CONNECTED</Text>
-              </View>
             </View>
             <Text style={styles.title}>Plant Logs & Crop Records</Text>
             <Text style={styles.subtitle}>
-Select a plant to view its log. Live sensor readings are assigned to Methi.
+Select a plant to view its logs and photos.
             </Text>
           </View>
 
@@ -1553,10 +1428,11 @@ Select a plant to view its log. Live sensor readings are assigned to Methi.
             <Text style={styles.dashStatSub}>Monitored Daily</Text>
           </View>
           <View style={styles.dashStatCard}>
-            <Text style={styles.dashStatLabel}>CONNECTED SENSOR SETS</Text>
+            <Text style={styles.dashStatLabel}>SENSOR SETS</Text>
             <Text style={styles.dashStatVal}>{sensorSets.length} Sensor Sets</Text>
-            <Text style={styles.dashStatSub}>Zone A, Zone B, Zone C</Text>
+            <Text style={styles.dashStatSub} numberOfLines={1}>{[...new Set(sensorSets.map(set => set.zone).filter(Boolean))].join(', ') || 'No zones configured'}</Text>
           </View>
+          {visibleMetrics.length > 0 && <>
           <View style={styles.dashStatCard}>
             <Text style={styles.dashStatLabel}>TODAY'S READINGS</Text>
             <Text style={styles.dashStatVal}>{dailyLogger.sampleCount} Samples</Text>
@@ -1591,9 +1467,10 @@ Select a plant to view its log. Live sensor readings are assigned to Methi.
                 : 'ESP32 Probes Connected'}
             </Text>
           </View>
+          </>}
         </View>
 
-        {/* Daily Sensor Auto-Logger Status Strip */}
+        {visibleMetrics.length > 0 && (
         <View style={styles.catalogAutoLogBar}>
           <View style={styles.catalogAutoLogLeft}>
             <View style={styles.dailyLoggerPulseDot} />
@@ -1609,6 +1486,7 @@ Select a plant to view its log. Live sensor readings are assigned to Methi.
             </Text>
           </View>
         </View>
+        )}
 
         {/* Search Plants Catalog */}
         <View style={styles.catalogSearchCard}>
@@ -1658,6 +1536,7 @@ Select a plant to view its log. Live sensor readings are assigned to Methi.
               plant={plant}
               colors={themeColors}
               cardWidth={plantCardWidth}
+              showPh={visibleSensorKeys.includes('ph')}
               onOpenRecord={() => handleOpenPlantRecord(plant.id)}
               onEdit={() => handleOpenEditPlantModal(plant)}
               onDelete={() => handleConfirmDeletePlantEntirely(plant)}
@@ -1677,7 +1556,7 @@ Select a plant to view its log. Live sensor readings are assigned to Methi.
     const visible = appAlert.visible || modalVisible || !!inspectItem || reassignModalVisible || csvModalVisible || editPlantModalVisible;
     const close = () => {
       if (appAlert.visible) return dismissAlert();
-      setModalVisible(false); setInspectItem(null); setReassignModalVisible(false); setCsvModalVisible(false); setEditPlantModalVisible(false);
+      setModalVisible(false); setInspectItem(null); setReassignModalVisible(false); closeCsvModal(); setEditPlantModalVisible(false);
     };
     return (
       <Modal visible={visible} transparent animationType="fade" presentationStyle="overFullScreen" onRequestClose={close}>
@@ -1908,7 +1787,7 @@ Select a plant to view its log. Live sensor readings are assigned to Methi.
                 </View>
               ) : null}
 
-              {inspectItem.data.isAutomatedDailyAvg ? (
+              {visibleMetrics.length > 0 && inspectItem.data.isAutomatedDailyAvg ? (
                 <View style={styles.autoDailyModalBadge}>
                   <View style={styles.autoDailyModalHeader}>
                     <Activity size={14} color="#10B981" />
@@ -1921,107 +1800,34 @@ Select a plant to view its log. Live sensor readings are assigned to Methi.
                   </Text>
                   {inspectItem.data.minReadings && inspectItem.data.maxReadings ? (
                     <View style={styles.dailyMinMaxRow}>
-                      <View style={styles.minMaxItem}>
-                        <Text style={styles.minMaxLabel}>TEMP RANGE</Text>
-                        <Text style={styles.minMaxVal}>
-                          {inspectItem.data.minReadings.temperature?.toFixed(1)}° - {inspectItem.data.maxReadings.temperature?.toFixed(1)}°C
-                        </Text>
-                      </View>
-                      <View style={styles.minMaxItem}>
-                        <Text style={styles.minMaxLabel}>RH RANGE</Text>
-                        <Text style={styles.minMaxVal}>
-                          {Math.round(inspectItem.data.minReadings.humidity)}% - {Math.round(inspectItem.data.maxReadings.humidity)}%
-                        </Text>
-                      </View>
-                      <View style={styles.minMaxItem}>
-                        <Text style={styles.minMaxLabel}>pH RANGE</Text>
-                        <Text style={styles.minMaxVal}>
-                          {inspectItem.data.minReadings.ph?.toFixed(2)} - {inspectItem.data.maxReadings.ph?.toFixed(2)}
-                        </Text>
-                      </View>
-                      <View style={styles.minMaxItem}>
-                        <Text style={styles.minMaxLabel}>EC RANGE</Text>
-                        <Text style={styles.minMaxVal}>
-                          {inspectItem.data.minReadings.ec?.toFixed(2)} - {inspectItem.data.maxReadings.ec?.toFixed(2)} mS
-                        </Text>
-                      </View>
+                      {visibleMetrics.map(metric => (
+                        <View key={metric.key} style={styles.minMaxItem}>
+                          <Text style={styles.minMaxLabel}>{metric.short} range</Text>
+                          <Text style={styles.minMaxVal}>
+                            {formatLogRange(inspectItem.data.minReadings[metric.key], inspectItem.data.maxReadings[metric.key], metric)}
+                          </Text>
+                        </View>
+                      ))}
                     </View>
                   ) : null}
                 </View>
               ) : null}
 
-              <View style={styles.syncStatusHeader}>
-                <CheckCircle2 size={14} color={themeColors.primary} />
-                <Text style={styles.readingsSectionTitle}>
-                  Hardware Sensor Telemetry from Database
-                </Text>
-              </View>
-
-              <View style={styles.inspectMetricsGrid}>
-                <MetricCard
-                  icon={Thermometer}
-                  label="Air Temperature"
-                  value={`${inspectItem.data.readings?.temperature?.toFixed(1) ?? '—'} °C`}
-                  color="#EF4444"
-                  colors={themeColors}
-                />
-                <MetricCard
-                  icon={Droplets}
-                  label="Relative Humidity"
-                  value={`${inspectItem.data.readings?.humidity ? Math.round(inspectItem.data.readings?.humidity) : '—'} %`}
-                  color="#3B82F6"
-                  colors={themeColors}
-                />
-                <MetricCard
-                  icon={Sparkles}
-                  label="Nutrient pH"
-                  value={`${inspectItem.data.readings?.ph?.toFixed(2) ?? '—'}`}
-                  color="#10B981"
-                  colors={themeColors}
-                />
-                <MetricCard
-                  icon={Zap}
-                  label="Electroconductivity"
-                  value={`${inspectItem.data.readings?.ec?.toFixed(2) ?? '—'} mS/cm`}
-                  color="#F59E0B"
-                  colors={themeColors}
-                />
-                <MetricCard
-                  icon={Activity}
-                  label="Total Dissolved Solids"
-                  value={`${inspectItem.data.readings?.tds ?? (inspectItem.data.readings?.ec ? Math.round(inspectItem.data.readings?.ec * 500) : '—')} ppm`}
-                  color="#8B5CF6"
-                  colors={themeColors}
-                />
-                <MetricCard
-                  icon={Droplets}
-                  label="Water Reservoir Temp"
-                  value={`${inspectItem.data.readings?.waterTemp?.toFixed(1) ?? '—'} °C`}
-                  color="#06B6D4"
-                  colors={themeColors}
-                />
-                <MetricCard
-                  icon={Layers}
-                  label="Reservoir Water Level"
-                  value={`${inspectItem.data.readings?.waterLevel ? Math.round(inspectItem.data.readings?.waterLevel) : '—'} %`}
-                  color="#14B8A6"
-                  colors={themeColors}
-                />
-                <MetricCard
-                  icon={Sun}
-                  label="Photoperiod Light"
-                  value={`${inspectItem.data.readings?.lightIntensity ? Math.round(inspectItem.data.readings?.lightIntensity) : '—'} Lux`}
-                  color="#FBBF24"
-                  colors={themeColors}
-                />
-                <MetricCard
-                  icon={Activity}
-                  label="Vapor Pressure Deficit"
-                  value={`${inspectItem.data.readings?.vpd?.toFixed(2) ?? '—'} kPa`}
-                  color="#EC4899"
-                  colors={themeColors}
-                />
-              </View>
+              {visibleMetrics.length > 0 && (
+                <>
+                  <View style={styles.syncStatusHeader}>
+                    <CheckCircle2 size={14} color={themeColors.primary} />
+                    <Text style={styles.readingsSectionTitle}>Recorded Sensor Readings</Text>
+                  </View>
+                  <View style={styles.inspectMetricsGrid}>
+                    {visibleMetrics.map(metric => (
+                      <MetricCard key={metric.key} icon={metric.icon} label={metric.label}
+                        value={formatLogReading(inspectItem.data.readings?.[metric.key], metric)}
+                        color={metric.color} colors={themeColors} />
+                    ))}
+                  </View>
+                </>
+              )}
             </ScrollView>
 
             <View style={styles.modalFooter}>
@@ -2155,19 +1961,19 @@ Select a plant to view its log. Live sensor readings are assigned to Methi.
                   Historical telemetry & canopy records for {openedPlant.name}
                 </Text>
               </View>
-              <Pressable onPress={() => setCsvModalVisible(false)} style={styles.closeBtn}>
+              <Pressable onPress={() => closeCsvModal()} style={styles.closeBtn}>
                 <X size={20} color={themeColors.text} />
               </Pressable>
             </View>
 
             <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" nestedScrollEnabled style={styles.modalBody} contentContainerStyle={styles.modalBodyContent}>
               <Text style={styles.csvPreviewDesc}>
-                Daily sensor readings with readable photo filenames and links. Download CSV + Photos, extract the ZIP, then open photos.html to browse the images. Keep the photos folder beside the CSV.
+                Exported records include photo filenames and links. Download CSV + Photos, extract the ZIP, then open photos.html to browse the images. Keep the photos folder beside the CSV.
               </Text>
               <View style={styles.csvCodeBox}>
                 <TextInput
                   style={styles.csvCodeText}
-                  value={csvTextContent.length > 12000 ? csvTextContent.slice(0, 12000) + '\n… Preview shortened; the download includes all readings and photo links.' : csvTextContent}
+                  value={csvTextContent.length > 12000 ? csvTextContent.slice(0, 12000) + '\n… Preview shortened; the download includes all exported rows and photo links.' : csvTextContent}
                   multiline={true}
                   editable={false}
                   selectTextOnFocus={true}
@@ -2178,7 +1984,7 @@ Select a plant to view its log. Live sensor readings are assigned to Methi.
             <View style={styles.modalFooter}>
               <Pressable
                 style={styles.cancelBtn}
-                onPress={() => setCsvModalVisible(false)}
+                onPress={() => closeCsvModal()}
               >
                 <Text style={styles.cancelBtnText}>Close</Text>
               </Pressable>
@@ -2359,11 +2165,11 @@ Select a plant to view its log. Live sensor readings are assigned to Methi.
               </View>
 
               {/* Optimal Environmental Targets */}
-              <View style={{ gap: 12, minWidth: 0 }}>
+              {visibleMetrics.length > 0 && <View style={{ gap: 12, minWidth: 0 }}>
   <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: formAutoTargets }} onPress={() => setFormAutoTargets(!formAutoTargets)} style={styles.filterPill}>
     <Text style={styles.fieldLabel}>{formAutoTargets ? '✓ Automatic plant targets' : 'Manual plant targets'} — tap to change</Text>
   </Pressable>
-  <Text style={styles.modalSubtitle}>Targets follow crop name and variety first, then category. Operating presets are editable; TDS assumes a 500 ppm/EC scale.</Text>
+  <Text style={styles.modalSubtitle}>Targets follow crop name and variety first, then category. Operating presets are editable.</Text>
   <View style={styles.formRow}>
     <View style={styles.formField}><Text style={styles.fieldLabel}>Day starts (hour 0–23)</Text><TextInput style={styles.formInput} value={formDayStart} onChangeText={setFormDayStart} keyboardType="numeric" /></View>
     <View style={styles.formField}><Text style={styles.fieldLabel}>Night starts (hour 0–23)</Text><TextInput style={styles.formInput} value={formNightStart} onChangeText={setFormNightStart} keyboardType="numeric" /></View>
@@ -2371,13 +2177,14 @@ Select a plant to view its log. Live sensor readings are assigned to Methi.
   <Text style={styles.fieldLabel}>Farm time zone</Text><TextInput style={styles.formInput} value={formTimeZone} onChangeText={setFormTimeZone} autoCapitalize="none" placeholder="Asia/Kolkata" />
   {formAutoTargets ? <View style={styles.thresholdsSectionCard}>
     <Text style={styles.thresholdsSectionTitle}>{getPlantTargets({ name: formPlantName, variety: formVariety, category: formCategory }).presetLabel}</Text>
-    {Object.entries(getPlantTargets({ name: formPlantName, variety: formVariety, category: formCategory }).day).map(([key, limits]) => {
+    {Object.entries(getPlantTargets({ name: formPlantName, variety: formVariety, category: formCategory }).day).filter(([key]) => visibleSensorKeys.includes(key)).map(([key, limits]) => {
       const night = getPlantTargets({ name: formPlantName, variety: formVariety, category: formCategory }).night[key];
       return <Text key={key} style={styles.modalSubtitle}>{SENSOR_CONFIG[key]?.label || key}: day {limits.min}–{limits.max} · night {night.min}–{night.max} {SENSOR_CONFIG[key]?.unit || ''}</Text>;
     })}
   </View> : <React.Fragment><View style={styles.thresholdsSectionCard}>
                 <Text style={styles.thresholdsSectionTitle}>MANUAL DAYTIME TARGETS</Text>
                 <View style={styles.thresholdsGrid}>
+                  {visibleSensorKeys.includes('temperature') && (
                   <View style={styles.thresholdCol}>
                     <Text style={styles.thresholdInputLabel}>Temp (°C)</Text>
                     <View style={styles.thresholdMinMaxRow}>
@@ -2400,7 +2207,9 @@ Select a plant to view its log. Live sensor readings are assigned to Methi.
                       />
                     </View>
                   </View>
+                  )}
 
+                  {visibleSensorKeys.includes('humidity') && (
                   <View style={styles.thresholdCol}>
                     <Text style={styles.thresholdInputLabel}>Humidity (%)</Text>
                     <View style={styles.thresholdMinMaxRow}>
@@ -2423,7 +2232,9 @@ Select a plant to view its log. Live sensor readings are assigned to Methi.
                       />
                     </View>
                   </View>
+                  )}
 
+                  {visibleSensorKeys.includes('ph') && (
                   <View style={styles.thresholdCol}>
                     <Text style={styles.thresholdInputLabel}>pH Level</Text>
                     <View style={styles.thresholdMinMaxRow}>
@@ -2446,30 +2257,9 @@ Select a plant to view its log. Live sensor readings are assigned to Methi.
                       />
                     </View>
                   </View>
+                  )}
 
-                  <View style={styles.thresholdCol}>
-                    <Text style={styles.thresholdInputLabel}>EC (mS/cm)</Text>
-                    <View style={styles.thresholdMinMaxRow}>
-                      <TextInput
-                        style={styles.thresholdInput}
-                        placeholder="Min"
-                        placeholderTextColor={themeColors.textMuted}
-                        keyboardType="numeric"
-                        value={formEcMin}
-                        onChangeText={setFormEcMin}
-                      />
-                      <Text style={{ color: themeColors.textMuted }}>–</Text>
-                      <TextInput
-                        style={styles.thresholdInput}
-                        placeholder="Max"
-                        placeholderTextColor={themeColors.textMuted}
-                        keyboardType="numeric"
-                        value={formEcMax}
-                        onChangeText={setFormEcMax}
-                      />
-                    </View>
-                  </View>
-
+                  {visibleSensorKeys.includes('waterTemp') && (
                   <View style={styles.thresholdCol}>
                     <Text style={styles.thresholdInputLabel}>Water Temp (°C)</Text>
                     <View style={styles.thresholdMinMaxRow}>
@@ -2492,10 +2282,11 @@ Select a plant to view its log. Live sensor readings are assigned to Methi.
                       />
                     </View>
                   </View>
+                  )}
                 </View>
               </View>
     <View style={styles.thresholdsSectionCard}><Text style={styles.thresholdsSectionTitle}>OTHER DAYTIME TARGETS</Text>
-    {['tds', 'waterLevel', 'lightIntensity', 'vpd'].map((key) => { const limits = getPlantTargets({ name: formPlantName, variety: formVariety, category: formCategory }).day[key]; return <View key={key}>
+    {['tds', 'waterLevel', 'lightIntensity', 'vpd'].filter(key => visibleSensorKeys.includes(key)).map((key) => { const limits = getPlantTargets({ name: formPlantName, variety: formVariety, category: formCategory }).day[key]; return <View key={key}>
       <Text style={styles.fieldLabel}>{SENSOR_CONFIG[key]?.label || key} {SENSOR_CONFIG[key]?.unit || ''}</Text><View style={styles.thresholdMinMaxRow}>
         <TextInput style={styles.thresholdInput} keyboardType="decimal-pad" value={String(formDayExtras[key]?.min ?? limits.min)} onChangeText={(value) => setFormDayExtras((previous) => ({ ...previous, [key]: { min: value, max: previous[key]?.max ?? limits.max } }))} />
         <Text style={styles.modalSubtitle}>to</Text>
@@ -2503,14 +2294,14 @@ Select a plant to view its log. Live sensor readings are assigned to Methi.
       </View></View>; })}
     </View>
     <View style={styles.thresholdsSectionCard}><Text style={styles.thresholdsSectionTitle}>MANUAL NIGHTTIME TARGETS</Text>
-      {Object.entries(getPlantTargets({ name: formPlantName, variety: formVariety, category: formCategory }).night).map(([key, limits]) => <View key={key}>
+      {Object.entries(getPlantTargets({ name: formPlantName, variety: formVariety, category: formCategory }).night).filter(([key]) => visibleSensorKeys.includes(key)).map(([key, limits]) => <View key={key}>
         <Text style={styles.fieldLabel}>{SENSOR_CONFIG[key]?.label || key} {SENSOR_CONFIG[key]?.unit || ''}</Text><View style={styles.thresholdMinMaxRow}>
           <TextInput style={styles.thresholdInput} keyboardType="decimal-pad" value={String(formNightTargets[key]?.min ?? limits.min)} onChangeText={(value) => setFormNightTargets((previous) => ({ ...previous, [key]: { min: value, max: previous[key]?.max ?? limits.max } }))} />
           <Text style={styles.modalSubtitle}>to</Text>
           <TextInput style={styles.thresholdInput} keyboardType="decimal-pad" value={String(formNightTargets[key]?.max ?? limits.max)} onChangeText={(value) => setFormNightTargets((previous) => ({ ...previous, [key]: { max: value, min: previous[key]?.min ?? limits.min } }))} />
         </View></View>)}
     </View></React.Fragment>}
-</View>
+</View>}
 
               {/* Image URL & Notes */}
               <View>
@@ -2575,7 +2366,7 @@ Select a plant to view its log. Live sensor readings are assigned to Methi.
 // =========================================================================
 
 // 1. Plant Item Catalog Card (for the main list of plant items)
-function PlantItemCatalogCard({ plant, colors, cardWidth, onOpenRecord, onEdit, onDelete }) {
+function PlantItemCatalogCard({ plant, colors, cardWidth, showPh, onOpenRecord, onEdit, onDelete }) {
   const styles = stylesItemCard(colors, cardWidth);
 
   return (
@@ -2626,10 +2417,12 @@ function PlantItemCatalogCard({ plant, colors, cardWidth, onOpenRecord, onEdit, 
               <Camera size={11} color="#3B82F6" />
               <Text style={styles.statChipText}>Photos</Text>
             </View>
+            {showPh && plant.optimalThresholds?.ph && (
             <View style={styles.statChip}>
               <Sparkles size={11} color="#10B981" />
               <Text style={styles.statChipText}>pH {plant.optimalThresholds?.ph?.min}–{plant.optimalThresholds?.ph?.max}</Text>
             </View>
+            )}
           </View>
         </View>
       </PressableScale>
@@ -2681,6 +2474,8 @@ function DayLogRecordCard({
   plantProfile,
   colors,
   windowWidth,
+  visibleMetrics,
+  showCompliance,
   onInspectTelemetry,
   onInspectPhoto,
   onEditPhoto,
@@ -2694,6 +2489,7 @@ function DayLogRecordCard({
     dayLog.season === 'Spring' ? '🌸' : dayLog.season === 'Summer' ? '☀️' : dayLog.season === 'Autumn' ? '🍁' : '❄️';
 
   const hasPhotos = dayLog.photos && dayLog.photos.length > 0;
+  const missingMetrics = visibleMetrics.filter(metric => dayLog.missingMetrics?.includes(metric.key));
 
   return (
     <View style={styles.card}>
@@ -2736,10 +2532,10 @@ function DayLogRecordCard({
           )}
 
           {/* Partial sensor reporting badge */}
-          {dayLog.loggingStatus === 'partial' && (
+          {dayLog.loggingStatus === 'partial' && missingMetrics.length > 0 && (
             <View style={styles.partialBadge}>
               <Text style={styles.partialBadgeText}>
-                ⚠️ Partial ({dayLog.missingMetrics?.join(', ') || 'probes'} offline)
+                ⚠️ Partial ({missingMetrics.map(metric => metric.short).join(', ')} offline)
               </Text>
             </View>
           )}
@@ -2750,11 +2546,13 @@ function DayLogRecordCard({
             {downloadingDay ? <ActivityIndicator size="small" color={colors.primary} /> : <Download size={13} color={colors.primary} />}
             <Text style={styles.attachPhotoBtnText}>{downloadingDay ? 'Downloading…' : 'Download day'}</Text>
           </PressableScale>
+          {showCompliance && (
           <View style={[styles.statusBadge, dayLog.isOptimal ? styles.statusOptimal : styles.statusDeviation]}>
             <Text style={[styles.statusBadgeText, dayLog.isOptimal ? styles.statusTextOptimal : styles.statusTextDeviation]}>
               {dayLog.isOptimal ? '✓ OPTIMAL' : '⚠ OFF-TARGET'}
             </Text>
           </View>
+          )}
           {onDeleteLog && (
             <PressableScale
               style={styles.deleteDayBtn}
@@ -2768,7 +2566,7 @@ function DayLogRecordCard({
       </View>
 
       {/* Database Sensor Telemetry Readings Row for this Day */}
-      <PressableScale style={styles.readingsSection} onPress={onInspectTelemetry} activeScale={0.99}>
+      {visibleMetrics.length > 0 && <PressableScale style={styles.readingsSection} onPress={onInspectTelemetry} activeScale={0.99}>
         <View style={styles.readingsHeaderRow}>
           <View style={styles.telemetryTagGroup}>
             <View style={[styles.telemetryTag, dayLog.isAutomatedDailyAvg && styles.telemetryTagDailyAvg]}>
@@ -2784,67 +2582,24 @@ function DayLogRecordCard({
               </View>
             ) : null}
           </View>
-          <Text style={styles.inspectHint}>Tap to view all 9 metrics →</Text>
+          <Text style={styles.inspectHint}>View readings →</Text>
         </View>
 
         <View style={styles.metricsStrip}>
-          <View style={styles.metricItem}>
-            <View style={styles.metricItemTop}>
-              <Thermometer size={12} color="#EF4444" />
-              <Text style={styles.metricLabel}>Air Temp</Text>
-            </View>
-            <Text style={styles.metricVal}>{(dayLog.readings.temperature?.toFixed(1) ?? '—')}°C</Text>
-          </View>
-
-          <View style={styles.metricItem}>
-            <View style={styles.metricItemTop}>
-              <Droplets size={12} color="#3B82F6" />
-              <Text style={styles.metricLabel}>Humidity</Text>
-            </View>
-            <Text style={styles.metricVal}>{(dayLog.readings.humidity == null ? '—' : Math.round(dayLog.readings.humidity))}%</Text>
-          </View>
-
-          <View style={styles.metricItem}>
-            <View style={styles.metricItemTop}>
-              <Sparkles size={12} color="#10B981" />
-              <Text style={styles.metricLabel}>pH Level</Text>
-            </View>
-            <Text style={styles.metricVal}>{(dayLog.readings.ph?.toFixed(2) ?? '—')}</Text>
-          </View>
-
-          <View style={styles.metricItem}>
-            <View style={styles.metricItemTop}>
-              <Zap size={12} color="#F59E0B" />
-              <Text style={styles.metricLabel}>EC Level</Text>
-            </View>
-            <Text style={styles.metricVal}>{(dayLog.readings.ec?.toFixed(2) ?? '—')} mS</Text>
-          </View>
-
-          <View style={styles.metricItem}>
-            <View style={styles.metricItemTop}>
-              <Droplets size={12} color="#06B6D4" />
-              <Text style={styles.metricLabel}>Water</Text>
-            </View>
-            <Text style={styles.metricVal}>{(dayLog.readings.waterTemp?.toFixed(1) ?? '—')}°C</Text>
-          </View>
-
-          <View style={styles.metricItem}>
-            <View style={styles.metricItemTop}>
-              <Sun size={12} color="#FBBF24" />
-              <Text style={styles.metricLabel}>Light</Text>
-            </View>
-            <Text style={styles.metricVal}>{(dayLog.readings.lightIntensity == null ? '—' : Math.round(dayLog.readings.lightIntensity))} lx</Text>
-          </View>
-
-          <View style={styles.metricItem}>
-            <View style={styles.metricItemTop}>
-              <Activity size={12} color="#EC4899" />
-              <Text style={styles.metricLabel}>VPD</Text>
-            </View>
-            <Text style={styles.metricVal}>{(dayLog.readings.vpd?.toFixed(2) ?? '—')} kPa</Text>
-          </View>
+          {visibleMetrics.map(metric => {
+            const Icon = metric.icon;
+            return (
+              <View key={metric.key} style={styles.metricItem}>
+                <View style={styles.metricItemTop}>
+                  <Icon size={12} color={metric.color} />
+                  <Text style={styles.metricLabel}>{metric.short}</Text>
+                </View>
+                <Text style={styles.metricVal}>{formatLogReading(dayLog.readings?.[metric.key], metric)}</Text>
+              </View>
+            );
+          })}
         </View>
-      </PressableScale>
+      </PressableScale>}
 
       {/* PHOTOS ATTACHED TO THIS DAY */}
       <View style={styles.photosSection}>
@@ -3766,31 +3521,6 @@ const createStyles = (colors, windowWidth) =>
       fontWeight: '800',
       color: colors.primary,
       letterSpacing: 0.8,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    syncPill: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 5,
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: borderRadius.sm,
-      backgroundColor: colors.isDarkMode ? 'rgba(34, 197, 94, 0.15)' : 'rgba(34, 197, 94, 0.12)',
-    },
-    syncDot: {
-      width: 6,
-      height: 6,
-      borderRadius: 3,
-      backgroundColor: '#22C55E',
-    },
-    syncText: {
-      fontSize: 12,
-      fontWeight: '800',
-      color: '#15803D',
-      letterSpacing: 0.6,
 
       flexShrink: 1,
       minWidth: 0,

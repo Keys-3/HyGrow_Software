@@ -3,7 +3,7 @@ import { getPlantTargets, targetStatus, getFarmDateString } from '../utils/plant
 /**
  * HyGrow - Automated Daily Sensor Logger Hook
  * Automatically captures continuous sensor telemetry throughout the day,
- * computes the running daily average (temp, humidity, pH, EC, TDS, waterTemp, VPD),
+ * computes running daily averages for measured channels,
  * and stores/syncs the daily average record to Firestore for future agronomic analysis.
  */
 
@@ -35,6 +35,8 @@ import {
   buildDailyLogFirestorePayload,
   computeDailyAveragesFromAccumulator,
   createEmptyDailyAccumulator,
+  currentDailySensorRecord,
+  hasDailySensorReadings,
   shouldReplaceDailyReading,
   getLatestStoredPlantReading,
 } from '../utils/dailySensorAveraging';
@@ -58,13 +60,13 @@ function readSavedDailyRecord(entry: QueryDocumentSnapshot): DailySensorLogRecor
   const data = entry.data();
   const dateString = data.dateString || data.date || entry.id.replace(/^daily-/, '');
   const timestamp = typeof data.timestamp === 'string' ? data.timestamp : data.timestamp?.toDate?.()?.toISOString();
-  if (!data.plantId || !timestamp || !data.readings || data.isSimulated || data.source === 'simulated') return null;
-  return {
+  if (!data.plantId || !timestamp || !hasDailySensorReadings(data.readings) || data.isSimulated || data.source === 'simulated') return null;
+  return currentDailySensorRecord({
     ...data, id: entry.id, dateString, timestamp, formattedDate: data.formattedDate || dateString,
     sampleCount: data.sampleCount || 1, isAutomatedDailyAvg: true, isFirestoreSynced: true,
     minReadings: data.minReadings || data.readings, maxReadings: data.maxReadings || data.readings,
     isOptimal: Boolean(data.isOptimal),
-  } as DailySensorLogRecord;
+  } as DailySensorLogRecord);
 }
 
 
@@ -164,7 +166,9 @@ export function useDailySensorLogger(options: {
       try {
         const cached = await AsyncStorage.getItem(recordsCacheKey);
         const parsed = cached ? JSON.parse(cached) as Record<string, DailySensorLogRecord> : {};
-        applyRecords(Object.fromEntries(Object.entries(parsed).filter(([, record]) => record?.userId === userId)));
+        applyRecords(Object.fromEntries(Object.entries(parsed)
+          .filter(([, record]) => record?.userId === userId && hasDailySensorReadings(record.readings))
+          .map(([id, record]) => [id, currentDailySensorRecord(record)])));
       } catch {
         applyRecords({});
       }
@@ -197,8 +201,9 @@ export function useDailySensorLogger(options: {
     });
   }, [accumulator, userId, userEmail, lastSyncedAt, thresholds]);
 
-  const syncRecordToFirestore = useCallback(async (record: DailySensorLogRecord) => {
-    if (!record.plantId || !record.sampleCount) throw new Error('Waiting for a fresh sensor reading.');
+  const syncRecordToFirestore = useCallback(async (saved: DailySensorLogRecord) => {
+    const record = currentDailySensorRecord(saved);
+    if (!record.plantId || !record.sampleCount || !hasDailySensorReadings(record.readings)) throw new Error('Waiting for a fresh sensor reading.');
     if (!isCurrent()) throw new Error('The sign-in session changed.');
     const plantId = record.plantId;
     const recordId = recordKey(plantId, record.dateString);
@@ -229,7 +234,7 @@ export function useDailySensorLogger(options: {
       const summary = {
         userId, userEmail, plantName: record.plantName || 'Hydroponic Daily Average',
         stage: 'Daily Telemetry Summary', notes: record.notes || '',
-        plantId, readings: record.readings, thresholdContext: context,
+        plantId, readings: payload.readings, thresholdContext: payload.thresholdContext,
         timestamp: record.timestamp, isDailyAverageSummary: true, sampleCount: record.sampleCount,
       };
       const canReplace = (data: Partial<DailySensorLogRecord> | undefined) => !data || shouldReplaceDailyReading(adjusted, {
@@ -361,8 +366,11 @@ export function useDailySensorLogger(options: {
             if (!value) continue;
             let entry: DailySensorLogRecord;
             try { entry = JSON.parse(value); } catch { continue; }
-            if (entry.userId !== userId || !entry.plantId || key !== manualPrefix + recordKey(entry.plantId, entry.dateString)) continue;
-            pending[recordKey(entry.plantId, entry.dateString)] = entry;
+            if (entry.userId !== userId || !entry.plantId || !hasDailySensorReadings(entry.readings)) continue;
+            const id = recordKey(entry.plantId, entry.dateString);
+            if (key !== manualPrefix + id) continue;
+            entry = currentDailySensorRecord(entry);
+            pending[id] = entry;
             uploads.push(async () => {
               await syncRecordToFirestore(entry);
               // A more recent manual save may have replaced this entry in the meantime.
@@ -381,6 +389,7 @@ export function useDailySensorLogger(options: {
           const ackKey = ACK_CACHE_PREFIX + key;
           if (await AsyncStorage.getItem(ackKey) === signature) continue;
           const record = computeDailyAveragesFromAccumulator(saved, { userId, userEmail, thresholds });
+          if (!hasDailySensorReadings(record.readings)) continue;
           const recordId = recordKey(saved.plantId, saved.dateString);
           if (!pending[recordId] || shouldReplaceDailyReading(record, pending[recordId])) pending[recordId] = record;
           if (key === accumCacheKey && Date.now() - lastSyncTimeRef.current < CLOUD_SYNC_INTERVAL_MS) continue;
@@ -430,7 +439,7 @@ export function useDailySensorLogger(options: {
       userEmail,
       thresholds,
     });
-    if (!currentRecord.sampleCount) {
+    if (!currentRecord.sampleCount || !hasDailySensorReadings(currentRecord.readings)) {
       const candidates = Object.values(dailyRecordsMap);
       // Read saved averages even when the sensor itself is powered off.
       if (telemetry?.deviceId === deviceId && telemetry.lastSensorTimestamp) {
@@ -461,7 +470,7 @@ export function useDailySensorLogger(options: {
     if (!isCurrent()) throw new Error('The sign-in session changed.');
     if (!currentRecord.plantId) throw new Error('Select a plant before saving a sensor log.');
     const key = MANUAL_CACHE_PREFIX + userId + ':' + recordKey(currentRecord.plantId, currentRecord.dateString);
-    const pending = { ...currentRecord, isFirestoreSynced: false };
+    const pending = currentDailySensorRecord({ ...currentRecord, isFirestoreSynced: false });
     await AsyncStorage.setItem(key, JSON.stringify(pending));
     if (!isCurrent()) throw new Error('The sign-in session changed.');
     const recordId = recordKey(currentRecord.plantId, currentRecord.dateString);

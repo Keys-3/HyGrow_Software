@@ -2,7 +2,6 @@ export interface PlantLogReading {
   temperature: number | null;
   humidity: number | null;
   ph: number | null;
-  ec: number | null;
   tds: number | null;
   waterTemp: number | null;
   waterLevel: number | null;
@@ -37,7 +36,6 @@ export const INITIAL_DEMO_PLANT_LOGS: PlantLog[] = [
       temperature: 23.8,
       humidity: 62,
       ph: 5.9,
-      ec: 1.45,
       tds: 725,
       waterTemp: 20.4,
       waterLevel: 88,
@@ -58,7 +56,6 @@ export const INITIAL_DEMO_PLANT_LOGS: PlantLog[] = [
       temperature: 25.1,
       humidity: 68,
       ph: 6.1,
-      ec: 1.62,
       tds: 810,
       waterTemp: 21.2,
       waterLevel: 84,
@@ -79,7 +76,6 @@ export const INITIAL_DEMO_PLANT_LOGS: PlantLog[] = [
       temperature: 24.6,
       humidity: 59,
       ph: 6.0,
-      ec: 2.1,
       tds: 1050,
       waterTemp: 20.8,
       waterLevel: 79,
@@ -124,7 +120,6 @@ export function packagePlantLogEntry({
       temperature: telemetry?.temperature !== null && telemetry?.temperature !== undefined ? Number(telemetry.temperature) : null,
       humidity: telemetry?.humidity !== null && telemetry?.humidity !== undefined ? Number(telemetry.humidity) : null,
       ph: telemetry?.ph !== null && telemetry?.ph !== undefined ? Number(telemetry.ph) : null,
-      ec: telemetry?.ec !== null && telemetry?.ec !== undefined ? Number(telemetry.ec) : null,
       tds: telemetry?.tds !== null && telemetry?.tds !== undefined ? Number(telemetry.tds) : null,
       waterTemp: telemetry?.waterTemp !== null && telemetry?.waterTemp !== undefined ? Number(telemetry.waterTemp) : null,
       waterLevel: telemetry?.waterLevel !== null && telemetry?.waterLevel !== undefined ? Number(telemetry.waterLevel) : null,

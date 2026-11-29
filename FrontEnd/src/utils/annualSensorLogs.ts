@@ -5,7 +5,7 @@ export interface AnnualStats {
   avgTemp: number;
   avgHumidity: number;
   avgPh: number;
-  avgEc: number;
+  avgTds: number;
   avgWaterTemp: number;
   startDate: string;
   endDate: string;
@@ -21,7 +21,7 @@ export interface CropProfile {
   image: string;
   optimalTemp: number;
   optimalPh: number;
-  optimalEc: number;
+  optimalTds: number;
 }
 
 export const ANNUAL_CROPS: CropProfile[] = [
@@ -31,7 +31,7 @@ export const ANNUAL_CROPS: CropProfile[] = [
     image: 'https://images.unsplash.com/photo-1622206151226-18ca2c9ab4a1?w=800&auto=format&fit=crop&q=80',
     optimalTemp: 22.5,
     optimalPh: 5.9,
-    optimalEc: 1.45,
+    optimalTds: 725,
   },
   {
     name: 'Genovese Basil',
@@ -39,7 +39,7 @@ export const ANNUAL_CROPS: CropProfile[] = [
     image: 'https://images.unsplash.com/photo-1606103920295-9a091573f160?w=800&auto=format&fit=crop&q=80',
     optimalTemp: 24.8,
     optimalPh: 6.1,
-    optimalEc: 1.6,
+    optimalTds: 800,
   },
   {
     name: 'Cherry Tomatoes',
@@ -47,7 +47,7 @@ export const ANNUAL_CROPS: CropProfile[] = [
     image: 'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?w=800&auto=format&fit=crop&q=80',
     optimalTemp: 25.2,
     optimalPh: 6.0,
-    optimalEc: 2.1,
+    optimalTds: 1050,
   },
   {
     name: 'Hydro Strawberries',
@@ -55,7 +55,7 @@ export const ANNUAL_CROPS: CropProfile[] = [
     image: 'https://images.unsplash.com/photo-1464965911861-746a04b4bca6?w=800&auto=format&fit=crop&q=80',
     optimalTemp: 21.8,
     optimalPh: 5.8,
-    optimalEc: 1.5,
+    optimalTds: 750,
   },
   {
     name: 'Rainbow Swiss Chard',
@@ -63,7 +63,7 @@ export const ANNUAL_CROPS: CropProfile[] = [
     image: 'https://images.unsplash.com/photo-1576045057995-568f588f82fb?w=800&auto=format&fit=crop&q=80',
     optimalTemp: 23.0,
     optimalPh: 6.2,
-    optimalEc: 1.7,
+    optimalTds: 850,
   },
   {
     name: 'Crisp Bell Peppers',
@@ -71,7 +71,7 @@ export const ANNUAL_CROPS: CropProfile[] = [
     image: 'https://images.unsplash.com/photo-1563565375-f3fdfdbefa83?w=800&auto=format&fit=crop&q=80',
     optimalTemp: 25.0,
     optimalPh: 6.0,
-    optimalEc: 2.0,
+    optimalTds: 1000,
   },
   {
     name: 'Fresh Spearmint',
@@ -79,7 +79,7 @@ export const ANNUAL_CROPS: CropProfile[] = [
     image: 'https://images.unsplash.com/photo-1628556270448-4d4e4148e1b1?w=800&auto=format&fit=crop&q=80',
     optimalTemp: 22.0,
     optimalPh: 6.2,
-    optimalEc: 1.5,
+    optimalTds: 750,
   },
   {
     name: 'Baby Spinach',
@@ -87,7 +87,7 @@ export const ANNUAL_CROPS: CropProfile[] = [
     image: 'https://images.unsplash.com/photo-1576045057995-568f588f82fb?w=800&auto=format&fit=crop&q=80',
     optimalTemp: 21.2,
     optimalPh: 6.0,
-    optimalEc: 1.4,
+    optimalTds: 700,
   },
 ];
 
@@ -170,15 +170,14 @@ export function generateAnnualSensorLogs({
     const humidity = Math.min(85, Math.max(50, Math.round(63 + humiditySeasonalOffset + pseudoHum)));
     const ph = Number((cropProfile.optimalPh + pseudoPh).toFixed(2));
 
-    // EC scales with stage (seedling lower, fruiting higher)
-    let stageEcModifier = 0;
-    if (stage === 'Seedling') stageEcModifier = -0.3;
-    else if (stage === 'Flowering') stageEcModifier = +0.2;
-    else if (stage === 'Fruiting') stageEcModifier = +0.4;
-    else if (stage === 'Harvest Ready') stageEcModifier = -0.15;
+    // TDS varies with the growth stage in this fixture.
+    let stageTdsModifier = 0;
+    if (stage === 'Seedling') stageTdsModifier = -150;
+    else if (stage === 'Flowering') stageTdsModifier = 100;
+    else if (stage === 'Fruiting') stageTdsModifier = 200;
+    else if (stage === 'Harvest Ready') stageTdsModifier = -75;
 
-    const ec = Number(Math.max(1.1, cropProfile.optimalEc + stageEcModifier + (Math.sin(week * 2) * 0.08)).toFixed(2));
-    const tds = Math.round(ec * 500);
+    const tds = Math.round(Math.max(550, cropProfile.optimalTds + stageTdsModifier + Math.sin(week * 2) * 40));
 
     // Water reservoir temp (chilled/heated buffer around 20.5°C)
     const waterTemp = Number((20.5 + tempSeasonalOffset * 0.35 + Math.cos(week) * 0.3).toFixed(1));
@@ -195,7 +194,6 @@ export function generateAnnualSensorLogs({
       temperature,
       humidity,
       ph,
-      ec,
       tds,
       waterTemp,
       waterLevel,
@@ -236,7 +234,7 @@ function generateAgronomicNote(
   const weekLabel = `Week ${weekNumber} (${season})`;
   switch (stage) {
     case 'Seedling':
-      return `${weekLabel}: Uniform cotyledon emergence in rockwool plugs. Nutrient EC maintained gently at ${readings.ec} mS with roots reaching bottom basin.`;
+      return `${weekLabel}: Uniform cotyledon emergence in rockwool plugs. TDS near ${readings.tds} ppm with roots reaching bottom basin.`;
     case 'Vegetative':
       return `${weekLabel}: Rapid canopy expansion across gully channels. Foliar chlorophyll depth pristine under ${readings.lightIntensity} lux. VPD balanced at ${readings.vpd} kPa.`;
     case 'Flowering':
@@ -244,7 +242,7 @@ function generateAgronomicNote(
     case 'Fruiting':
       return `${weekLabel}: Heavy fruit cluster maturation. Sugar brix development accelerating. Transpiration rate peak with water temp steady at ${readings.waterTemp}°C.`;
     case 'Harvest Ready':
-      return `${weekLabel}: Prime commercial maturity achieved. Pristine leaf texture with zero tip-burn. Flush cycle initiated at ${readings.ec} mS prior to collection.`;
+      return `${weekLabel}: Prime commercial maturity achieved. Pristine leaf texture with zero tip-burn. Flush cycle initiated at ${readings.tds} ppm prior to collection.`;
     default:
       return `${weekLabel}: Healthy vigorous growth observed across array. Hydroponic telemetry within target thresholds.`;
   }
@@ -260,7 +258,7 @@ export function calculateAnnualStats(logs: PlantLog[]): AnnualStats {
       avgTemp: 0,
       avgHumidity: 0,
       avgPh: 0,
-      avgEc: 0,
+      avgTds: 0,
       avgWaterTemp: 0,
       startDate: new Date().toISOString(),
       endDate: new Date().toISOString(),
@@ -274,8 +272,8 @@ export function calculateAnnualStats(logs: PlantLog[]): AnnualStats {
   let countHum = 0;
   let totalPh = 0;
   let countPh = 0;
-  let totalEc = 0;
-  let countEc = 0;
+  let totalTds = 0;
+  let countTds = 0;
   let totalWaterTemp = 0;
   let countWaterTemp = 0;
 
@@ -308,9 +306,9 @@ export function calculateAnnualStats(logs: PlantLog[]): AnnualStats {
         totalPh += log.readings.ph;
         countPh++;
       }
-      if (typeof log.readings.ec === 'number') {
-        totalEc += log.readings.ec;
-        countEc++;
+      if (typeof log.readings.tds === 'number') {
+        totalTds += log.readings.tds;
+        countTds++;
       }
       if (typeof log.readings.waterTemp === 'number') {
         totalWaterTemp += log.readings.waterTemp;
@@ -324,7 +322,7 @@ export function calculateAnnualStats(logs: PlantLog[]): AnnualStats {
     avgTemp: countTemp > 0 ? Number((totalTemp / countTemp).toFixed(1)) : 0,
     avgHumidity: countHum > 0 ? Math.round(totalHum / countHum) : 0,
     avgPh: countPh > 0 ? Number((totalPh / countPh).toFixed(2)) : 0,
-    avgEc: countEc > 0 ? Number((totalEc / countEc).toFixed(2)) : 0,
+    avgTds: countTds > 0 ? Math.round(totalTds / countTds) : 0,
     avgWaterTemp: countWaterTemp > 0 ? Number((totalWaterTemp / countWaterTemp).toFixed(1)) : 0,
     startDate: minTime !== Infinity ? new Date(minTime).toISOString() : new Date().toISOString(),
     endDate: maxTime !== -Infinity ? new Date(maxTime).toISOString() : new Date().toISOString(),
@@ -349,7 +347,7 @@ export function filterAnnualLogs({
   stageFilter?: string;
   timeRange?: TimeRangeFilter;
   seasonFilter?: SeasonFilter;
-  sortBy?: 'newest' | 'oldest' | 'highestTemp' | 'highestEc';
+  sortBy?: 'newest' | 'oldest' | 'highestTemp' | 'highestTds';
   now?: Date;
 }): PlantLog[] {
   const query = searchQuery.trim().toLowerCase();
@@ -403,8 +401,8 @@ export function filterAnnualLogs({
     if (sortBy === 'highestTemp') {
       return (b.readings?.temperature ?? 0) - (a.readings?.temperature ?? 0);
     }
-    if (sortBy === 'highestEc') {
-      return (b.readings?.ec ?? 0) - (a.readings?.ec ?? 0);
+    if (sortBy === 'highestTds') {
+      return (b.readings?.tds ?? 0) - (a.readings?.tds ?? 0);
     }
     // Default newest first
     return timeB - timeA;

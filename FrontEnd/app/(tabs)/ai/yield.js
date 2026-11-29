@@ -5,7 +5,8 @@ import { useRouter } from 'expo-router';
 import { useThemeColors, spacing, borderRadius, typography, shadows } from '../../../src/theme/theme';
 import useEffectiveSensorData from '../../../src/hooks/useEffectiveSensorData';
 import useAppStore from '../../../src/store/useAppStore';
-import { predictGrowth } from "../../../src/services/growthPrediction";
+import { buildGrowthInput, GROWTH_SENSOR_FIELDS, predictGrowth } from '../../../src/services/growthPrediction';
+import { isSensorEnabled } from '../../../src/utils/sensorPreferences';
 import { getProduceImageUrl } from '../../../src/utils/produceImages';
 
 const CROP_OPTIONS = ['Butterhead Lettuce', 'Tomatoes', 'Basil', 'Spinach', 'Strawberries']
@@ -14,26 +15,24 @@ const CROP_OPTIONS = ['Butterhead Lettuce', 'Tomatoes', 'Basil', 'Spinach', 'Str
 export default function YieldScreen() {
   const router = useRouter();
   const { current, source, stale } = useEffectiveSensorData();
-  const readingsAvailable = (source === 'local' || source === 'cloud') && !stale && current;
-  const farmerFeatures = useAppStore((state) => state.farmerFeatures);
+  const sensorPreferences = useAppStore((state) => state.farmerFeatures?.sensors);
+  const enabledFields = GROWTH_SENSOR_FIELDS.filter(({ key }) => isSensorEnabled(key, sensorPreferences));
+  const enabledKeys = enabledFields.map(({ key }) => key);
+  const readingsAvailable = (source === 'local' || source === 'cloud') && !stale &&
+    enabledKeys.some(key => Number.isFinite(current?.[key]));
+  const requiredDisabled = GROWTH_SENSOR_FIELDS
+    .filter(({ key, requiredRange }) => requiredRange && !enabledKeys.includes(key))
+    .map(({ label }) => label);
+  const predictionEnabled = requiredDisabled.length === 0;
+  const sensorSelection = enabledKeys.join(',');
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors), [themeColors]);
   
   const [crop, setCrop] = useState(CROP_OPTIONS[0].label);
   const [showCropModal, setShowCropModal] = useState(false);
 
-  const isSensorActive = (key) => farmerFeatures?.sensors?.[key] !== false;
+  const [readings, setReadings] = useState({});
 
-  const [temperature, setTemperature] = useState('');
-  const [humidity, setHumidity] = useState('');
-  const [ph, setPh] = useState('');
-  const [tds, setTds] = useState('');
-  const [waterLevel, setWaterLevel] = useState('');
-  const [lightIntensity, setLightIntensity] = useState('');
-  const [vpd, setVpd] = useState('');
-  const [waterTemp, setWaterTemp] = useState('');
-  const [co2, setCo2] = useState('');
-  
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState(null);
   const [inputSource, setInputSource] = useState('Manual readings');
@@ -51,39 +50,23 @@ export default function YieldScreen() {
     setInputSource('Current device readings');
     setResults(null);
     setError('');
-    setTemperature(current.temperature?.toString() ?? '');
-    setHumidity(current.humidity?.toString() ?? '');
-    setPh(current.ph?.toString() ?? '');
-    setTds(current.tds?.toString() ?? '');
-    setWaterLevel(current.waterLevel?.toString() ?? '');
-    setLightIntensity(current.lightIntensity?.toString() ?? '');
-    setVpd(current.vpd?.toString() ?? '');
-    setWaterTemp(current.waterTemp?.toString() ?? '');
-    setCo2(current.co2?.toString() ?? '');
+    setReadings(Object.fromEntries(enabledKeys.map(key => [key, current[key]?.toString() ?? ''])));
   };
 
   const handlePredict = async () => {
-    if (loading) return;
+    if (loading || !predictionEnabled) return;
     setError('');
     setResults(null);
-    const required = { temperature, humidity, ph, tds };
-    const limits = { temperature: [-20, 80], humidity: [0, 100], ph: [0, 14], tds: [0, 10000] };
-    const invalid = Object.entries(required).some(([key, value]) => {
-      const number = Number(value);
-      const [min, max] = limits[key];
-      return !value.trim() || !Number.isFinite(number) || number < min || number > max;
-    });
-    if (invalid) {
+    const payload = buildGrowthInput(crop, readings, enabledKeys);
+    if (!payload) {
       setError('Enter valid temperature, humidity, pH, and TDS readings.');
       return;
     }
-    const input = { ...required, waterLevel, lightIntensity, vpd, waterTemp, co2 };
-    const payload = { crop, ...Object.fromEntries(Object.entries(input).filter(([, value]) => value.trim() && Number.isFinite(Number(value))).map(([key, value]) => [key, Number(value)])) };
     setLoading(true);
     try {
       const response = await predictGrowth(payload);
       if (response?.success && response.prediction) {
-        setResults({ ...response.prediction, local: response.localSimulation === true, inputSource });
+        setResults({ ...response.prediction, local: response.localSimulation === true, inputSource, sensorSelection });
       } else {
         setError('Yield prediction is unavailable. Try again in a moment.');
       }
@@ -123,129 +106,46 @@ export default function YieldScreen() {
         <View style={styles.currentConditions}>
           <View style={styles.conditionsHeader}>
             <Text style={styles.label}>Environmental Readings</Text>
-            <Pressable onPress={handleUseCurrentSensors} disabled={!readingsAvailable || loading}>
-              <Text style={[styles.useSensorsText, !readingsAvailable && { color: themeColors.textMuted }]}>{readingsAvailable ? 'Use device readings' : 'Device readings unavailable'}</Text>
-            </Pressable>
+            {enabledFields.length > 0 && (
+              <Pressable onPress={handleUseCurrentSensors} disabled={!readingsAvailable || loading}>
+                <Text style={[styles.useSensorsText, !readingsAvailable && { color: themeColors.textMuted }]}>
+                  {readingsAvailable ? 'Use device readings' : 'Device readings unavailable'}
+                </Text>
+              </Pressable>
+            )}
           </View>
 
-          <Text style={styles.conditionText}>{inputSource}</Text>
+          {enabledFields.length > 0 && <Text style={styles.conditionText}>{inputSource}</Text>}
           <View style={styles.readingsGrid}>
-              <View style={styles.readingInputWrapper}>
-                <Text style={styles.readingLabel}>Temp (°C)</Text>
+            {enabledFields.map(({ key, label }) => (
+              <View key={key} style={styles.readingInputWrapper}>
+                <Text style={styles.readingLabel}>{label}</Text>
                 <TextInput
                   style={styles.readingInput}
-                  value={temperature}
-                  onChangeText={value => { setTemperature(value); setInputSource('Manual or edited readings'); }}
+                  accessibilityLabel={label}
+                  value={readings[key] ?? ''}
+                  onChangeText={value => {
+                    setReadings(previous => ({ ...previous, [key]: value }));
+                    setInputSource('Manual or edited readings');
+                  }}
                   keyboardType="numeric"
-                  placeholderTextColor={themeColors.textMuted}
                 />
               </View>
-
-              <View style={styles.readingInputWrapper}>
-                <Text style={styles.readingLabel}>Humidity (%)</Text>
-                <TextInput
-                  style={styles.readingInput}
-                  value={humidity}
-                  onChangeText={value => { setHumidity(value); setInputSource('Manual or edited readings'); }}
-                  keyboardType="numeric"
-                  placeholderTextColor={themeColors.textMuted}
-                />
-              </View>
-
-              <View style={styles.readingInputWrapper}>
-                <Text style={styles.readingLabel}>pH Level</Text>
-                <TextInput
-                  style={styles.readingInput}
-                  value={ph}
-                  onChangeText={value => { setPh(value); setInputSource('Manual or edited readings'); }}
-                  keyboardType="numeric"
-                  placeholderTextColor={themeColors.textMuted}
-                />
-              </View>
-
-              <View style={styles.readingInputWrapper}>
-                <Text style={styles.readingLabel}>TDS (ppm)</Text>
-                <TextInput
-                  style={styles.readingInput}
-                  value={tds}
-                  onChangeText={value => { setTds(value); setInputSource('Manual or edited readings'); }}
-                  keyboardType="numeric"
-                  placeholderTextColor={themeColors.textMuted}
-                />
-              </View>
-
-            {isSensorActive('waterLevel') && (
-              <View style={styles.readingInputWrapper}>
-                <Text style={styles.readingLabel}>Water Lvl (%)</Text>
-                <TextInput
-                  style={styles.readingInput}
-                  value={waterLevel}
-                  onChangeText={value => { setWaterLevel(value); setInputSource('Manual or edited readings'); }}
-                  keyboardType="numeric"
-                  placeholderTextColor={themeColors.textMuted}
-                />
-              </View>
-            )}
-
-            {isSensorActive('lightIntensity') && (
-              <View style={styles.readingInputWrapper}>
-                <Text style={styles.readingLabel}>Light (lux)</Text>
-                <TextInput
-                  style={styles.readingInput}
-                  value={lightIntensity}
-                  onChangeText={value => { setLightIntensity(value); setInputSource('Manual or edited readings'); }}
-                  keyboardType="numeric"
-                  placeholderTextColor={themeColors.textMuted}
-                />
-              </View>
-            )}
-
-            {isSensorActive('vpd') && (
-              <View style={styles.readingInputWrapper}>
-                <Text style={styles.readingLabel}>VPD (kPa)</Text>
-                <TextInput
-                  style={styles.readingInput}
-                  value={vpd}
-                  onChangeText={value => { setVpd(value); setInputSource('Manual or edited readings'); }}
-                  keyboardType="numeric"
-                  placeholderTextColor={themeColors.textMuted}
-                />
-              </View>
-            )}
-
-            {isSensorActive('waterTemp') && (
-              <View style={styles.readingInputWrapper}>
-                <Text style={styles.readingLabel}>Water Temp (°C)</Text>
-                <TextInput
-                  style={styles.readingInput}
-                  value={waterTemp}
-                  onChangeText={value => { setWaterTemp(value); setInputSource('Manual or edited readings'); }}
-                  keyboardType="numeric"
-                  placeholderTextColor={themeColors.textMuted}
-                />
-              </View>
-            )}
-
-            {isSensorActive('co2') && (
-              <View style={styles.readingInputWrapper}>
-                <Text style={styles.readingLabel}>CO2 (ppm)</Text>
-                <TextInput
-                  style={styles.readingInput}
-                  value={co2}
-                  onChangeText={value => { setCo2(value); setInputSource('Manual or edited readings'); }}
-                  keyboardType="numeric"
-                  placeholderTextColor={themeColors.textMuted}
-                />
-              </View>
-            )}
+            ))}
           </View>
         </View>
-        
-        {error ? <Text accessibilityRole="alert" style={{ color: themeColors.danger }}>{error}</Text> : null}
+
+        {!predictionEnabled && (
+          <Text accessibilityRole="alert" style={{ color: themeColors.textSecondary }}>
+            Enable {requiredDisabled.join(', ')} in Settings to estimate yield.
+          </Text>
+        )}
+        {predictionEnabled && error ? <Text accessibilityRole="alert" style={{ color: themeColors.danger }}>{error}</Text> : null}
         <Pressable 
-          style={({ pressed }) => [styles.predictBtn, pressed && styles.pressed, loading && styles.disabledBtn]}
+          style={({ pressed }) => [styles.predictBtn, pressed && styles.pressed, (loading || !predictionEnabled) && styles.disabledBtn]}
           onPress={handlePredict}
-          disabled={loading}
+          accessibilityRole="button"
+          disabled={loading || !predictionEnabled}
         >
           {loading ? (
             <ActivityIndicator color={themeColors.background} />
@@ -255,7 +155,7 @@ export default function YieldScreen() {
         </Pressable>
       </View>
 
-      {results && !loading && (
+      {results?.sensorSelection === sensorSelection && predictionEnabled && !loading && (
         <View style={styles.resultsArea}>
           <Text style={styles.resultsTitle}>{results.local ? 'Offline growth estimate' : 'AI growth estimate'}</Text>
           <Text style={styles.conditionText}>{results.inputSource}</Text>

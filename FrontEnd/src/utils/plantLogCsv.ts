@@ -3,18 +3,56 @@ function cell(value: unknown) {
   const safe = typeof value === 'string' && /^[=+@-]/.test(text) ? "'" + text : text;
   return '"' + safe.replace(/"/g, '""') + '"';
 }
-export function buildPlantLogCsv(plant: any, records: any[], photoLinks: Record<string, string> = {}) {
-  const headers = ['PlantId','PlantName','Category','DayNumber','Date','Timestamp','Stage','SensorSetId','Zone','Source','AirTemp_C','Humidity_Pct','pH','EC_mS','TDS_ppm','WaterTemp_C','WaterLevel_Pct','Light_Lux','VPD_kPa','OptimalStatus','SampleCount','TargetPeriod','TargetTimezone','AppliedTargets_JSON','DayAverages_JSON','NightAverages_JSON','CompliancePercent','PhotosCount','PhotoNames','PhotoLinks','PhotoGallery','PhotoCapturedAt','PhotoNotes','Notes'];
+const SENSOR_COLUMNS = {
+  temperature: 'AirTemp_C', humidity: 'Humidity_Pct', ph: 'pH', tds: 'TDS_ppm',
+  waterTemp: 'WaterTemp_C', waterLevel: 'WaterLevel_Pct', lightIntensity: 'Light_Lux', vpd: 'VPD_kPa',
+};
+const SENSOR_KEYS = Object.keys(SENSOR_COLUMNS) as (keyof typeof SENSOR_COLUMNS)[];
+
+export function buildPlantLogCsv(
+  plant: any,
+  records: any[],
+  photoLinks: Record<string, string> = {},
+  visibleSensorKeys: readonly string[] = SENSOR_KEYS,
+) {
+  const sensorKeys = SENSOR_KEYS.filter(key => visibleSensorKeys.includes(key));
+  const hasSensors = sensorKeys.length > 0;
+  const showCompliance = sensorKeys.length === SENSOR_KEYS.length;
+  const sensorJson = (values: Record<string, unknown> = {}) => JSON.stringify(
+    Object.fromEntries(sensorKeys.filter(key => Object.hasOwn(values, key)).map(key => [key, values[key]])),
+  );
+  const headers = [
+    'PlantId', 'PlantName', 'Category', 'DayNumber', 'Date', 'Timestamp', 'Stage', 'SensorSetId', 'Zone', 'Source',
+    ...sensorKeys.map(key => SENSOR_COLUMNS[key]),
+    ...(showCompliance ? ['OptimalStatus'] : []),
+    ...(hasSensors ? ['SampleCount', 'TargetPeriod', 'TargetTimezone', 'AppliedTargets_JSON', 'DayAverages_JSON', 'NightAverages_JSON'] : []),
+    ...(showCompliance ? ['CompliancePercent'] : []),
+    'PhotosCount', 'PhotoNames', 'PhotoLinks', 'PhotoGallery', 'PhotoCapturedAt', 'PhotoNotes', 'Notes',
+  ];
   const rows = records.map((record) => {
     const readings = record.readings || {};
-    const photos = (record.photos || []).filter((photo: any) => photo.imageUrl).map((photo: any, index: number) => ({
-      name: photoLinks[photo.imageUrl]?.split('/').pop() || photo.id || 'Photo ' + (index + 1), timestamp: photo.timestamp || '', notes: photo.notes || '',
-      link: photoLinks[photo.imageUrl] || (/^https:\/\//i.test(photo.imageUrl) ? photo.imageUrl : ''),
-    }));
-    return [plant.id,plant.name,plant.category,record.dayNumber,record.dateString,record.timestamp,record.stage,record.sensorSetId || plant.sensorSetId,record.zone || plant.zone,record.source,
-      readings.temperature,readings.humidity,readings.ph,readings.ec,readings.tds,readings.waterTemp,readings.waterLevel,readings.lightIntensity,readings.vpd,
-      record.isOptimal ? 'Optimal' : 'Sub-Optimal',record.sampleCount ?? 0,record.thresholdContext?.period,record.thresholdContext?.timeZone,
-      JSON.stringify(record.thresholdContext?.thresholds || {}),JSON.stringify(record.periodAverages?.day?.readings || {}),JSON.stringify(record.periodAverages?.night?.readings || {}),record.compliancePercent,photos.length,photos.map((photo: any) => photo.name).join(' | '),photos.map((photo: any) => photo.link).join(' | '),photos.length ? 'photos.html' : '',photos.map((photo: any) => photo.timestamp).join(' | '),photos.map((photo: any) => photo.notes).join(' | '),record.notes];
+    const photos: Array<{ name: string; timestamp: string; notes: string; link: string }> = (record.photos || [])
+      .filter((photo: any) => photo.imageUrl).map((photo: any, index: number) => ({
+        name: photoLinks[photo.imageUrl]?.split('/').pop() || photo.id || 'Photo ' + (index + 1),
+        timestamp: photo.timestamp || '',
+        notes: photo.notes || '',
+        link: photoLinks[photo.imageUrl] || (/^https:\/\//i.test(photo.imageUrl) ? photo.imageUrl : ''),
+      }));
+    return [
+      plant.id, plant.name, plant.category, record.dayNumber, record.dateString, record.timestamp, record.stage,
+      record.sensorSetId || plant.sensorSetId, record.zone || plant.zone, record.source,
+      ...sensorKeys.map(key => readings[key]),
+      ...(showCompliance ? [record.isOptimal ? 'Optimal' : 'Sub-Optimal'] : []),
+      ...(hasSensors ? [
+        record.sampleCount ?? 0, record.thresholdContext?.period, record.thresholdContext?.timeZone,
+        sensorJson(record.thresholdContext?.thresholds || {}), sensorJson(record.periodAverages?.day?.readings || {}),
+        sensorJson(record.periodAverages?.night?.readings || {}),
+      ] : []),
+      ...(showCompliance ? [record.compliancePercent] : []),
+      photos.length, photos.map(photo => photo.name).join(' | '), photos.map(photo => photo.link).join(' | '),
+      photos.length ? 'photos.html' : '', photos.map(photo => photo.timestamp).join(' | '),
+      photos.map(photo => photo.notes).join(' | '), record.notes,
+    ];
   });
   return String.fromCharCode(0xfeff) + [headers, ...rows].map((row) => row.map(cell).join(',')).join(String.fromCharCode(13, 10));
 }

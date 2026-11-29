@@ -44,6 +44,7 @@ import { applySensorSetThresholds, DEFAULT_SENSOR_SETS, SENSOR_METRIC_CONFIG } f
 import { getPlantTargets } from '../../src/utils/plantThresholds';
 import useSensorData from '../../src/hooks/useSensorData';
 import { isRetiredDemoDeviceId, resolveSensorDeviceId } from '../../src/utils/deviceAssignment';
+import { isSensorEnabled, SENSOR_CHANNELS } from '../../src/utils/sensorPreferences';
 
 import { useThemeColors, spacing, borderRadius, typography } from '../../src/theme/theme';
 import useAppStore from '../../src/store/useAppStore';
@@ -69,6 +70,8 @@ export default function SettingsScreen() {
   const styles = useMemo(() => createStyles(themeColors, compact), [themeColors, compact]);
 
   const sensorSets = useAppStore((state) => state.sensorSets) || DEFAULT_SENSOR_SETS;
+  const sensorPreferences = useAppStore((state) => state.farmerFeatures?.sensors);
+  const rangeKeys = Object.keys(SENSOR_CHANNELS).filter(key => isSensorEnabled(key, sensorPreferences));
   const activeSensorSetId = useAppStore((state) => state.activeSensorSetId) || 'set-main';
   const setActiveSensorSetId = useAppStore((state) => state.setActiveSensorSetId);
   const [deviceSetSelection, setDeviceSetSelection] = useState('');
@@ -95,33 +98,21 @@ export default function SettingsScreen() {
   const [setZoneDraft, setSetZoneDraft] = useState('');
   const [setCropDraft, setSetCropDraft] = useState('');
   const [setDeviceDraftVal, setSetDeviceDraftVal] = useState('');
-  const [tempMinDraft, setTempMinDraft] = useState('20.0');
-  const [tempMaxDraft, setTempMaxDraft] = useState('26.0');
-  const [humMinDraft, setHumMinDraft] = useState('55.0');
-  const [humMaxDraft, setHumMaxDraft] = useState('70.0');
-  const [phMinDraft, setPhMinDraft] = useState('5.6');
-  const [phMaxDraft, setPhMaxDraft] = useState('6.4');
-  const [extraThresholds, setExtraThresholds] = useState({});
-  const [ecMinDraft, setEcMinDraft] = useState('1.2');
-  const [ecMaxDraft, setEcMaxDraft] = useState('1.8');
+  const [rangeDraft, setRangeDraft] = useState({});
+  const rangeInputs = (ranges = {}) => Object.fromEntries(Object.keys(SENSOR_CHANNELS).map(key => [key, {
+    min: String(ranges[key]?.min ?? SENSOR_METRIC_CONFIG[key].min),
+    max: String(ranges[key]?.max ?? SENSOR_METRIC_CONFIG[key].max),
+  }]));
 
   const handleOpenAddSet = () => {
     setSensorError('');
     setEditingSet(null);
     setOriginalRanges({});
-    setExtraThresholds(Object.fromEntries(['tds', 'waterTemp', 'waterLevel', 'lightIntensity', 'vpd'].map(key => [key, { min: String(SENSOR_METRIC_CONFIG[key].min), max: String(SENSOR_METRIC_CONFIG[key].max) }])));
+    setRangeDraft(rangeInputs());
     setSetNameDraft('');
     setSetZoneDraft('Zone ' + String.fromCharCode(65 + (sensorSets?.length || 0)));
     setSetCropDraft('Leafy Greens');
     setSetDeviceDraftVal('');
-    setTempMinDraft('20.0');
-    setTempMaxDraft('26.0');
-    setHumMinDraft('55.0');
-    setHumMaxDraft('70.0');
-    setPhMinDraft('5.6');
-    setPhMaxDraft('6.4');
-    setEcMinDraft('1.2');
-    setEcMaxDraft('1.8');
     setSetModalVisible(true);
   };
 
@@ -130,22 +121,11 @@ export default function SettingsScreen() {
     setEditingSet(sSet);
     const displayed = getPlantTargets(sSet).thresholds;
     setOriginalRanges(displayed);
-    setExtraThresholds(Object.fromEntries(['tds', 'waterTemp', 'waterLevel', 'lightIntensity', 'vpd'].map((key) => [key, {
-      min: String(displayed[key]?.min ?? SENSOR_METRIC_CONFIG[key].min),
-      max: String(displayed[key]?.max ?? SENSOR_METRIC_CONFIG[key].max),
-    }])));
+    setRangeDraft(rangeInputs(displayed));
     setSetNameDraft(sSet.name || '');
     setSetZoneDraft(sSet.zone || '');
     setSetCropDraft(sSet.crop || '');
     setSetDeviceDraftVal(resolveSensorDeviceId(useAppStore.getState(), user?.id, sSet.id));
-    setTempMinDraft(String(displayed.temperature?.min ?? 20));
-    setTempMaxDraft(String(displayed.temperature?.max ?? 26));
-    setHumMinDraft(String(displayed.humidity?.min ?? 55));
-    setHumMaxDraft(String(displayed.humidity?.max ?? 70));
-    setPhMinDraft(String(displayed.ph?.min ?? 5.6));
-    setPhMaxDraft(String(displayed.ph?.max ?? 6.4));
-    setEcMinDraft(String(displayed.ec?.min ?? 1.2));
-    setEcMaxDraft(String(displayed.ec?.max ?? 1.8));
     setSetModalVisible(true);
   };
 
@@ -157,8 +137,7 @@ export default function SettingsScreen() {
       return;
     }
 
-    const values = [tempMinDraft, tempMaxDraft, humMinDraft, humMaxDraft, phMinDraft, phMaxDraft, ecMinDraft, ecMaxDraft,
-      ...Object.values(extraThresholds).flatMap((range) => [range.min, range.max])];
+    const values = rangeKeys.flatMap(key => [rangeDraft[key]?.min, rangeDraft[key]?.max]);
     if (values.some((value) => !String(value).trim() || !Number.isFinite(Number(value)))) {
       setSensorError('Enter a number in every threshold field.');
       return;
@@ -179,23 +158,18 @@ export default function SettingsScreen() {
       isPrimary: editingSet ? editingSet.isPrimary : false,
       thresholds: {
         ...(editingSet?.thresholds || {}),
-        ...Object.fromEntries(Object.entries(extraThresholds).map(([key, range]) => [key, { min: Number(range.min), max: Number(range.max) }])),
-        temperature: { min: Number(tempMinDraft), max: Number(tempMaxDraft) },
-        humidity: { min: Number(humMinDraft), max: Number(humMaxDraft) },
-        ph: { min: Number(phMinDraft), max: Number(phMaxDraft) },
-        ec: { min: Number(ecMinDraft), max: Number(ecMaxDraft) },
+        ...Object.fromEntries(rangeKeys.map(key => [key, { min: Number(rangeDraft[key].min), max: Number(rangeDraft[key].max) }])),
       },
       calibrationOffsets: editingSet?.calibrationOffsets || {},
     };
 
-    if (Object.values(newSet.thresholds).filter(Boolean).some(range => range.min >= range.max)) {
+    if (rangeKeys.some(key => newSet.thresholds[key].min >= newSet.thresholds[key].max)) {
       setSensorError('Enter a minimum below its maximum for each range.');
       return;
     }
     setSavingSensorSet(true);
     try {
-      const overrides = Object.fromEntries(Object.entries(newSet.thresholds).filter(([key, range]) => {
-        if (!range) return false;
+      const overrides = Object.fromEntries(rangeKeys.map(key => [key, newSet.thresholds[key]]).filter(([key, range]) => {
         const original = originalRanges[key];
         return !original || range.min !== original.min || range.max !== original.max;
       }));
@@ -225,7 +199,6 @@ export default function SettingsScreen() {
     }
   };
 
-  const sensorData = useAppStore((state) => state.sensorData);
   const adminSelectedFarmerId = useAppStore((state) => state.adminSelectedFarmerId);
   const setAdminSelectedFarmerId = useAppStore((state) => state.setAdminSelectedFarmerId);
   const adminSelectedCustomerId = useAppStore((state) => state.adminSelectedCustomerId);
@@ -696,18 +669,11 @@ export default function SettingsScreen() {
                       </Text>
 
                       <View style={styles.thresholdChipsRow}>
-                        <Text style={styles.thresholdChip}>
-                          🌡️ {displayed.temperature?.min ?? 20}-{displayed.temperature?.max ?? 26}°C
-                        </Text>
-                        <Text style={styles.thresholdChip}>
-                          💧 {displayed.humidity?.min ?? 55}-{displayed.humidity?.max ?? 70}%
-                        </Text>
-                        <Text style={styles.thresholdChip}>
-                          🧪 pH {displayed.ph?.min ?? 5.6}-{displayed.ph?.max ?? 6.4}
-                        </Text>
-                        <Text style={styles.thresholdChip}>
-                          ⚡ EC {displayed.ec?.min ?? 1.2}-{displayed.ec?.max ?? 1.8} mS
-                        </Text>
+                        {['temperature', 'humidity', 'ph', 'tds'].filter(key => rangeKeys.includes(key) && displayed[key]).map(key => (
+                          <Text key={key} style={styles.thresholdChip}>
+                            {SENSOR_CHANNELS[key]} {displayed[key].min}–{displayed[key].max} {SENSOR_METRIC_CONFIG[key].unit}
+                          </Text>
+                        ))}
                       </View>
                     </View>
 
@@ -1456,115 +1422,24 @@ export default function SettingsScreen() {
               </Text>
 
               <View style={styles.thresholdMatrix}>
-                <View style={styles.thresholdMatrixCard}>
-                  <Text style={styles.thresholdMatrixLabel}>Air Temperature (°C)</Text>
-                  <View style={styles.matrixInputRow}>
-                    <TextInput
-                      style={styles.matrixInput}
-                      value={tempMinDraft}
-                      onChangeText={setTempMinDraft}
-                      keyboardType="numeric"
-                      placeholder="Min"
-                      placeholderTextColor={themeColors.textMuted}
-                    />
-                    <Text style={styles.matrixDash}>to</Text>
-                    <TextInput
-                      style={styles.matrixInput}
-                      value={tempMaxDraft}
-                      onChangeText={setTempMaxDraft}
-                      keyboardType="numeric"
-                      placeholder="Max"
-                      placeholderTextColor={themeColors.textMuted}
-                    />
-                  </View>
-                </View>
-
-                <View style={styles.thresholdMatrixCard}>
-                  <Text style={styles.thresholdMatrixLabel}>Relative Humidity (%)</Text>
-                  <View style={styles.matrixInputRow}>
-                    <TextInput
-                      style={styles.matrixInput}
-                      value={humMinDraft}
-                      onChangeText={setHumMinDraft}
-                      keyboardType="numeric"
-                      placeholder="Min"
-                      placeholderTextColor={themeColors.textMuted}
-                    />
-                    <Text style={styles.matrixDash}>to</Text>
-                    <TextInput
-                      style={styles.matrixInput}
-                      value={humMaxDraft}
-                      onChangeText={setHumMaxDraft}
-                      keyboardType="numeric"
-                      placeholder="Max"
-                      placeholderTextColor={themeColors.textMuted}
-                    />
-                  </View>
-                </View>
-
-                <View style={styles.thresholdMatrixCard}>
-                  <Text style={styles.thresholdMatrixLabel}>Nutrient pH</Text>
-                  <View style={styles.matrixInputRow}>
-                    <TextInput
-                      style={styles.matrixInput}
-                      value={phMinDraft}
-                      onChangeText={setPhMinDraft}
-                      keyboardType="numeric"
-                      placeholder="Min"
-                      placeholderTextColor={themeColors.textMuted}
-                    />
-                    <Text style={styles.matrixDash}>to</Text>
-                    <TextInput
-                      style={styles.matrixInput}
-                      value={phMaxDraft}
-                      onChangeText={setPhMaxDraft}
-                      keyboardType="numeric"
-                      placeholder="Max"
-                      placeholderTextColor={themeColors.textMuted}
-                    />
-                  </View>
-                </View>
-
-                <View style={styles.thresholdMatrixCard}>
-                  <Text style={styles.thresholdMatrixLabel}>Electroconductivity (mS)</Text>
-                  <View style={styles.matrixInputRow}>
-                    <TextInput
-                      style={styles.matrixInput}
-                      value={ecMinDraft}
-                      onChangeText={setEcMinDraft}
-                      keyboardType="numeric"
-                      placeholder="Min"
-                      placeholderTextColor={themeColors.textMuted}
-                    />
-                    <Text style={styles.matrixDash}>to</Text>
-                    <TextInput
-                      style={styles.matrixInput}
-                      value={ecMaxDraft}
-                      onChangeText={setEcMaxDraft}
-                      keyboardType="numeric"
-                      placeholder="Max"
-                      placeholderTextColor={themeColors.textMuted}
-                    />
-                  </View>
-                </View>
-                {['tds', 'waterTemp', 'waterLevel', 'lightIntensity', 'vpd'].map((key) => (
-                  <View key={key} style={styles.thresholdMatrixCard}>
-                    <Text style={styles.thresholdMatrixLabel}>{SENSOR_METRIC_CONFIG[key].label} ({SENSOR_METRIC_CONFIG[key].unit})</Text>
-                    <View style={styles.deviceInputRow}>
-                      {['min', 'max'].map((bound) => (
-                        <TextInput key={bound} style={styles.deviceIdInput}
-                          accessibilityLabel={SENSOR_METRIC_CONFIG[key].label + ' ' + bound}
-                          keyboardType="decimal-pad"
-                          value={extraThresholds[key]?.[bound] ?? String(SENSOR_METRIC_CONFIG[key][bound])}
-                          onChangeText={(value) => setExtraThresholds((previous) => ({
-                            ...previous, [key]: { min: String(SENSOR_METRIC_CONFIG[key].min), max: String(SENSOR_METRIC_CONFIG[key].max), ...previous[key], [bound]: value },
-                          }))}
-                        />
-                      ))}
+                {rangeKeys.map((key) => {
+                  const metric = SENSOR_METRIC_CONFIG[key];
+                  return (
+                    <View key={key} style={styles.thresholdMatrixCard}>
+                      <Text style={styles.thresholdMatrixLabel}>{metric.label}{metric.unit ? ` (${metric.unit})` : ''}</Text>
+                      <View style={styles.matrixInputRow}>
+                        <TextInput style={styles.matrixInput} accessibilityLabel={`${metric.label} minimum`}
+                          value={rangeDraft[key]?.min ?? ''} keyboardType="decimal-pad"
+                          onChangeText={min => setRangeDraft(previous => ({ ...previous, [key]: { ...previous[key], min } }))} />
+                        <Text style={styles.matrixDash}>to</Text>
+                        <TextInput style={styles.matrixInput} accessibilityLabel={`${metric.label} maximum`}
+                          value={rangeDraft[key]?.max ?? ''} keyboardType="decimal-pad"
+                          onChangeText={max => setRangeDraft(previous => ({ ...previous, [key]: { ...previous[key], max } }))} />
+                      </View>
                     </View>
-                  </View>
-                ))}
-
+                  );
+                })}
+                {rangeKeys.length === 0 && <Text style={styles.thresholdDesc}>Enable sensors in Feature Customization to edit their ranges.</Text>}
               </View>
             </ScrollView>
 

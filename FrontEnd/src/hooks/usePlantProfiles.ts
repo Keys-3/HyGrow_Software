@@ -335,7 +335,7 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
                 temperature: { min: 20, max: 25 },
                 humidity: { min: 55, max: 70 },
                 ph: { min: 5.8, max: 6.3 },
-                ec: { min: 1.3, max: 1.8 },
+                tds: { min: 650, max: 900 },
                 waterTemp: { min: 19, max: 22 },
               },
             });
@@ -862,7 +862,6 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
           temperature: readings?.temperature ?? null,
           humidity: readings?.humidity ?? null,
           ph: readings?.ph ?? null,
-          ec: readings?.ec ?? null,
           tds: readings?.tds ?? null,
           waterTemp: readings?.waterTemp ?? null,
           waterLevel: readings?.waterLevel ?? null,
