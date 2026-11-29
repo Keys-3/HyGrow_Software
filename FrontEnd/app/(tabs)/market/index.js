@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { View, Text, StyleSheet, FlatList, TextInput, RefreshControl, ActivityIndicator, Pressable, ScrollView, Platform, useWindowDimensions } from 'react-native';
+import { View, Text, StyleSheet, FlatList, TextInput, RefreshControl, Pressable, ScrollView, Platform, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Search, AlertCircle, RefreshCw, ArrowRight, PackageOpen } from 'lucide-react-native';
 import { useThemeColors, spacing, borderRadius, typography } from '../../../src/theme/theme';
 import MarketListingCard from '../../../src/components/MarketListingCard';
+import SkeletonLoader from '../../../src/components/SkeletonLoader';
 import { PressableScale } from '../../../src/components/PressableScale';
 import useInventory from '../../../src/hooks/useInventory';
 import useAdminUsers from '../../../src/hooks/useAdminUsers';
@@ -25,25 +26,30 @@ export default function MarketScreen() {
   const { listings, loading, error, subscribeToMarketListings, fetchMarketListings } = useInventory();
   const { users: adminUsers } = useAdminUsers();
   const user = useAppStore((state) => state.user);
+  const isAuthenticated = useAppStore((state) => state.isAuthenticated);
   const [search, setSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState('All');
   const adminSelectedFarmerId = useAppStore((state) => state.adminSelectedFarmerId);
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
+    if (!isAuthenticated) return;
     const unsubscribe = subscribeToMarketListings();
     return () => {
       if (typeof unsubscribe === 'function') unsubscribe();
     };
-  }, [subscribeToMarketListings]);
+  }, [isAuthenticated, subscribeToMarketListings]);
 
   const onRefresh = useCallback(async () => {
+    if (!isAuthenticated) return;
     setRefreshing(true);
     await fetchMarketListings();
     setRefreshing(false);
-  }, [fetchMarketListings]);
+  }, [fetchMarketListings, isAuthenticated]);
 
-  const filteredListings = listings.filter((l) => {
+  const availableListings = isAuthenticated ? listings : [];
+  const firstLoad = isAuthenticated && loading && availableListings.length === 0;
+  const filteredListings = availableListings.filter((l) => {
     const searchTerm = search.toLowerCase();
     const matchesSearch = (l.title || '').toLowerCase().includes(searchTerm) ||
                           (l.category || '').toLowerCase().includes(searchTerm) ||
@@ -55,11 +61,9 @@ export default function MarketScreen() {
 
   const farmersList = adminUsers.filter(u => u.role === 'farmer' || u.role === 'admin');
 
-  const isAuthenticated = useAppStore((state) => state.isAuthenticated);
-
   const navigateToDetail = (id) => {
     if (!isAuthenticated) {
-      navigateWithTransition('/(auth)', 'Sign In', 'section');
+      navigateWithTransition('/login', 'Sign In', 'section');
       return;
     }
     router.push(`/(tabs)/market/${id}`);
@@ -75,21 +79,18 @@ export default function MarketScreen() {
         ListHeaderComponent={(
           <View style={styles.webListHeader}>
             <SagePageHero
-              eyebrow="Hyperlocal produce exchange"
-              title="Fresh Harvest &"
-              titleAccent="Market"
-              subtitle="Shop verified hydroponic produce from local farms, grown with less water and no synthetic pesticides."
-              actionLabel="Refresh market"
+              eyebrow="HYGROW"
+              title="Produce market"
+              subtitle="Find available produce from growers."
+              actionLabel={isAuthenticated ? 'Refresh listings' : undefined}
               actionIcon={<RefreshCw color="#0E4F3B" size={21} />}
               onAction={onRefresh}
               scene="market"
-              sceneData={{
-                priceLabel: listings.length
-                  ? `₹${listings[0].price_per_unit ?? listings[0].price ?? '--'}/per ${listings[0].unit || 'kg'}`
-                  : 'No listed items',
-              }}
-              tickerItems={listings.slice(0, 4).map((listing) => listing.title || listing.name || 'Fresh harvest')}
-              chips={[`${listings.length} fresh listings`, 'Verified local farms', 'Harvested to order']}
+              sceneData={availableListings.length ? {
+                priceLabel: `${availableListings[0].currency || '₹'}${availableListings[0].price}/${availableListings[0].unit || 'kg'}`,
+              } : undefined}
+              tickerItems={availableListings.slice(0, 4).map((listing) => listing.title)}
+              chips={availableListings.length ? [`${availableListings.length} active listings`] : []}
               actions={!isAuthenticated ? (
                 <View style={styles.authActions}>
                   <PressableScale
@@ -101,7 +102,7 @@ export default function MarketScreen() {
                   </PressableScale>
                   <PressableScale
                     style={styles.authBtn}
-                    onPress={() => navigateWithTransition('/(auth)', 'Sign In', 'section')}
+                    onPress={() => navigateWithTransition('/login', 'Sign In', 'section')}
                     activeScale={0.96}
                   >
                     <Text style={styles.authBtnText}>Sign In</Text>
@@ -110,23 +111,24 @@ export default function MarketScreen() {
               ) : null}
             />
 
-            <SageFeatureCards variant="market" cards={[
+            {isAuthenticated && <SageFeatureCards variant="market" cards={[
               { tag: 'Fresh produce', title: 'Browse harvests', description: 'Find seasonal hydroponic produce from nearby growers.', graphic: 'market', onPress: () => setActiveCategory('All') },
-              { tag: 'Farm network', title: 'Verified growers', description: 'Explore listings from farms verified by HyGrow.', graphic: 'inventory', onPress: () => setActiveCategory('Vegetables') },
-            ]} />
+              { tag: 'Vegetables', title: 'Browse vegetables', description: 'Filter the market to available vegetables.', graphic: 'inventory', onPress: () => setActiveCategory('Vegetables') },
+            ]} />}
 
-            <View style={styles.searchContainer}>
+            {isAuthenticated && <View style={styles.searchContainer}>
               <Search size={18} color={themeColors.textMuted} style={styles.searchIcon} />
               <TextInput
                 style={styles.searchInput}
-                placeholder="Search crops, produce, varieties..."
+                placeholder="Search listings"
+                accessibilityLabel="Search listings"
                 placeholderTextColor={themeColors.textMuted}
                 value={search}
                 onChangeText={setSearch}
               />
-            </View>
+            </View>}
 
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.categoriesRow} contentContainerStyle={styles.categoriesContent}>
+            {isAuthenticated && <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.categoriesRow} contentContainerStyle={styles.categoriesContent}>
               {['All', 'Vegetables', 'Fruits', 'Herbs', 'Microgreens'].map((cat) => {
                 const isActive = activeCategory === cat;
                 return (
@@ -143,25 +145,25 @@ export default function MarketScreen() {
                   </PressableScale>
                 );
               })}
-            </ScrollView>
+            </ScrollView>}
 
-            {loading && listings.length === 0 ? (
-              <View style={styles.loadingContainer}>
-                <ActivityIndicator size="large" color={themeColors.primary} />
-                <Text style={styles.loadingText}>Syncing fresh farm produce...</Text>
+            {firstLoad ? (
+              <View style={styles.loadingContainer} accessibilityState={{ busy: true }}>
+                <SkeletonLoader height={155} radius={borderRadius.lg} />
+                <Text style={styles.loadingText} accessibilityLiveRegion="polite">Loading listings…</Text>
               </View>
-            ) : error ? (
+            ) : isAuthenticated && error ? (
               <View style={styles.errorContainer}>
                 <AlertCircle size={44} color={themeColors.danger} style={{ marginBottom: 12 }} />
                 <Text style={styles.errorText}>{error}</Text>
                 <PressableScale style={styles.retryBtn} onPress={fetchMarketListings} activeScale={0.96}>
-                  <Text style={styles.retryBtnText}>Retry Sync</Text>
+                  <Text style={styles.retryBtnText}>Try again</Text>
                 </PressableScale>
               </View>
             ) : null}
           </View>
         )}
-        data={loading && listings.length === 0 ? [] : filteredListings}
+        data={filteredListings}
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => (
             <View style={[styles.listingCell, marketColumns > 1 && styles.listingCellColumn]}>
@@ -180,8 +182,7 @@ export default function MarketScreen() {
                   createdAt: item.created_at,
                   seller: {
                     name: item.farmer_name || 'Unknown Farm',
-                    rating: item.farmer_rating || 4.5,
-                    location: item.farmer_location || 'Unknown',
+                    location: item.farmer_location,
                   },
                 }}
                 onPress={() => navigateToDetail(item.id)}
@@ -190,22 +191,23 @@ export default function MarketScreen() {
           )}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
-          refreshControl={
+          refreshControl={isAuthenticated ? (
             <RefreshControl
               refreshing={refreshing}
               onRefresh={onRefresh}
               tintColor={themeColors.primary}
               colors={[themeColors.primary]}
             />
-          }
+          ) : undefined}
           ListEmptyComponent={
-            <View style={styles.emptyContainer}>
-              <Text style={styles.emptyEmoji}>🌾</Text>
-              <Text style={styles.emptyTitle}>No listings available</Text>
-              <Text style={styles.emptySubtitle}>
-                Check back soon for fresh produce from local farms
-              </Text>
-            </View>
+            !firstLoad && (!error || !isAuthenticated) ? (
+              <View style={styles.emptyContainer}>
+                <Text style={styles.emptyTitle}>{isAuthenticated ? 'No listings found' : 'Sign in to see available produce'}</Text>
+                {isAuthenticated && (search || activeCategory !== 'All') && (
+                  <Text style={styles.emptySubtitle}>Try a different search or category.</Text>
+                )}
+              </View>
+            ) : null
           }
         />
     </View>

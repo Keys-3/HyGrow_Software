@@ -53,7 +53,6 @@ interface MarketListing {
   created_at: string;
   updated_at: string;
   farmer_name?: string;
-  farmer_rating?: number;
   farmer_location?: string;
 }
 
@@ -167,7 +166,6 @@ function useInventory() {
         const listingsData: MarketListing[] = [];
 
         // Farmer display details are denormalized in the inventory listing.
-        const farmerProfiles: Record<string, { name: string; rating: number; location: string }> = {};
 
         snapshot.docs.forEach((doc) => {
           const data = doc.data();
@@ -187,9 +185,8 @@ function useInventory() {
             is_active: data.is_active,
             created_at: data.created_at instanceof Timestamp ? data.created_at.toDate().toISOString() : new Date().toISOString(),
             updated_at: data.updated_at instanceof Timestamp ? data.updated_at.toDate().toISOString() : new Date().toISOString(),
-            farmer_name: data.farmer_name || farmerProfiles[data.farmer_id]?.name || 'Unknown Farm',
-            farmer_rating: data.farmer_rating || farmerProfiles[data.farmer_id]?.rating || 4.5,
-            farmer_location: data.farmer_location || farmerProfiles[data.farmer_id]?.location || 'Unknown',
+            farmer_name: data.farmer_name || 'Unknown Farm',
+            farmer_location: data.farmer_location || 'Unknown',
           });
         });
 
@@ -202,7 +199,7 @@ function useInventory() {
       },
       (err) => {
         setError(err.message || 'Could not load market listings.');
-        setListings([]);
+        if (err.code === 'permission-denied') setListings([]);
         setLoading(false);
       }
     );
@@ -225,7 +222,6 @@ function useInventory() {
       const listingsData: MarketListing[] = [];
 
       // Farmer display details are denormalized in the inventory listing.
-      const farmerProfiles: Record<string, { name: string; rating: number; location: string }> = {};
 
       snapshot.docs.forEach((doc) => {
         const data = doc.data();
@@ -245,9 +241,8 @@ function useInventory() {
           is_active: data.is_active,
           created_at: data.created_at instanceof Timestamp ? data.created_at.toDate().toISOString() : new Date().toISOString(),
           updated_at: data.updated_at instanceof Timestamp ? data.updated_at.toDate().toISOString() : new Date().toISOString(),
-          farmer_name: data.farmer_name || farmerProfiles[data.farmer_id]?.name || 'Unknown Farm',
-          farmer_rating: data.farmer_rating || farmerProfiles[data.farmer_id]?.rating || 4.5,
-          farmer_location: data.farmer_location || farmerProfiles[data.farmer_id]?.location || 'Unknown',
+          farmer_name: data.farmer_name || 'Unknown Farm',
+          farmer_location: data.farmer_location || 'Unknown',
         });
       });
 
@@ -259,7 +254,7 @@ function useInventory() {
       setLoading(false);
     } catch (err: any) {
       setError(err.message || 'Could not load market listings.');
-      setListings([]);
+      if (err.code === 'permission-denied') setListings([]);
       setLoading(false);
     }
   }, []);
@@ -401,7 +396,8 @@ function useInventory() {
       is_active: true,
       farmer_name: farmerName,
       farmer_location: farmerLocation,
-      farmer_rating: 4.5,
+      // The listing rules require a numeric rating field. Zero represents unrated.
+      farmer_rating: 0,
       created_at: serverTimestamp(),
       updated_at: serverTimestamp(),
     });
@@ -425,7 +421,6 @@ function useInventory() {
       is_active: true,
       farmer_name: farmerName,
       farmer_location: farmerLocation,
-      farmer_rating: 4.5,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };

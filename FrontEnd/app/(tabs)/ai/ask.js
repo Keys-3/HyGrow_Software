@@ -23,7 +23,7 @@ import Markdown from 'react-native-markdown-display';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useThemeColors, spacing, borderRadius, typography, shadows } from '../../../src/theme/theme';
 import useAppStore from '../../../src/store/useAppStore';
-import { Alert } from 'react-native';
+import CustomAlert from '../../../src/components/CustomAlert';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -41,25 +41,22 @@ export default function AskAIScreen() {
   const [{ messages, ready }, setChat] = useState({ messages: initialMessages, ready: false });
   const [inputText, setInputText] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const flatListRef = useRef(null);
   const session = useMemo(() => createChatSession(AsyncStorage, setChat, initialMessages), [initialMessages]);
 
   useEffect(() => {
     setInputText('');
     setIsLoading(false);
+    setConfirmClear(false);
     session.switchUser(user?.id || null);
     return () => { session.switchUser(null); };
   }, [session, user?.id]);
 
   const handleClearChats = () => {
-    const clear = () => { session.clear(); setIsLoading(false); };
-    if (Platform.OS === 'web') {
-      if (window.confirm('Delete all your chat history?')) clear();
-      return;
-    }
-    Alert.alert('Clear Chats', 'Delete all your chat history?', [
-      { text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: clear }
-    ]);
+    setConfirmClear(false);
+    session.clear();
+    setIsLoading(false);
   };
 
   const handleSend = async () => {
@@ -141,7 +138,7 @@ export default function AskAIScreen() {
             <Text style={styles.statusText}>{ready ? 'Ready' : 'Sign in required'}</Text>
           </View>
         </View>
-        <TouchableOpacity onPress={handleClearChats} style={styles.backButton}>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Clear chat history" onPress={() => setConfirmClear(true)} style={styles.backButton} disabled={!ready}>
           <Trash2 color="#EF4444" size={22} />
         </TouchableOpacity>
       </View>
@@ -196,6 +193,13 @@ export default function AskAIScreen() {
           </TouchableOpacity>
         </View>
       </View>
+      <CustomAlert
+        visible={confirmClear}
+        title="Clear chat history?"
+        message="This removes the chat history for your account on this device."
+        buttons={[{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: handleClearChats }]}
+        onDismiss={() => setConfirmClear(false)}
+      />
     </KeyboardAvoidingView>
   );
 }

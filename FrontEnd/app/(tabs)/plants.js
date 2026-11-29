@@ -1,8 +1,7 @@
-import { usePageLoading } from '../../src/components/transitions/ScreenTransitionProvider';
+import SkeletonLoader from '../../src/components/SkeletonLoader';
 import { SENSOR_CONFIG } from '../../src/utils/constants';
 import { downloadLogCsv, downloadLogArchive } from '../../src/services/logCsvDownload';
 import { getPlantTargets, validateThresholdPolicy, getFarmDateString } from '../../src/utils/plantThresholds';
-import { buildPlantLogExport } from '../../src/utils/plantLogExport';
 import { exportLogPhotoDataUri } from '../../src/services/plantLogPhotos';
 import CustomAlert from '../../src/components/CustomAlert';
 import SafeImage from '../../src/components/SafeImage';
@@ -64,6 +63,8 @@ import { getSeasonForDate } from '../../src/utils/annualSensorLogs';
 import { filterPlantDailyLogs } from '../../src/utils/plantProfileData';
 import { DEFAULT_SENSOR_SETS, getAssignedSensorSetForPlant } from '../../src/utils/sensorSets';
 import { getLocalDateString } from '../../src/utils/dailySensorAveraging';
+
+const loadPlantLogExport = () => import('../../src/utils/plantLogExport');
 
 const GROWTH_STAGES = ['Seedling', 'Vegetative', 'Flowering', 'Fruiting', 'Harvest Ready'];
 
@@ -203,7 +204,6 @@ export default function PlantPhotosScreen() {
   const [stage, setStage] = useState('Vegetative');
   const [notes, setNotes] = useState('');
   const [uploading, setUploading] = useState(false);
-  usePageLoading(loading);
 
   // Detailed inspect modal state (photo or daily telemetry)
   const [inspectItem, setInspectItem] = useState(null);
@@ -249,6 +249,7 @@ export default function PlantPhotosScreen() {
       for (const photo of dayLog.photos || []) {
         if (photo.imageUrl && !photos[photo.imageUrl] && (photo.imageUrl.startsWith('hygrow-photo:') || photo.imageUrl.startsWith('data:image/'))) photos[photo.imageUrl] = await exportLogPhotoDataUri(photo.imageUrl);
       }
+      const { buildPlantLogExport } = await loadPlantLogExport();
       const exported = buildPlantLogExport(openedPlant, [dayLog], photos);
       await downloadLogArchive(openedPlant.id + '_' + dayLog.dateString + '_record.zip', exported.archive);
     } catch (error) { showAlert('Download Failed', error.message || 'Could not download this day.'); }
@@ -389,7 +390,9 @@ export default function PlantPhotosScreen() {
   const handleSyncTodayAverage = async () => {
     try {
       const record = await dailyLogger.syncTodayToFirestore();
-      const msg = `Sensor average for ${record.dateString} (${record.sampleCount} samples) successfully saved to Firestore collections "daily_sensor_logs" & "plant_logs" for future analysis!`;
+      const msg = record.isFirestoreSynced
+        ? `${record.sampleCount} samples synced for ${record.dateString}.`
+        : 'Saved on this device. It will sync when you reconnect.';
 
         showAlert('Daily Average Stored', msg);
 
@@ -408,7 +411,9 @@ export default function PlantPhotosScreen() {
       setIsFetchingSinglePlant(true);
       if (openedPlant.id !== sensorPlant.id) throw new Error('Wait for this plant’s sensor set to load.');
       const record = await dailyLogger.syncTodayToFirestore();
-      const msg = `Log for ${record.dateString} — ${openedPlant.name} saved from sensor set "${assignedSensorSet.name}" (${assignedSensorSet.zone}).`;
+      const msg = record.isFirestoreSynced
+        ? `Readings for ${openedPlant.name} synced for ${record.dateString}.`
+        : 'Saved on this device. It will sync when you reconnect.';
 
         showAlert("Today's Log Updated", msg);
 
@@ -698,6 +703,7 @@ export default function PlantPhotosScreen() {
       for (const reference of references) {
         if (reference.startsWith('hygrow-photo:') || reference.startsWith('data:image/')) photos[reference] = await exportLogPhotoDataUri(reference);
       }
+      const { buildPlantLogExport } = await loadPlantLogExport();
       const exported = buildPlantLogExport(openedPlant, activePlantDailyLogs, photos);
       setCsvTextContent(exported.csv);
       setCsvArchive(exported.archive);
@@ -1500,11 +1506,11 @@ Select a plant to view its log. Live sensor readings are assigned to Methi.
 
             <PressableScale
               style={styles.addBtn}
-              onPress={() => handleOpenUploadModal(activePlantId, null, 'Vegetative')}
+              onPress={() => profiles.length ? handleOpenUploadModal(activePlantId, null, 'Vegetative') : handleOpenAddPlantModal()}
               activeScale={0.96}
             >
               <Camera size={15} color="#FFFFFF" strokeWidth={2.4} />
-              <Text style={styles.addBtnText}>+ Record Plant Log</Text>
+              <Text style={styles.addBtnText}>{profiles.length ? 'Record plant log' : 'Add plant'}</Text>
             </PressableScale>
 
             <PressableScale
@@ -1554,7 +1560,7 @@ Select a plant to view its log. Live sensor readings are assigned to Methi.
           <View style={styles.dashStatCard}>
             <Text style={styles.dashStatLabel}>TODAY'S READINGS</Text>
             <Text style={styles.dashStatVal}>{dailyLogger.sampleCount} Samples</Text>
-            <Text style={styles.dashStatSub}>Auto-Logged to Cloud</Text>
+            <Text style={styles.dashStatSub}>Recorded from your sensors</Text>
           </View>
           <View style={styles.dashStatCard}>
             <Text style={styles.dashStatLabel}>TELEMETRY PROVENANCE</Text>
@@ -1581,7 +1587,7 @@ Select a plant to view its log. Live sensor readings are assigned to Methi.
             </View>
             <Text style={styles.dashStatSub}>
               {dailyLogger.isOffline
-                ? 'Waiting for the assigned Methi device'
+                ? 'Waiting for the assigned device'
                 : 'ESP32 Probes Connected'}
             </Text>
           </View>
@@ -1593,13 +1599,13 @@ Select a plant to view its log. Live sensor readings are assigned to Methi.
             <View style={styles.dailyLoggerPulseDot} />
             <Activity size={14} color={themeColors.primary} />
             <Text style={styles.catalogAutoLogTitle}>
-              Methi Sensor Logger: {dailyLogger.sampleCount} samples averaged today ({dailyLogger.todayDateString})
+              {sensorPlant?.name || "Sensor log"}: {dailyLogger.sampleCount} samples today ({dailyLogger.todayDateString})
             </Text>
           </View>
           <View style={styles.catalogAutoLogPill}>
             <Database size={11} color="#10B981" />
             <Text style={styles.catalogAutoLogPillText}>
-              {dailyLogger.lastSyncedAt ? 'FIRESTORE SYNCED' : 'FIRESTORE CLOUD READY'}
+              {dailyLogger.lastSyncedAt ? 'SYNCED' : dailyLogger.sampleCount ? 'SAVED ON DEVICE' : 'AWAITING READINGS'}
             </Text>
           </View>
         </View>
@@ -1635,7 +1641,18 @@ Select a plant to view its log. Live sensor readings are assigned to Methi.
             if (nextWidth !== plantGridWidth) setPlantGridWidth(nextWidth);
           }}
         >
-          {filteredPlantList.map((plant) => (
+          {loading && profiles.length === 0 ? (
+            <View accessibilityLabel="Loading plant records" accessibilityState={{ busy: true }} style={{ width: '100%', gap: spacing.sm }}>
+              <SkeletonLoader width="60%" height={24} />
+              <SkeletonLoader height={130} />
+              <SkeletonLoader height={130} />
+            </View>
+          ) : profiles.length === 0 ? (
+            <View style={{ alignItems: 'flex-start', gap: spacing.sm, paddingVertical: spacing.lg }}>
+              <Text style={{ color: themeColors.text, fontSize: 18, fontWeight: '600' }}>No plant records yet</Text>
+              <Text style={{ color: themeColors.textSecondary }}>Add a plant to start recording readings and photos.</Text>
+            </View>
+          ) : filteredPlantList.map((plant) => (
             <PlantItemCatalogCard
               key={plant.id}
               plant={plant}

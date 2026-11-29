@@ -3,7 +3,7 @@
  * 
  * Scheduled daily runner and manual ingestion engine for multi-set hydroponic telemetry.
  * Automatically aggregates readings per sensor set, maps them to associated plants,
- * guarantees deterministic document IDs (${plantId}_${dateString}) to prevent duplicates,
+ * guarantees deterministic document IDs (${userId}_${plantId}_${dateString}) to prevent duplicates,
  * records audit logs to 'logging_history', and preserves historical sensor assignments.
  */
 
@@ -363,11 +363,13 @@ class DailySchedulerService {
       // Process each sensor set independently
       for (const set of sensorSets) {
         // Skip sets that have no readings for this run.
-        const samples = rawReadingsBySet[set.id];
+        const samples = rawReadingsBySet[set.id].filter(reading => reading && !reading.isSimulated && reading.source !== 'simulated');
+        if (!samples.length) continue;
         const aggregation = aggregateSensorTelemetry(samples, {
           sensorSet: set,
           fallbackSource: samples[0]?.source || 'hardware',
         });
+        if (aggregation.isSimulated || !Object.values(aggregation.readings).some(Number.isFinite)) continue;
 
         // Associated plants for this sensor set
         const plantIds = set.associatedPlantIds || [];
@@ -379,20 +381,13 @@ class DailySchedulerService {
             stage: 'Cultivation',
           };
 
-          // Deterministic Document ID: ${plantId}_${dateString}
-          const docId = `${plantId}_${dateString}`;
+          // Deterministic Document ID: ${userId}_${plantId}_${dateString}
+          const docId = `${userId}_${plantId}_${dateString}`;
           const plantLogDocRef = db.collection('plant_daily_logs').doc(docId);
 
-          // Check if document already exists to maintain audit trail and original createdAt
-          let existingData = null;
-          try {
-            const snap = await plantLogDocRef.get();
-            if (snap.exists) {
-              existingData = snap.data();
-            }
-          } catch (_e) {
-            // Firestore may be in mock or test environment
-          }
+          const snapshot = await plantLogDocRef.get();
+          const existingData = snapshot.exists ? snapshot.data() : null;
+          if (existingData?.userId === userId && !existingData.isSimulated && existingData.sampleCount >= aggregation.sampleCount) continue;
 
           const recordPayload = {
             id: docId,
@@ -408,7 +403,7 @@ class DailySchedulerService {
             zone: existingData?.zone || set.zone,
             zoneId: existingData?.zoneId || set.zoneId,
             growingSystem: existingData?.growingSystem || set.growingSystem,
-            deviceId: set.deviceId,
+            deviceId: existingData?.deviceId || set.deviceId,
             source: aggregation.source,
             isSimulated: aggregation.isSimulated,
             loggingStatus: aggregation.loggingStatus,
@@ -430,11 +425,7 @@ class DailySchedulerService {
             lastFetchedAt: new Date().toISOString(),
           };
 
-          try {
-            await plantLogDocRef.set(recordPayload, { merge: true });
-          } catch (writeErr) {
-            console.warn(`[dailyScheduler] Firestore write to plant_daily_logs/${docId} note:`, writeErr.message);
-          }
+          await plantLogDocRef.set(recordPayload, { merge: true });
 
           loggedRecords.push(recordPayload);
         }
@@ -533,14 +524,17 @@ class DailySchedulerService {
       stage: 'Vegetative',
     };
 
-    const docId = `${plantId}_${dateString}`;
+    const docId = `${userId}_${plantId}_${dateString}`;
     const docRef = db.collection('plant_daily_logs').doc(docId);
 
-    let existingData = null;
-    try {
-      const snap = await docRef.get();
-      if (snap.exists) existingData = snap.data();
-    } catch (_e) {}
+    if (aggregation.isSimulated || !Object.values(aggregation.readings).some(Number.isFinite)) {
+      return { success: false, message: 'A measured sensor reading is required.' };
+    }
+    const snapshot = await docRef.get();
+    const existingData = snapshot.exists ? snapshot.data() : null;
+    if (existingData?.userId === userId && !existingData.isSimulated && existingData.sampleCount >= aggregation.sampleCount) {
+      return { success: true, id: docId, sensorSetId: existingData.sensorSetId, record: existingData };
+    }
 
     const payload = {
       id: docId,
@@ -556,7 +550,7 @@ class DailySchedulerService {
       zone: existingData?.zone || targetSet.zone,
       zoneId: existingData?.zoneId || targetSet.zoneId,
       growingSystem: existingData?.growingSystem || targetSet.growingSystem,
-      deviceId: targetSet.deviceId,
+      deviceId: existingData?.deviceId || targetSet.deviceId,
       source: aggregation.source,
       isSimulated: aggregation.isSimulated,
       loggingStatus: aggregation.loggingStatus,
@@ -578,9 +572,7 @@ class DailySchedulerService {
       lastFetchedAt: new Date().toISOString(),
     };
 
-    try {
-      await docRef.set(payload, { merge: true });
-    } catch (_e) {}
+    await docRef.set(payload, { merge: true });
 
     return {
       success: true,

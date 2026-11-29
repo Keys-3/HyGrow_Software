@@ -2,7 +2,7 @@ import SafeImage from './SafeImage';
 import React from 'react';
 import { View, Text, StyleSheet, Platform } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Star, MapPin, User, Package } from 'lucide-react-native';
+import { MapPin, User, Package } from 'lucide-react-native';
 import { useThemeColors, spacing, borderRadius, typography, shadows } from '../theme/theme';
 import { getDefaultImage } from '../utils/helpers';
 import PressableScale from './PressableScale';
@@ -56,12 +56,7 @@ export default function MarketListingCard({ listing, onPress }) {
                 </Text>
               </View>
 
-              {listing.seller?.rating !== undefined && (
-                <View style={styles.ratingBadge}>
-                  <Star size={11} color="#F59E0B" fill="#F59E0B" />
-                  <Text style={styles.ratingText}>{Number(listing.seller.rating).toFixed(1)}</Text>
-                </View>
-              )}
+
             </View>
 
             {/* Divider */}
@@ -100,11 +95,11 @@ const createStyles = (theme) =>
       width: '100%',
     },
     card: {
-      backgroundColor: theme.adapt('#191C1E', theme.surface),
+      backgroundColor: theme.surface,
       borderRadius: borderRadius.lg,
       overflow: 'hidden',
       borderWidth: 1,
-      borderColor: theme.adapt('rgba(52, 211, 153, 0.22)', theme.border),
+      borderColor: theme.border,
       ...Platform.select({
         web: {
           boxShadow: '0 4px 16px rgba(0, 0, 0, 0.25)',
@@ -137,7 +132,7 @@ const createStyles = (theme) =>
       paddingVertical: 6,
       borderRadius: borderRadius.full,
       borderWidth: 1,
-      borderColor: theme.isDarkMode ? '#35513F' : '#D9E6E0',
+      borderColor: theme.isDarkMode ? theme.border : '#D9E6E0',
       ...Platform.select({ web: { boxShadow: '0 4px 12px rgba(0,0,0,.28)' } }),
     },
     categoryText: {

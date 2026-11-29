@@ -7,13 +7,15 @@ import * as telemetry from '../src/utils/telemetry.ts';
 const require=createRequire(import.meta.url);
 const ts=require('typescript');
 const source=fs.readFileSync(new URL('../src/hooks/useSensorData.ts',import.meta.url),'utf8');
-const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+const serviceSource=fs.readFileSync(new URL('../src/services/localIotService.ts',import.meta.url),'utf8');
+const transpile=text=>ts.transpileModule(text,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+const code=transpile(source),serviceCode=transpile(serviceSource);
 const sample=(extra={})=>({schemaVersion:1,deviceId:'grow-01',hardwareId:'esp32-aabb',bootId:'boot-a',sampleSequence:1,sampledUptimeMs:2000,sampleAgeMs:20,readIntervalMs:2000,temp_c:24,humidity:60,ph_val:6,tds_ppm:950,wl_percent:0,lux:null,vpd_kpa:1,water_temp_c:22,sensorStatus:Object.fromEntries(['dht','ph','tds','water_level','light','water_temp'].map(key=>[key,{enabled:true,simulated:false,state:'healthy'}])),tds_comp_using_fake_water_temp:false,...extra});
 const flush=async()=>{for(let i=0;i<15;i++) await Promise.resolve();};
-function harness({deviceId='grow-01',localUrl='',fetcher=async()=>({ok:true,json:async()=>sample()})}={}) {
+function harness({deviceId='grow-01',localUrl='',hardwareId=localUrl ? 'esp32-aabb' : '',mode='auto',fetcher=async()=>({ok:true,json:async()=>sample()})}={}) {
   let now=100000,id=0,snapshot,appListener,authListener;
   const timers=new Map(),effects=[],paths=[],cloudSubscriptions=[],requests=[];
-  let store={sensorData:null,isDeviceOnline:false};
+  let store={sensorData:null,isDeviceOnline:false,user:{id:'owner'},connectionMode:mode};
   const settingsListeners = new Set();
   const settingsListener = () => settingsListeners.forEach(fn => fn());
   const storeApi={subscribe:fn=>{settingsListeners.add(fn);return()=>settingsListeners.delete(fn);},getState:()=>({...store,updateSensorData:data=>{store.sensorData=data;},clearSensorData:()=>{store.sensorData=null;store.isDeviceOnline=false;},setDeviceOnline:online=>{store.isDeviceOnline=online;}})};
@@ -21,17 +23,22 @@ function harness({deviceId='grow-01',localUrl='',fetcher=async()=>({ok:true,json
     react:{useSyncExternalStore:(_subscribe,get)=>{snapshot=get;return get();},useEffect:fn=>effects.push(fn())},
     'firebase/firestore':{doc:(_db,...path)=>{paths.push(path);return path;},onSnapshot:(path,_options,success,error)=>{const subscription={path,success,error,closed:false};cloudSubscriptions.push(subscription);return()=>{subscription.closed=true;};}},
     'firebase/auth':{onAuthStateChanged:(_auth,callback)=>{authListener=callback;return()=>{};}},
-    'react-native':{AppState:{currentState:'active',addEventListener:(_event,callback)=>{appListener=callback;return{remove(){}};}}},
+    'react-native':{Platform:{OS:'ios'},AppState:{currentState:'active',addEventListener:(_event,callback)=>{appListener=callback;return{remove(){}};}}},
     '../../firebase':{auth:{currentUser:{uid:'owner'}},db:{}},
     '../store/useAppStore':{default:storeApi,__esModule:true},
     '../utils/telemetry':telemetry,
   };
   class Clock extends Date { constructor(...args){super(...(args.length?args:[now]));} static now(){return now;} }
   const setTimer=(fn,delay,repeat=false)=>{const key=++id;timers.set(key,{fn,at:now+delay,delay,repeat});return key;};
-  const module={exports:{}};
-  vm.runInNewContext(code,{module,exports:module.exports,require:name=>{if(!(name in modules))throw new Error(`Unexpected import ${name}`);return modules[name];},Date:Clock,URL,AbortController,process:{env:{EXPO_PUBLIC_DEVICE_ID:deviceId,EXPO_PUBLIC_LOCAL_STATUS_URL:localUrl}},fetch:(url,options)=>{requests.push({url,options});return fetcher(url,options);},setTimeout:(fn,delay)=>setTimer(fn,delay),clearTimeout:key=>timers.delete(key),setInterval:(fn,delay)=>setTimer(fn,delay,true),clearInterval:key=>timers.delete(key),console});
-  const mount=(setId)=>module.exports.default(setId);mount();
-  return {resolve: module.exports.resolveSensorDeviceId,
+  function run(script) {
+    const module={exports:{}};
+    vm.runInNewContext(script,{module,exports:module.exports,require:name=>{if(!(name in modules))throw new Error(`Unexpected import ${name}`);return modules[name];},Date:Clock,URL,AbortController,process:{env:{EXPO_PUBLIC_DEVICE_ID:deviceId,EXPO_PUBLIC_LOCAL_STATUS_URL:localUrl,EXPO_PUBLIC_HARDWARE_ID:hardwareId}},fetch:(url,options)=>{requests.push({url,options});return fetcher(url,options);},setTimeout:(fn,delay)=>setTimer(fn,delay),clearTimeout:key=>timers.delete(key),setInterval:(fn,delay)=>setTimer(fn,delay,true),clearInterval:key=>timers.delete(key),console});
+    return module.exports;
+  }
+  const service=modules['../services/localIotService']=run(serviceCode);
+  const hook=run(code);
+  const mount=(setId)=>hook.default(setId);mount();
+  return {resolve: hook.resolveSensorDeviceId,service,
     configureSets: (activeSensorSetId) => {
       store.activeSensorSetId = activeSensorSetId;
       store.deviceIdsBySet = { owner: { 'set-main': 'methi-esp', 'set-dwc': 'basil-esp' } };
@@ -39,11 +46,44 @@ function harness({deviceId='grow-01',localUrl='',fetcher=async()=>({ok:true,json
     },
     selectDevice:(id,uid="owner")=>{store.deviceIds={...store.deviceIds,[uid]:id};settingsListener();},snapshot:()=>snapshot(),mount,paths,cloudSubscriptions,requests,store,
     emit:(raw,metadata={hasPendingWrites:false,fromCache:false})=>cloudSubscriptions.findLast(sub=>!sub.closed)?.success({exists:()=>raw!==null,data:()=>raw,metadata}),
-    auth:uid=>authListener(uid?{uid}:null),app:next=>appListener(next),
+    auth:uid=>{const user=uid?{uid}:null;modules['../../firebase'].auth.currentUser=user;authListener(user);},app:next=>appListener(next),
+    setMode: next=>{store.connectionMode=next;settingsListener();},
     async advance(ms){const until=now+ms;while(true){const entry=[...timers].filter(([,timer])=>timer.at<=until).sort((a,b)=>a[1].at-b[1].at)[0];if(!entry)break;const[key,timer]=entry;now=timer.at;if(timer.repeat)timer.at+=timer.delay;else timers.delete(key);timer.fn();await flush();}now=until;await flush();},
     unmount:()=>effects.pop()?.(),close:()=>{while(effects.length)effects.pop()?.();},
   };
 }
+
+test('strict local and cloud modes stop the other source and reject late responses',async()=>{
+  const h=harness({localUrl:'http://192.168.0.42/status',mode:'local'});await flush();
+  assert.equal(h.cloudSubscriptions.length,0);
+  assert.equal(h.snapshot().source,'local');
+  const initialRequests=h.requests.length;
+  h.setMode('cloud');
+  assert.equal(h.snapshot().source,null);
+  h.emit(sample({lastUpdated:{toMillis:()=>100000}}));
+  assert.equal(h.snapshot().source,'cloud');
+  await h.advance(6000);assert.equal(h.requests.length,initialRequests);
+  const cloud=h.cloudSubscriptions.at(-1);
+  h.setMode('local');await flush();
+  assert.equal(cloud.closed,true);
+  cloud.success({exists:()=>true,data:()=>sample({sampleSequence:2}),metadata:{hasPendingWrites:false,fromCache:false}});
+  assert.equal(h.snapshot().source,'local');
+  assert.equal(h.snapshot().cloudAvailable,false);
+  h.close();
+});
+
+test('local hardware is accepted only after a trusted board identity is established',async()=>{
+  const h=harness({localUrl:'http://192.168.0.42/status',hardwareId:''});await flush();
+  assert.equal(h.requests.length,0);
+  assert.equal(h.snapshot().current,null);
+  h.emit(sample({lastUpdated:{toMillis:()=>100000}}),{hasPendingWrites:false,fromCache:true});await flush();
+  assert.equal(h.requests.length,0);
+  assert.equal(h.snapshot().current,null);
+  h.emit(sample({lastUpdated:{toMillis:()=>100000}}));await flush();
+  assert.equal(h.requests.length,1);
+  assert.equal(h.snapshot().source,'local');
+  h.close();
+});
 
 test('one shared subscription selects only the configured devices document',()=>{
   const h=harness();h.mount();
@@ -125,6 +165,7 @@ test('the selected Firestore listener retries after a terminal error and resumes
 test('device assignments resolve independently for the selected dashboard set and Methi logs', () => {
   const h = harness();
   const store = {
+    user: { id: 'owner' },
     activeSensorSetId: 'set-dwc',
     deviceIds: { owner: 'legacy-methi' },
     deviceIdsBySet: { owner: { 'set-main': 'methi-esp', 'set-dwc': 'basil-esp' } },

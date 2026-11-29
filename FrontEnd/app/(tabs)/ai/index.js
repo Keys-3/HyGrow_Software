@@ -11,8 +11,6 @@ import { GlassCard } from '../../../src/components/GlassCard';
 import { SagePageHero } from '../../../src/components/SagePageHero';
 import { SageFeatureCards } from '../../../src/components/SageFeatureCards';
 
-const AI_PAGE_DATA = { diseaseConfidence: 91, yieldForecastKg: 248 };
-
 export default function AIToolsScreen() {
   const router = useRouter();
   const themeColors = useThemeColors();
@@ -23,20 +21,16 @@ export default function AIToolsScreen() {
   const featureCards = [
     farmerFeatures?.aiTools?.diseaseDetection !== false && {
       tag: 'Computer vision',
-      title: 'Foliar Disease Scanner',
-      description: 'Diagnostic recommendations, nutrient dosing recipes, and crop queries.',
+      title: 'Plant disease scan',
+      description: 'Analyze a leaf photo or estimate harvest timing from growing conditions.',
       graphic: 'scan',
-      metric: AI_PAGE_DATA.diseaseConfidence,
-      unit: '%',
       onPress: () => router.push('/(tabs)/ai/disease'),
     },
     farmerFeatures?.aiTools?.yieldPrediction !== false && {
       tag: 'Predictive ML',
-      title: 'Yield Forecast Engine',
-      description: 'Deep learning models powered by Hugging Face, real-time farm sensor fusion & vision analysis.',
+      title: 'Growth and harvest estimate',
+      description: 'Estimate harvest timing using your device readings or values you enter.',
       graphic: 'yield',
-      metric: AI_PAGE_DATA.yieldForecastKg,
-      unit: ' kg',
       onPress: () => router.push('/(tabs)/ai/yield'),
     },
   ].filter(Boolean);
@@ -53,7 +47,7 @@ export default function AIToolsScreen() {
         onAction={() => router.push('/(tabs)/ai/ask')}
         chips={['Diagnostics', 'Nutrient dosing', 'Crop queries']}
         scene="ai"
-        tickerItems={['Hugging Face', 'Sensor fusion', 'Vision analysis']}
+        tickerItems={['Leaf photo analysis', 'Harvest timing', 'Growing questions']}
       />
 
       <View style={styles.divider} />

@@ -20,8 +20,10 @@ test('sync saves all real plant histories in bounded batches with no undefined o
   const batches = [], user = { id: 'farmer', role: 'farmer', email: 'farmer@example.test' };
   const validate = (data) => { assert.notEqual(data, undefined); if (Array.isArray(data)) data.forEach(validate); else if (data && data.constructor?.name === 'Object') Object.values(data).forEach(validate); };
   class Stamp {}
+  let stateSlot = 0;
   const modules = {
-    react: { useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}], useEffect() {}, useMemo: (fn) => fn(), useCallback: (fn) => fn },
+    react: { useState: (initial) => [stateSlot++ === 1 ? profiles.INITIAL_PLANT_PROFILES.slice(0, 2) : typeof initial === 'function' ? initial() : initial, () => {}], useEffect() {}, useMemo: (fn) => fn(), useCallback: (fn) => fn },
+    'react-native': {},
     '@react-native-async-storage/async-storage': { __esModule: true, default: { setItem: async () => {} } },
     'firebase/auth': { onAuthStateChanged() {} },
     'firebase/firestore': { doc: (_, ...path) => path.join('/'), serverTimestamp: () => new Stamp(), writeBatch: () => { const writes = []; return { set: (ref, data) => { validate(data); writes.push({ ref, data }); }, commit: async () => { assert.ok(writes.length <= 400); batches.push(writes); } }; } },

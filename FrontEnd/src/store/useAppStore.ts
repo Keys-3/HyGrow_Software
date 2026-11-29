@@ -1,6 +1,6 @@
 import { DEFAULT_SENSOR_SETS } from '../utils/sensorSets';
 import { create } from 'zustand';
-import { createAuthSlice, AuthSlice } from './slices/authSlice';
+import { createAuthSlice, rememberAccountSettings, AuthSlice } from './slices/authSlice';
 import { createSettingsSlice, SettingsSlice } from './slices/settingsSlice';
 import { createSensorSlice, SensorSlice } from './slices/sensorSlice';
 import { createAlertsSlice, AlertsSlice } from './slices/alertsSlice';
@@ -34,23 +34,30 @@ const useAppStore = create<StoreState>()(
           'set-dwc': 'DWC Raft System',
           'set-nursery': 'Germination Nursery',
         };
-        const sensorSets = saved?.sensorSets?.map((sensorSet) => {
-          const defaults = DEFAULT_SENSOR_SETS.find((item) => item.id === sensorSet.id);
-          return defaults && sensorSet.name === legacyNames[sensorSet.id]
-            ? { ...sensorSet, name: defaults.name, crop: defaults.crop, associatedPlantIds: defaults.associatedPlantIds }
-            : sensorSet;
-        });
-        return { ...current, ...saved, sensorSets: sensorSets ?? current.sensorSets };
+        const accountSettingsByUid = Object.fromEntries(
+          Object.entries(saved?.accountSettingsByUid ?? {}).map(([uid, account]) => [uid, {
+            ...account,
+            sensorSets: account.sensorSets?.map(sensorSet => {
+              const defaults = DEFAULT_SENSOR_SETS.find(item => item.id === sensorSet.id);
+              return defaults && sensorSet.name === legacyNames[sensorSet.id]
+                ? { ...sensorSet, name: defaults.name, crop: defaults.crop, associatedPlantIds: defaults.associatedPlantIds }
+                : sensorSet;
+            }) ?? DEFAULT_SENSOR_SETS,
+          }]),
+        );
+        // The old global selection and LAN endpoint carry no account identifier.
+        return {
+          ...current, accountSettingsByUid,
+          isDarkMode: saved?.isDarkMode ?? current.isDarkMode,
+          deviceIds: saved?.deviceIds ?? current.deviceIds,
+          deviceIdsBySet: saved?.deviceIdsBySet ?? current.deviceIdsBySet,
+        };
       },
       partialize: (state) => ({ 
         deviceIds: state.deviceIds,
         deviceIdsBySet: state.deviceIdsBySet,
-        farmerFeatures: state.farmerFeatures,
         isDarkMode: state.isDarkMode,
-        connectionMode: state.connectionMode,
-        localDevice: state.localDevice,
-        sensorSets: state.sensorSets,
-        activeSensorSetId: state.activeSensorSetId,
+        accountSettingsByUid: rememberAccountSettings(state),
       }),
     }
   )

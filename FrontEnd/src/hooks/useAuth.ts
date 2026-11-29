@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect } from 'react';
 import {
   onAuthStateChanged,
-  User as FirebaseUser,
+  type User as FirebaseUser,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
-  signOut
+  signOut,
 } from 'firebase/auth';
-import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, onSnapshot, setDoc, serverTimestamp, type DocumentSnapshot } from 'firebase/firestore';
 import useAppStore from '../store/useAppStore';
 import { auth, db } from '../../firebase';
-import { User, UserRole } from '../store/slices/authSlice';
+import { type User, type UserRole } from '../store/slices/authSlice';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { offlineFarmer, isOfflineFailure, profileDeadline } from '../utils/offlineProfile';
 
@@ -29,135 +29,176 @@ export interface SignupData {
 }
 
 const AUTH_INIT_TIMEOUT_MS = 8000;
+let registration: Promise<void> | undefined;
+let activeProfile: {
+  user: FirebaseUser;
+  ready: Promise<FirebaseUser>;
+  stop: () => void;
+} | undefined;
 
-export default function useAuth() {
-  const user = useAppStore((state) => state.user);
-  const isAuthenticated = useAppStore((state) => state.isAuthenticated);
-  const loading = useAppStore((state) => state.loading);
-  const storeLogin = useAppStore((state) => state.login);
-  const storeLogout = useAppStore((state) => state.logout);
-  const setLoading = useAppStore((state) => state.setLoading);
+function closeProfile() {
+  activeProfile?.stop();
+  activeProfile = undefined;
+}
 
-  // Track if we've already initialized auth state
-  const [authInitialized, setAuthInitialized] = useState(false);
+function connectProfile(firebaseUser: FirebaseUser) {
+  if (activeProfile?.user === firebaseUser) return activeProfile.ready;
+  closeProfile();
 
-  useEffect(() => {
+  const store = useAppStore.getState();
+  if (store.user?.id !== firebaseUser.uid) {
+    store.logout();
+    useAppStore.setState({ authInitialized: false, loading: true });
+  }
 
-    let mounted = true;
-    let authCheckCompleted = false;
+  let active = true;
+  let unsubscribe = () => {};
+  const isCurrent = () => active && auth.currentUser === firebaseUser;
+  const offlineKey = `hygrow-offline-farmer:${firebaseUser.uid}`;
 
-    // Set a timeout to ensure we don't hang forever
-    const timeoutId = setTimeout(() => {
-      if (!authCheckCompleted && mounted) {
-        console.warn('[Auth] Auth initialization timed out');
-        storeLogout();
-        setAuthInitialized(true);
-      }
-    }, AUTH_INIT_TIMEOUT_MS);
+  function publish(snapshot: DocumentSnapshot, adminClaim: boolean) {
+    if (!isCurrent()) return;
+    const data = snapshot.data();
+    const user: User = {
+      id: firebaseUser.uid,
+      email: data?.email || firebaseUser.email || '',
+      name: data?.name || firebaseUser.displayName || 'User',
+      role: adminClaim || data?.role === 'admin' ? 'admin' : data?.role === 'customer' ? 'customer' : 'farmer',
+      phone: data?.phone,
+      address: data?.address,
+      city: data?.city,
+      state: data?.state,
+      pincode: data?.pincode,
+      farm_name: data?.farm_name,
+      farm_location: data?.farm_location,
+      farm_size: data?.farm_size,
+      crops: data?.crops,
+      experience: data?.experience,
+      upi_id: data?.upi_id,
+      avatar_url: data?.avatar_url,
+      created_at: data?.createdAt?.toDate?.()?.toISOString?.(),
+      preferences: data?.preferences,
+    };
+    useAppStore.getState().login(user);
+    const cachedFarmer = offlineFarmer(user, firebaseUser.uid, firebaseUser.email);
+    void (cachedFarmer
+      ? AsyncStorage.setItem(offlineKey, JSON.stringify(cachedFarmer))
+      : AsyncStorage.removeItem(offlineKey)).catch(() => {});
+  }
 
-    // Subscribe to auth state changes
-    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser: FirebaseUser | null) => {
-      if (!mounted) return;
+  const ready = (async () => {
+    // Account creation signs into Firebase before the role document is written.
+    await registration;
+    if (!isCurrent()) throw new Error('The sign-in session changed.');
 
-      authCheckCompleted = true;
-      clearTimeout(timeoutId);
-
-      if (firebaseUser) {
-        if (useAppStore.getState().user?.id !== firebaseUser.uid) storeLogout();
-        // User is signed in, fetch their profile
-        try {
-          const [userDoc, tokenResult] = await profileDeadline(Promise.all([
-            getDoc(doc(db, 'users', firebaseUser.uid)), firebaseUser.getIdTokenResult(),
-          ]));
-
-          if (!mounted || auth.currentUser?.uid !== firebaseUser.uid) return;
-          const claims = tokenResult.claims;
-          if (!mounted || auth.currentUser?.uid !== firebaseUser.uid) return;
-
-          if (userDoc.exists()) {
-            const data = userDoc.data();
-            const userData: User = {
-              id: firebaseUser.uid,
-              email: data.email || firebaseUser.email || '',
-              name: data.name || '',
-              role: (claims.admin === true || data.role === 'admin') ? 'admin' : data.role === 'customer' ? 'customer' : 'farmer',
-              phone: data.phone,
-              address: data.address,
-              city: data.city,
-              state: data.state,
-              pincode: data.pincode,
-              farm_name: data.farm_name,
-              farm_location: data.farm_location,
-              upi_id: data.upi_id,
-              created_at: data.createdAt?.toDate?.()?.toISOString?.(),
-              preferences: data.preferences,
-            };
-            storeLogin(userData);
-            const cachedFarmer = offlineFarmer(userData, firebaseUser.uid, firebaseUser.email);
-            if (cachedFarmer) {
-              void AsyncStorage.setItem(`hygrow-offline-farmer:${firebaseUser.uid}`, JSON.stringify(cachedFarmer)).catch(() => {});
-            } else {
-              void AsyncStorage.removeItem(`hygrow-offline-farmer:${firebaseUser.uid}`).catch(() => {});
-            }
-
-            if (data.preferences) {
-              useAppStore.setState({
-                ...(data.preferences.farmerFeatures && { farmerFeatures: data.preferences.farmerFeatures }),
-                ...(Array.isArray(data.preferences.sensorSets) && { sensorSets: data.preferences.sensorSets }),
-                ...(data.preferences.isDarkMode !== undefined && { isDarkMode: data.preferences.isDarkMode })
-              });
-            }
-          } else {
-            // User exists in Firebase Auth but not in Firestore
-            // Create a basic profile
-            const basicUser: User = {
-              id: firebaseUser.uid,
-              email: firebaseUser.email || '',
-              name: firebaseUser.displayName || 'User',
-              role: claims.admin === true ? 'admin' : 'farmer',
-            };
-            storeLogin(basicUser);
-          }
-        } catch (error) {
-          let cachedFarmer: User | null = null;
-          if (isOfflineFailure(error)) {
-            try {
-              const cached = await AsyncStorage.getItem(`hygrow-offline-farmer:${firebaseUser.uid}`);
-              cachedFarmer = offlineFarmer(cached ? JSON.parse(cached) : null, firebaseUser.uid, firebaseUser.email);
-            } catch { /* Missing or damaged local profiles cannot authenticate a session. */ }
-          }
-          if (mounted && auth.currentUser?.uid === firebaseUser.uid) {
-            if (cachedFarmer) storeLogin(cachedFarmer);
-            else storeLogout();
-          }
-        }
-      } else {
-        // User is signed out
-        storeLogout();
-      }
-
-      setAuthInitialized(true);
+    let latest: DocumentSnapshot | undefined;
+    let initialComplete = false;
+    let adminClaim = false;
+    const serverProfile = new Promise<DocumentSnapshot>((resolve, reject) => {
+      unsubscribe = onSnapshot(doc(db, 'users', firebaseUser.uid), { includeMetadataChanges: true }, snapshot => {
+        if (!isCurrent() || snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
+        latest = snapshot;
+        resolve(snapshot);
+        if (initialComplete) publish(snapshot, adminClaim);
+      }, reject);
+    });
+    const claims = firebaseUser.getIdTokenResult().then(token => {
+      adminClaim = token.claims.admin === true;
+      if (initialComplete && latest) publish(latest, adminClaim);
     });
 
+    try {
+      const [snapshot] = await profileDeadline(Promise.all([serverProfile, claims]));
+      if (!isCurrent()) throw new Error('The sign-in session changed.');
+      publish(latest || snapshot, adminClaim);
+      initialComplete = true;
+      return firebaseUser;
+    } catch (error) {
+      let cached: User | null = null;
+      if (isOfflineFailure(error)) {
+        try {
+          const stored = await AsyncStorage.getItem(offlineKey);
+          cached = offlineFarmer(stored ? JSON.parse(stored) : null, firebaseUser.uid, firebaseUser.email);
+        } catch { /* A missing or damaged profile cannot restore a session. */ }
+      }
+      if (!isCurrent()) throw new Error('The sign-in session changed.');
+      initialComplete = true;
+      if (latest && isOfflineFailure(error)) {
+        publish(latest, adminClaim);
+        return firebaseUser;
+      }
+      if (cached) {
+        useAppStore.getState().login(cached);
+        return firebaseUser;
+      }
+      useAppStore.getState().logout();
+      throw error;
+    }
+  })();
+
+  activeProfile = { user: firebaseUser, ready, stop: () => { active = false; unsubscribe(); } };
+  return ready;
+}
+
+export function AuthBootstrap() {
+  useEffect(() => {
+    const deadline = setTimeout(() => {
+      if (!useAppStore.getState().authInitialized) useAppStore.getState().logout();
+    }, AUTH_INIT_TIMEOUT_MS);
+    const unsubscribe = onAuthStateChanged(auth, firebaseUser => {
+      clearTimeout(deadline);
+      if (firebaseUser) {
+        // Login and signup reuse this same profile resolution.
+        void connectProfile(firebaseUser).catch(() => {});
+      } else {
+        closeProfile();
+        useAppStore.getState().logout();
+      }
+    }, () => {
+      clearTimeout(deadline);
+      closeProfile();
+      useAppStore.getState().logout();
+    });
     return () => {
-      mounted = false;
-      clearTimeout(timeoutId);
+      clearTimeout(deadline);
       unsubscribe();
+      closeProfile();
     };
-  }, [storeLogin, storeLogout]);
+  }, []);
+  return null;
+}
+
+export async function completeAuthRegistration(operation: () => Promise<FirebaseUser>) {
+  if (registration) throw new Error('An account setup is already in progress.');
+  let finish = () => {};
+  registration = new Promise<void>(resolve => { finish = resolve; });
+  let firebaseUser: FirebaseUser;
+  try {
+    firebaseUser = await operation();
+  } finally {
+    registration = undefined;
+    finish();
+  }
+  return connectProfile(firebaseUser);
+}
+
+export default function useAuth() {
+  const user = useAppStore(state => state.user);
+  const isAuthenticated = useAppStore(state => state.isAuthenticated);
+  const loading = useAppStore(state => state.loading);
+  const authInitialized = useAppStore(state => state.authInitialized);
 
   const signup = useCallback(async (data: SignupData) => {
-    if (data.role !== 'farmer' && data.role !== 'customer' && data.role !== 'admin') {
-      throw new Error('Invalid signup role');
-    }
-    setLoading(true);
+    if (data.role !== 'farmer' && data.role !== 'customer') throw new Error('Select a farmer or buyer account.');
+    const store = useAppStore.getState();
+    store.setLoading(true);
+    let firebaseUser: FirebaseUser | undefined;
     try {
-      const userCredential = await createUserWithEmailAndPassword(auth, data.email, data.password);
-      const firebaseUser = userCredential.user;
-
-      const profile = {
+      return await completeAuthRegistration(async () => {
+        ({ user: firebaseUser } = await createUserWithEmailAndPassword(auth, data.email, data.password));
+        await setDoc(doc(db, 'users', firebaseUser.uid), {
         uid: firebaseUser.uid,
-        email: data.email,
+        email: firebaseUser.email || data.email,
         name: data.name,
         role: data.role,
         phone: data.phone || null,
@@ -165,122 +206,59 @@ export default function useAuth() {
         city: data.city || null,
         state: data.state || null,
         pincode: data.pincode || null,
-        farm_name: (data.role === 'farmer' || data.role === 'admin') ? data.farm_name || null : null,
+        farm_name: data.role === 'farmer' ? data.farm_name || null : null,
         farm_location: data.role === 'farmer' ? data.farm_location || null : null,
         upi_id: data.role === 'farmer' ? data.upi_id || null : null,
         createdAt: serverTimestamp(),
-      };
-
-      await setDoc(doc(db, 'users', firebaseUser.uid), profile);
-
-      const userData: User = {
-        id: firebaseUser.uid,
-        email: data.email,
-        name: data.name,
-        role: data.role,
-        phone: data.phone,
-        address: data.address,
-        city: data.city,
-        state: data.state,
-        pincode: data.pincode,
-        farm_name: data.farm_name,
-        farm_location: data.farm_location,
-        upi_id: data.upi_id,
-      };
-
-      storeLogin(userData);
-      return firebaseUser;
+        });
+        return firebaseUser;
+      });
     } catch (error: any) {
-      setLoading(false);
+      if (firebaseUser && auth.currentUser === firebaseUser) {
+        closeProfile();
+        await signOut(auth).catch(() => {});
+      }
+      store.setLoading(false);
       throw new Error(getFriendlyErrorMessage(error.code));
     }
-  }, [storeLogin, setLoading]);
+  }, []);
 
   const login = useCallback(async (email: string, password: string) => {
-    setLoading(true);
+    const store = useAppStore.getState();
+    store.setLoading(true);
     try {
-      const userCredential = await signInWithEmailAndPassword(auth, email, password);
-
-      // Fetch profile after successful login
-      const userDoc = await getDoc(doc(db, 'users', userCredential.user.uid));
-      const claims = (await userCredential.user.getIdTokenResult()).claims;
-      if (auth.currentUser?.uid !== userCredential.user.uid) throw new Error('Session changed');
-
-      if (userDoc.exists()) {
-        const data = userDoc.data();
-        const userData: User = {
-          id: userCredential.user.uid,
-          email: data.email || userCredential.user.email || '',
-          name: data.name || '',
-          role: (claims.admin === true || data.role === 'admin') ? 'admin' : data.role === 'customer' ? 'customer' : 'farmer',
-          phone: data.phone,
-          address: data.address,
-          city: data.city,
-          state: data.state,
-          pincode: data.pincode,
-          farm_name: data.farm_name,
-          farm_location: data.farm_location,
-          upi_id: data.upi_id,
-          created_at: data.createdAt?.toDate?.()?.toISOString?.(),
-          preferences: data.preferences,
-        };
-        storeLogin(userData);
-
-        if (data.preferences) {
-          useAppStore.setState({
-            ...(data.preferences.farmerFeatures && { farmerFeatures: data.preferences.farmerFeatures }),
-                ...(Array.isArray(data.preferences.sensorSets) && { sensorSets: data.preferences.sensorSets }),
-            ...(data.preferences.isDarkMode !== undefined && { isDarkMode: data.preferences.isDarkMode })
-          });
-        }
-      } else {
-        const userData: User = {
-          id: userCredential.user.uid,
-          email: userCredential.user.email || email,
-          name: userCredential.user.displayName || 'User',
-          role: claims.admin === true ? 'admin' : 'farmer',
-        };
-        storeLogin(userData);
-      }
-
-      return userCredential.user;
+      const credential = await signInWithEmailAndPassword(auth, email, password);
+      return await connectProfile(credential.user);
     } catch (error: any) {
-      setLoading(false);
+      if (!auth.currentUser || useAppStore.getState().authInitialized) store.setLoading(false);
       throw new Error(getFriendlyErrorMessage(error.code));
     }
-  }, [storeLogin, setLoading]);
+  }, []);
 
   const logout = useCallback(async () => {
     try {
       await signOut(auth);
-      storeLogout();
-    } catch (error) {
-      console.error('[Auth] Logout error:', error);
-      storeLogout();
+    } catch {
+      closeProfile();
+      useAppStore.getState().logout();
     }
-  }, [storeLogout]);
+  }, []);
 
   const updateProfile = useCallback(async (updates: Partial<User>) => {
-    if (!user || auth.currentUser?.uid !== user.id) throw new Error('Not authenticated');
+    if (!user || auth.currentUser?.uid !== user.id) throw new Error('Sign in to edit your profile.');
+    const session = auth.currentUser;
     const allowed = ['name', 'phone', 'address', 'city', 'state', 'pincode', 'farm_name', 'farm_location', 'farm_size', 'crops', 'experience', 'upi_id', 'avatar_url', 'preferences'];
-    if (Object.keys(updates).some(key => !allowed.includes(key))) throw new Error('Profile identity and permissions cannot be edited');
-    try {
-      await setDoc(doc(db, 'users', user.id), updates, { merge: true });
-      useAppStore.getState().updateUser(updates);
-    } catch (error: any) {
-      throw new Error(error.message || 'Update failed');
+    if (Object.keys(updates).some(key => !allowed.includes(key))) throw new Error('Profile identity and permissions cannot be edited.');
+    const fields = Object.fromEntries(Object.entries(updates).filter(([, value]) => value !== undefined));
+    await setDoc(doc(db, 'users', user.id), fields, { merge: true });
+    if (auth.currentUser === session && useAppStore.getState().user?.id === user.id) {
+      useAppStore.getState().updateUser(fields);
     }
   }, [user]);
 
   return {
-    user,
-    isAuthenticated,
-    loading: loading || !authInitialized,
-    authInitialized,
-    signup,
-    login,
-    logout,
-    updateProfile
+    user, isAuthenticated, loading: loading || !authInitialized, authInitialized,
+    signup, login, logout, updateProfile,
   };
 }
 
@@ -302,6 +280,9 @@ function getFriendlyErrorMessage(errorCode: string): string {
       return 'Too many failed attempts. Try again later';
     case 'auth/network-request-failed':
       return 'Network error. Check your connection';
+    case 'unavailable':
+    case 'profile/offline-timeout':
+      return 'Could not load your profile. Check your connection and try again.';
     default:
       return 'Authentication failed. Please try again';
   }

@@ -9,7 +9,7 @@ import Svg, {
   Stop,
   G,
 } from 'react-native-svg';
-import { Activity, Droplets, Zap, Wind, CheckCircle2 } from 'lucide-react-native';
+import { Activity, Droplets, Zap, Wind } from 'lucide-react-native';
 import { useThemeColors } from '../theme/theme';
 
 export function HeroBotanicalVisual() {
@@ -116,7 +116,7 @@ export function HeroBotanicalVisual() {
           />
 
           {/* Core Concentric Node */}
-          <Circle cx="180" cy="180" r="28" fill={theme.adapt('#0A2F24', theme.surfaceMuted)} stroke={theme.primary} strokeWidth="2" />
+          <Circle cx="180" cy="180" r="28" fill={theme.surfaceMuted} stroke={theme.primary} strokeWidth="2" />
           <Circle cx="180" cy="180" r="14" fill={theme.primary} opacity="0.9" />
           <Circle cx="180" cy="180" r="6" fill="#FFFFFF" />
 
@@ -133,13 +133,13 @@ export function HeroBotanicalVisual() {
       <View style={[styles.floatingCard, styles.cardTopRight]}>
         <View style={styles.cardHeaderRow}>
           <View style={[styles.dotCircle, { backgroundColor: theme.success }]} />
-          <Text style={styles.cardBadge}>NUTRIENT FLOW</Text>
+          <Text style={styles.cardBadge}>WATER QUALITY</Text>
         </View>
         <View style={styles.cardValueRow}>
           <Zap size={13} color={theme.primary} />
-          <Text style={styles.cardValueText}>1.85 mS/cm</Text>
+          <Text style={styles.cardValueText}>Dissolved solids</Text>
         </View>
-        <Text style={styles.cardSubText}>EC Target · In Envelope</Text>
+        <Text style={styles.cardSubText}>TDS sensor</Text>
       </View>
 
       {/* 2. Left: Root Zone pH */}
@@ -150,22 +150,22 @@ export function HeroBotanicalVisual() {
         </View>
         <View style={styles.cardValueRow}>
           <Droplets size={13} color="#38BDF8" />
-          <Text style={styles.cardValueText}>6.15 pH</Text>
+          <Text style={styles.cardValueText}>Acidity</Text>
         </View>
-        <Text style={styles.cardSubText}>Optimal Vegetative</Text>
+        <Text style={styles.cardSubText}>pH sensor</Text>
       </View>
 
       {/* 3. Bottom Right: Closed-Loop Pump State */}
       <View style={[styles.floatingCard, styles.cardBottomRight]}>
         <View style={styles.cardHeaderRow}>
-          <CheckCircle2 size={11} color={theme.success} />
-          <Text style={styles.cardBadge}>RECIRCULATION</Text>
+          <Activity size={11} color={theme.primary} />
+          <Text style={styles.cardBadge}>RESERVOIR</Text>
         </View>
         <View style={styles.cardValueRow}>
           <Activity size={13} color={theme.primary} />
-          <Text style={styles.cardValueText}>95% Cyclical</Text>
+          <Text style={styles.cardValueText}>Water temperature</Text>
         </View>
-        <Text style={styles.cardSubText}>Submersible Loop Active</Text>
+        <Text style={styles.cardSubText}>Temperature probe</Text>
       </View>
 
       {/* 4. Bottom Left: VPD & Transpiration */}
@@ -175,9 +175,9 @@ export function HeroBotanicalVisual() {
           <Text style={styles.cardBadge}>ATMOSPHERIC</Text>
         </View>
         <View style={styles.cardValueRow}>
-          <Text style={styles.cardValueText}>1.12 kPa</Text>
+          <Text style={styles.cardValueText}>Air conditions</Text>
         </View>
-        <Text style={styles.cardSubText}>VPD Transpiration Ideal</Text>
+        <Text style={styles.cardSubText}>Temperature & humidity</Text>
       </View>
     </View>
   );
@@ -207,9 +207,9 @@ const createStyles = (theme: any, isSmall: boolean) => StyleSheet.create({
   },
   floatingCard: {
     position: 'absolute',
-    backgroundColor: theme.adapt('rgba(10, 24, 18, 0.85)', theme.surfaceGlass),
+    backgroundColor: theme.surfaceGlass,
     borderWidth: 1,
-    borderColor: theme.adapt('rgba(52, 211, 153, 0.25)', theme.border),
+    borderColor: theme.border,
     borderRadius: 12,
     paddingHorizontal: isSmall ? 9 : 12,
     paddingVertical: isSmall ? 6 : 8,

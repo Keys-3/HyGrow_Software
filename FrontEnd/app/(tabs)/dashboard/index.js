@@ -6,7 +6,6 @@ import { targetStatus } from '../../../src/utils/plantThresholds';
  * - Forest Green & Sage accents
  * - Clean off-white background with crisp white cards
  * - Real-time IoT sensor telemetry grid with sparklines
- * - Hardware actuator controls with instant feedback
  */
 
 import { useMemo, useState } from 'react';
@@ -17,23 +16,17 @@ import {
   Text,
   View,
   TouchableOpacity,
-  Pressable,
   Platform,
-  ActivityIndicator,
   useWindowDimensions,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import {
   Radio,
   Settings,
-  Power,
   RotateCcw,
   CheckCircle2,
   AlertTriangle,
-  Clock,
   Cpu,
   Layers,
-  Sparkles,
 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 
@@ -41,7 +34,7 @@ import { useMultiSensorSets } from '../../../src/hooks/useMultiSensorSets';
 import useAppStore from '../../../src/store/useAppStore';
 import { useThemeColors, borderRadius, shadows, spacing, typography } from '../../../src/theme/theme';
 import IotConnectionModal from '../../../src/components/IotConnectionModal';
-import { sendActuatorCommand } from '../../../src/services/iotBridge';
+import SkeletonLoader from '../../../src/components/SkeletonLoader';
 import SensorCard from '../../../src/components/SensorCard';
 import { GlassCard } from '../../../src/components/GlassCard';
 import { PressableScale } from '../../../src/components/PressableScale';
@@ -67,6 +60,9 @@ export default function DashboardScreen() {
     activeSet,
     targetContext,
     activeTelemetry: current,
+    deviceId,
+    trustedHardwareId,
+    localError,
     activeSetAlerts,
     allSetAlertSummaries,
     history: rawHistory,
@@ -79,20 +75,11 @@ export default function DashboardScreen() {
     isLastKnown,
     setActiveSensorSetId,
   } = useMultiSensorSets();
-  const isFallback = !current || isOffline;
-  const rawCurrent = current;
-  const lastUpdated = useAppStore((state) => state.lastUpdated);
-  const isDeviceOnline = useAppStore((state) => state.isDeviceOnline);
-  const activeSource = rawCurrent?.source ?? null;
-  const localDevice = useAppStore((state) => state.localDevice);
-  const [pumpFeedback, setPumpFeedback] = useState('');
-  const [acceptedPumpCommand, setAcceptedPumpCommand] = useState(null);
-  const requestedPumpState = acceptedPumpCommand?.deviceId === current?.deviceId ? (acceptedPumpCommand?.on ?? false) : false;
-  const pumpOn = current?.pumpStatus ?? requestedPumpState;
-
+  const firstLoad = loading && !current;
+  const live = !!current && !isOffline && !stale && !isLastKnown;
+  const activeSource = live ? current.source : null;
   const [showConnectionModal, setShowConnectionModal] = useState(false);
-  const [isTogglingPump, setIsTogglingPump] = useState(false);
-  
+
   const themeColors = useThemeColors();
   const { width: windowWidth } = useWindowDimensions();
   const styles = useMemo(() => createStyles(themeColors, windowWidth), [themeColors, windowWidth]);
@@ -130,31 +117,13 @@ export default function DashboardScreen() {
     return sensorCards.filter((s) => s.status === 'normal').length;
   }, [sensorCards]);
 
-  const handleTogglePump = async (desiredState) => {
-    if (!current || isTogglingPump) return;
-    const turnOn = typeof desiredState === 'boolean' ? desiredState : !pumpOn;
-    const nextAction = turnOn ? 'PUMP_ON' : 'PUMP_OFF';
-    setPumpFeedback('Sending pump command…');
-    setIsTogglingPump(true);
-    try {
-      await sendActuatorCommand(current.deviceId, nextAction);
-      setAcceptedPumpCommand({ deviceId: current.deviceId, on: turnOn });
-      setPumpFeedback(nextAction === 'PUMP_ON' ? 'Pump ON command accepted by ESP32.' : 'Pump OFF command accepted by ESP32.');
-      refresh();
-    } catch (e) {
-      setPumpFeedback(e.message || 'Pump command failed.');
-    } finally {
-      setIsTogglingPump(false);
-    }
-  };
-
   return (
     <ScrollView
       style={styles.container}
       contentContainerStyle={styles.content}
       refreshControl={
         <RefreshControl 
-          refreshing={loading} 
+          refreshing={loading && !!current}
           onRefresh={refresh} 
           tintColor={themeColors.primary}
           colors={[themeColors.primary]}
@@ -162,83 +131,37 @@ export default function DashboardScreen() {
       }
       showsVerticalScrollIndicator={false}
     >
-      {/* Top Console Bar: Status & Hardware Bridge */}
       <View style={styles.topControlBar}>
         <View style={styles.topControlLeft}>
           <View style={styles.systemStatusBadge}>
-            <View
-              style={[
-                styles.statusPulseDot,
-                { backgroundColor: !isOffline ? themeColors.primary : isLastKnown ? '#0284C7' : themeColors.warning },
-              ]}
-            />
+            <View style={[styles.statusPulseDot, { backgroundColor: live ? themeColors.primary : themeColors.textMuted }]} />
             <Text style={styles.statusBadgeText}>
-              {!isOffline ? stale ? 'WAITING FOR SAMPLE' : 'TELEMETRY LIVE' : current ? 'LAST SENSOR READING' : 'CONNECTING TO DEVICE'}
+              {live ? 'Live readings' : isLastKnown ? 'Last saved readings' : firstLoad ? 'Loading readings' : 'No live readings'}
             </Text>
           </View>
-          {lastUpdated ? (
+          {current?.lastSensorTimestamp ? (
             <Text style={styles.lastSyncText}>
-              Synced {new Date(lastUpdated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              Updated {new Date(current.lastSensorTimestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
             </Text>
           ) : null}
         </View>
-
         <View style={styles.topControlRight}>
           <PressableScale
-            style={[
-              styles.connectionPill,
-              !isOffline
-                ? activeSource === 'local'
-                  ? styles.localPill
-                  : styles.cloudPill
-                : isLastKnown
-                ? styles.cloudPill
-                : styles.offlinePill,
-            ]}
+            style={styles.connectionPill}
             onPress={() => setShowConnectionModal(true)}
+            accessibilityLabel="Device connection settings"
             activeScale={0.96}
           >
-            <View
-              style={[
-                styles.connectionDot,
-                !isOffline
-                  ? activeSource === 'local'
-                    ? styles.localDot
-                    : styles.cloudDot
-                  : isLastKnown
-                  ? styles.cloudDot
-                  : styles.offlineDot,
-              ]}
-            />
-            <Text
-              style={[
-                styles.connectionPillText,
-                !isOffline
-                  ? activeSource === 'local'
-                    ? styles.localPillText
-                    : styles.cloudPillText
-                  : isLastKnown
-                  ? styles.cloudPillText
-                  : styles.offlinePillText,
-              ]}
-              numberOfLines={1}
-            >
-              {!isOffline
-                ? activeSource === 'local'
-                  ? `LAN DIRECT (${localDevice?.ip || 'LAN'})`
-                  : 'CLOUD FIRESTORE'
-                : isLastKnown
-                ? 'RECONNECTING · LAST READING'
-                : 'WAITING FOR DEVICE DATA'}
+            <Settings size={15} color={themeColors.primary} />
+            <Text style={styles.connectionPillText}>
+              {activeSource === 'local' ? 'Direct Wi-Fi' : activeSource === 'cloud' ? 'Firebase' : 'Device connection'}
             </Text>
-            <Settings size={13} color={!isOffline ? themeColors.primary : isLastKnown ? '#0284C7' : themeColors.dangerDark} />
           </PressableScale>
-
           <PressableScale
             style={styles.syncBtn}
             onPress={refresh}
             activeScale={0.94}
-            accessibilityLabel="Refresh telemetry"
+            accessibilityLabel="Refresh readings"
           >
             <RotateCcw size={15} color={themeColors.textSecondary} />
           </PressableScale>
@@ -246,33 +169,29 @@ export default function DashboardScreen() {
       </View>
 
       <SagePageHero
-        eyebrow="Autonomous telemetry bus"
-        title="System Control"
-        titleAccent="& Telemetry"
-        subtitle="Closed-loop environmental sampling, equilibrium balancing, and actuator automation."
+        title="Dashboard"
+        subtitle="View the latest readings from your growing system."
         actionLabel="Refresh telemetry"
-        actionIcon={<RotateCcw color="#0E4F3B" size={22} />}
+        actionIcon={<RotateCcw color={themeColors.actionText} size={22} />}
         onAction={refresh}
         scene="dashboard"
-        tickerItems={['pH', 'EC', 'Temperature', 'Humidity']}
+        tickerItems={['pH', 'TDS', 'Temperature', 'Humidity']}
         sceneData={{
           ph: current?.ph ?? '--',
-          ec: current?.ec ?? '--',
+          tds: current?.tds ?? '--',
           temperature: current?.temperature != null ? `${formatSensorValue('temperature', current.temperature)}°` : '--',
           humidity: current?.humidity != null ? `${formatSensorValue('humidity', current.humidity)}%` : '--',
         }}
         chips={[
           `${activeSet.name} (${activeSet.crop})`,
           `${targetContext.period} targets · ${targetContext.timeZone}`,
-          !isOffline ? 'System online' : isLastKnown ? 'Last data cached' : 'Calibrated simulation',
           `${sensorCards.length} sensor channels`,
-          activeSetAlerts.length > 0 ? `${activeSetAlerts.length} Active Alert${activeSetAlerts.length === 1 ? '' : 's'}` : 'Equilibrium optimal',
         ]}
       />
 
       <SageFeatureCards cards={[
-        { tag: 'Live telemetry', title: 'Sensor array', description: 'Track pH, EC, temperature, and humidity from one live feed.', graphic: 'telemetry', onPress: () => navigateWithTransition('/analytics', 'Analytics', 'tab') },
-        { tag: 'Control loop', title: 'Hardware settings', description: 'Check the controller connection and device configuration.', graphic: 'settings', onPress: () => navigateWithTransition('/settings', 'Settings', 'tab') },
+        { tag: 'Readings', title: 'Sensor trends', description: 'View changes in pH, TDS, temperature, and humidity.', graphic: 'telemetry', onPress: () => navigateWithTransition('/analytics', 'Analytics', 'tab') },
+        { tag: 'Settings', title: 'Device connection', description: 'Choose direct Wi-Fi or Firebase.', graphic: 'settings', onPress: () => setShowConnectionModal(true) },
       ]} />
 
       {/* Multi-Sensor Set Switcher Bar */}
@@ -414,54 +333,24 @@ export default function DashboardScreen() {
           <GlassCard gradientColors={sagePanelGradient} borderColor={sagePanelBorder} style={styles.kpiCard}>
             <View style={styles.kpiTop}>
               <Text style={styles.kpiLabel}>SYSTEM STATUS</Text>
-              <Cpu size={15} color={!isOffline ? themeColors.primary : isLastKnown ? '#0284C7' : themeColors.primary} />
+              <Cpu size={15} color={live ? themeColors.primary : themeColors.textMuted} />
             </View>
             <View style={styles.kpiBottom}>
-              <Text style={[styles.kpiValue, { color: !isOffline ? themeColors.primary : isLastKnown ? '#0284C7' : themeColors.primary }]}>
-                {!isOffline ? 'Operational' : isLastKnown ? 'Cached Data' : 'Simulated'}
+              <Text style={[styles.kpiValue, { color: live ? themeColors.primary : themeColors.textMuted }]}>
+                {live ? 'Live' : isLastKnown ? 'Last saved' : 'Unavailable'}
               </Text>
               <StatusBadge
-                label={!isOffline ? 'ONLINE' : isLastKnown ? 'CACHED' : 'DEMO'}
-                status={!isOffline ? 'normal' : isLastKnown ? 'warning' : 'neutral'}
-                pulse={!isOffline}
+                label={activeSource === 'local' ? 'Wi-Fi' : activeSource === 'cloud' ? 'Firebase' : isLastKnown ? 'Saved readings' : 'No readings'}
+                status={live ? 'normal' : 'neutral'}
               />
             </View>
           </GlassCard>
         </View>
 
         <View style={styles.kpiCardWrapper}>
-          <Pressable
-            accessibilityRole="switch"
-            accessibilityLabel={pumpOn ? 'Turn pump off' : 'Turn pump on'}
-            accessibilityState={{ checked: pumpOn, disabled: isTogglingPump || !current }}
-            disabled={isTogglingPump || !current}
-            onPress={() => handleTogglePump()}
-            style={({ pressed }) => [styles.pumpControlPressable, pressed && { opacity: 0.8 }]}
-          >
-            <GlassCard
-              gradientColors={pumpOn ? [themeColors.primary + '28', themeColors.primary + '12'] : [themeColors.surfaceMuted, themeColors.surfaceMuted]}
-              borderColor={pumpOn ? themeColors.primary : themeColors.border}
-              style={[styles.kpiCard, styles.pumpControlCard, pumpOn && styles.pumpControlCardOn]}
-            >
-              <View style={styles.kpiTop}>
-                <Text style={[styles.kpiLabel, pumpOn && { color: themeColors.primary }]}>PUMP CONTROL</Text>
-                <Power size={16} color={pumpOn ? themeColors.primary : themeColors.textMuted} />
-              </View>
-              <View style={styles.kpiBottom}>
-                <Text style={[styles.kpiValue, { color: pumpOn ? themeColors.primary : themeColors.textSecondary }]}>
-                  {isTogglingPump ? 'Sending…' : current?.pumpStatus == null && acceptedPumpCommand?.deviceId !== current?.deviceId ? 'Unavailable' : pumpOn ? 'ON' : 'OFF'}
-                </Text>
-                <Text style={styles.kpiSub}>{pumpOn ? 'Tap to turn off' : 'Tap to turn on'}</Text>
-              </View>
-              <Text numberOfLines={1} ellipsizeMode="tail" accessibilityLiveRegion="polite" style={styles.pumpFeedback}>{pumpFeedback || ' '}</Text>
-            </GlassCard>
-          </Pressable>
-        </View>
-
-        <View style={styles.kpiCardWrapper}>
           <GlassCard gradientColors={sagePanelGradient} borderColor={sagePanelBorder} style={styles.kpiCard}>
             <View style={styles.kpiTop}>
-              <Text style={styles.kpiLabel}>SENSOR EQUILIBRIUM</Text>
+              <Text style={styles.kpiLabel}>SENSOR TARGETS</Text>
               <Layers size={15} color={themeColors.secondary} />
             </View>
             <View style={styles.kpiBottom}>
@@ -469,7 +358,7 @@ export default function DashboardScreen() {
                 {`${optimalCount} of ${visibleSensorKeys.length} Optimal`}
               </Text>
               <Text style={styles.kpiSub}>
-                {sensorCards.length > 0 && optimalCount === sensorCards.length ? '100% In Spec' : 'Waiting for readings'}
+                {sensorCards.length > 0 && optimalCount === sensorCards.length ? 'All readings in range' : 'Waiting for readings'}
               </Text>
             </View>
           </GlassCard>
@@ -477,11 +366,11 @@ export default function DashboardScreen() {
       </View>
 
       {/* Sensor Ingestion Error Banner (only if real configuration issue) */}
-      {error && !isFallback ? (
+      {error && !firstLoad ? (
         <View style={styles.errorCard}>
           <View style={styles.errorHeader}>
             <AlertTriangle size={18} color={themeColors.dangerDark} />
-            <Text style={styles.errorTitle}>Telemetry Ingestion Error</Text>
+            <Text style={styles.errorTitle}>Device readings unavailable</Text>
           </View>
           <Text style={styles.errorText}>{error}</Text>
           {typeof error === 'string' && error.includes('Settings') && (
@@ -490,28 +379,33 @@ export default function DashboardScreen() {
               onPress={() => navigateWithTransition('/(tabs)/settings', 'Settings', 'tab')}
               activeScale={0.96}
             >
-              <Text style={styles.errorButtonText}>Configure ESP32 Device in Settings</Text>
+              <Text style={styles.errorButtonText}>Configure device in Settings</Text>
             </PressableScale>
           )}
         </View>
       ) : null}
 
-      {/* Fallback / Offline Notice Banner */}
-      {isFallback ? (
-        <View style={styles.demoCard}>
-          <View style={styles.demoHeader}>
-            <Sparkles size={16} color={themeColors.primary} />
-            <Text style={styles.demoTitle}>
-              {isLastKnown
-                ? 'Showing Last Recorded Sensor Readings'
-                : 'Sensors Offline — Displaying Calibrated Demo Telemetry'}
-            </Text>
-          </View>
-          <Text style={styles.demoText}>
-            {isLastKnown
-              ? 'ESP32 controller is not streaming. Displaying the most recent captured sensor readings.'
-              : 'Sensors are in standby or offline. The environmental telemetry array, drift sparklines, and controls below are fully interactive with realistic agronomic simulation.'}
-          </Text>
+      {isLastKnown && !error ? (
+        <View style={styles.placeholderCard}>
+          <Text style={styles.placeholderTitle}>Showing last saved readings</Text>
+          <Text style={styles.placeholderText}>Fresh readings will appear when the device reconnects.</Text>
+        </View>
+      ) : null}
+      {!current && !firstLoad && !error ? (
+        <View style={styles.placeholderCard}>
+          <Text style={styles.placeholderTitle}>No sensor readings yet</Text>
+          <Text style={styles.placeholderText}>Connect a device to see readings here.</Text>
+        </View>
+      ) : null}
+
+      {firstLoad ? (
+        <View style={styles.cardsGrid} accessibilityLiveRegion="polite" accessibilityState={{ busy: true }}>
+          <Text style={styles.loadingLabel}>Loading sensor readings</Text>
+          {Array.from({ length: 4 }, (_, index) => (
+            <View key={index} style={styles.sensorCardWrap}>
+              <SkeletonLoader height={116} radius={borderRadius.lg} />
+            </View>
+          ))}
         </View>
       ) : null}
 
@@ -519,14 +413,14 @@ export default function DashboardScreen() {
       {current ? (
         <>
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Environmental Telemetry Array</Text>
+            <Text style={styles.sectionTitle}>Sensor readings</Text>
             <Text style={styles.sectionSubtitle}>
               Recent measured readings by sensor
             </Text>
           </View>
 
           <View style={styles.cardsGrid}>
-            {sensorCards.map((sensor, index) => (
+            {sensorCards.map((sensor) => (
                 <View
                   key={sensor.key}
                   style={styles.sensorCardWrap}
@@ -548,125 +442,6 @@ export default function DashboardScreen() {
             ))}
           </View>
 
-          {/* Subsystem Actuation & Autopilot Widget */}
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Hardware Actuation & Loop Controls</Text>
-            <Text style={styles.sectionSubtitle}>
-              Low-latency command dispatch to local relays and nutrient dosing manifolds
-            </Text>
-          </View>
-
-          <View>
-            <GlassCard
-              gradientColors={sagePanelGradient}
-              borderColor={sagePanelBorder}
-              style={styles.controlsCard}
-              glowColor={themeColors.primary}
-            >
-              <View style={styles.controlsHeader}>
-                <View style={styles.controlsHeaderLeft}>
-                  <View style={styles.pulseDot} />
-                  <Text style={styles.controlsTitle}>Submersible Dosing & Recirculation Pump</Text>
-                </View>
-                <StatusBadge
-                  label={current?.pumpStatus ? 'ACTIVE' : 'STANDBY'}
-                  status={current?.pumpStatus ? 'normal' : 'neutral'}
-                  pulse={!!current?.pumpStatus}
-                />
-              </View>
-
-              <PressableScale
-                style={[
-                  styles.controlRowBtn,
-                  current?.pumpStatus ? styles.pumpActiveBtn : styles.pumpInactiveBtn,
-                ]}
-                onPress={handleTogglePump}
-                disabled={isTogglingPump}
-                activeScale={0.98}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 }}>
-                  <View style={[styles.pumpIconWrap, current?.pumpStatus && styles.pumpIconWrapActive]}>
-                    <Power size={20} color={current?.pumpStatus ? '#0A4D3C' : themeColors.textMuted} />
-                  </View>
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={styles.controlLabel}>Circulation pump</Text>
-                    <Text style={styles.controlSubLabel}>
-                      Tap to turn {pumpOn ? 'off' : 'on'}
-                    </Text>
-                  </View>
-                </View>
-
-                {isTogglingPump ? (
-                  <ActivityIndicator size="small" color={themeColors.primary} />
-                ) : (
-                  <View
-                    style={[
-                      styles.controlBadge,
-                      current?.pumpStatus ? styles.controlBadgeOn : styles.controlBadgeOff,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.controlBadgeText,
-                        current?.pumpStatus ? styles.controlBadgeTextOn : styles.controlBadgeTextOff,
-                      ]}
-                    >
-                      {current?.pumpStatus ? 'RUNNING' : 'STOPPED'}
-                    </Text>
-                  </View>
-                )}
-              </PressableScale>
-
-              <Text numberOfLines={1} ellipsizeMode="tail" accessibilityLiveRegion="polite" style={[styles.controlSubLabel, { height: 18 }]}>{pumpFeedback || ' '}</Text>
-              <View style={styles.infoDivider} />
-
-              <View style={styles.infoRow}>
-                <Text style={styles.infoLabel}>Nutrient Closed-Loop Autopilot</Text>
-                <View
-                  style={[
-                    styles.controlBadge,
-                    current?.autoMode ? styles.controlBadgeOn : styles.controlBadgeOff,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.controlBadgeText,
-                      current?.autoMode ? styles.controlBadgeTextOn : styles.controlBadgeTextOff,
-                    ]}
-                  >
-                    {current?.autoMode ? 'AUTOPILOT ON' : 'MANUAL OVERRIDE'}
-                  </Text>
-                </View>
-              </View>
-
-              <View style={styles.infoDivider} />
-
-              <PressableScale
-                style={styles.infoRowPressable}
-                onPress={() => setShowConnectionModal(true)}
-                activeScale={0.98}
-              >
-                <Text style={styles.infoLabel}>Active Telemetry Ingestion Bridge</Text>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <Text style={[styles.infoValue, { color: themeColors.primary, fontWeight: '700' }]}>
-                    {activeSource === 'local' ? `LAN (${localDevice?.ip || 'Direct'})` : activeSource === 'cloud' ? 'Cloud Firestore' : 'Disconnected'}
-                  </Text>
-                  <Settings size={14} color={themeColors.primary} />
-                </View>
-              </PressableScale>
-
-              <View style={styles.infoDivider} />
-
-              <View style={styles.infoRow}>
-                <Text style={styles.infoLabel}>Last Packet Streamed</Text>
-                <Text style={styles.infoValue}>
-                  {current?.lastSensorTimestamp
-                    ? new Date(current.lastSensorTimestamp).toLocaleTimeString()
-                    : 'N/A'}
-                </Text>
-              </View>
-            </GlassCard>
-          </View>
         </>
       ) : null}
 
@@ -674,7 +449,9 @@ export default function DashboardScreen() {
         visible={showConnectionModal}
         activeSource={activeSource}
         onClose={() => setShowConnectionModal(false)}
-        onRefreshTelemetry={refresh}
+        deviceId={deviceId}
+        trustedHardwareId={trustedHardwareId}
+        localError={localError}
       />
     </ScrollView>
   );
@@ -689,8 +466,8 @@ const createStyles = (theme, width = 360) => {
       backgroundColor: 'transparent',
     },
     content: {
-      padding: isMobile ? 14 : spacing.lg,
-      paddingTop: Platform.OS === 'ios' ? spacing.xl : spacing.md,
+      padding: isMobile ? spacing.md : spacing.lg,
+      paddingTop: isMobile ? spacing.md : spacing.lg,
       paddingBottom: isMobile ? 80 : spacing.xxl,
       maxWidth: 1200,
       width: '100%',
@@ -712,7 +489,7 @@ const createStyles = (theme, width = 360) => {
       backgroundColor: theme.surface,
       borderWidth: 1,
       borderColor: theme.border,
-      padding: 12,
+      padding: spacing.md,
     },
     sensorSetsHeader: {
       flexDirection: 'row',
@@ -764,7 +541,7 @@ const createStyles = (theme, width = 360) => {
     },
     setCardActive: {
       borderColor: theme.primary,
-      backgroundColor: theme.adapt('rgba(16, 185, 129, 0.14)', '#0E4F3B0D'),
+      backgroundColor: theme.activeTint,
     },
     setCardAlert: {
       borderColor: '#F59E0B',
@@ -900,12 +677,12 @@ const createStyles = (theme, width = 360) => {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
-      backgroundColor: theme.adapt('rgba(16, 185, 129, 0.1)', 'rgba(156, 175, 136, 0.18)'),
+      backgroundColor: theme.surface,
       paddingHorizontal: 10,
       paddingVertical: 5,
       borderRadius: borderRadius.full,
       borderWidth: 1,
-      borderColor: theme.adapt('rgba(16, 185, 129, 0.22)', theme.border),
+      borderColor: theme.border,
     },
     statusPulseDot: {
       width: 7,
@@ -916,7 +693,7 @@ const createStyles = (theme, width = 360) => {
       fontSize: 12,
       fontWeight: '800',
       letterSpacing: 0.8,
-      color: theme.adapt('#34D399', theme.primaryLight),
+      color: theme.text,
     },
     lastSyncText: {
       fontSize: 12,
@@ -931,8 +708,8 @@ const createStyles = (theme, width = 360) => {
     },
 
     syncBtn: {
-      width: 36,
-      height: 36,
+      width: 44,
+      height: 44,
       borderRadius: borderRadius.md,
       backgroundColor: theme.surface,
       borderWidth: 1,
@@ -946,51 +723,15 @@ const createStyles = (theme, width = 360) => {
       alignItems: 'center',
       gap: 6,
       paddingHorizontal: 12,
-      paddingVertical: 8,
+      minHeight: 44,
+      backgroundColor: theme.surface,
       borderRadius: borderRadius.md,
       borderWidth: 1,
+      borderColor: theme.border,
       ...shadows.small,
     },
-    localPill: {
-      backgroundColor: 'rgba(10, 77, 60, 0.08)',
-      borderColor: 'rgba(10, 77, 60, 0.25)',
-    },
-    cloudPill: {
-      backgroundColor: theme.surface,
-      borderColor: theme.border,
-    },
-    offlinePill: {
-      backgroundColor: 'rgba(220, 38, 38, 0.08)',
-      borderColor: 'rgba(220, 38, 38, 0.25)',
-    },
-    connectionDot: {
-      width: 6,
-      height: 6,
-      borderRadius: 3,
-    },
-    localDot: {
-      backgroundColor: theme.primary,
-    },
-    cloudDot: {
-      backgroundColor: '#0284C7',
-    },
-    offlineDot: {
-      backgroundColor: '#DC2626',
-    },
-    connectionPillText: {
-      fontSize: 12,
-      fontWeight: '700',
-      letterSpacing: 0.5,
-    },
-    localPillText: {
-      color: theme.primary,
-    },
-    cloudPillText: {
-      color: theme.text,
-    },
-    offlinePillText: {
-      color: theme.dangerDark,
-    },
+    connectionPillText: { ...typography.bodySmall, color: theme.text, fontWeight: '700' },
+    loadingLabel: { ...typography.bodySmall, color: theme.textSecondary, width: '100%' },
 
     kpiRow: {
       flexDirection: 'row',
@@ -1003,7 +744,7 @@ const createStyles = (theme, width = 360) => {
       minWidth: isMobile ? '100%' : 200,
     },
     kpiCard: {
-      height: 112,
+      minHeight: 112,
       padding: 16,
       borderRadius: borderRadius.md,
     },
@@ -1057,162 +798,13 @@ const createStyles = (theme, width = 360) => {
     cardsGrid: {
       flexDirection: 'row',
       flexWrap: 'wrap',
-      gap: isSmall ? 8 : spacing.md,
+      gap: spacing.md,
       marginBottom: spacing.xl,
     },
     sensorCardWrap: {
       width: isSmall ? '100%' : '48%',
       minWidth: isSmall ? '100%' : 135,
       flexGrow: 1,
-    },
-
-    controlsCard: {
-      borderRadius: borderRadius.md,
-      padding: spacing.lg,
-    },
-    controlsHeader: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      marginBottom: spacing.md,
-    },
-    controlsHeaderLeft: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-    },
-    pulseDot: {
-      width: 7,
-      height: 7,
-      borderRadius: 4,
-      backgroundColor: theme.primary,
-    },
-    controlsTitle: {
-      fontSize: 15,
-      fontWeight: '700',
-      color: theme.text,
-      letterSpacing: -0.2,
-    },
-
-    pumpControlPressable: { width: '100%', alignSelf: 'stretch' },
-    pumpControlCard: { width: '100%' },
-    pumpControlCardOn: { shadowColor: theme.primary, shadowOpacity: 0.15, shadowRadius: 10, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
-    pumpFeedback: { fontSize: 11, lineHeight: 16, height: 16, color: theme.textSecondary, marginTop: 8 },
-    controlRowBtn: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      padding: spacing.md,
-      borderRadius: borderRadius.md,
-      borderWidth: 1,
-      marginVertical: 4,
-      gap: 10,
-      minHeight: 64,
-    },
-    pumpActiveBtn: {
-      backgroundColor: theme.adapt('rgba(10, 77, 60, 0.06)', 'rgba(156, 175, 136, 0.22)'),
-      borderColor: theme.adapt('rgba(10, 77, 60, 0.25)', 'rgba(105, 123, 91, 0.35)'),
-    },
-    pumpInactiveBtn: {
-      backgroundColor: theme.adapt(theme.surfaceLight, 'rgba(156, 175, 136, 0.12)'),
-      borderColor: theme.border,
-    },
-    pumpIconWrap: {
-      width: 36,
-      height: 36,
-      borderRadius: borderRadius.sm,
-      backgroundColor: theme.surfaceMuted,
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-    pumpIconWrapActive: {
-      backgroundColor: theme.adapt('rgba(10, 77, 60, 0.15)', 'rgba(156, 175, 136, 0.34)'),
-    },
-    controlLabel: {
-      fontSize: 14,
-      fontWeight: '700',
-      color: theme.text,
-    },
-    controlSubLabel: {
-      fontSize: 12,
-      color: theme.textSecondary,
-      marginTop: 2,
-    },
-
-    controlBadge: {
-      flexShrink: 0,
-      paddingHorizontal: 10,
-      paddingVertical: 4,
-      borderRadius: borderRadius.xs,
-    },
-    controlBadgeOn: {
-      backgroundColor: theme.adapt('rgba(10, 77, 60, 0.12)', 'rgba(156, 175, 136, 0.3)'),
-    },
-    controlBadgeOff: {
-      backgroundColor: theme.surfaceMuted,
-    },
-    controlBadgeText: {
-      fontSize: 12,
-      fontWeight: '800',
-      letterSpacing: 0.6,
-    },
-    controlBadgeTextOn: {
-      color: theme.primary,
-    },
-    controlBadgeTextOff: {
-      color: theme.textMuted,
-    },
-
-    infoRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      paddingVertical: spacing.sm,
-    },
-    infoRowPressable: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      paddingVertical: spacing.sm,
-    },
-    infoLabel: {
-      fontSize: 14,
-      color: theme.textSecondary,
-    },
-    infoValue: {
-      fontSize: 14,
-      fontWeight: '600',
-      color: theme.text,
-    },
-    infoDivider: {
-      height: 1,
-      backgroundColor: theme.border,
-      marginVertical: spacing.xs,
-    },
-
-    demoCard: {
-      backgroundColor: theme.adapt('rgba(16, 185, 129, 0.08)', 'rgba(156, 175, 136, 0.34)'),
-      borderWidth: 1,
-      borderColor: theme.adapt('rgba(52, 211, 153, 0.25)', 'rgba(105, 123, 91, 0.34)'),
-      borderRadius: borderRadius.md,
-      padding: spacing.md,
-      marginBottom: spacing.lg,
-    },
-    demoHeader: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-      marginBottom: 4,
-    },
-    demoTitle: {
-      fontSize: 14,
-      fontWeight: '700',
-      color: theme.adapt('#34D399', theme.primaryDark),
-    },
-    demoText: {
-      fontSize: 13,
-      color: theme.adapt('#9CB0A2', theme.textSecondary),
-      lineHeight: 18,
     },
 
     errorCard: {
@@ -1241,14 +833,14 @@ const createStyles = (theme, width = 360) => {
     },
     errorButton: {
       marginTop: spacing.sm,
-      backgroundColor: theme.primary,
+      backgroundColor: theme.action,
       paddingVertical: 8,
       paddingHorizontal: 12,
       borderRadius: borderRadius.sm,
       alignSelf: 'flex-start',
     },
     errorButtonText: {
-      color: theme.adapt('#FFFFFF', theme.text),
+      color: theme.actionText,
       fontWeight: '700',
       fontSize: 13,
     },

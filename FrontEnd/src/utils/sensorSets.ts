@@ -48,6 +48,26 @@ export interface SensorSet {
   };
 }
 
+/** Use app-entered overrides in both periods while retaining other crop targets. */
+export function applySensorSetThresholds(set: SensorSet, overrides: SensorSetThresholds): SensorSet {
+  const ranges = Object.fromEntries(Object.entries(overrides).filter((entry): entry is [string, { min: number; max: number }] => Boolean(entry[1])));
+  if (!Object.keys(ranges).length) return set;
+  const targets = getPlantTargets(set);
+  return {
+    ...set,
+    thresholds: { ...set.thresholds, ...ranges },
+    thresholdPolicy: {
+      ...set.thresholdPolicy,
+      mode: 'manual',
+      dayStartHour: targets.dayStartHour,
+      nightStartHour: targets.nightStartHour,
+      timeZone: targets.timeZone,
+      day: { ...targets.day, ...ranges },
+      night: { ...targets.night, ...ranges },
+    },
+  };
+}
+
 export interface SetAlert {
   id: string;
   setId: string;

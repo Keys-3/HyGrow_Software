@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { View, Text, StyleSheet, Platform, useWindowDimensions } from 'react-native';
 import { Sprout, ShieldCheck, HeartHandshake, Zap, ArrowRight, ExternalLink } from 'lucide-react-native';
 import { PressableScale } from '../PressableScale';
@@ -11,7 +11,7 @@ export function PublicFooter() {
   const { width } = useWindowDimensions();
   const isMobile = width < 768;
   const isSmallMobile = width < 480;
-  const styles = createStyles(themeColors, isMobile, isSmallMobile);
+  const styles = useMemo(() => createStyles(themeColors, isMobile, isSmallMobile), [themeColors, isMobile, isSmallMobile]);
   const currentYear = new Date().getFullYear();
 
   return (
@@ -27,12 +27,8 @@ export function PublicFooter() {
               <Text style={styles.brandTitle}>HYGROW</Text>
             </View>
             <Text style={styles.tagline}>
-              Engineering autonomous closed-loop hydroponic systems, ambient IoT sensory meshes, and local produce exchanges.
+              Monitor hydroponic growing conditions, keep plant logs, and find produce from local growers.
             </Text>
-            <View style={styles.liveSystemPill}>
-              <View style={styles.systemStatusDot} />
-              <Text style={styles.liveSystemPillText}>SYS 2.1 ONLINE · SENSORS OPERATIONAL</Text>
-            </View>
           </View>
 
           {/* Quick CTA Card */}
@@ -52,7 +48,7 @@ export function PublicFooter() {
               </PressableScale>
               <PressableScale
                 style={styles.ctaBtnSecondary}
-                onPress={() => navigateWithTransition('/(auth)', 'Grower Console', 'section')}
+                onPress={() => navigateWithTransition('/login', 'Grower Console', 'section')}
                 activeScale={0.96}
               >
                 <Text style={styles.ctaBtnSecondaryText}>Grower Console</Text>
@@ -75,7 +71,7 @@ export function PublicFooter() {
               <Text style={styles.columnLinkText}>NFT Vertical Gullies</Text>
             </PressableScale>
             <PressableScale onPress={() => navigateWithTransition('/products', 'Products', 'section')} style={styles.columnLink}>
-              <Text style={styles.columnLinkText}>Automated Dosing Station</Text>
+              <Text style={styles.columnLinkText}>Water Quality Monitoring</Text>
             </PressableScale>
             <PressableScale onPress={() => navigateWithTransition('/products', 'Products', 'section')} style={styles.columnLink}>
               <Text style={styles.columnLinkText}>Foliar Vision Scanner</Text>
@@ -203,7 +199,7 @@ const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolea
       width: 32,
       height: 32,
       borderRadius: 8,
-      backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.15)', themeColors.primaryGlow),
+      backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.15)', themeColors.primaryGlow),
       borderWidth: 1,
       borderColor: themeColors.adapt('rgba(16, 185, 129, 0.35)', themeColors.borderStrong),
       alignItems: 'center',
@@ -221,32 +217,8 @@ const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolea
       lineHeight: 20,
       marginBottom: 16,
     },
-    liveSystemPill: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-      backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.1)', themeColors.primaryGlow),
-      paddingHorizontal: 12,
-      paddingVertical: 5,
-      borderRadius: 9999,
-      borderWidth: 1,
-      borderColor: themeColors.adapt('rgba(16, 185, 129, 0.25)', themeColors.border),
-      alignSelf: 'flex-start',
-    },
-    systemStatusDot: {
-      width: 7,
-      height: 7,
-      borderRadius: 4,
-      backgroundColor: themeColors.success,
-    },
-    liveSystemPillText: {
-      fontSize: 12,
-      fontWeight: '800',
-      color: themeColors.adapt('#34D399', themeColors.primaryLight),
-      letterSpacing: 0.6,
-    },
     ctaMiniCard: {
-      backgroundColor: themeColors.adapt('#191C1E', themeColors.surface),
+      backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
       borderWidth: 1,
       borderColor: themeColors.adapt('rgba(52, 211, 153, 0.2)', themeColors.border),
       borderRadius: 16,

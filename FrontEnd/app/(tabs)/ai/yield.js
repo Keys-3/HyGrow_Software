@@ -1,6 +1,6 @@
 import SafeImage from '../../../src/components/SafeImage';
-import React, { useState, useEffect } from 'react';
-import { View, Text, TextInput, Pressable, StyleSheet, ScrollView, ActivityIndicator, Modal, FlatList, Alert } from 'react-native';
+import React, { useState, useMemo } from 'react';
+import { View, Text, TextInput, Pressable, StyleSheet, ScrollView, ActivityIndicator, Modal, FlatList } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useThemeColors, spacing, borderRadius, typography, shadows } from '../../../src/theme/theme';
 import useEffectiveSensorData from '../../../src/hooks/useEffectiveSensorData';
@@ -8,96 +8,89 @@ import useAppStore from '../../../src/store/useAppStore';
 import { predictGrowth } from "../../../src/services/growthPrediction";
 import { getProduceImageUrl } from '../../../src/utils/produceImages';
 
-const CROP_OPTIONS = [
-  { label: 'Butterhead Lettuce', temp: '22', hum: '65', ph: '6.0', ec: '1.2', water: '80', light: '15000', vpd: '0.8', waterTemp: '20', co2: '450' },
-  { label: 'Tomatoes', temp: '26', hum: '70', ph: '6.2', ec: '2.5', water: '70', light: '25000', vpd: '1.0', waterTemp: '22', co2: '800' },
-  { label: 'Basil', temp: '24', hum: '60', ph: '6.5', ec: '1.6', water: '75', light: '20000', vpd: '0.9', waterTemp: '21', co2: '500' },
-  { label: 'Spinach', temp: '18', hum: '60', ph: '6.5', ec: '1.8', water: '85', light: '12000', vpd: '0.7', waterTemp: '18', co2: '400' },
-  { label: 'Strawberries', temp: '20', hum: '70', ph: '5.8', ec: '1.5', water: '65', light: '22000', vpd: '0.8', waterTemp: '19', co2: '600' },
-];
+const CROP_OPTIONS = ['Butterhead Lettuce', 'Tomatoes', 'Basil', 'Spinach', 'Strawberries']
+  .map(label => ({ label }));
 
 export default function YieldScreen() {
   const router = useRouter();
-  const { current } = useEffectiveSensorData();
+  const { current, source, stale } = useEffectiveSensorData();
+  const readingsAvailable = (source === 'local' || source === 'cloud') && !stale && current;
   const farmerFeatures = useAppStore((state) => state.farmerFeatures);
   const themeColors = useThemeColors();
-  const styles = createStyles(themeColors);
+  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
   
   const [crop, setCrop] = useState(CROP_OPTIONS[0].label);
   const [showCropModal, setShowCropModal] = useState(false);
 
   const isSensorActive = (key) => farmerFeatures?.sensors?.[key] !== false;
 
-  const [temperature, setTemperature] = useState(current?.temperature?.toString() ?? '25');
-  const [humidity, setHumidity] = useState(current?.humidity?.toString() ?? '60');
-  const [ph, setPh] = useState(current?.ph?.toString() ?? '6.0');
-  const [ec, setEc] = useState(current?.ec?.toString() ?? '1.5');
-  const [waterLevel, setWaterLevel] = useState(current?.waterLevel?.toString() ?? '80');
-  const [lightIntensity, setLightIntensity] = useState(current?.lightIntensity?.toString() ?? '15000');
-  const [vpd, setVpd] = useState(current?.vpd?.toString() ?? '0.8');
-  const [waterTemp, setWaterTemp] = useState(current?.waterTemp?.toString() ?? '20');
-  const [co2, setCo2] = useState(current?.co2?.toString() ?? '450');
+  const [temperature, setTemperature] = useState('');
+  const [humidity, setHumidity] = useState('');
+  const [ph, setPh] = useState('');
+  const [tds, setTds] = useState('');
+  const [waterLevel, setWaterLevel] = useState('');
+  const [lightIntensity, setLightIntensity] = useState('');
+  const [vpd, setVpd] = useState('');
+  const [waterTemp, setWaterTemp] = useState('');
+  const [co2, setCo2] = useState('');
   
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState(null);
+  const [inputSource, setInputSource] = useState('Manual readings');
+  const [error, setError] = useState('');
 
-  // When a crop is selected, auto-fill with optimal readings
   const handleSelectCrop = (selectedCrop) => {
     setCrop(selectedCrop.label);
-    setTemperature(selectedCrop.temp);
-    setHumidity(selectedCrop.hum);
-    setPh(selectedCrop.ph);
-    setEc(selectedCrop.ec);
-    setWaterLevel(selectedCrop.water);
-    setLightIntensity(selectedCrop.light);
-    setVpd(selectedCrop.vpd);
-    setWaterTemp(selectedCrop.waterTemp);
-    setCo2(selectedCrop.co2);
+    setResults(null);
+    setError('');
     setShowCropModal(false);
   };
 
   const handleUseCurrentSensors = () => {
-    setTemperature(current?.temperature?.toString() ?? '25');
-    setHumidity(current?.humidity?.toString() ?? '60');
-    setPh(current?.ph?.toString() ?? '6.0');
-    setEc(current?.ec?.toString() ?? '1.5');
-    setWaterLevel(current?.waterLevel?.toString() ?? '80');
-    setLightIntensity(current?.lightIntensity?.toString() ?? '15000');
-    setVpd(current?.vpd?.toString() ?? '0.8');
-    setWaterTemp(current?.waterTemp?.toString() ?? '20');
-    setCo2(current?.co2?.toString() ?? '450');
+    if (!readingsAvailable) return;
+    setInputSource('Current device readings');
+    setResults(null);
+    setError('');
+    setTemperature(current.temperature?.toString() ?? '');
+    setHumidity(current.humidity?.toString() ?? '');
+    setPh(current.ph?.toString() ?? '');
+    setTds(current.tds?.toString() ?? '');
+    setWaterLevel(current.waterLevel?.toString() ?? '');
+    setLightIntensity(current.lightIntensity?.toString() ?? '');
+    setVpd(current.vpd?.toString() ?? '');
+    setWaterTemp(current.waterTemp?.toString() ?? '');
+    setCo2(current.co2?.toString() ?? '');
   };
 
   const handlePredict = async () => {
+    if (loading) return;
+    setError('');
+    setResults(null);
+    const required = { temperature, humidity, ph, tds };
+    const limits = { temperature: [-20, 80], humidity: [0, 100], ph: [0, 14], tds: [0, 10000] };
+    const invalid = Object.entries(required).some(([key, value]) => {
+      const number = Number(value);
+      const [min, max] = limits[key];
+      return !value.trim() || !Number.isFinite(number) || number < min || number > max;
+    });
+    if (invalid) {
+      setError('Enter valid temperature, humidity, pH, and TDS readings.');
+      return;
+    }
+    const input = { ...required, waterLevel, lightIntensity, vpd, waterTemp, co2 };
+    const payload = { crop, ...Object.fromEntries(Object.entries(input).filter(([, value]) => value.trim() && Number.isFinite(Number(value))).map(([key, value]) => [key, Number(value)])) };
+    setLoading(true);
     try {
-        setLoading(true);
-        setResults(null);
-        
-        const payload = {
-          crop: crop || 'General Crops',
-          temperature: parseFloat(temperature) || 25,
-          humidity: parseFloat(humidity) || 60,
-          ph: parseFloat(ph) || 6.0,
-          tds: Math.round((parseFloat(ec) || 1.5) * 500), // convert EC to rough TDS
-          waterLevel: parseFloat(waterLevel) || 80,
-          lightIntensity: parseFloat(lightIntensity) || 15000,
-          vpd: parseFloat(vpd) || 0.8,
-          waterTemp: parseFloat(waterTemp) || 20,
-          co2: parseFloat(co2) || 450,
-        };
-
-        const response = await predictGrowth(payload);
-        if (response && response.success && response.prediction) {
-          setResults(response.prediction);
-        } else {
-          Alert.alert('Prediction Failed', (response && response.message) || 'Could not fetch growth prediction from AI model.');
-        }
-
-    } catch (e) {
-        console.error('Yield prediction error:', e);
-        Alert.alert('Prediction Error', e.message || 'Network error connecting to Hugging Face AI backend.');
+      const response = await predictGrowth(payload);
+      if (response?.success && response.prediction) {
+        setResults({ ...response.prediction, local: response.localSimulation === true, inputSource });
+      } else {
+        setError('Yield prediction is unavailable. Try again in a moment.');
+      }
+    } catch {
+      setError('Yield prediction is unavailable. Try again in a moment.');
     } finally {
-        setLoading(false);
+      setLoading(false);
     }
   };
 
@@ -130,63 +123,56 @@ export default function YieldScreen() {
         <View style={styles.currentConditions}>
           <View style={styles.conditionsHeader}>
             <Text style={styles.label}>Environmental Readings</Text>
-            <Pressable onPress={handleUseCurrentSensors}>
-              <Text style={styles.useSensorsText}>Use Sensors</Text>
+            <Pressable onPress={handleUseCurrentSensors} disabled={!readingsAvailable || loading}>
+              <Text style={[styles.useSensorsText, !readingsAvailable && { color: themeColors.textMuted }]}>{readingsAvailable ? 'Use device readings' : 'Device readings unavailable'}</Text>
             </Pressable>
           </View>
 
+          <Text style={styles.conditionText}>{inputSource}</Text>
           <View style={styles.readingsGrid}>
-            {isSensorActive('temperature') && (
               <View style={styles.readingInputWrapper}>
                 <Text style={styles.readingLabel}>Temp (°C)</Text>
                 <TextInput
                   style={styles.readingInput}
                   value={temperature}
-                  onChangeText={setTemperature}
+                  onChangeText={value => { setTemperature(value); setInputSource('Manual or edited readings'); }}
                   keyboardType="numeric"
                   placeholderTextColor={themeColors.textMuted}
                 />
               </View>
-            )}
 
-            {isSensorActive('humidity') && (
               <View style={styles.readingInputWrapper}>
                 <Text style={styles.readingLabel}>Humidity (%)</Text>
                 <TextInput
                   style={styles.readingInput}
                   value={humidity}
-                  onChangeText={setHumidity}
+                  onChangeText={value => { setHumidity(value); setInputSource('Manual or edited readings'); }}
                   keyboardType="numeric"
                   placeholderTextColor={themeColors.textMuted}
                 />
               </View>
-            )}
 
-            {isSensorActive('ph') && (
               <View style={styles.readingInputWrapper}>
                 <Text style={styles.readingLabel}>pH Level</Text>
                 <TextInput
                   style={styles.readingInput}
                   value={ph}
-                  onChangeText={setPh}
+                  onChangeText={value => { setPh(value); setInputSource('Manual or edited readings'); }}
                   keyboardType="numeric"
                   placeholderTextColor={themeColors.textMuted}
                 />
               </View>
-            )}
 
-            {isSensorActive('ec') && (
               <View style={styles.readingInputWrapper}>
-                <Text style={styles.readingLabel}>EC (mS/cm)</Text>
+                <Text style={styles.readingLabel}>TDS (ppm)</Text>
                 <TextInput
                   style={styles.readingInput}
-                  value={ec}
-                  onChangeText={setEc}
+                  value={tds}
+                  onChangeText={value => { setTds(value); setInputSource('Manual or edited readings'); }}
                   keyboardType="numeric"
                   placeholderTextColor={themeColors.textMuted}
                 />
               </View>
-            )}
 
             {isSensorActive('waterLevel') && (
               <View style={styles.readingInputWrapper}>
@@ -194,7 +180,7 @@ export default function YieldScreen() {
                 <TextInput
                   style={styles.readingInput}
                   value={waterLevel}
-                  onChangeText={setWaterLevel}
+                  onChangeText={value => { setWaterLevel(value); setInputSource('Manual or edited readings'); }}
                   keyboardType="numeric"
                   placeholderTextColor={themeColors.textMuted}
                 />
@@ -207,7 +193,7 @@ export default function YieldScreen() {
                 <TextInput
                   style={styles.readingInput}
                   value={lightIntensity}
-                  onChangeText={setLightIntensity}
+                  onChangeText={value => { setLightIntensity(value); setInputSource('Manual or edited readings'); }}
                   keyboardType="numeric"
                   placeholderTextColor={themeColors.textMuted}
                 />
@@ -220,7 +206,7 @@ export default function YieldScreen() {
                 <TextInput
                   style={styles.readingInput}
                   value={vpd}
-                  onChangeText={setVpd}
+                  onChangeText={value => { setVpd(value); setInputSource('Manual or edited readings'); }}
                   keyboardType="numeric"
                   placeholderTextColor={themeColors.textMuted}
                 />
@@ -233,7 +219,7 @@ export default function YieldScreen() {
                 <TextInput
                   style={styles.readingInput}
                   value={waterTemp}
-                  onChangeText={setWaterTemp}
+                  onChangeText={value => { setWaterTemp(value); setInputSource('Manual or edited readings'); }}
                   keyboardType="numeric"
                   placeholderTextColor={themeColors.textMuted}
                 />
@@ -246,7 +232,7 @@ export default function YieldScreen() {
                 <TextInput
                   style={styles.readingInput}
                   value={co2}
-                  onChangeText={setCo2}
+                  onChangeText={value => { setCo2(value); setInputSource('Manual or edited readings'); }}
                   keyboardType="numeric"
                   placeholderTextColor={themeColors.textMuted}
                 />
@@ -255,6 +241,7 @@ export default function YieldScreen() {
           </View>
         </View>
         
+        {error ? <Text accessibilityRole="alert" style={{ color: themeColors.danger }}>{error}</Text> : null}
         <Pressable 
           style={({ pressed }) => [styles.predictBtn, pressed && styles.pressed, loading && styles.disabledBtn]}
           onPress={handlePredict}
@@ -270,7 +257,8 @@ export default function YieldScreen() {
 
       {results && !loading && (
         <View style={styles.resultsArea}>
-          <Text style={styles.resultsTitle}>AI Growth Prediction</Text>
+          <Text style={styles.resultsTitle}>{results.local ? 'Offline growth estimate' : 'AI growth estimate'}</Text>
+          <Text style={styles.conditionText}>{results.inputSource}</Text>
 
           <View style={styles.primaryResultCard}>
             <View style={styles.timeBox}>
@@ -296,7 +284,7 @@ export default function YieldScreen() {
       <View style={{ height: 40 }} />
 
       {/* Crop Selection Modal */}
-      <Modal visible={showCropModal} transparent animationType="fade">
+      <Modal visible={showCropModal} transparent animationType="fade" onRequestClose={() => setShowCropModal(false)}>
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>

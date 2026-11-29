@@ -21,7 +21,6 @@ import {
 import { auth, db } from '../../firebase';
 import useAppStore from '../store/useAppStore';
 import { getBackendUrl } from '../utils/apiConfig';
-import { FALLBACK_SAMPLE_ORDERS } from '../utils/fallbackMarket';
 
 export interface OrderItem {
   id: string;

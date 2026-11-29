@@ -24,88 +24,45 @@ import { useThemeColors } from '../src/theme/theme';
 import { useNavigationTransition } from '../src/components/transitions/ScreenTransitionProvider';
 
 const FAQ_DATA = [
-  // Hardware & Sensors
   {
     id: 'hw-1',
     category: 'Hardware & IoT',
-    question: 'How does the HYGROW S3 Controller communicate with the cloud?',
-    answer: 'The S3 Hub connects via 2.4 GHz Wi-Fi (802.11 b/g/n) to your facility local network and synchronizes encrypted state with Firebase Firestore over TLS. It also features Bluetooth Low Energy (BLE 5.0) for zero-network local commissioning and Bluetooth mesh networking with nearby secondary sensor nodes.',
+    question: 'How do I connect a station?',
+    answer: 'On a new station, join its HyGrow-Setup network and configure your 2.4 GHz Wi-Fi in Device Doctor. Once connected, the station can upload sensor readings to Firebase.',
   },
   {
     id: 'hw-2',
     category: 'Hardware & IoT',
-    question: 'What happens if my greenhouse internet connection drops?',
-    answer: 'HYGROW is strictly offline-first. All mission-critical dosing schedules, aeration timers, and light photoperiods execute directly within local FreeRTOS firmware tasks. Sensor readings write into an onboard 72-hour ring buffer partition. Once network access returns, the controller performs an authenticated delta-sync without any loss of historical telemetry.',
+    question: 'What works when the internet goes out?',
+    answer: 'Device Doctor can show current readings while your phone and station are on the same local network. The app uses a configured LAN connection where it is supported and shows when readings are out of date.',
   },
   {
     id: 'hw-3',
     category: 'Hardware & IoT',
-    question: 'How often do pH and EC probes require recalibration?',
-    answer: 'Our industrial glass-bulb pH probes are factory-calibrated. Under continuous immersion in closed-loop nutrient streams, we recommend a 2-point buffer calibration (pH 4.01 and pH 7.00) every 45 to 60 days. The HyGrow app includes an automated step-by-step calibration wizard that guides you through the process in under 3 minutes.',
+    question: 'Where can I calibrate my sensors?',
+    answer: 'Open Device Doctor on your station and follow its calibration instructions for the connected sensor.',
   },
-  {
-    id: 'hw-4',
-    category: 'Hardware & IoT',
-    question: 'Can I connect my existing AC exhaust fans and water pumps?',
-    answer: 'Yes! The HYGROW S3 controller incorporates 8 optical-isolated solid-state relays (SSRs) rated for up to 250V AC @ 10A each. You can wire standard water submersible pumps, motorized ball valves, exhaust blowers, and LED grow drivers directly into the screw-terminal barrier blocks.',
-  },
-
-  // Nutrient Dosing & Water Chemistry
-  {
-    id: 'nutr-1',
-    category: 'Nutrient Automation',
-    question: 'How does automated pH balancing work without swinging the reservoir?',
-    answer: 'The system uses an adaptive PID (Proportional-Integral-Derivative) dosing algorithm. Instead of dumping large volumes of acid or base, our stepper-driven peristaltic pumps administer micro-liter pulses (0.1 mL resolution) with programmable circulation delay intervals. This prevents localized pH shock and stabilizes reservoir water precisely between pH 5.8 and 6.2.',
-  },
-  {
-    id: 'nutr-2',
-    category: 'Nutrient Automation',
-    question: 'Can I use custom A/B fertilizer formulations or organic teas?',
-    answer: 'Absolutely. HyGrow AutoDose pump heads are constructed with chemical-grade Santoprene tubing compatible with concentrated nitric acid, phosphoric acid, potassium hydroxide, calcium nitrate, and organic kelp or fulvic acid extracts.',
-  },
-  {
-    id: 'nutr-3',
-    category: 'Nutrient Automation',
-    question: 'How much water does closed-loop hydroponics save compared to traditional soil?',
-    answer: 'Closed-loop hydroponics recirculates and filters runoff, eliminating evaporation into deep subsoil. Depending on crop variety and canopy humidity, HyGrow systems consume between 90% and 95% less water per kilogram of harvested produce than open-field soil cultivation.',
-  },
-
-  // AI & Computer Vision
   {
     id: 'ai-1',
     category: 'AI & Diagnostics',
-    question: 'How accurate is the Foliar Disease Vision Scanner?',
-    answer: 'Our neural vision model achieves 98.4% top-1 classification accuracy across 40+ common crop pathologies, including powdery mildew, early blight, bacterial leaf spot, iron chlorosis, and spider mite webbing. It is trained on tens of thousands of verified botanical leaf specimens under various lighting spectra.',
+    question: 'What does a leaf photo check tell me?',
+    answer: 'The app can flag possible signs of a plant-health issue. Use the result as a starting point for checking the plant and its growing conditions.',
   },
   {
     id: 'ai-2',
     category: 'AI & Diagnostics',
-    question: 'Does the AI provide pesticide-free treatment recommendations?',
-    answer: 'Yes. Our integrated AI Agronomist prioritizes biological and organic integrated pest management (IPM) protocols — such as beneficial predatory mites (Phytoseiulus persimilis), cold-pressed neem emulsions, Bacillus subtilis bio-fungicides, and microclimate VPD adjustments — rather than synthetic chemical drenching.',
+    question: 'How do yield estimates work?',
+    answer: 'Enter your crop and growing conditions to explore a yield estimate. Actual harvests depend on conditions throughout the crop cycle.',
   },
-
-  // Marketplace & Payouts
   {
     id: 'mkt-1',
     category: 'Marketplace & Orders',
-    question: 'How do growers receive payments from buyers on the HyGrow Market?',
-    answer: 'All marketplace transactions are processed securely through Razorpay supporting UPI, credit cards, debit cards, and net banking. Funds are routed directly into the verified grower bank account via automated settlements, with full invoice tracking inside the Orders dashboard.',
-  },
-  {
-    id: 'mkt-2',
-    category: 'Marketplace & Orders',
-    question: 'What is the "living produce with root ball" standard?',
-    answer: 'To ensure maximum freshness and zero post-harvest chemical preservation, our hydroponic lettuce and culinary herbs are dispatched with their living root ball intact in biodegradable net cups. Buyers simply place the root ball in a shallow bowl of water, keeping produce fresh and crisp for up to 14 days on the kitchen counter.',
+    question: 'How do I shop for produce?',
+    answer: 'Sign in to browse current listings, see availability, and place an order. The listing shows the grower and the options available at checkout.',
   },
 ];
 
-const CATEGORIES = [
-  'All',
-  'Hardware & IoT',
-  'Nutrient Automation',
-  'AI & Diagnostics',
-  'Marketplace & Orders',
-];
+const CATEGORIES = ['All', 'Hardware & IoT', 'AI & Diagnostics', 'Marketplace & Orders'];
 
 export default function FAQScreen() {
   const navigateWithTransition = useNavigationTransition();
@@ -142,7 +99,7 @@ export default function FAQScreen() {
           <LinearGradient colors={themeColors.globalBackground} style={styles.heroGradient}>
             <View style={styles.heroBadge}>
               <HelpCircle size={12} color={themeColors.primary} />
-              <Text style={styles.heroBadgeText}>KNOWLEDGE BASE & ARCHITECTURE FAQ</Text>
+              <Text style={styles.heroBadgeText}>HYGROW HELP</Text>
             </View>
             <Text style={styles.heroTitle}>
               Frequently Asked <Text style={styles.heroTitleAccent}>Questions</Text>
@@ -237,7 +194,7 @@ export default function FAQScreen() {
               <Send size={24} color={themeColors.primary} />
             </View>
             <View style={styles.stillTextBlock}>
-              <Text style={styles.stillTitle}>Still have questions or custom facility dimensions?</Text>
+              <Text style={styles.stillTitle}>Need more help?</Text>
               <Text style={styles.stillDesc}>
                 Our agricultural engineering and software team is ready to analyze your greenhouse blueprint.
               </Text>
@@ -247,7 +204,7 @@ export default function FAQScreen() {
               onPress={() => navigateWithTransition('/contact', 'Contact', 'section')}
               activeScale={0.96}
             >
-              <Text style={styles.stillBtnText}>Contact Agronomists</Text>
+              <Text style={styles.stillBtnText}>Contact HyGrow</Text>
               <ArrowRight size={14} color={themeColors.adapt('#0B130E', themeColors.actionText)} />
             </PressableScale>
           </View>
@@ -264,7 +221,7 @@ const createStyles = (themeColors, width = 360) => {
   return StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: themeColors.adapt('#111315', themeColors.background),
+    backgroundColor: themeColors.adapt('#121212', themeColors.background),
   },
   scrollContent: {
     flexGrow: 1,
@@ -287,7 +244,7 @@ const createStyles = (themeColors, width = 360) => {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.12)', themeColors.primaryGlow),
+    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.12)', themeColors.primaryGlow),
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: 9999,
@@ -329,7 +286,7 @@ const createStyles = (themeColors, width = 360) => {
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: themeColors.adapt('#191C1E', themeColors.surface),
+    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
     borderRadius: 14,
     paddingHorizontal: 16,
     paddingVertical: 12,
@@ -349,7 +306,7 @@ const createStyles = (themeColors, width = 360) => {
     gap: 10,
   },
   catPill: {
-    backgroundColor: themeColors.adapt('#191C1E', themeColors.surface),
+    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 9999,
@@ -378,7 +335,7 @@ const createStyles = (themeColors, width = 360) => {
     marginBottom: isMobile ? 36 : 56,
   },
   faqItem: {
-    backgroundColor: themeColors.adapt('#191C1E', themeColors.surface),
+    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
     borderRadius: 16,
     borderWidth: 1,
     borderColor: 'rgba(52, 211, 153, 0.16)',
@@ -400,7 +357,7 @@ const createStyles = (themeColors, width = 360) => {
   },
   categoryTag: {
     alignSelf: 'flex-start',
-    backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.12)', themeColors.primaryGlow),
+    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.12)', themeColors.primaryGlow),
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 4,
@@ -427,7 +384,7 @@ const createStyles = (themeColors, width = 360) => {
     justifyContent: 'center',
   },
   expandIconWrapActive: {
-    backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.18)', themeColors.primaryGlow),
+    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.18)', themeColors.primaryGlow),
   },
   faqBody: {
     paddingHorizontal: 20,
@@ -451,7 +408,7 @@ const createStyles = (themeColors, width = 360) => {
     marginBottom: isMobile ? 36 : 64,
   },
   stillQuestionsCard: {
-    backgroundColor: themeColors.adapt('#191C1E', themeColors.surface),
+    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
     borderRadius: 20,
     borderWidth: 1,
     borderColor: themeColors.adapt('rgba(52, 211, 153, 0.25)', themeColors.border),
@@ -466,7 +423,7 @@ const createStyles = (themeColors, width = 360) => {
     width: 48,
     height: 48,
     borderRadius: 14,
-    backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.15)', themeColors.primaryGlow),
+    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.15)', themeColors.primaryGlow),
     alignItems: 'center',
     justifyContent: 'center',
   },

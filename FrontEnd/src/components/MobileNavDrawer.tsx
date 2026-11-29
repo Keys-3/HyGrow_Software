@@ -401,7 +401,7 @@ const createStyles = (colors: any, windowWidth: number) => {
       }),
     },
     navItemActive: {
-      backgroundColor: colors.isDarkMode ? 'rgba(16, 185, 129, 0.2)' : '#0E4F3B',
+      backgroundColor: colors.isDarkMode ? colors.surfaceLight : '#0E4F3B',
     },
     navItemHovered: {
       backgroundColor: colors.isDarkMode ? 'rgba(255, 255, 255, 0.07)' : 'rgba(14, 79, 59, 0.08)',
@@ -418,7 +418,7 @@ const createStyles = (colors: any, windowWidth: number) => {
       backgroundColor: colors.isDarkMode ? colors.primary : '#0B3E2F',
     },
     iconWrapHovered: {
-      backgroundColor: colors.isDarkMode ? 'rgba(16, 185, 129, 0.2)' : 'rgba(14, 79, 59, 0.15)',
+      backgroundColor: colors.isDarkMode ? colors.surfaceLight : 'rgba(14, 79, 59, 0.15)',
     },
     navText: {
       ...typography.body,

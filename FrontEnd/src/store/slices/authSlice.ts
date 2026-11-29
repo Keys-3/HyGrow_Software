@@ -1,6 +1,8 @@
 import { createDefaultFarmerFeatures } from './settingsSlice';
 import type { StateCreator } from 'zustand';
 import type { StoreState } from '../useAppStore';
+import type { SensorSet } from '../../utils/sensorSets';
+import { DEFAULT_SENSOR_SETS } from '../../utils/sensorSets';
 
 export type UserRole = 'farmer' | 'customer' | 'admin';
 
@@ -26,7 +28,8 @@ export interface User {
     isDarkMode?: boolean;
     deviceId?: string;
     deviceIdsBySet?: Record<string, string>;
-    farmerFeatures?: any;
+    farmerFeatures?: StoreState['farmerFeatures'];
+    sensorSets?: SensorSet[];
   };
 }
 
@@ -34,6 +37,8 @@ export interface AuthSlice {
   user: User | null;
   isAuthenticated: boolean;
   loading: boolean;
+  authInitialized: boolean;
+  accountSettingsByUid: Record<string, AccountSettings>;
 
   login: (user: User) => void;
   logout: () => void;
@@ -42,25 +47,59 @@ export interface AuthSlice {
   setLoading: (loading: boolean) => void;
 }
 
+export type AccountSettings = Pick<StoreState,
+  'sensorSets' | 'activeSensorSetId' | 'connectionMode' | 'localDevice' | 'farmerFeatures'>;
+
+export function rememberAccountSettings(state: StoreState) {
+  const { accountSettingsByUid, user, sensorSets, activeSensorSetId, connectionMode, localDevice, farmerFeatures } = state;
+  if (!user) return accountSettingsByUid;
+  return { ...accountSettingsByUid, [user.id]: { sensorSets, activeSensorSetId, connectionMode, localDevice, farmerFeatures } };
+}
+
 const clearedSession = () => ({
   farmerFeatures: createDefaultFarmerFeatures(),
+  sensorSets: DEFAULT_SENSOR_SETS, activeSensorSetId: DEFAULT_SENSOR_SETS[0]?.id || '',
   sensorData: null, lastUpdated: null, isDeviceOnline: false,
+  connectionMode: 'auto' as const, activeSource: 'none' as const,
+  localDevice: null, discoveredDevices: [], isSearchingLocal: false,
   activeAlerts: [], adminSelectedFarmerId: null, adminSelectedCustomerId: null,
 });
 
-export const createAuthSlice: StateCreator<StoreState, [], [], AuthSlice> = (set) => ({
+export const createAuthSlice: StateCreator<StoreState, [], [], AuthSlice> = (set, get) => ({
   user: null,
   isAuthenticated: false,
   loading: false,
-  login: (user: User) => set(state => ({
-    ...(state.user?.id !== user.id ? clearedSession() : {}),
-    user, isAuthenticated: true, loading: false,
+  authInitialized: false,
+  accountSettingsByUid: {},
+  login: (user: User) => set(state => {
+    const changed = state.user?.id !== user.id;
+    const accountSettingsByUid = changed ? rememberAccountSettings(state) : state.accountSettingsByUid;
+    const restored = changed ? accountSettingsByUid[user.id] : undefined;
+    const preferences = user.preferences;
+    const sensorSets = preferences?.sensorSets ?? restored?.sensorSets ?? (changed ? DEFAULT_SENSOR_SETS : state.sensorSets);
+    const currentSet = restored?.activeSensorSetId ?? (changed ? '' : state.activeSensorSetId);
+    return {
+      ...(changed ? clearedSession() : {}),
+      ...restored,
+      accountSettingsByUid,
+      user, isAuthenticated: true, loading: false, authInitialized: true,
+      sensorSets,
+      activeSensorSetId: sensorSets.some(set => set.id === currentSet) ? currentSet : sensorSets[0]?.id || '',
+      ...(preferences?.farmerFeatures && { farmerFeatures: preferences.farmerFeatures }),
+      ...(typeof preferences?.isDarkMode === 'boolean' && { isDarkMode: preferences.isDarkMode }),
+      ...(preferences?.deviceIdsBySet && { deviceIdsBySet: {
+        ...state.deviceIdsBySet, [user.id]: { ...state.deviceIdsBySet[user.id], ...preferences.deviceIdsBySet },
+      } }),
+    };
+  }),
+  logout: () => set(state => ({
+    ...clearedSession(), accountSettingsByUid: rememberAccountSettings(state),
+    user: null, isAuthenticated: false, loading: false, authInitialized: true,
   })),
-  logout: () => set({ ...clearedSession(), user: null, isAuthenticated: false, loading: false }),
-  setUser: (user: User | null) => set(state => ({
-    ...(state.user?.id !== user?.id || !user ? clearedSession() : {}),
-    user, isAuthenticated: !!user, loading: false,
-  })),
+  setUser: (user: User | null) => {
+    if (user) get().login(user);
+    else get().logout();
+  },
   updateUser: (updates: Partial<User>) => set(state => ({
     user: state.user ? { ...state.user, ...updates, id: state.user.id, role: state.user.role, email: state.user.email } : null,
   })),

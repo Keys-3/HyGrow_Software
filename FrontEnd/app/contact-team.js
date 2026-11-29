@@ -1,9 +1,8 @@
 import React, { useState, useMemo } from 'react';
-import { KeyboardAvoidingView, Platform, View, Text, StyleSheet, ScrollView, Pressable, TextInput, Linking, Alert, ActivityIndicator } from 'react-native';
+import { KeyboardAvoidingView, Platform, View, Text, StyleSheet, ScrollView, Pressable, TextInput, ActivityIndicator } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useThemeColors, spacing, borderRadius, typography, shadows } from '../src/theme/theme';
 import { LinearGradient } from 'expo-linear-gradient';
-import api from '../src/services/api';
 import { sendContactMessage } from '../src/services/contactMessages';
 
 export default function ContactTeamScreen() {
@@ -18,6 +17,7 @@ export default function ContactTeamScreen() {
   const [message, setMessage] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
+  const [formError, setFormError] = useState('');
 
   const TABS = [
     { key: 'team', label: 'Our Team' },
@@ -27,14 +27,16 @@ export default function ContactTeamScreen() {
   ];
 
   const handleSendEmail = async () => {
+    setSuccessMessage('');
+    setFormError('');
     if (!name.trim() || !email.trim() || !subject.trim() || !message.trim()) {
-      Alert.alert('Error', 'Please fill in all fields before submitting.');
+      setFormError('Fill in all fields before sending.');
       return;
     }
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(email.trim())) {
-      Alert.alert('Error', 'Please enter a valid email address.');
+      setFormError('Enter a valid email address.');
       return;
     }
 
@@ -46,16 +48,13 @@ export default function ContactTeamScreen() {
           replyTo: email
         });
 
-      Alert.alert('Success', 'Your message has been sent to our team!');
       setSuccessMessage('Your message has been sent to our team!');
       setName('');
       setEmail('');
       setSubject('');
       setMessage('');
-      setTimeout(() => setSuccessMessage(''), 5000);
     } catch (error) {
-      console.error('Error sending email:', error);
-      Alert.alert('Message not sent', error.message || 'Please try again later.');
+      setFormError(error.message || 'Your message could not be sent. Check your connection and try again.');
     } finally {
       setIsSending(false);
     }
@@ -96,9 +95,10 @@ export default function ContactTeamScreen() {
       <Text style={styles.sectionHeader}>Get In Touch</Text>
       <Text style={styles.sectionDesc}>Fill out the form below to send us an email directly.</Text>
 
+      {Boolean(formError) && <Text accessibilityRole="alert" style={[styles.successText, { color: themeColors.danger }]}>{formError}</Text>}
       {!!successMessage && (
         <View style={styles.successContainer}>
-          <Text style={styles.successText}>{successMessage}</Text>
+          <Text style={styles.successText} accessibilityLiveRegion="polite">{successMessage}</Text>
         </View>
       )}
 

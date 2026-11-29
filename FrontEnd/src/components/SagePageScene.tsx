@@ -32,10 +32,10 @@ function ScenePlant() {
 
 function DashboardScene({ data = {} }: Props) {
   const badges = [
-    { x: 6, y: 80, label: 'pH', value: data.ph ?? '6.1', color: '#A855F7' },
-    { x: 176, y: 56, label: 'EC', value: data.ec ?? '1.8', color: leaf },
-    { x: 3, y: 236, label: 'Temp', value: data.temperature ?? '23°', color: '#0E4F3B' },
-    { x: 177, y: 225, label: 'Humidity', value: data.humidity ?? '64%', color: '#0E4F3B' },
+    { x: 6, y: 80, label: 'pH', value: data.ph ?? '—', color: '#A855F7' },
+    { x: 176, y: 56, label: 'TDS', value: data.tds ?? '—', color: leaf },
+    { x: 3, y: 236, label: 'Temp', value: data.temperature ?? '—', color: '#0E4F3B' },
+    { x: 177, y: 225, label: 'Humidity', value: data.humidity ?? '—', color: '#0E4F3B' },
   ];
   return <>
     <Ellipse cx="150" cy="205" rx="143" ry="116" stroke={white} strokeOpacity=".4" strokeDasharray="5 8" />
@@ -78,25 +78,15 @@ function InventoryScene() {
 }
 
 function AnalyticsScene({ data = {} }: Props) {
-  const heights = [70, 115, 88, 154, 130, 188];
-  return <>
-    <G opacity=".55" stroke={white} strokeOpacity=".45">
-      {[0,1,2,3,4].map((i)=><Line key={i} x1="30" y1={120+i*52} x2="278" y2={120+i*52} strokeDasharray="3 6" />)}
-    </G>
-    <G fill={leaf} opacity=".55">
-      {heights.map((h,i)=><Rect key={i} x={42+i*34} y={360-h} width="18" height={h} rx="9" {...({ className: 'hg-motion-bar' } as any)} style={{ '--hg-delay': `${i*.12}s` } as any} />)}
-    </G>
-    <Path d="M34 280C72 268 80 216 113 230S154 186 183 197s54-70 95-82" fill="none" stroke={ink} strokeWidth="5" strokeLinecap="round" strokeDasharray="420" strokeDashoffset="420" {...({ className: 'hg-motion-stem' } as any)} />
-    {[[72,258],[113,230],[183,197],[278,115]].map(([x,y],i)=><G key={i} {...({ className: 'hg-motion-pop' } as any)} style={{ '--hg-delay': `${.4+i*.2}s` } as any}>
-      <Circle cx={x} cy={y} r="7" fill={white} stroke={leaf} strokeWidth="4" {...({ className: 'hg-motion-marker' } as any)} />
-      <Path d={`M${x} ${y}q-20-30-32-18q3 22 32 18`} fill={leafLight} stroke={ink} strokeWidth="1.3" />
-    </G>)}
-    <G>
-      <Circle cx="232" cy="320" r="52" stroke={white} strokeOpacity=".35" strokeWidth="15" fill="none" />
-      <Circle cx="232" cy="320" r="52" stroke={leaf} strokeWidth="15" fill="none" strokeDasharray="218 326" strokeLinecap="round" transform="rotate(-90 232 320)" {...({ className: 'hg-motion-dash' } as any)} />
-      <SvgText x="232" y="326" textAnchor="middle" fill={ink} fontSize="18" fontWeight="800">{String(data.score ?? '91%')}</SvgText>
-    </G>
-  </>;
+  const score = typeof data.score === 'number' && Number.isFinite(data.score) ? Math.max(0, Math.min(100, data.score)) : null;
+  return <G>
+    <Circle cx="150" cy="220" r="92" stroke={white} strokeOpacity=".45" strokeWidth="16" fill="none" />
+    {score !== null ? <>
+      <Circle cx="150" cy="220" r="92" stroke={leaf} strokeWidth="16" fill="none"
+        strokeDasharray={`${score * 5.78} 578`} strokeLinecap="round" transform="rotate(-90 150 220)" />
+      <SvgText x="150" y="229" textAnchor="middle" fill={ink} fontSize="27" fontWeight="800">{score}%</SvgText>
+    </> : <Path d="M115 219h70" stroke={leaf} strokeWidth="5" strokeLinecap="round" />}
+  </G>;
 }
 
 function MarketScene({ data = {} }: Props) {
@@ -111,12 +101,12 @@ function MarketScene({ data = {} }: Props) {
       <Path d="M48 260l25 143m177-143-22 143M48 260l45 143m157-143-47 143M63 316h177M57 355h190" stroke="#CDEEDB" strokeOpacity=".55" strokeWidth="2" />
     </G>
     <G {...({ className: 'hg-motion-pop' } as any)} style={{ '--hg-delay': '.4s' } as any}>
-      <G {...({ className: 'hg-market-price-tag' } as any)}>
+      {data.priceLabel ? <G {...({ className: 'hg-market-price-tag' } as any)}>
         <G transform="rotate(-8 227 83)">
           <Rect x="162" y="58" width="130" height="50" rx="9" fill="#FFFFFF" />
-          <SvgText x="227" y="88" fill={ink} textAnchor="middle" fontFamily="Manrope" fontSize="15" fontWeight="700">₹50/per kg</SvgText>
+          <SvgText x="227" y="88" fill={ink} textAnchor="middle" fontFamily="Manrope" fontSize="15" fontWeight="700">{String(data.priceLabel)}</SvgText>
         </G>
-      </G>
+      </G> : null}
       <Path d="M154 58h-8v8" fill="none" stroke={ink} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
       <Circle cx="58" cy="185" r="20" fill="rgba(255,255,255,.35)" stroke="#EAF6EF" strokeWidth="2" {...({ className: 'hg-motion-bubble' } as any)} />
       <SvgText x="58" y="190" fill={ink} textAnchor="middle" fontSize="15" fontWeight="800">₹</SvgText>

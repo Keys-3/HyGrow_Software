@@ -92,19 +92,14 @@ export default function AnalyticsScreen() {
     };
   };
 
-  // Calculate overall equilibrium
-  const optimalSensorsCount = useMemo(() => {
-    if (!current) return 0;
-    return visibleSensorKeys.filter((key) => {
-      const val = current[key];
-      const th = activeSet.thresholds[key] || SENSOR_THRESHOLDS[key];
-      if (typeof val !== 'number' || !th) return false;
-      return val >= th.min && val <= th.max;
-    }).length;
-  }, [current, visibleSensorKeys, activeSet]);
-  const equilibriumPercent = visibleSensorKeys.length
-    ? Math.round((optimalSensorsCount / visibleSensorKeys.length) * 100)
-    : 0;
+  const measuredKeys = isFallback ? [] : visibleSensorKeys.filter(key =>
+    Number.isFinite(current[key]) && (activeSet.thresholds[key] || SENSOR_THRESHOLDS[key])
+  );
+  const optimalSensorsCount = measuredKeys.filter(key => {
+    const limits = activeSet.thresholds[key] || SENSOR_THRESHOLDS[key];
+    return current[key] >= limits.min && current[key] <= limits.max;
+  }).length;
+  const equilibriumPercent = measuredKeys.length ? Math.round(optimalSensorsCount / measuredKeys.length * 100) : null;
 
   return (
     <PageScrollView
@@ -122,8 +117,8 @@ export default function AnalyticsScreen() {
         onAction={() => setSelectedTab('7d')}
         scene="analytics"
         tickerItems={visibleSensorKeys.map((key) => SENSOR_CONFIG[key]?.label || key)}
-        sceneData={{ score: `${equilibriumPercent}%` }}
-        chips={[`${targetContext.period} targets · ${targetContext.timeZone}`, `${optimalSensorsCount}/${visibleSensorKeys.length} sensors in spec`, selectedTab === '24h' ? '24-hour trends' : '7-day trends', isFallback ? 'Waiting for fresh readings' : 'Live telemetry']}
+        sceneData={equilibriumPercent === null ? undefined : { score: equilibriumPercent }}
+        chips={[`${targetContext.period} targets · ${targetContext.timeZone}`, ...(measuredKeys.length ? [`${optimalSensorsCount}/${measuredKeys.length} readings in range`] : []), selectedTab === '24h' ? '24-hour trends' : '7-day trends', isFallback ? 'Waiting for fresh readings' : 'Live telemetry']}
       />
 
       <View style={styles.setSelector}>
@@ -162,9 +157,9 @@ export default function AnalyticsScreen() {
         <View style={styles.kpiCard}>
           <Text style={styles.kpiLabel}>Equilibrium Index</Text>
           <Text style={[styles.kpiValue, { color: themeColors.primary }]}>
-            {equilibriumPercent}%
+            {equilibriumPercent === null ? '—' : `${equilibriumPercent}%`}
           </Text>
-          <Text style={styles.kpiSub}>Within target envelope</Text>
+          <Text style={styles.kpiSub}>{equilibriumPercent === null ? 'Waiting for readings' : 'Readings within target range'}</Text>
         </View>
       </View>
 

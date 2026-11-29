@@ -23,6 +23,15 @@ const device = client('device-auth');
 const admin = client('administrator', { admin: true });
 const guest = client(null);
 const deny = promise => assert.rejects(promise, error => error.code === 'permission-denied');
+
+test('owner may create fresh canonical daily logs without reading a missing record', async () => {
+ const target = doc(alice, 'daily_sensor_logs', 'alice_plant1_2026-11-29');
+ await deny(getDoc(target));
+ const before = await getDocs(query(collection(alice, 'daily_sensor_logs'), where('userId', '==', 'alice')));
+ assert.equal(before.empty, true);
+ await setDoc(target, { userId: 'alice', dateString: '2026-11-29', sampleCount: 1 });
+ assert.equal((await getDoc(target)).data().sampleCount, 1);
+});
 const now = () => new Date();
 function value(v) {
  if (v === null) return { nullValue: null };

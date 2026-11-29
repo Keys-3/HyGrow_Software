@@ -1,6 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getPlantTargets, getFarmDateString, validateThresholdPolicy } from '../src/utils/plantThresholds.ts';
+import { applySensorSetThresholds } from '../src/utils/sensorSets.ts';
+
+test('manual sensor-set edits apply to the selected set in both periods', () => {
+  const first = { id: 'set-1', name: 'Lettuce', deviceId: 'board-1', thresholds: {} };
+  const other = { id: 'set-2', name: 'Lettuce', deviceId: 'board-2', thresholds: {} };
+  const range = { min: 17, max: 27 };
+  const updated = applySensorSetThresholds(first, { temperature: range });
+  for (const when of [new Date('2026-11-29T05:00:00Z'), new Date('2026-11-29T18:00:00Z')]) {
+    assert.deepEqual(getPlantTargets(updated, when).thresholds.temperature, range);
+    assert.notDeepEqual(getPlantTargets(other, when).thresholds.temperature, range);
+  }
+});
 import { evaluateSetAlerts } from '../src/utils/sensorSets.ts';
 import { cleanFirestorePayload } from '../src/utils/firestorePayload.ts';
 import { buildPlantLogCsv } from '../src/utils/plantLogCsv.ts';

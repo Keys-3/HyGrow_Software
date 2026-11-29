@@ -12,27 +12,15 @@ export type SageFeatureCardData = {
   title: string;
   description: string;
   graphic: SageCardGraphic;
-  metric?: number;
-  unit?: string;
   onPress?: () => void;
 };
 
-function MetricValue({ value, unit, color }: { value: number; unit?: string; color: string }) {
-  const { width } = useWindowDimensions();
-  const styles = useMemo(() => createStyles({ isDarkMode: false }, width), [width]);
-  return <Text style={[styles.metric, { color }]}>{value}<Text style={styles.metricUnit}>{unit}</Text></Text>;
-}
-
-function CardArt({ type, foreground, accent, metric = 248, unit = ' kg' }: { type: SageCardGraphic; foreground: string; accent: string; metric?: number; unit?: string }) {
+function CardArt({ type, foreground, accent }: { type: SageCardGraphic; foreground: string; accent: string }) {
   const { width } = useWindowDimensions();
   const styles = useMemo(() => createStyles({ isDarkMode: false }, width), [width]);
   if (type === 'yield') return (
     <View style={styles.yieldArt} pointerEvents="none">
-      <MetricValue value={metric} unit={unit} color={accent} />
-      <View style={styles.yieldBars}>
-        {[28, 38, 35, 52, 64, 78, 100].map((height, i) => <View key={i} style={[styles.yieldBar, { height: `${height}%`, backgroundColor: accent, '--hg-delay': `${.2 + i * .1}s` } as any]} {...({ className: 'hg-motion-bar' } as any)} />)}
-      </View>
-      <Sprout size={28} color="#2F9E6B" style={styles.yieldLeaf} />
+      <Sprout size={96} strokeWidth={1.1} color={accent} />
     </View>
   );
 
@@ -47,7 +35,6 @@ function CardArt({ type, foreground, accent, metric = 248, unit = ' kg' }: { typ
         <Circle cx="124" cy="72" r="10" stroke="#A9BD9B" strokeWidth="3" {...({ className: 'hg-motion-marker' } as any)} />
         <Circle cx="65" cy="127" r="8" stroke="#A9BD9B" strokeWidth="3" {...({ className: 'hg-motion-marker' } as any)} />
       </Svg>
-      <Text style={styles.scanPill}>Blight {metric}%</Text>
     </View>
   );
 
@@ -119,12 +106,12 @@ export function SageFeatureCards({ cards, variant }: { cards: SageFeatureCardDat
           >
             {forest ? (
               <View style={[styles.card, styles.forestCard]}>
-                <CardArt type={card.graphic} foreground={foreground} accent={accent} metric={card.metric} unit={card.unit} />
+                <CardArt type={card.graphic} foreground={foreground} accent={accent} />
                 <CardContents card={card} foreground={foreground} muted={theme.textSecondary} accent={accent} forest />
               </View>
             ) : (
-              <LinearGradient colors={theme.isDarkMode ? ['#2C1D1A', '#2C1D1A'] : ['#F1E4FD', '#F1E4FD']} style={styles.card}>
-                <CardArt type={card.graphic} foreground={artForeground} accent={accent} metric={card.metric} unit={card.unit} />
+              <LinearGradient colors={theme.isDarkMode ? [theme.surface, theme.surface] : ['#F1E4FD', '#F1E4FD']} style={styles.card}>
+                <CardArt type={card.graphic} foreground={artForeground} accent={accent} />
                 <CardContents card={card} foreground={foreground} muted={theme.textSecondary} accent={accent} />
               </LinearGradient>
             )}
@@ -160,7 +147,7 @@ const createStyles = (theme: any, width: number) => {
     firstWide: { flex: 1.25 },
     secondWide: { flex: 1 },
     card: { minHeight: isSmall ? 210 : 280, borderRadius: isSmall ? 24 : 44, padding: isSmall ? 20 : 30, overflow: 'hidden', justifyContent: 'flex-end', position: 'relative', borderWidth: theme.isDarkMode ? 1 : 0, borderColor: theme.isDarkMode ? '#243429' : 'transparent' },
-    forestCard: { backgroundColor: '#0E4F3B', shadowColor: '#0E4F3B', shadowOpacity: .28, shadowRadius: 28, elevation: 7 },
+    forestCard: { backgroundColor: theme.isDarkMode ? '#202020' : '#0E4F3B', shadowColor: theme.isDarkMode ? '#000000' : '#0E4F3B', shadowOpacity: .28, shadowRadius: 28, elevation: 7 },
     arrow: { position: 'absolute', right: isSmall ? 16 : 26, top: isSmall ? 16 : 26, width: isSmall ? 38 : 46, height: isSmall ? 38 : 46, borderRadius: 999, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
     arrowForest: { backgroundColor: 'rgba(169,189,155,.22)' },
     tag: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, marginBottom: 10 },
@@ -171,13 +158,7 @@ const createStyles = (theme: any, width: number) => {
     description: { fontSize: 14, lineHeight: 20, marginTop: 7, maxWidth: 360, ...Platform.select({ web: { opacity: isTouch ? 1 : 0, maxHeight: isTouch ? 'none' : 0, overflow: 'hidden', transition: 'opacity .35s ease, max-height .35s ease' } as any }) },
     genericArt: { position: 'absolute', right: isSmall ? -25 : 25, top: isSmall ? 8 : 14, opacity: isSmall ? 0.35 : 0.8, ...(isSmall ? { transform: [{ scale: 0.75 }] } : {}) },
     scanArt: { position: 'absolute', width: isSmall ? 140 : 190, height: isSmall ? 140 : 190, right: isSmall ? 16 : 46, top: isSmall ? 20 : 40, borderRadius: 999, overflow: 'visible', backgroundColor: '#1B6B4A', alignItems: 'center', justifyContent: 'center', ...Platform.select({ web: { boxShadow: '0 0 0 8px rgba(169,189,155,.2),0 0 0 9px rgba(169,189,155,.5)' } as any }) },
-    scanPill: { position: 'absolute', right: -2, bottom: -5, color: '#10241B', backgroundColor: '#A9BD9B', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5, fontSize: isSmall ? 11 : 12, fontWeight: '800' },
     yieldArt: { position: 'absolute', left: isSmall ? 20 : 30, right: isSmall ? 20 : 30, top: isSmall ? 16 : 24, height: isSmall ? 125 : 175 },
-    metric: { fontFamily: Platform.OS === 'web' ? 'Fraunces' : 'serif', fontSize: isSmall ? 40 : 58, fontWeight: '700', letterSpacing: -2, lineHeight: isSmall ? 46 : 64 },
-    metricUnit: { fontFamily: 'Manrope', fontSize: isSmall ? 15 : 18, fontWeight: '500', letterSpacing: 0 },
-    yieldBars: { position: 'absolute', left: 0, right: 20, bottom: 0, height: isSmall ? 60 : 94, flexDirection: 'row', alignItems: 'flex-end', gap: isSmall ? 6 : 10 },
-    yieldBar: { flex: 1, borderRadius: 99, backgroundColor: '#0E4F3B', maxHeight: '100%' },
-    yieldLeaf: { position: 'absolute', top: isSmall ? 40 : 60, right: -8 },
   });
 };
 

@@ -1,40 +1,21 @@
-/**
- * Farm Help — Root Layout
- * 
- * Entry point for Expo Router.
- * Sets up dark theme, fonts, and auth routing.
- */
-
-import { useFonts } from 'expo-font';
-import { Stack } from 'expo-router';
-import * as SplashScreen from 'expo-splash-screen';
+import { Stack, ThemeProvider, DarkTheme, DefaultTheme } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { Appearance, Platform, View, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { ThemeProvider, DarkTheme, DefaultTheme } from 'expo-router';
-import * as Updates from 'expo-updates';
+import { useReducedMotion } from 'react-native-reanimated';
 
+import { AuthBootstrap } from '../src/hooks/useAuth';
 import { useThemeColors } from '../src/theme/theme';
-import useAppStore from '../src/store/useAppStore';
-import { ScreenTransitionProvider } from '../src/components/transitions/ScreenTransitionProvider';
+import { SCREEN_TRANSITION, ScreenTransitionProvider } from '../src/components/transitions/ScreenTransitionProvider';
 import '../src/styles/hygrow-motion.css';
 
 export { ErrorBoundary } from 'expo-router';
 
-// Prevent splash screen from auto-hiding
-SplashScreen.preventAutoHideAsync();
-
 export default function RootLayout() {
-  const [loaded, error] = useFonts({
-    SpaceMono: require('../assets/fonts/SpaceMono-Regular.ttf'),
-  });
-
-  const authInitialized = useAppStore((s) => s.authInitialized);
-  const isAuthenticated = useAppStore((s) => s.isAuthenticated);
   const themeColors = useThemeColors();
-
-  const isDarkMode = useAppStore((s) => s.isDarkMode);
+  const { isDarkMode } = themeColors;
+  const reduceMotion = useReducedMotion();
 
   useEffect(() => {
     if (Platform.OS !== 'web') {
@@ -44,40 +25,9 @@ export default function RootLayout() {
     }
   }, [isDarkMode]);
 
-  // Proactively check for live OTA updates on mobile release/standalone builds
-  useEffect(() => {
-    async function checkLiveUpdate() {
-      try {
-        if (!__DEV__ && Platform.OS !== 'web') {
-          const update = await Updates.checkForUpdateAsync();
-          if (update.isAvailable) {
-            await Updates.fetchUpdateAsync();
-            await Updates.reloadAsync();
-          }
-        }
-      } catch (err) {
-        console.log('Expo Updates check:', err?.message || err);
-      }
-    }
-    checkLiveUpdate();
-  }, []);
-
-  useEffect(() => {
-    if (error) throw error;
-  }, [error]);
-
-  useEffect(() => {
-    if (loaded) {
-      SplashScreen.hideAsync();
-    }
-  }, [loaded]);
-
-  if (!loaded) {
-    return null;
-  }
-
   return (
     <View style={StyleSheet.absoluteFill}>
+      <AuthBootstrap />
       <LinearGradient
         colors={themeColors.globalBackground}
         style={StyleSheet.absoluteFill}
@@ -91,7 +41,8 @@ export default function RootLayout() {
             screenOptions={{
               headerShown: false,
               contentStyle: { backgroundColor: 'transparent' },
-              animation: 'none',
+              animation: reduceMotion ? 'none' : 'fade',
+              animationDuration: SCREEN_TRANSITION.detailPushMs,
             }}
           >
             <Stack.Screen name="index" />

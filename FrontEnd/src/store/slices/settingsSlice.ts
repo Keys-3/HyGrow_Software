@@ -2,7 +2,7 @@ import type { StateCreator } from 'zustand';
 import { StoreState } from '../useAppStore';
 import { db } from '../../../firebase';
 import { doc, FieldPath, updateDoc } from 'firebase/firestore';
-import { DEFAULT_SENSOR_SETS, SensorSet, SensorSetThresholds } from '../../utils/sensorSets';
+import { applySensorSetThresholds, DEFAULT_SENSOR_SETS, SensorSet, SensorSetThresholds } from '../../utils/sensorSets';
 
 export interface SettingsSlice {
   deviceIds: Record<string, string>;
@@ -137,24 +137,10 @@ export const createSettingsSlice: StateCreator<StoreState, [], [], SettingsSlice
     }
   },
   updateSensorSetThresholds: async (id: string, thresholds: SensorSetThresholds) => {
-    const currentSets = get().sensorSets || DEFAULT_SENSOR_SETS;
-    const updatedSets = currentSets.map((s) =>
-      s.id === id ? { ...s, thresholds: { ...s.thresholds, ...thresholds }, thresholdPolicy: { ...s.thresholdPolicy, mode: 'manual' as const, dayStartHour: s.thresholdPolicy?.dayStartHour ?? 6, nightStartHour: s.thresholdPolicy?.nightStartHour ?? 18, timeZone: s.thresholdPolicy?.timeZone || 'Asia/Kolkata', day: { ...s.thresholds, ...thresholds } as any } } : s
-    );
-    set({ sensorSets: updatedSets });
-
-    const user = get().user;
-    if (user?.id) {
-      try {
-        await updateDoc(doc(db, 'users', user.id), {
-          'preferences.sensorSets': updatedSets,
-        });
-      } catch (err) {
-        throw err;
-      }
-    }
+    const set = get().sensorSets.find(item => item.id === id);
+    if (set) await get().saveSensorSet(applySensorSetThresholds(set, thresholds));
   },
-  isDarkMode: true, // Default to futuristic Nature-Tech dark mode
+  isDarkMode: true,
   toggleTheme: async () => {
     const nextIsDarkMode = !get().isDarkMode;
     const userId = get().user?.id;

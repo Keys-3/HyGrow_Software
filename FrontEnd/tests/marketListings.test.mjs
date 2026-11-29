@@ -32,12 +32,12 @@ test('market stays empty without published inventory and excludes plant records'
   h.records([{ title: 'Methi', plantId: 'plant-methi', is_active: true }, { title: 'Published Methi', inventory_id: 'stock', farmer_id: 'farmer', is_active: true }, { inventory_id: 'stock', farmer_id: 'farmer', is_active: false }]);
   await h.emit(); assert.equal(h.values[1].length, 1); assert.equal(h.values[1][0].title, 'Published Methi');
   await h.hook.fetchMarketListings(); assert.equal(h.values[1].length, 1);
-  h.fail(); assert.equal(h.values[1].length, 0); assert.equal(h.values[3], 'Unavailable');
+  h.fail(); assert.equal(h.values[1].length, 1); assert.equal(h.values[3], 'Unavailable');
 });
 test('publishing uses actual saved inventory and commits its listed flag with the listing', async () => {
   const h = harness(); await h.hook.listItemToMarket({ id: 'stock', name: 'Plant-log title' });
   assert.equal(h.writes.length, 1); assert.equal(h.writes[0].length, 2);
-  assert.equal(h.writes[0][0][2].title, 'Real harvest'); assert.equal(h.writes[0][1][2].is_listed, true);
+  assert.equal(h.writes[0][0][2].title, 'Real harvest'); assert.equal(h.writes[0][0][2].farmer_rating, 0); assert.equal(h.writes[0][1][2].is_listed, true);
   await h.hook.unlistItemFromMarket('listing', 'stock'); assert.equal(h.writes[1].length, 2);
   h.missing(); await assert.rejects(h.hook.listItemToMarket({ id: 'plant-methi' }), /inventory item/);
 });

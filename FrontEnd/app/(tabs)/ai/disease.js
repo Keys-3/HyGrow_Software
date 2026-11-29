@@ -1,10 +1,10 @@
 import SafeImage from '../../../src/components/SafeImage';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -24,95 +24,62 @@ import {
 export default function DiseaseScreen() {
   const router = useRouter();
   const themeColors = useThemeColors();
-  const styles = createStyles(themeColors);
+  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
 
-  const [image, setImage] = useState(null);
+  const [photo, setPhoto] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [results, setResults] = useState(null);
+  const [error, setError] = useState('');
+  const busy = useRef(false);
 
   const analyzeImage = async (asset) => {
+    setLoading(true);
+    setError('');
+    setResults(null);
     try {
-      console.log('Selected asset:', asset);
-
-      setLoading(true);
-      setResults(null);
-      console.log(JSON.stringify(asset, null, 2));
       const data = await uploadDiseaseImage(asset);
-
-      setResults(data.result);
-    } catch (error) {
-      console.error('Disease detection error:', error);
-
-      Alert.alert(
-        'Detection Failed',
-        error.message || 'Could not analyze image.'
-      );
+      if (data.success) setResults(data.result);
+      else setError(data.message);
+    } catch {
+      setError('Disease analysis is unavailable. Try again in a moment.');
     } finally {
       setLoading(false);
     }
   };
 
-  const pickImage = async () => {
-    const permission =
-      await ImagePicker.requestMediaLibraryPermissionsAsync();
-
-    if (!permission.granted) {
-      Alert.alert(
-        'Permission Required',
-        'Gallery permission is required.'
-      );
-      return;
+  const selectPhoto = async (camera) => {
+    if (busy.current) return;
+    busy.current = true;
+    setPicking(true);
+    try {
+      if (camera && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
+        setError('Enable camera access in Settings or choose a photo from your library.');
+        return;
+      }
+      const options = { mediaTypes: ['images'], quality: 0.7, base64: true };
+      const selection = camera ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
+      const asset = selection.assets?.[0];
+      if (selection.canceled || !asset) return;
+      setPhoto(asset);
+      setPicking(false);
+      await analyzeImage(asset);
+    } catch {
+      setError('The photo picker could not open. Try again.');
+    } finally {
+      busy.current = false;
+      setPicking(false);
     }
-
-    const result =
-      await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        allowsEditing: true,
-        aspect: [4, 3],
-        quality: 0.7,
-        base64: true,
-      });
-
-    if (result.canceled) return;
-
-    const asset = result.assets[0];
-
-    console.log('Gallery asset:', asset);
-
-    setImage(asset.uri);
-
-    await analyzeImage(asset);
   };
 
-  const takePhoto = async () => {
-    const permission =
-      await ImagePicker.requestCameraPermissionsAsync();
-
-    if (!permission.granted) {
-      Alert.alert(
-        'Permission Required',
-        'Camera permission is required.'
-      );
-      return;
+  const retry = async () => {
+    if (!photo || busy.current) return;
+    busy.current = true;
+    try {
+      await analyzeImage(photo);
+    } finally {
+      busy.current = false;
     }
-
-    const result =
-      await ImagePicker.launchCameraAsync({
-        allowsEditing: true,
-        aspect: [4, 3],
-        quality: 0.7,
-        base64: true,
-      });
-
-    if (result.canceled) return;
-
-    const asset = result.assets[0];
-
-    console.log('Camera asset:', asset);
-
-    setImage(asset.uri);
-
-    await analyzeImage(asset);
   };
 
   return (
@@ -136,9 +103,9 @@ export default function DiseaseScreen() {
       </Text>
 
       <View style={styles.uploadArea}>
-        {image ? (
+        {photo ? (
           <SafeImage
-            source={{ uri: image }}
+            source={{ uri: photo.uri }}
             style={styles.previewImage}
             resizeMode="cover"
           />
@@ -156,27 +123,26 @@ export default function DiseaseScreen() {
       </View>
 
       <View style={styles.buttonRow}>
-        <Pressable
-          style={styles.actionBtn}
-          onPress={takePhoto}
-        >
-          <Text style={styles.actionBtnText}>
-            Take Photo
-          </Text>
-        </Pressable>
-
-        <Pressable
-          style={[
-            styles.actionBtn,
-            styles.secondaryBtn,
-          ]}
-          onPress={pickImage}
-        >
-          <Text style={styles.actionBtnText}>
-            Gallery
-          </Text>
+        {Platform.OS !== 'web' && (
+          <Pressable accessibilityRole="button" style={styles.actionBtn} onPress={() => selectPhoto(true)} disabled={picking || loading}>
+            <Text style={styles.actionBtnText}>Take Photo</Text>
+          </Pressable>
+        )}
+        <Pressable accessibilityRole="button" style={[styles.actionBtn, styles.secondaryBtn]} onPress={() => selectPhoto(false)} disabled={picking || loading}>
+          <Text style={styles.actionBtnText}>Choose Photo</Text>
         </Pressable>
       </View>
+
+      {error ? (
+        <View style={styles.feedback}>
+          <Text accessibilityRole="alert" style={styles.errorText}>{error}</Text>
+          {photo && (
+            <Pressable accessibilityRole="button" onPress={retry} disabled={picking || loading}>
+              <Text style={styles.backText}>Try analysis again</Text>
+            </Pressable>
+          )}
+        </View>
+      ) : null}
 
       {loading && (
         <View style={styles.loadingArea}>
@@ -216,7 +182,7 @@ export default function DiseaseScreen() {
 
           <Text style={styles.confidence}>
             Confidence:{' '}
-            {results.confidence
+            {typeof results.confidence === 'number'
               ? `${(results.confidence * 100).toFixed(1)}%`
               : 'N/A'}
           </Text>
@@ -336,6 +302,8 @@ const createStyles = (theme) => StyleSheet.create({
     ...typography.body,
     fontWeight: '600',
   },
+  feedback: { gap: spacing.sm, marginVertical: spacing.md },
+  errorText: { color: theme.danger, ...typography.body },
   loadingArea: {
     alignItems: 'center',
     padding: spacing.xl,

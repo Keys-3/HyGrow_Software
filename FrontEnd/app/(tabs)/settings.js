@@ -9,8 +9,8 @@ import {
   Modal,
   TextInput,
   ActivityIndicator,
-  Alert,
   Platform,
+  useWindowDimensions,
 } from 'react-native';
 import {
   Sliders,
@@ -40,19 +40,19 @@ import {
   Radio,
   Plus,
 } from 'lucide-react-native';
-import { updatePassword } from 'firebase/auth';
-import { DEFAULT_SENSOR_SETS, SENSOR_METRIC_CONFIG } from '../../src/utils/sensorSets';
+import { applySensorSetThresholds, DEFAULT_SENSOR_SETS, SENSOR_METRIC_CONFIG } from '../../src/utils/sensorSets';
+import { getPlantTargets } from '../../src/utils/plantThresholds';
 import useSensorData, { resolveSensorDeviceId } from '../../src/hooks/useSensorData';
 
 import { useThemeColors, spacing, borderRadius, typography } from '../../src/theme/theme';
 import useAppStore from '../../src/store/useAppStore';
 import useAuth from '../../src/hooks/useAuth';
+import { googleAccountError, useGoogleAccount } from '../../src/hooks/useGoogleAccount';
+import CustomAlert from '../../src/components/CustomAlert';
 import { formatDate, formatTime } from '../../src/utils/helpers';
 import permissionManager from '../../src/services/permissionManager';
 import { PageScrollView } from '../../src/components/layout/PageScrollView';
 import { SagePageHero } from '../../src/components/SagePageHero';
-import { SageFeatureCards } from '../../src/components/SageFeatureCards';
-import { auth } from '../../firebase';
 import useAdminUsers from '../../src/hooks/useAdminUsers';
 import PressableScale from '../../src/components/PressableScale';
 import { useNavigationTransition } from '../../src/components/transitions/ScreenTransitionProvider';
@@ -61,8 +61,11 @@ export default function SettingsScreen() {
   const navigateWithTransition = useNavigationTransition();
   const setDeviceId = useAppStore((state) => state.setDeviceId);
   const { user, logout, updateProfile } = useAuth();
+  const google = useGoogleAccount();
   const themeColors = useThemeColors();
-  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
+  const { width } = useWindowDimensions();
+  const compact = width < 700;
+  const styles = useMemo(() => createStyles(themeColors, compact), [themeColors, compact]);
 
   const sensorSets = useAppStore((state) => state.sensorSets) || DEFAULT_SENSOR_SETS;
   const activeSensorSetId = useAppStore((state) => state.activeSensorSetId) || 'set-main';
@@ -83,6 +86,10 @@ export default function SettingsScreen() {
 
   const [setModalVisible, setSetModalVisible] = useState(false);
   const [editingSet, setEditingSet] = useState(null);
+  const [originalRanges, setOriginalRanges] = useState({});
+  const [sensorError, setSensorError] = useState('');
+  const [savingSensorSet, setSavingSensorSet] = useState(false);
+  const [sensorSetToDelete, setSensorSetToDelete] = useState(null);
   const [setNameDraft, setSetNameDraft] = useState('');
   const [setZoneDraft, setSetZoneDraft] = useState('');
   const [setCropDraft, setSetCropDraft] = useState('');
@@ -98,12 +105,14 @@ export default function SettingsScreen() {
   const [ecMaxDraft, setEcMaxDraft] = useState('1.8');
 
   const handleOpenAddSet = () => {
+    setSensorError('');
     setEditingSet(null);
-    setExtraThresholds({});
+    setOriginalRanges({});
+    setExtraThresholds(Object.fromEntries(['tds', 'waterTemp', 'waterLevel', 'lightIntensity', 'vpd'].map(key => [key, { min: String(SENSOR_METRIC_CONFIG[key].min), max: String(SENSOR_METRIC_CONFIG[key].max) }])));
     setSetNameDraft('');
     setSetZoneDraft('Zone ' + String.fromCharCode(65 + (sensorSets?.length || 0)));
     setSetCropDraft('Leafy Greens');
-    setSetDeviceDraftVal(`esp32-farm-0${(sensorSets?.length || 0) + 1}`);
+    setSetDeviceDraftVal('');
     setTempMinDraft('20.0');
     setTempMaxDraft('26.0');
     setHumMinDraft('55.0');
@@ -116,42 +125,47 @@ export default function SettingsScreen() {
   };
 
   const handleOpenEditSet = (sSet) => {
+    setSensorError('');
     setEditingSet(sSet);
+    const displayed = getPlantTargets(sSet).thresholds;
+    setOriginalRanges(displayed);
     setExtraThresholds(Object.fromEntries(['tds', 'waterTemp', 'waterLevel', 'lightIntensity', 'vpd'].map((key) => [key, {
-      min: String(sSet.thresholds?.[key]?.min ?? SENSOR_METRIC_CONFIG[key].min),
-      max: String(sSet.thresholds?.[key]?.max ?? SENSOR_METRIC_CONFIG[key].max),
+      min: String(displayed[key]?.min ?? SENSOR_METRIC_CONFIG[key].min),
+      max: String(displayed[key]?.max ?? SENSOR_METRIC_CONFIG[key].max),
     }])));
     setSetNameDraft(sSet.name || '');
     setSetZoneDraft(sSet.zone || '');
     setSetCropDraft(sSet.crop || '');
     setSetDeviceDraftVal(resolveSensorDeviceId(useAppStore.getState(), user?.id, sSet.id));
-    setTempMinDraft(String(sSet.thresholds?.temperature?.min ?? 20));
-    setTempMaxDraft(String(sSet.thresholds?.temperature?.max ?? 26));
-    setHumMinDraft(String(sSet.thresholds?.humidity?.min ?? 55));
-    setHumMaxDraft(String(sSet.thresholds?.humidity?.max ?? 70));
-    setPhMinDraft(String(sSet.thresholds?.ph?.min ?? 5.6));
-    setPhMaxDraft(String(sSet.thresholds?.ph?.max ?? 6.4));
-    setEcMinDraft(String(sSet.thresholds?.ec?.min ?? 1.2));
-    setEcMaxDraft(String(sSet.thresholds?.ec?.max ?? 1.8));
+    setTempMinDraft(String(displayed.temperature?.min ?? 20));
+    setTempMaxDraft(String(displayed.temperature?.max ?? 26));
+    setHumMinDraft(String(displayed.humidity?.min ?? 55));
+    setHumMaxDraft(String(displayed.humidity?.max ?? 70));
+    setPhMinDraft(String(displayed.ph?.min ?? 5.6));
+    setPhMaxDraft(String(displayed.ph?.max ?? 6.4));
+    setEcMinDraft(String(displayed.ec?.min ?? 1.2));
+    setEcMaxDraft(String(displayed.ec?.max ?? 1.8));
     setSetModalVisible(true);
   };
 
   const handleSaveSensorSetModal = async () => {
+    if (savingSensorSet) return;
+    setSensorError('');
     if (!setNameDraft.trim()) {
-      Alert.alert('Validation Error', 'Set name is required.');
+      setSensorError('Enter a name for the sensor set.');
       return;
     }
 
     const values = [tempMinDraft, tempMaxDraft, humMinDraft, humMaxDraft, phMinDraft, phMaxDraft, ecMinDraft, ecMaxDraft,
       ...Object.values(extraThresholds).flatMap((range) => [range.min, range.max])];
     if (values.some((value) => !String(value).trim() || !Number.isFinite(Number(value)))) {
-      Alert.alert('Invalid Threshold', 'Enter a numeric value in every threshold field.');
+      setSensorError('Enter a number in every threshold field.');
       return;
     }
     const setId = editingSet ? editingSet.id : `set-${Date.now()}`;
     const deviceId = setDeviceDraftVal.trim();
     if (deviceId && (deviceId.includes('/') || deviceId === '.' || deviceId === '..')) {
-      Alert.alert('Invalid Device ID', 'Enter one device ID without slashes.');
+      setSensorError('Enter one device ID without slashes.');
       return;
     }
     const newSet = {
@@ -173,41 +187,41 @@ export default function SettingsScreen() {
       calibrationOffsets: editingSet?.calibrationOffsets || {},
     };
 
+    if (Object.values(newSet.thresholds).filter(Boolean).some(range => range.min >= range.max)) {
+      setSensorError('Enter a minimum below its maximum for each range.');
+      return;
+    }
+    setSavingSensorSet(true);
     try {
-      const save = saveSensorSet(newSet);
+      const overrides = Object.fromEntries(Object.entries(newSet.thresholds).filter(([key, range]) => {
+        if (!range) return false;
+        const original = originalRanges[key];
+        return !original || range.min !== original.min || range.max !== original.max;
+      }));
+      await saveSensorSet(applySensorSetThresholds(newSet, overrides));
       if (deviceId) setDeviceId(setId, deviceId);
-      await save;
       setSetModalVisible(false);
-      Alert.alert('Saved', `Sensor set "${newSet.name}" updated successfully.`);
-    } catch (e) {
-      Alert.alert('Error', e.message || 'Failed to save sensor set.');
+    } catch (error) {
+      setSensorError(error.message || 'The sensor set could not be saved.');
+    } finally {
+      setSavingSensorSet(false);
     }
   };
 
-  const handleDeleteSetConfirm = (sSet) => {
-    const remove = async () => {
-      try { await deleteSensorSet(sSet.id); }
-      catch (error) {
-        if (Platform.OS === 'web') window.alert(error.message);
-        else Alert.alert('Delete Failed', error.message);
-      }
-    };
-    if (Platform.OS === 'web') {
-      if (window.confirm(`Delete sensor set ${sSet.name}?`)) void remove();
-      return;
+  const handleDeleteSetConfirm = (set) => {
+    setSensorError('');
+    setSensorSetToDelete(set);
+  };
+
+  const handleDeleteSensorSet = async () => {
+    const target = sensorSetToDelete;
+    setSensorSetToDelete(null);
+    if (!target) return;
+    try {
+      await deleteSensorSet(target.id);
+    } catch (error) {
+      setSensorError(error.message || 'The sensor set could not be deleted.');
     }
-    Alert.alert(
-      'Delete Sensor Set',
-      `Are you sure you want to delete "${sSet.name}"?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: remove,
-        },
-      ]
-    );
   };
 
   const sensorData = useAppStore((state) => state.sensorData);
@@ -286,6 +300,11 @@ export default function SettingsScreen() {
 
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [newPassword, setNewPassword] = useState('');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [passwordError, setPasswordError] = useState('');
+  const [accountFeedback, setAccountFeedback] = useState(null);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [confirmUnlinkGoogle, setConfirmUnlinkGoogle] = useState(false);
   const [isChangingPassword, setIsChangingPassword] = useState(false);
 
   const [permissions, setPermissions] = useState({
@@ -373,22 +392,48 @@ export default function SettingsScreen() {
     setIsEditingProfile(true);
   };
 
+  const closePassword = () => {
+    setNewPassword('');
+    setCurrentPassword('');
+    setPasswordError('');
+    setShowPasswordModal(false);
+  };
+
   const handleChangePassword = async () => {
-    if (!auth.currentUser || newPassword.length < 6) {
-      alert('Password must be at least 6 characters.');
+    if (isChangingPassword) return;
+    if (newPassword.length < 6 || (google.hasPassword && !currentPassword)) {
+      setPasswordError(google.hasPassword && !currentPassword
+        ? 'Enter your current password.'
+        : 'Choose a password with at least 6 characters.');
       return;
     }
+    setPasswordError('');
     setIsChangingPassword(true);
     try {
-      await updatePassword(auth.currentUser, newPassword);
-      alert('Password updated successfully!');
-      setShowPasswordModal(false);
-      setNewPassword('');
+      await google.changePassword(currentPassword, newPassword);
+      closePassword();
+      setAccountFeedback({ text: google.hasPassword ? 'Password updated.' : 'Password added.' });
     } catch (error) {
-      console.error('Error changing password:', error);
-      alert('Failed to change password. Please verify your credentials.');
+      setPasswordError(googleAccountError(error, 'The password could not be saved. Try again.'));
     } finally {
       setIsChangingPassword(false);
+    }
+  };
+
+  const updateGoogleLink = async (unlink) => {
+    if (googleBusy) return;
+    setConfirmUnlinkGoogle(false);
+    setGoogleBusy(true);
+    setAccountFeedback(null);
+    try {
+      if (unlink) await google.unlink();
+      else await google.link();
+      setAccountFeedback({ text: unlink ? 'Google account unlinked.' : 'Google account linked.' });
+    } catch (error) {
+      const text = googleAccountError(error, 'Google linking could not be changed. Try again.');
+      if (text) setAccountFeedback({ text, error: true });
+    } finally {
+      setGoogleBusy(false);
     }
   };
 
@@ -396,7 +441,7 @@ export default function SettingsScreen() {
   const isFarmer = user?.role === 'farmer';
   const isAdmin = user?.role === 'admin';
 
-  const roleLabel = isAdmin ? 'Administrator' : isFarmer ? 'Verified Farmer' : 'Market Customer';
+  const roleLabel = isAdmin ? 'Administrator' : isFarmer ? 'Farmer' : 'Market Customer';
   const RoleIcon = isAdmin ? ShieldCheck : isFarmer ? Tractor : ShoppingBag;
 
   return (
@@ -406,22 +451,107 @@ export default function SettingsScreen() {
       showsVerticalScrollIndicator={false}
     >
       <SagePageHero
-        eyebrow="System & hardware preferences"
-        title="System"
-        titleAccent="& Settings"
+        title="Settings"
         subtitle="Manage device connections, account details, security, and your HyGrow experience."
         actionLabel="Edit profile"
         actionIcon={<User color="#0E4F3B" size={21} />}
         onAction={handleEditProfileOpen}
         scene="settings"
-        tickerItems={['Devices', 'Profile', 'Notifications', 'Security']}
-        chips={[roleLabel, themeColors.isDarkMode ? 'Dark appearance' : 'Light appearance', 'Preferences synced']}
+        chips={[roleLabel, themeColors.isDarkMode ? 'Dark appearance' : 'Light appearance']}
       />
 
-      <SageFeatureCards cards={[
-        { tag: 'Account profile', title: 'Personal details', description: 'Update your account name, farm details, and contact information.', graphic: 'settings', onPress: handleEditProfileOpen },
-        { tag: 'Account security', title: 'Password & access', description: 'Change your password and review account access controls.', graphic: 'telemetry', onPress: () => setShowPasswordModal(true) },
-      ]} />
+
+      {/* Account Profile Section */}
+      <View style={styles.section}>
+        <View style={styles.sectionHeaderRow}>
+          <View style={styles.sectionTitleBlock}>
+            <User size={16} color={themeColors.primary} />
+            <Text style={styles.sectionTitle}>Account Profile</Text>
+          </View>
+          <PressableScale style={styles.editActionPill} onPress={handleEditProfileOpen}>
+            <Edit3 size={13} color={themeColors.primary} />
+            <Text style={styles.editActionText}>Edit</Text>
+          </PressableScale>
+        </View>
+
+        <View style={styles.card}>
+          <View style={styles.profileRow}>
+            <View style={styles.avatar}>
+              <Text style={styles.avatarText}>
+                {user?.name?.charAt(0).toUpperCase() || '?'}
+              </Text>
+            </View>
+            <View style={styles.profileInfo}>
+              <Text style={styles.userName}>{user?.name || 'Verified User'}</Text>
+              <Text style={styles.userEmail}>{user?.email}</Text>
+              <View style={styles.roleBadge}>
+                <RoleIcon size={12} color={themeColors.primary} />
+                <Text style={styles.roleBadgeText}>{roleLabel}</Text>
+              </View>
+            </View>
+          </View>
+
+          <View style={styles.divider} />
+
+          <View style={styles.metaRow}>
+            <View style={styles.metaCol}>
+              <Text style={styles.metaLabel}>Account ID</Text>
+              <Text style={styles.metaValue}>
+                #{user?.id ? user.id.substring(0, 8).toUpperCase() : 'ANON'}
+              </Text>
+            </View>
+            <View style={styles.metaCol}>
+              <Text style={styles.metaLabel}>Member Since</Text>
+              <Text style={styles.metaValue}>
+                {user?.created_at ? new Date(user.created_at).toLocaleDateString() : 'Active'}
+              </Text>
+            </View>
+          </View>
+
+        </View>
+      </View>
+
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Sign-in and security</Text>
+        <View style={styles.card}>
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>Google</Text>
+            <Text style={styles.infoValue}>{google.linked ? 'Linked' : google.configured ? 'Unlinked' : 'Unavailable in this build'}</Text>
+          </View>
+          <PressableScale
+            style={styles.changePasswordRow}
+            accessibilityRole="button"
+            disabled={googleBusy || (google.linked ? !google.hasPassword : !google.configured)}
+            onPress={() => google.linked ? setConfirmUnlinkGoogle(true) : updateGoogleLink(false)}
+          >
+            <Text style={styles.changePasswordText}>{googleBusy ? 'Please wait…' : google.linked ? 'Unlink Google' : 'Link Google'}</Text>
+            <ChevronRight size={15} color={themeColors.textMuted} />
+          </PressableScale>
+          {google.linked && !google.hasPassword && (
+            <Text style={styles.modalMessage}>Set a password before unlinking Google.</Text>
+          )}
+          <View style={styles.divider} />
+          <PressableScale
+            style={styles.changePasswordRow}
+            accessibilityRole="button"
+            disabled={googleBusy || (!google.hasPassword && !google.configured)}
+            onPress={() => { setAccountFeedback(null); setShowPasswordModal(true); }}
+          >
+            <View style={styles.changePasswordLeft}>
+              <KeyRound size={15} color={themeColors.textSecondary} />
+              <Text style={styles.changePasswordText}>{google.hasPassword ? 'Change password' : 'Set a password'}</Text>
+            </View>
+            <ChevronRight size={15} color={themeColors.textMuted} />
+          </PressableScale>
+          {accountFeedback && (
+            <Text accessibilityLiveRegion="polite" accessibilityRole={accountFeedback.error ? 'alert' : undefined}
+              style={[styles.modalMessage, accountFeedback.error && { color: themeColors.danger }]}>
+              {accountFeedback.text}
+            </Text>
+          )}
+        </View>
+      </View>
+
 
       {/* Hardware Configuration Section (Farmer / Admin) */}
       {!isCustomer && (
@@ -519,6 +649,7 @@ export default function SettingsScreen() {
       {/* Sensor Sets & Zone Configuration Section (Farmer / Admin) */}
       {!isCustomer && (
         <View style={styles.section}>
+          {sensorError && !setModalVisible && <Text accessibilityRole="alert" style={{ color: themeColors.danger }}>{sensorError}</Text>}
           <View style={styles.sectionHeaderRow}>
             <View style={styles.sectionTitleBlock}>
               <Radio size={16} color={themeColors.primary} />
@@ -564,16 +695,16 @@ export default function SettingsScreen() {
 
                       <View style={styles.thresholdChipsRow}>
                         <Text style={styles.thresholdChip}>
-                          🌡️ {sSet.thresholds?.temperature?.min ?? 20}-{sSet.thresholds?.temperature?.max ?? 26}°C
+                          🌡️ {displayed.temperature?.min ?? 20}-{displayed.temperature?.max ?? 26}°C
                         </Text>
                         <Text style={styles.thresholdChip}>
-                          💧 {sSet.thresholds?.humidity?.min ?? 55}-{sSet.thresholds?.humidity?.max ?? 70}%
+                          💧 {displayed.humidity?.min ?? 55}-{displayed.humidity?.max ?? 70}%
                         </Text>
                         <Text style={styles.thresholdChip}>
-                          🧪 pH {sSet.thresholds?.ph?.min ?? 5.6}-{sSet.thresholds?.ph?.max ?? 6.4}
+                          🧪 pH {displayed.ph?.min ?? 5.6}-{displayed.ph?.max ?? 6.4}
                         </Text>
                         <Text style={styles.thresholdChip}>
-                          ⚡ EC {sSet.thresholds?.ec?.min ?? 1.2}-{sSet.thresholds?.ec?.max ?? 1.8} mS
+                          ⚡ EC {displayed.ec?.min ?? 1.2}-{displayed.ec?.max ?? 1.8} mS
                         </Text>
                       </View>
                     </View>
@@ -612,68 +743,6 @@ export default function SettingsScreen() {
           </View>
         </View>
       )}
-
-      {/* Account Profile Section */}
-      <View style={styles.section}>
-        <View style={styles.sectionHeaderRow}>
-          <View style={styles.sectionTitleBlock}>
-            <User size={16} color={themeColors.primary} />
-            <Text style={styles.sectionTitle}>Account Profile</Text>
-          </View>
-          <PressableScale style={styles.editActionPill} onPress={handleEditProfileOpen}>
-            <Edit3 size={13} color={themeColors.primary} />
-            <Text style={styles.editActionText}>Edit</Text>
-          </PressableScale>
-        </View>
-
-        <View style={styles.card}>
-          <View style={styles.profileRow}>
-            <View style={styles.avatar}>
-              <Text style={styles.avatarText}>
-                {user?.name?.charAt(0).toUpperCase() || '?'}
-              </Text>
-            </View>
-            <View style={styles.profileInfo}>
-              <Text style={styles.userName}>{user?.name || 'Verified User'}</Text>
-              <Text style={styles.userEmail}>{user?.email}</Text>
-              <View style={styles.roleBadge}>
-                <RoleIcon size={12} color={themeColors.primary} />
-                <Text style={styles.roleBadgeText}>{roleLabel}</Text>
-              </View>
-            </View>
-          </View>
-
-          <View style={styles.divider} />
-
-          <View style={styles.metaRow}>
-            <View style={styles.metaCol}>
-              <Text style={styles.metaLabel}>Account ID</Text>
-              <Text style={styles.metaValue}>
-                #{user?.id ? user.id.substring(0, 8).toUpperCase() : 'ANON'}
-              </Text>
-            </View>
-            <View style={styles.metaCol}>
-              <Text style={styles.metaLabel}>Member Since</Text>
-              <Text style={styles.metaValue}>
-                {user?.created_at ? new Date(user.created_at).toLocaleDateString() : 'Active'}
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.divider} />
-
-          <PressableScale
-            style={styles.changePasswordRow}
-            onPress={() => setShowPasswordModal(true)}
-          >
-            <View style={styles.changePasswordLeft}>
-              <KeyRound size={15} color={themeColors.textSecondary} />
-              <Text style={styles.changePasswordText}>Change Security Password</Text>
-            </View>
-            <ChevronRight size={15} color={themeColors.textMuted} />
-          </PressableScale>
-        </View>
-      </View>
 
       {/* Farm Details (Farmer Only) */}
       {isFarmer && (
@@ -1023,26 +1092,31 @@ export default function SettingsScreen() {
         visible={showPasswordModal}
         transparent
         animationType="slide"
-        onRequestClose={() => setShowPasswordModal(false)}
+        onRequestClose={closePassword}
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Update Password</Text>
-            <Text style={styles.modalMessage}>
-              Enter a new secure password for your HyGrow credentials.
-            </Text>
+            <Text style={styles.modalTitle}>{google.hasPassword ? 'Change password' : 'Set a password'}</Text>
+            {google.hasPassword ? (
+              <TextInput style={styles.modalInput} value={currentPassword} onChangeText={setCurrentPassword}
+                accessibilityLabel="Current password" placeholder="Current password" placeholderTextColor={themeColors.textMuted}
+                autoComplete="current-password" secureTextEntry />
+            ) : <Text style={styles.modalMessage}>Confirm your Google sign-in to add a password.</Text>}
             <TextInput
               style={styles.modalInput}
               value={newPassword}
               onChangeText={setNewPassword}
               secureTextEntry
-              placeholder="Minimum 6 characters"
+              accessibilityLabel="New password"
+              autoComplete="new-password"
+              placeholder="New password"
               placeholderTextColor={themeColors.textMuted}
             />
+            {passwordError ? <Text accessibilityRole="alert" style={{ color: themeColors.danger }}>{passwordError}</Text> : null}
             <View style={styles.modalActions}>
               <PressableScale
                 style={styles.modalBtnCancel}
-                onPress={() => setShowPasswordModal(false)}
+                onPress={closePassword}
               >
                 <Text style={styles.modalBtnCancelText}>Cancel</Text>
               </PressableScale>
@@ -1373,7 +1447,7 @@ export default function SettingsScreen() {
               </View>
 
               <Text style={[styles.formSectionTitle, { marginTop: spacing.md }]}>
-                Alert Thresholds (Min / Max Limits)
+                Optimal ranges
               </Text>
               <Text style={styles.thresholdDesc}>
                 Alerts are triggered on your Dashboard when readings deviate outside these ranges.
@@ -1492,6 +1566,7 @@ export default function SettingsScreen() {
               </View>
             </ScrollView>
 
+            {sensorError ? <Text accessibilityRole="alert" style={{ color: themeColors.danger }}>{sensorError}</Text> : null}
             <View style={styles.modalActions}>
               <PressableScale
                 style={styles.modalBtnCancel}
@@ -1501,29 +1576,44 @@ export default function SettingsScreen() {
               </PressableScale>
               <PressableScale
                 style={[styles.modalBtnConfirm, { backgroundColor: themeColors.action }]}
+                disabled={savingSensorSet}
                 onPress={handleSaveSensorSetModal}
               >
                 <Text style={[styles.modalBtnConfirmText, { color: themeColors.actionText }]}>
-                  Save Sensor Set
+                  {savingSensorSet ? 'Saving…' : 'Save Sensor Set'}
                 </Text>
               </PressableScale>
             </View>
           </View>
         </View>
       </Modal>
+      <CustomAlert
+        visible={Boolean(sensorSetToDelete)}
+        title="Delete sensor set?"
+        message={sensorSetToDelete?.name || ''}
+        onDismiss={() => setSensorSetToDelete(null)}
+        buttons={[{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: handleDeleteSensorSet }]}
+      />
+      <CustomAlert
+        visible={confirmUnlinkGoogle}
+        title="Unlink Google?"
+        message="You’ll still be able to sign in with your email and password."
+        onDismiss={() => setConfirmUnlinkGoogle(false)}
+        buttons={[{ text: 'Cancel', style: 'cancel' }, { text: 'Unlink', style: 'destructive', onPress: () => updateGoogleLink(true) }]}
+      />
     </PageScrollView>
   );
 }
 
-const createStyles = (theme) =>
+const createStyles = (theme, compact) =>
   StyleSheet.create({
     container: {
       flex: 1,
       backgroundColor: 'transparent',
     },
     contentContainer: {
-      padding: spacing.lg,
-      paddingTop: 56,
+      padding: compact ? spacing.md : spacing.lg,
+      paddingTop: compact ? spacing.lg : spacing.xl,
       paddingBottom: 56,
       width: '100%',
       maxWidth: 1200,

@@ -8,7 +8,7 @@ import { borderRadius, spacing, useThemeColors } from '../theme/theme';
 import { SagePageScene, type SageSceneName } from './SagePageScene';
 
 type SagePageHeroProps = {
-  eyebrow: string;
+  eyebrow?: string;
   title: string;
   titleAccent?: string;
   subtitle: string;
@@ -58,13 +58,13 @@ export function SagePageHero({
         {...(isMarketHero ? ({ className: 'hg-market-hero' } as any) : {})}
       >
         <View style={styles.copy}>
-          <View style={styles.heroTopRow}>
-            <View style={[styles.eyebrow, isMarketHero && styles.marketEyebrow]}>
+          {eyebrow || actions ? <View style={styles.heroTopRow}>
+            {eyebrow ? <View style={[styles.eyebrow, isMarketHero && styles.marketEyebrow]}>
               <Sparkles size={14} color={theme.isDarkMode ? theme.primary : '#0E4F3B'} {...({ className: 'hg-motion-sparkle' } as any)} />
               <Text style={styles.eyebrowText}>{eyebrow}</Text>
-            </View>
+            </View> : null}
             {actions ? <View style={styles.actions}>{actions}</View> : null}
-          </View>
+          </View> : null}
 
           <View style={styles.titleBlock}>
             <Text style={styles.title}>{title}</Text>
@@ -248,7 +248,7 @@ const createStyles = (theme: any, compact: boolean, showPlant: boolean, width: n
       paddingRight: isSmallMobile ? 16 : 20,
       marginTop: 2,
       borderRadius: borderRadius.full,
-      backgroundColor: theme.isDarkMode ? '#292E30' : '#0E4F3B',
+      backgroundColor: theme.isDarkMode ? theme.surfaceLight : '#0E4F3B',
       position: 'relative',
       ...Platform.select({
         web: { boxShadow: '0 16px 28px -15px rgba(14,79,59,.9)' },
@@ -331,11 +331,11 @@ const createStyles = (theme: any, compact: boolean, showPlant: boolean, width: n
       right: 0,
       bottom: 0,
       overflow: 'hidden',
-      backgroundColor: theme.isDarkMode ? '#202923' : '#0E4F3B',
+      backgroundColor: theme.isDarkMode ? theme.surfaceLight : '#0E4F3B',
       justifyContent: 'center',
       paddingHorizontal: spacing.lg,
     },
-    marketTicker: { backgroundColor: '#0E4F3B' },
+    marketTicker: { backgroundColor: theme.isDarkMode ? theme.surfaceLight : '#0E4F3B' },
     tickerText: {
       color: isMarketHero ? '#D9E6E0' : theme.isDarkMode ? theme.primary : '#D9E6E0',
       fontSize: 12,

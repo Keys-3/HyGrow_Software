@@ -462,7 +462,7 @@ const createStyles = (colors: any) =>
       }),
     },
     navItemActive: {
-      backgroundColor: colors.isDarkMode ? 'rgba(16, 185, 129, 0.2)' : '#0E4F3B',
+      backgroundColor: colors.isDarkMode ? colors.surfaceLight : '#0E4F3B',
     },
     navItemHovered: {
       backgroundColor: colors.isDarkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(14, 79, 59, 0.08)',
@@ -498,7 +498,7 @@ const createStyles = (colors: any) =>
       backgroundColor: colors.isDarkMode ? '#3FB67F' : '#0E4F3B',
     },
     iconWrapHovered: {
-      backgroundColor: colors.isDarkMode ? 'rgba(16, 185, 129, 0.15)' : 'rgba(14, 79, 59, 0.12)',
+      backgroundColor: colors.isDarkMode ? colors.surfaceLight : 'rgba(14, 79, 59, 0.12)',
     },
     magnifyLabel: {
       position: 'absolute',
@@ -622,7 +622,7 @@ const createStyles = (colors: any) =>
       paddingVertical: 9,
       borderRadius: 13,
       borderWidth: 1,
-      borderColor: colors.isDarkMode ? 'rgba(16, 185, 129, 0.35)' : 'rgba(14, 79, 59, 0.22)',
+      borderColor: colors.isDarkMode ? colors.border : 'rgba(14, 79, 59, 0.22)',
       backgroundColor: colors.isDarkMode ? 'rgba(14, 22, 19, 0.94)' : 'rgba(255, 255, 255, 0.96)',
       ...Platform.select({
         web: {
@@ -647,7 +647,7 @@ const createStyles = (colors: any) =>
       backgroundColor: colors.isDarkMode ? 'rgba(14, 22, 19, 0.94)' : 'rgba(255, 255, 255, 0.96)',
       borderLeftWidth: 1,
       borderBottomWidth: 1,
-      borderColor: colors.isDarkMode ? 'rgba(16, 185, 129, 0.35)' : 'rgba(14, 79, 59, 0.22)',
+      borderColor: colors.isDarkMode ? colors.border : 'rgba(14, 79, 59, 0.22)',
       transform: [{ rotate: '45deg' }],
     },
     tooltipSheen: {
@@ -683,7 +683,7 @@ const createStyles = (colors: any) =>
       paddingHorizontal: 6,
       paddingVertical: 1.5,
       borderRadius: 6,
-      backgroundColor: colors.isDarkMode ? 'rgba(16, 185, 129, 0.2)' : 'rgba(14, 79, 59, 0.12)',
+      backgroundColor: colors.isDarkMode ? colors.surfaceLight : 'rgba(14, 79, 59, 0.12)',
     },
     tooltipActiveDot: {
       width: 5,

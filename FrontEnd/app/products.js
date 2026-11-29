@@ -1,5 +1,5 @@
 import SafeImage from '../src/components/SafeImage';
-import React, { useState, useMemo } from 'react';
+import React, { useMemo } from 'react';
 import { View, Text, StyleSheet, ScrollView, Platform, useWindowDimensions } from 'react-native';
 import { Stack } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -28,113 +28,40 @@ export default function ProductsScreen() {
   const { width: viewportWidth } = useWindowDimensions();
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors, viewportWidth), [themeColors, viewportWidth]);
-  const [selectedTier, setSelectedTier] = useState('commercial');
-
   const products = [
     {
       id: 'controller-s3',
-      name: 'HYGROW S3 Core Hub',
-      tagline: 'Autonomous IoT Telemetry & Actuation Gateway',
+      name: 'HyGrow S3 Controller',
+      tagline: 'Hydroponic monitoring station',
       image: 'https://images.unsplash.com/photo-1518770660439-4636190af475?w=800&q=80',
-      badge: 'FLAGSHIP HARDWARE',
-      desc: 'Powered by an ESP32-S3 dual-core SoC running real-time RTOS tasks. Features galvanically isolated analog inputs for industrial pH and EC probes, 8-channel solid-state relay actuation, and automated failover to local ring buffers during internet outages.',
-      specs: [
-        'Dual-Core Tensilica Xtensa @ 240MHz',
-        'Galvanically isolated pH/EC sensor inputs',
-        '8x 10A Solid-State Actuator Relays',
-        'Wi-Fi 6 (802.11ax) + Bluetooth 5 (LE) Mesh',
-        'Local SQLite & Ring-Buffer Telemetry Cache',
-      ],
+      badge: 'HARDWARE',
+      desc: 'Read connected water and air sensors from an ESP32-S3 controller. Use Device Doctor for local readings, calibration, and diagnostics.',
+      specs: ['2.4 GHz Wi-Fi', 'pH, TDS, temperature, and humidity when sensors are connected', 'Local monitoring and Firebase uploads'],
     },
     {
-      id: 'nft-gullies',
-      name: 'HydroLoop NFT Vertical Gullies',
-      tagline: 'High-Density Closed-Loop Cultivation Racks',
-      image: 'https://images.unsplash.com/photo-1622206151226-18ca2c9ab4a1?w=800&q=80',
-      badge: 'CULTIVATION SYSTEM',
-      desc: 'Precision extruded food-grade, UV-stabilized UPVC channels engineered with micro-ribbed root beds. Optimizes boundary-layer oxygenation while maintaining laminar nutrient film flow without stagnant zones or root rot.',
-      specs: [
-        'UV-Stabilized Food-Grade UPVC (NSF/ANSI 61)',
-        '30% Higher root oxygenation via ribbed floor',
-        'Pre-drilled 50mm net-pot apertures @ 20cm pitch',
-        'Integrated quick-disconnect siphon drain valves',
-        'Modular expandable rack architecture',
-      ],
-    },
-    {
-      id: 'dosing-station',
-      name: 'AutoDose Pro Dosing Manifold',
-      tagline: 'Sub-Milliliter Precision Nutrient & pH Balancing',
-      image: 'https://images.unsplash.com/photo-1518770660439-4636190af475?w=800&q=80',
-      badge: 'PRECISION DOSING',
-      desc: 'Four-channel industrial peristaltic pump station calibrated for micro-liter dosing. Dynamically meters pH Up, pH Down, and concentrated A/B nutrient stock solutions based on continuous PID feedback loops.',
-      specs: [
-        '4x Industrial Stepper Peristaltic Pumps',
-        '0.1 mL/sec micro-dosing resolution',
-        'Chemical-resistant Santoprene tubing',
-        'PID closed-loop feedback correction',
-        'Automatic low-level reservoir alert sensors',
-      ],
+      id: 'grower',
+      name: 'HyGrow Grower App',
+      tagline: 'Crop records and inventory',
+      image: 'https://images.unsplash.com/photo-1585320806297-9794b3e4eeae?w=800&q=80',
+      badge: 'APP',
+      desc: 'See sensor readings, track plant logs, and manage produce inventory in a HyGrow account.',
+      specs: ['Plant logs with photos', 'Sensor charts and daily summaries', 'Produce listings and orders'],
     },
     {
       id: 'vision-ai',
-      name: 'Quantum Foliar Diagnostics Vision',
-      tagline: 'Edge Computer Vision & Disease Prevention Engine',
-      image: 'https://images.unsplash.com/photo-1585320806297-9794b3e4eeae?w=800&q=80',
-      badge: 'AI NEURAL MODULE',
-      desc: 'Trained on over 250,000 multi-spectral crop leaf images. Detects fungal blights, viral mottling, nutrient chlorosis, and insect stress up to 48 hours before macroscopic visual symptoms appear on crop foliage.',
-      specs: [
-        '98.4% Classification Accuracy on 40+ Crop Diseases',
-        'Multi-spectral foliar index evaluation',
-        'Instant chemical-free treatment prescriptions',
-        'Real-time yield and maturity estimation',
-        'Direct integration with Grower Mobile App',
-      ],
+      name: 'Plant Health and Yield Tools',
+      tagline: 'Leaf photo analysis and yield estimates',
+      image: 'https://images.unsplash.com/photo-1466692476868-aef1dfb1e735?w=800&q=80',
+      badge: 'AI TOOLS',
+      desc: 'Submit a leaf photo for suggestions to investigate, or enter crop conditions for a yield estimate.',
+      specs: ['Leaf photo checks', 'Yield estimates from crop inputs'],
     },
   ];
 
-  const tiers = [
-    {
-      id: 'micro',
-      name: 'Micro Grower',
-      tag: 'Urban Balconies & R&D',
-      price: '₹14,999',
-      features: [
-        '1x HYGROW S3 Controller',
-        '3-Tier NFT Gully Rack (36 plant sites)',
-        'Basic pH & EC analog probes',
-        'Cloud telemetry & mobile dashboard',
-        'Marketplace grower listing access',
-      ],
-    },
-    {
-      id: 'commercial',
-      name: 'Commercial Polyhouse',
-      tag: 'RECOMMENDED · Scalable Farms',
-      price: '₹48,999',
-      popular: true,
-      features: [
-        '2x HYGROW S3 Dual-Bus Controllers',
-        'AutoDose 4-Channel Peristaltic Station',
-        '10-Tier High-Density Rack (240 sites)',
-        'Foliar AI Disease Diagnostics (Unlimited)',
-        'Priority Buyer Marketplace Placement',
-        'Razorpay Instant Automated Payouts',
-      ],
-    },
-    {
-      id: 'enterprise',
-      name: 'Industrial Agro-Park',
-      tag: 'Custom Acreage Deployments',
-      price: 'Custom Quote',
-      features: [
-        'Multi-facility central SCADA gateway',
-        'Redundant industrial sensor arrays',
-        'Automated climate & shade curtain integration',
-        'Dedicated agronomist consultation & SLA',
-        'Custom ERP & API data ingestion',
-      ],
-    },
+  const useCases = [
+    { title: 'Home growers', detail: 'Check a station’s sensor readings and keep a record of each crop.' },
+    { title: 'Farm teams', detail: 'Follow growing conditions and manage produce listings from a grower account.' },
+    { title: 'Research and education', detail: 'Review readings and export plant logs for your records.' },
   ];
 
   return (
@@ -153,13 +80,13 @@ export default function ProductsScreen() {
           >
             <View style={styles.heroBadge}>
               <Sparkles size={12} color={themeColors.primary} />
-              <Text style={styles.heroBadgeText}>PRECISION NATURE-TECH HARDWARE & SOFTWARE</Text>
+              <Text style={styles.heroBadgeText}>HYGROW TECHNOLOGY</Text>
             </View>
             <Text style={styles.heroTitle}>
-              Engineered for <Text style={styles.heroTitleAccent}>Perpetual Harvests</Text>
+              Tools for <Text style={styles.heroTitleAccent}>hydroponic growers</Text>
             </Text>
             <Text style={styles.heroSub}>
-              Explore our complete suite of industrial IoT controllers, closed-loop NFT gullies, automated micro-dosing stations, and neural foliar diagnostic vision.
+              Explore the HyGrow controller, grower app, and plant health tools.
             </Text>
           </LinearGradient>
         </View>
@@ -181,7 +108,7 @@ export default function ProductsScreen() {
 
               <LinearGradient
                 colors={themeColors.isDarkMode
-                  ? ['#191C1E', '#191C1E']
+                  ? ['#1C1C1C', '#1C1C1C']
                   : ['rgba(156, 175, 136, 0.24)', 'rgba(247, 245, 239, 0.82)']}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
@@ -207,7 +134,7 @@ export default function ProductsScreen() {
                     onPress={() => navigateWithTransition('/contact', 'Contact', 'section')}
                     activeScale={0.96}
                   >
-                    <Text style={styles.inquireBtnText}>Request Deployment Spec</Text>
+                    <Text style={styles.inquireBtnText}>Ask about this tool</Text>
                     <ArrowRight size={14} color={themeColors.adapt('#0B130E', themeColors.actionText)} />
                   </PressableScale>
                 </View>
@@ -216,62 +143,22 @@ export default function ProductsScreen() {
           ))}
         </View>
 
-        {/* Deployment Tiers Section */}
         <View style={styles.tiersSection}>
           <View style={styles.tiersHeader}>
-            <View style={styles.heroBadge}>
-              <Layers size={12} color={themeColors.primary} />
-              <Text style={styles.heroBadgeText}>SCALABLE FARM PACKAGES</Text>
-            </View>
-            <Text style={styles.tiersTitle}>Deployment Configurations</Text>
-            <Text style={styles.tiersSub}>
-              From residential pilot systems to multi-acre commercial polyhouses, configure the right package for your crop volume.
-            </Text>
+            <Text style={styles.tiersTitle}>Who uses HyGrow</Text>
           </View>
-
           <View style={styles.tiersGrid}>
-            {tiers.map((tier) => (
-              <View
-                key={tier.id}
-                style={[
-                  styles.tierCard,
-                  tier.popular && styles.tierCardPopular,
-                  selectedTier === tier.id && styles.tierCardActive,
-                ]}
-              >
-                {tier.popular && (
-                  <View style={styles.popularRibbon}>
-                    <Text style={styles.popularRibbonText}>MOST POPULAR</Text>
-                  </View>
-                )}
-                <Text style={styles.tierName}>{tier.name}</Text>
-                <Text style={styles.tierTag}>{tier.tag}</Text>
-                <Text style={styles.tierPrice}>{tier.price}</Text>
-
-                <View style={styles.tierDivider} />
-
-                <View style={styles.tierFeaturesList}>
-                  {tier.features.map((feat, fIdx) => (
-                    <View key={fIdx} style={styles.tierFeatureItem}>
-                      <CheckCircle2 size={14} color={themeColors.primary} />
-                      <Text style={styles.tierFeatureText}>{feat}</Text>
-                    </View>
-                  ))}
-                </View>
-
+            {useCases.map(({ title, detail }) => (
+              <View key={title} style={styles.tierCard}>
+                <Text style={styles.tierName}>{title}</Text>
+                <Text style={styles.productDesc}>{detail}</Text>
                 <PressableScale
-                  style={[styles.tierBtn, tier.popular ? styles.tierBtnPopular : styles.tierBtnNormal]}
+                  style={styles.tierBtn}
                   onPress={() => navigateWithTransition('/contact', 'Contact', 'section')}
                   activeScale={0.96}
+                  accessibilityRole="button"
                 >
-                  <Text
-                    style={[
-                      styles.tierBtnText,
-                      tier.popular ? styles.tierBtnTextPopular : styles.tierBtnTextNormal,
-                    ]}
-                  >
-                    Order Deployment Kit
-                  </Text>
+                  <Text style={[styles.tierBtnText, styles.tierBtnTextNormal]}>Ask about HyGrow</Text>
                 </PressableScale>
               </View>
             ))}
@@ -289,7 +176,7 @@ const createStyles = (themeColors, viewportWidth = 360) => {
   return StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: themeColors.adapt('#111315', themeColors.background),
+    backgroundColor: themeColors.adapt('#121212', themeColors.background),
   },
   scrollContent: {
     flexGrow: 1,
@@ -313,7 +200,7 @@ const createStyles = (themeColors, viewportWidth = 360) => {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.12)', themeColors.primaryGlow),
+    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.12)', themeColors.primaryGlow),
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: 9999,
@@ -354,7 +241,7 @@ const createStyles = (themeColors, viewportWidth = 360) => {
     marginBottom: isMobile ? 36 : 64,
   },
   productCard: {
-    backgroundColor: themeColors.adapt('#191C1E', themeColors.surface),
+    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
     borderRadius: 20,
     borderWidth: 1,
     borderColor: themeColors.adapt('rgba(52, 211, 153, 0.22)', themeColors.border),
@@ -387,7 +274,7 @@ const createStyles = (themeColors, viewportWidth = 360) => {
     position: 'absolute',
     top: 16,
     left: 16,
-    backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.25)', 'rgba(247, 245, 239, 0.96)'),
+    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.25)', 'rgba(247, 245, 239, 0.96)'),
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 8,
@@ -502,7 +389,7 @@ const createStyles = (themeColors, viewportWidth = 360) => {
     justifyContent: 'center',
   },
   tierCard: {
-    backgroundColor: themeColors.adapt('#191C1E', themeColors.secondaryLight),
+    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.secondaryLight),
     borderRadius: 18,
     borderWidth: 1,
     borderColor: themeColors.adapt('rgba(52, 211, 153, 0.18)', 'rgba(105, 123, 91, 0.35)'),
@@ -514,7 +401,7 @@ const createStyles = (themeColors, viewportWidth = 360) => {
   },
   tierCardPopular: {
     borderColor: themeColors.adapt('#10B981', themeColors.borderActive),
-    backgroundColor: themeColors.adapt('#191C1E', themeColors.secondaryLight),
+    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.secondaryLight),
     ...Platform.select({
       web: {
         boxShadow: themeColors.adapt('0 8px 30px rgba(16, 185, 129, 0.2)', '0 8px 24px rgba(10, 77, 60, 0.12)'),
@@ -557,7 +444,7 @@ const createStyles = (themeColors, viewportWidth = 360) => {
   },
   tierDivider: {
     height: 1,
-    backgroundColor: themeColors.adapt('rgba(52, 211, 153, 0.15)', 'rgba(105, 123, 91, 0.28)'),
+    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.15)', 'rgba(105, 123, 91, 0.28)'),
     marginVertical: 18,
   },
   tierFeaturesList: {

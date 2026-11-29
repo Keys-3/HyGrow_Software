@@ -1,5 +1,6 @@
-import React from 'react';
-import { View, Text, StyleSheet, Platform, ScrollView, useWindowDimensions } from 'react-native';
+import React, { useMemo } from 'react';
+import { View, Text, StyleSheet, Platform, ScrollView, useWindowDimensions, type ViewStyle } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Sprout, ShoppingBag, ArrowRight, Sun, Moon } from 'lucide-react-native';
 import { PressableScale } from '../PressableScale';
 import useAuth from '../../hooks/useAuth';
@@ -15,11 +16,12 @@ export function PublicHeader({ activeRoute = 'home' }: PublicHeaderProps) {
   const navigateWithTransition = useNavigationTransition();
   const { user, isAuthenticated } = useAuth();
   const themeColors = useThemeColors();
+  const { top } = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const isMobile = width < 960;
   const isSmallMobile = width < 480;
-  const styles = createStyles(themeColors, isMobile, isSmallMobile);
-  const isDarkMode = useAppStore((state) => state.isDarkMode);
+  const styles = useMemo(() => createStyles(themeColors, isMobile, isSmallMobile), [themeColors, isMobile, isSmallMobile]);
+  const { isDarkMode } = themeColors;
   const toggleTheme = useAppStore((state) => state.toggleTheme);
 
   const navLinks = [
@@ -32,7 +34,7 @@ export function PublicHeader({ activeRoute = 'home' }: PublicHeaderProps) {
   ];
 
   return (
-    <View style={styles.headerContainer}>
+    <View style={[styles.headerContainer, Platform.OS !== 'web' && { paddingTop: top + (isMobile ? 12 : 16) }]}>
       <View style={styles.mainRow}>
         {/* Brand / Logo */}
         <PressableScale
@@ -44,12 +46,6 @@ export function PublicHeader({ activeRoute = 'home' }: PublicHeaderProps) {
             <Sprout size={18} color={themeColors.primary} />
           </View>
           <Text style={styles.brandTitle}>HYGROW</Text>
-          {!isSmallMobile && (
-            <View style={styles.systemStatusPill}>
-              <View style={styles.systemStatusDot} />
-              <Text style={styles.systemStatusText}>SYS 2.1 ONLINE</Text>
-            </View>
-          )}
         </PressableScale>
 
         {/* Desktop Navigation Links */}
@@ -109,7 +105,7 @@ export function PublicHeader({ activeRoute = 'home' }: PublicHeaderProps) {
                   'section',
                 );
               } else {
-                navigateWithTransition('/(auth)', 'Grower Console', 'section');
+                navigateWithTransition('/login', 'Sign in', 'section');
               }
             }}
             style={styles.navSignInBtn}
@@ -119,10 +115,8 @@ export function PublicHeader({ activeRoute = 'home' }: PublicHeaderProps) {
               {isAuthenticated
                 ? user?.role === 'admin'
                   ? 'Admin Suite'
-                  : 'Dashboard'
-                : isSmallMobile
-                ? 'Console'
-                : 'Grower Console'}
+                  : user?.role === 'customer' ? 'Market' : 'Dashboard'
+                : 'Sign in'}
             </Text>
             <ArrowRight size={13} color={themeColors.actionText} />
           </PressableScale>
@@ -167,19 +161,19 @@ export function PublicHeader({ activeRoute = 'home' }: PublicHeaderProps) {
 const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolean) =>
   StyleSheet.create({
     headerContainer: {
-      backgroundColor: themeColors.adapt('rgba(8, 18, 13, 0.95)', themeColors.surfaceGlass),
+      backgroundColor: themeColors.surfaceGlass,
       borderBottomWidth: 1,
-      borderBottomColor: themeColors.adapt('rgba(52, 211, 153, 0.15)', themeColors.border),
-      paddingTop: isMobile ? 12 : 16,
+      borderBottomColor: themeColors.border,
       paddingBottom: isMobile ? 10 : 12,
       paddingHorizontal: isSmallMobile ? 12 : isMobile ? 16 : 24,
       ...Platform.select({
         web: {
+          paddingTop: `calc(${isMobile ? 12 : 16}px + env(safe-area-inset-top, 0px))`,
           position: 'sticky',
           top: 0,
           zIndex: 50,
           backdropFilter: 'blur(16px)',
-        },
+        } as unknown as ViewStyle,
       }),
     },
     mainRow: {
@@ -199,7 +193,7 @@ const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolea
       width: 32,
       height: 32,
       borderRadius: 9,
-      backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.15)', themeColors.primaryGlow),
+      backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.15)', themeColors.primaryGlow),
       borderWidth: 1,
       borderColor: themeColors.adapt('rgba(16, 185, 129, 0.35)', themeColors.borderStrong),
       alignItems: 'center',
@@ -210,29 +204,6 @@ const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolea
       fontWeight: '900',
       color: themeColors.adapt('#F8FAF8', themeColors.text),
       letterSpacing: 1.5,
-    },
-    systemStatusPill: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 5,
-      backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.12)', themeColors.primaryGlow),
-      paddingHorizontal: 7,
-      paddingVertical: 3,
-      borderRadius: 9999,
-      borderWidth: 1,
-      borderColor: themeColors.adapt('rgba(16, 185, 129, 0.25)', themeColors.border),
-    },
-    systemStatusDot: {
-      width: 5,
-      height: 5,
-      borderRadius: 3,
-      backgroundColor: '#10B981',
-    },
-    systemStatusText: {
-      fontSize: 12,
-      fontWeight: '800',
-      color: themeColors.adapt('#34D399', themeColors.primaryLight),
-      letterSpacing: 0.5,
     },
     desktopNav: {
       flexDirection: 'row',
@@ -245,7 +216,7 @@ const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolea
       borderRadius: 8,
     },
     navItemActive: {
-      backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.15)', themeColors.primaryGlow),
+      backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.15)', themeColors.primaryGlow),
       borderWidth: 1,
       borderColor: themeColors.adapt('rgba(52, 211, 153, 0.3)', themeColors.border),
     },
@@ -323,7 +294,7 @@ const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolea
       borderColor: themeColors.adapt('rgba(255, 255, 255, 0.08)', themeColors.border),
     },
     mobilePillActive: {
-      backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.2)', themeColors.primaryGlow),
+      backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.2)', themeColors.primaryGlow),
       borderColor: themeColors.adapt('#34D399', themeColors.borderActive),
     },
     mobilePillText: {

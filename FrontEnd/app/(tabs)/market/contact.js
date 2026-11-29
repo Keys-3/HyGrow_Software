@@ -1,38 +1,26 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, TextInput, KeyboardAvoidingView, Platform, ActivityIndicator, Alert, Linking } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, Pressable, TextInput, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { Paperclip, X } from 'lucide-react-native';
-import { doc, getDoc } from 'firebase/firestore';
-import { db } from '../../../firebase';
 import { useThemeColors, spacing, borderRadius, typography } from '../../../src/theme/theme';
-import useAppStore from '../../../src/store/useAppStore';
 
-import { sendContactMessage } from '../../../src/services/contactMessages';
+import api from '../../../src/services/api';
 
 export default function ContactSellerScreen() {
-  const { listingId, farmerId, listingTitle, farmerName } = useLocalSearchParams();
+  const { listingId, listingTitle, farmerName } = useLocalSearchParams();
   const router = useRouter();
   const themeColors = useThemeColors();
   const styles = createStyles(themeColors);
-  const user = useAppStore((state) => state.user);
-
-  const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
-  const [farmerEmail, setFarmerEmail] = useState('');
   const [subject, setSubject] = useState(`Inquiry about ${listingTitle || 'your listing'}`);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [attachment, setAttachment] = useState(null);
 
-  useEffect(() => {
-    setLoading(false);
-    setFarmerEmail(listingId ? 'seller' : '');
-    if (!listingId) setError('Listing information missing');
-  }, [listingId]);
-
   const handlePickImage = async () => {
+    setError('');
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
@@ -44,58 +32,43 @@ export default function ContactSellerScreen() {
       if (!result.canceled && result.assets && result.assets.length > 0) {
         setAttachment(result.assets[0]);
       }
-    } catch (err) {
-      console.error('Error picking image:', err);
-      Alert.alert('Error', 'Failed to select image');
+    } catch {
+      setError('The image could not be attached.');
     }
   };
 
   const handleSendEmail = async () => {
-    if (!farmerEmail) {
-      Alert.alert('Error', 'Cannot send email because seller email is missing.');
-      return;
-    }
-    
-    if (!message.trim()) {
-      Alert.alert('Validation Error', 'Please enter a message.');
+    setError('');
+    setSuccessMsg('');
+    if (!subject.trim() || !message.trim()) {
+      setError('Enter a subject and message.');
       return;
     }
 
     try {
       setSending(true);
-      await sendContactMessage({
+      const result = await api.post('/api/email/send', {
+          listingId,
           attachments: attachment ? [{ filename: attachment.fileName || 'attachment.jpg', content: attachment.base64, encoding: 'base64' }] : undefined,
-          replyTo: user?.email,
-          subject,
-          text: `Listing: ${listingTitle || listingId}\nFrom: ${user?.email || ''}\n\n${message}`,
+          subject: subject.trim(),
+          text: message.trim(),
         });
-
-      setSuccessMsg('Message sent successfully!');
-      setTimeout(() => {
-        router.back();
-      }, 2000);
+      if (!result?.success) throw new Error('The server could not confirm delivery.');
+      setSuccessMsg('Your message was sent.');
+      setMessage('');
+      setAttachment(null);
     } catch (err) {
-      console.error('Error sending email via API:', err);
-      Alert.alert('Message not sent', err.message || 'Please check your connection and try again.');
+      setError(err.response?.data?.message || err.message || 'Your message could not be sent.');
     } finally {
       setSending(false);
     }
   };
 
-  if (loading) {
-    return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={themeColors.primary} />
-        <Text style={styles.loadingText}>Loading seller details...</Text>
-      </View>
-    );
-  }
-
-  if (error && !farmerEmail) {
+  if (typeof listingId !== 'string' || !listingId.trim()) {
     return (
       <View style={styles.errorContainer}>
         <Text style={styles.errorEmoji}>😕</Text>
-        <Text style={styles.errorText}>{error}</Text>
+        <Text style={styles.errorText}>Listing information is missing.</Text>
         <Pressable style={styles.errorBackBtn} onPress={() => router.back()}>
           <Text style={styles.errorBackBtnText}>Go Back</Text>
         </Pressable>
@@ -115,12 +88,13 @@ export default function ContactSellerScreen() {
 
         <Text style={styles.title}>Contact Seller</Text>
         <Text style={styles.subtitle}>
-          Send your inquiry about {farmerName || 'this seller'} to the HyGrow team.
+          Send a message to {farmerName || 'the seller'}.
         </Text>
 
+        {error ? <Text accessibilityRole="alert" style={styles.errorText}>{error}</Text> : null}
         {successMsg ? (
           <View style={styles.successBanner}>
-            <Text style={styles.successBannerText}>{successMsg}</Text>
+            <Text style={styles.successBannerText} accessibilityLiveRegion="polite">{successMsg}</Text>
           </View>
         ) : null}
 

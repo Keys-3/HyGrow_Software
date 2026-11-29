@@ -486,3 +486,15 @@ export function getLatestStoredPlantReading(
     Number.isFinite(Date.parse(record.timestamp)))
     .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))[0] || null;
 }
+
+/** A replay must preserve the device attribution and completeness of a saved day. */
+export function shouldReplaceDailyReading(candidate: DailySensorLogRecord, saved: Partial<DailySensorLogRecord>) {
+  if (saved.deviceId && candidate.deviceId && saved.deviceId !== candidate.deviceId) return false;
+  const hasReading = (value: unknown) => typeof value === 'number' && Number.isFinite(value);
+  const savedReadings = Object.entries(saved.readings || {}).filter(([, value]) => hasReading(value));
+  if (savedReadings.some(([metric]) => !hasReading(candidate.readings[metric as keyof DailySensorLogRecord['readings']]))) return false;
+  const previousCount = saved.sampleCount || (savedReadings.length ? 1 : 0);
+  if (previousCount !== candidate.sampleCount) return candidate.sampleCount > previousCount;
+  const savedTimestamp = Date.parse(saved.timestamp || '');
+  return !Number.isFinite(savedTimestamp) || Date.parse(candidate.timestamp) > savedTimestamp;
+}

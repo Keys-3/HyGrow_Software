@@ -5,7 +5,6 @@ import { KeyboardAvoidingView,
   StyleSheet,
   ScrollView,
   TextInput,
-  Alert,
   ActivityIndicator,
   ImageBackground,
   Dimensions,
@@ -13,6 +12,7 @@ import { KeyboardAvoidingView,
   useWindowDimensions,
 } from 'react-native';
 import { Stack } from 'expo-router';
+import { useReducedMotion } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   Droplets,
@@ -52,6 +52,12 @@ import { PublicHeader } from '../src/components/public/PublicHeader';
 import { PublicFooter } from '../src/components/public/PublicFooter';
 import { useNavigationTransition } from '../src/components/transitions/ScreenTransitionProvider';
 
+const productFeatures = {
+  telemetry: { title: 'Sensor readings and crop logs', description: 'Check pH, temperature, and other readings from your station. Open Plant Logs to follow changes over time.' },
+  ai: { title: 'Leaf checks and yield estimates', description: 'Use a leaf photo for an assisted health check, or enter growing conditions for a yield estimate.' },
+  market: { title: 'Grower listings and orders', description: 'Find available produce, contact growers, and track your orders from your HyGrow account.' },
+};
+
 const BACKGROUND_IMAGES = [
   require('../assets/images/slide1.jpg'),
   require('../assets/images/slide2.jpg'),
@@ -62,8 +68,11 @@ export default function HomeScreen() {
   const navigateWithTransition = useNavigationTransition();
   const { user, isAuthenticated } = useAuth();
   const carouselRef = useRef(null);
+  const carouselTop = useRef(Number.POSITIVE_INFINITY);
+  const scrollBottom = useRef(0);
   const themeColors = useThemeColors();
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const reduceMotion = useReducedMotion();
   const screenWidth = windowWidth || Dimensions.get('window').width || 360;
   const styles = useMemo(() => createStyles(themeColors, screenWidth), [themeColors, screenWidth]);
   const heroBackgroundColors = themeColors.isDarkMode
@@ -75,20 +84,22 @@ export default function HomeScreen() {
   const [message, setMessage] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
+  const [formError, setFormError] = useState('');
   const [activeSlide, setActiveSlide] = useState(0);
+  const [showCarouselImages, setShowCarouselImages] = useState(false);
 
   // Interactive Product Architecture Tab
   const [activeProductTab, setActiveProductTab] = useState('telemetry');
 
   const handleNextSlide = () => {
     const nextSlide = (activeSlide + 1) % BACKGROUND_IMAGES.length;
-    carouselRef.current?.scrollTo({ x: nextSlide * screenWidth, animated: true });
+    carouselRef.current?.scrollTo({ x: nextSlide * screenWidth, animated: !reduceMotion });
     setActiveSlide(nextSlide);
   };
 
   const handlePrevSlide = () => {
     const prevSlide = activeSlide === 0 ? BACKGROUND_IMAGES.length - 1 : activeSlide - 1;
-    carouselRef.current?.scrollTo({ x: prevSlide * screenWidth, animated: true });
+    carouselRef.current?.scrollTo({ x: prevSlide * screenWidth, animated: !reduceMotion });
     setActiveSlide(prevSlide);
   };
 
@@ -97,14 +108,26 @@ export default function HomeScreen() {
     setActiveSlide(slide);
   };
 
+  const handlePageScroll = ({ nativeEvent }) => {
+    scrollBottom.current = nativeEvent.contentOffset.y + (nativeEvent.layoutMeasurement?.height || windowHeight);
+    if (carouselTop.current <= scrollBottom.current + 200) setShowCarouselImages(true);
+  };
+
+  const handleCarouselLayout = ({ nativeEvent }) => {
+    carouselTop.current = nativeEvent.layout.y;
+    if (carouselTop.current <= (scrollBottom.current || windowHeight) + 200) setShowCarouselImages(true);
+  };
+
   const handleSendFeedback = async () => {
+    setSuccessMessage('');
+    setFormError('');
     if (!name.trim() || !email.trim() || !message.trim()) {
-      Alert.alert('Required Fields', 'Please fill in your name, email, and message before submitting.');
+      setFormError('Enter your name, email address, and message.');
       return;
     }
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(email.trim())) {
-      Alert.alert('Invalid Email', 'Please enter a valid email address.');
+      setFormError('Enter a valid email address.');
       return;
     }
 
@@ -116,14 +139,12 @@ export default function HomeScreen() {
           replyTo: email,
         });
 
-      setSuccessMessage('Your transmission has been logged. Our agronomy team will follow up promptly.');
+      setSuccessMessage('Your message was sent.');
       setName('');
       setEmail('');
       setMessage('');
-      setTimeout(() => setSuccessMessage(''), 5000);
     } catch (error) {
-      console.error('Error sending feedback:', error);
-      Alert.alert('Message not sent', error.message || 'Please check your connection and try again.');
+      setFormError(error.message || 'Your message could not be sent. Check your connection and try again.');
     } finally {
       setIsSending(false);
     }
@@ -131,12 +152,14 @@ export default function HomeScreen() {
 
   return (
     <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Stack.Screen options={{ headerShown: false, title: 'HyGrow | Autonomous Nature-Tech SaaS' }} />
+      <Stack.Screen options={{ headerShown: false, title: 'HyGrow | Hydroponic Monitoring and Market' }} />
       <PublicHeader activeRoute="home" />
 
       <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
         bounces={false}
         showsVerticalScrollIndicator={false}
+        onScroll={showCarouselImages ? undefined : handlePageScroll}
+        scrollEventThrottle={100}
         contentContainerStyle={styles.scrollContent}
       >
         {/* ========================================================================= */}
@@ -155,22 +178,13 @@ export default function HomeScreen() {
             <View style={styles.heroGrid}>
               {/* Left Column: Headlines & Pitch */}
               <View style={styles.heroLeftCol}>
-                <View style={styles.badgeWrap}>
-                  <Sparkles size={12} color={themeColors.primary} />
-                  <Text style={styles.badgeText}>
-                    {isAuthenticated
-                      ? `AUTHENTICATED: ${user?.name || user?.email || 'GROWER'} (${(user?.role || 'farmer').toUpperCase()})`
-                      : 'FUTURISTIC NATURE-TECH SAAS'}
-                  </Text>
-                </View>
-
                 <Text style={styles.heroTitle}>
-                  The Living System.{'\n'}
-                  <Text style={styles.heroTitleAccent}>Autonomous Precision.</Text>
+                  Monitor your{'\n'}
+                  <Text style={styles.heroTitleAccent}>hydroponic farm.</Text>
                 </Text>
 
                 <Text style={styles.heroSubtitle}>
-                  Closed-loop hydroponic intelligence engineered with ESP32 IoT telemetry, sub-millisiemens nutrient balancing, and neural foliar diagnostics. Connecting growers directly to local consumer markets.
+                  Track growing conditions, keep crop records, and find fresh produce from local growers.
                 </Text>
 
                 {/* Primary Action Buttons */}
@@ -194,33 +208,18 @@ export default function HomeScreen() {
                           'section',
                         );
                       } else {
-                        navigateWithTransition('/(auth)', 'Grower Console', 'section');
+                        navigateWithTransition('/login', 'Sign in', 'section');
                       }
                     }}
                     activeScale={0.96}
                   >
                     <Text style={styles.secondaryBtnText}>
-                      {isAuthenticated ? 'Enter Live Dashboard' : 'Enter Grower Console'}
+                      {isAuthenticated ? (user?.role === 'customer' ? 'My market' : 'Open dashboard') : 'Sign in'}
                     </Text>
                     <ArrowRight size={16} color={themeColors.text} />
                   </PressableScale>
                 </View>
 
-                {/* Platform Trust Chips */}
-                <View style={styles.trustChipsRow}>
-                  <View style={styles.trustChip}>
-                    <CheckCircle2 size={12} color={themeColors.primary} />
-                    <Text style={styles.trustChipText}>Zero Synthetic Pesticides</Text>
-                  </View>
-                  <View style={styles.trustChip}>
-                    <CheckCircle2 size={12} color={themeColors.primary} />
-                    <Text style={styles.trustChipText}>Sub-Second Actuator Latency</Text>
-                  </View>
-                  <View style={styles.trustChip}>
-                    <CheckCircle2 size={12} color={themeColors.primary} />
-                    <Text style={styles.trustChipText}>Razorpay & UPI Verified</Text>
-                  </View>
-                </View>
               </View>
 
               {/* Right Column: Custom 3D Botanical Vector Composition */}
@@ -229,27 +228,6 @@ export default function HomeScreen() {
               </View>
             </View>
 
-            {/* Metrics KPI Banner */}
-            <View style={styles.metricsContainer}>
-              {[
-                { val: '95%', label: 'Water Recirculated', sub: 'Cyclical loop recovery', icon: Droplets },
-                { val: '300%', label: 'Growth Acceleration', sub: 'Optimal transpiration VPD', icon: TrendingUp },
-                { val: '0.01', label: 'pH Resolution', sub: 'Micro-dosed acid/base balancing', icon: FlaskConical },
-                { val: '5 sec', label: 'Telemetry Heartbeat', sub: 'Continuous sensor bus sync', icon: Radio },
-              ].map((m, i) => {
-                const IconComponent = m.icon;
-                return (
-                  <View key={i} style={styles.metricCard}>
-                    <View style={styles.metricCardTop}>
-                      <IconComponent size={14} color={themeColors.primary} />
-                      <Text style={styles.metricCardLabel}>{m.label}</Text>
-                    </View>
-                    <Text style={styles.metricCardVal}>{m.val}</Text>
-                    <Text style={styles.metricCardSub}>{m.sub}</Text>
-                  </View>
-                );
-              })}
-            </View>
           </LinearGradient>
         </View>
 
@@ -259,20 +237,20 @@ export default function HomeScreen() {
         <View style={styles.sectionDark}>
           <View style={styles.sectionHeader}>
             <View style={styles.pillTag}>
-              <Text style={styles.pillTagText}>ENTERPRISE PRODUCT SUITE</Text>
+              <Text style={styles.pillTagText}>HYGROW APP</Text>
             </View>
-            <Text style={styles.sectionTitle}>Interactive Architecture</Text>
+            <Text style={styles.sectionTitle}>Explore HyGrow</Text>
             <Text style={styles.sectionSubtitle}>
-              Experience how hardware telemetry, edge artificial intelligence, and direct commerce converge into a single operational interface.
+              See what you can do with a HyGrow account.
             </Text>
           </View>
 
           {/* Interactive Showcase Tabs */}
           <View style={styles.productTabsRow}>
             {[
-              { id: 'telemetry', label: 'Autonomous Telemetry Node', icon: Radio },
-              { id: 'ai', label: 'Neural Foliar Diagnostics', icon: Bot },
-              { id: 'market', label: 'Direct Marketplace Engine', icon: ShoppingBag },
+              { id: 'telemetry', label: 'Sensor monitoring', icon: Radio },
+              { id: 'ai', label: 'Plant health tools', icon: Bot },
+              { id: 'market', label: 'Produce market', icon: ShoppingBag },
             ].map((tab) => {
               const Icon = tab.icon;
               const isActive = activeProductTab === tab.id;
@@ -291,131 +269,12 @@ export default function HomeScreen() {
             })}
           </View>
 
-          {/* Product Viewport Card */}
           <View style={styles.productViewportContainer}>
-            <View style={styles.viewportHeader}>
-              <View style={styles.viewportWindowControls}>
-                <View style={[styles.windowDot, { backgroundColor: '#EF4444' }]} />
-                <View style={[styles.windowDot, { backgroundColor: '#F59E0B' }]} />
-                <View style={[styles.windowDot, { backgroundColor: '#10B981' }]} />
-              </View>
-              <Text style={styles.viewportAddressBar}>
-                hygrow://node.facility.autonomous/{activeProductTab}
-              </Text>
-              <View style={styles.viewportLiveTag}>
-                <View style={styles.viewportLiveDot} />
-                <Text style={styles.viewportLiveText}>LIVE DEMO</Text>
-              </View>
-            </View>
-
             <View style={styles.viewportBody}>
-              {activeProductTab === 'telemetry' && (
-                <View style={styles.demoContent}>
-                  <View style={styles.demoTopBar}>
-                    <View>
-                      <Text style={styles.demoHeading}>NFT Channel Node · Bay 04</Text>
-                      <Text style={styles.demoSub}>ESP32-S3 Firmware v2.1.0 · Recirculating Loop Active</Text>
-                    </View>
-                    <StatusBadge label="OPERATIONAL" status="success" size="sm" />
-                  </View>
-
-                  {/* Grid of Real Metrics */}
-                  <View style={styles.demoGrid}>
-                    <View style={styles.demoMetricCard}>
-                      <Text style={styles.demoMetricLabel}>Root Zone pH</Text>
-                      <Text style={[styles.demoMetricVal, { color: '#38BDF8' }]}>6.18</Text>
-                      <Text style={styles.demoMetricStatus}>Target: 5.5 - 6.5 · Optimal</Text>
-                    </View>
-                    <View style={styles.demoMetricCard}>
-                      <Text style={styles.demoMetricLabel}>Nutrient EC</Text>
-                      <Text style={[styles.demoMetricVal, { color: '#10B981' }]}>1.84 <Text style={styles.demoUnit}>mS/cm</Text></Text>
-                      <Text style={styles.demoMetricStatus}>Target: 1.4 - 2.2 · Optimal</Text>
-                    </View>
-                    <View style={styles.demoMetricCard}>
-                      <Text style={styles.demoMetricLabel}>Water Temp</Text>
-                      <Text style={[styles.demoMetricVal, { color: '#0EA5E9' }]}>21.2 <Text style={styles.demoUnit}>°C</Text></Text>
-                      <Text style={styles.demoMetricStatus}>Dissolved Oxygen Ideal</Text>
-                    </View>
-                    <View style={styles.demoMetricCard}>
-                      <Text style={styles.demoMetricLabel}>Transpiration VPD</Text>
-                      <Text style={[styles.demoMetricVal, { color: '#A78BFA' }]}>1.14 <Text style={styles.demoUnit}>kPa</Text></Text>
-                      <Text style={styles.demoMetricStatus}>Peak Stomatal Conductance</Text>
-                    </View>
-                  </View>
-
-                  {/* Actuator State Bar */}
-                  <View style={styles.demoActuatorBar}>
-                    <View style={styles.demoActuatorLeft}>
-                      <Cpu size={16} color={themeColors.primary} />
-                      <Text style={styles.demoActuatorTitle}>Submersible Cycle Pump</Text>
-                      <Text style={styles.demoActuatorState}>Continuous Recirculation (12.4 L/min)</Text>
-                    </View>
-                    <View style={styles.demoActuatorBadge}>
-                      <Text style={styles.demoActuatorBadgeText}>ENERGIZED</Text>
-                    </View>
-                  </View>
-                </View>
-              )}
-
-              {activeProductTab === 'ai' && (
-                <View style={styles.demoContent}>
-                  <View style={styles.demoTopBar}>
-                    <View>
-                      <Text style={styles.demoHeading}>Computer Vision Agronomist</Text>
-                      <Text style={styles.demoSub}>Hugging Face MobileNetV2 Foliar Pathology Model</Text>
-                    </View>
-                    <StatusBadge label="CONFIDENCE 98.4%" status="success" size="sm" />
-                  </View>
-
-                  <View style={styles.demoAiBox}>
-                    <View style={styles.demoAiIconCircle}>
-                      <Bot size={28} color={themeColors.primary} />
-                    </View>
-                    <View style={styles.demoAiDetails}>
-                      <Text style={styles.demoAiTitle}>Lactuca sativa (Butterhead Lettuce)</Text>
-                      <Text style={styles.demoAiDesc}>
-                        Chlorophyll absorption spectra within normal range. No fungal cercospora or powdery mildew markers detected across leaf lamina.
-                      </Text>
-                      <View style={styles.demoAiAdvice}>
-                        <CheckCircle2 size={13} color={themeColors.primary} />
-                        <Text style={styles.demoAiAdviceText}>
-                          Agronomist Guidance: Maintain current EC dosing envelope for 7-day harvest readiness.
-                        </Text>
-                      </View>
-                    </View>
-                  </View>
-                </View>
-              )}
-
-              {activeProductTab === 'market' && (
-                <View style={styles.demoContent}>
-                  <View style={styles.demoTopBar}>
-                    <View>
-                      <Text style={styles.demoHeading}>Hyperlocal Produce Exchange</Text>
-                      <Text style={styles.demoSub}>Direct farm-to-table orders with automated inventory deduction</Text>
-                    </View>
-                    <StatusBadge label="LIVE SETTLEMENT" status="info" size="sm" />
-                  </View>
-
-                  <View style={styles.demoMarketCard}>
-                    <View style={styles.demoMarketLeft}>
-                      <View style={styles.marketPill}>
-                        <Text style={styles.marketPillText}>HARVESTED TODAY</Text>
-                      </View>
-                      <Text style={styles.demoMarketTitle}>Hydroponic Sweet Italian Basil</Text>
-                      <Text style={styles.demoMarketSub}>Pesticide-Free · Living Root Plug Attached</Text>
-                      <Text style={styles.demoMarketStock}>340 bundles available in batch</Text>
-                    </View>
-                    <View style={styles.demoMarketRight}>
-                      <Text style={styles.demoMarketPrice}>₹85</Text>
-                      <Text style={styles.demoMarketUnit}>per bundle</Text>
-                      <View style={styles.demoPaymentPill}>
-                        <Text style={styles.demoPaymentText}>Razorpay & UPI Instant</Text>
-                      </View>
-                    </View>
-                  </View>
-                </View>
-              )}
+              <View style={styles.demoContent} accessibilityLiveRegion="polite">
+                <Text style={styles.demoHeading}>{productFeatures[activeProductTab].title}</Text>
+                <Text style={styles.demoSub}>{productFeatures[activeProductTab].description}</Text>
+              </View>
             </View>
           </View>
         </View>
@@ -426,11 +285,11 @@ export default function HomeScreen() {
         <View style={styles.sectionLight}>
           <View style={styles.sectionHeader}>
             <View style={styles.pillTag}>
-              <Text style={styles.pillTagText}>STAGED AUTONOMY</Text>
+              <Text style={styles.pillTagText}>GROWING WITH HYGROW</Text>
             </View>
-            <Text style={styles.sectionTitle}>How Closed-Loop Hydroponics Works</Text>
+            <Text style={styles.sectionTitle}>From growing to harvest</Text>
             <Text style={styles.sectionSubtitle}>
-              From nutrient reservoir cycling to local buyer fulfillment, every step is orchestrated with precision telemetry.
+              Use your station and the app at each stage of a crop.
             </Text>
           </View>
 
@@ -439,28 +298,28 @@ export default function HomeScreen() {
               {
                 step: '01',
                 title: 'Nutrient Recirculation',
-                desc: 'Water, oxygen, and balanced micro-elements loop continuously across shallow NFT gullies, delivering non-stop nutrition without root drowning.',
+                desc: 'Circulate the nutrient solution through the growing channels and monitor its condition.',
                 icon: Droplets,
                 color: '#06B6D4',
               },
               {
                 step: '02',
-                title: 'Edge Telemetry Sampling',
-                desc: 'Submersible and atmospheric sensors log pH, EC, water temperature, water depth, and VPD every 5 seconds with instant alert trigger bounds.',
+                title: 'Check sensor readings',
+                desc: 'View temperature, humidity, pH, and dissolved solids when the corresponding sensors are connected.',
                 icon: Radio,
                 color: '#10B981',
               },
               {
                 step: '03',
-                title: 'Neural Foliar Diagnostics',
-                desc: 'Mobile vision scans analyze leaf morphology, detecting early micronutrient deficiencies or pathogen signatures days before symptoms show.',
+                title: 'Plant health tools',
+                desc: 'Upload or capture a photo to get an AI-assisted leaf health check.',
                 icon: Bot,
                 color: '#8B5CF6',
               },
               {
                 step: '04',
                 title: 'Direct-to-Consumer Market',
-                desc: 'Harvested yields are logged into farm inventory and immediately surfaced to local buyers with transparent origin metadata and instant payment.',
+                desc: 'Manage harvest inventory and choose which produce to list for buyers.',
                 icon: ShoppingBag,
                 color: '#F59E0B',
               },
@@ -485,14 +344,14 @@ export default function HomeScreen() {
         {/* ========================================================================= */}
         {/* SECTION 4: INSIDE THE FACILITY — CAROUSEL                                  */}
         {/* ========================================================================= */}
-        <View style={styles.carouselSection}>
+        <View style={styles.carouselSection} onLayout={showCarouselImages ? undefined : handleCarouselLayout}>
           <View style={styles.sectionHeader}>
             <View style={styles.pillTag}>
-              <Text style={styles.pillTagText}>VERIFIED CULTIVATION</Text>
+              <Text style={styles.pillTagText}>HYDROPONICS</Text>
             </View>
             <Text style={styles.sectionTitle}>Inside the Facility</Text>
             <Text style={styles.sectionSubtitle}>
-              Glimpse the living canopy, precision dosing manifolds, and pure hydroponic ecosystems.
+              A look at hydroponic channels, reservoirs, and leafy greens.
             </Text>
           </View>
 
@@ -507,23 +366,23 @@ export default function HomeScreen() {
               {BACKGROUND_IMAGES.map((img, idx) => (
                 <View key={idx} style={{ width: screenWidth }}>
                   <View style={styles.carouselImageWrapper}>
-                    <ImageBackground
+                    {showCarouselImages ? <ImageBackground
                       source={img}
                       style={styles.carouselImage}
                       imageStyle={styles.carouselImageStyle}
                       resizeMode="cover"
                     >
                       <LinearGradient
-                        colors={['transparent', themeColors.adapt('rgba(17, 19, 21, 0.92)', 'rgba(8, 18, 13, 0.85)')]}
+                        colors={['transparent', themeColors.adapt('rgba(18, 18, 18, 0.92)', 'rgba(18, 18, 18, 0.85)')]}
                         style={styles.carouselOverlay}
                       >
                         <Text style={styles.carouselCaption}>
                           {idx === 0 && 'High-Density NFT Channel Systems'}
-                          {idx === 1 && 'Precision Nutrient Reservoir Automation'}
-                          {idx === 2 && 'Pesticide-Free High-Vibrancy Leafy Greens'}
+                          {idx === 1 && 'Nutrient reservoir'}
+                          {idx === 2 && 'Leafy greens'}
                         </Text>
                       </LinearGradient>
-                    </ImageBackground>
+                    </ImageBackground> : <View style={[styles.carouselImage, styles.carouselPlaceholder]} />}
                   </View>
                 </View>
               ))}
@@ -531,7 +390,7 @@ export default function HomeScreen() {
 
             {/* Carousel Controls */}
             <View style={styles.carouselControls}>
-              <PressableScale style={styles.controlBtn} onPress={handlePrevSlide}>
+              <PressableScale style={styles.controlBtn} onPress={handlePrevSlide} accessibilityRole="button" accessibilityLabel="Previous photo">
                 <ChevronLeft size={20} color={themeColors.actionText} />
               </PressableScale>
 
@@ -544,7 +403,7 @@ export default function HomeScreen() {
                 ))}
               </View>
 
-              <PressableScale style={styles.controlBtn} onPress={handleNextSlide}>
+              <PressableScale style={styles.controlBtn} onPress={handleNextSlide} accessibilityRole="button" accessibilityLabel="Next photo">
                 <ChevronRight size={20} color={themeColors.actionText} />
               </PressableScale>
             </View>
@@ -560,20 +419,21 @@ export default function HomeScreen() {
               <View style={styles.feedbackHeader}>
                 <View style={styles.feedbackBadge}>
                   <Send size={12} color={themeColors.primary} />
-                  <Text style={styles.feedbackBadgeText}>DIRECT INQUIRY & PILOT CONSULTATION</Text>
+                  <Text style={styles.feedbackBadgeText}>CONTACT</Text>
                 </View>
-                <Text style={styles.feedbackTitle}>Connect with Agronomists</Text>
+                <Text style={styles.feedbackTitle}>Contact HyGrow</Text>
                 <Text style={styles.feedbackDesc}>
-                  Have questions about our modular farming racks, produce availability, or IoT software integration? Transmit your query directly.
+                  Ask about a HyGrow station, the app, or the marketplace.
                 </Text>
               </View>
 
               {Boolean(successMessage) && (
                 <View style={styles.successContainer}>
                   <CheckCircle2 size={16} color={themeColors.primary} />
-                  <Text style={styles.successText}>{successMessage}</Text>
+                  <Text style={styles.successText} accessibilityLiveRegion="polite">{successMessage}</Text>
                 </View>
               )}
+              {Boolean(formError) && <Text accessibilityRole="alert" style={[styles.successText, { color: themeColors.danger }]}>{formError}</Text>}
 
               <View style={styles.formGroup}>
                 <Text style={styles.inputLabel}>Full Name</Text>
@@ -671,7 +531,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     width: 400,
     height: 300,
     borderRadius: 200,
-    backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.12)', 'rgba(255, 255, 255, 0.18)'),
+    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.12)', 'rgba(255, 255, 255, 0.18)'),
     ...Platform.select({
       web: { filter: 'blur(80px)' },
     }),
@@ -708,7 +568,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 8,
-    backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.15)', themeColors.primaryGlow),
+    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.15)', themeColors.primaryGlow),
     borderWidth: 1,
     borderColor: themeColors.adapt('rgba(16, 185, 129, 0.3)', themeColors.border),
     alignItems: 'center',
@@ -724,7 +584,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.12)', themeColors.primaryGlow),
+    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.12)', themeColors.primaryGlow),
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 9999,
@@ -802,7 +662,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.12)', 'rgba(247, 245, 239, 0.62)'),
+    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.12)', 'rgba(247, 245, 239, 0.62)'),
     borderWidth: 1,
     borderColor: themeColors.adapt('rgba(16, 185, 129, 0.3)', 'rgba(10, 77, 60, 0.2)'),
     paddingHorizontal: 12,
@@ -946,7 +806,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
 
   // SECTION DARK (SHOWCASE)
   sectionDark: {
-    backgroundColor: themeColors.adapt('#191C1E', themeColors.surfaceLight),
+    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surfaceLight),
     paddingVertical: 64,
     paddingHorizontal: 24,
   },
@@ -958,7 +818,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     marginBottom: 40,
   },
   pillTag: {
-    backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.12)', themeColors.primaryGlow),
+    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.12)', themeColors.primaryGlow),
     paddingHorizontal: 12,
     paddingVertical: 4,
     borderRadius: 9999,
@@ -1011,7 +871,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     borderRadius: 9999,
   },
   productTabBtnActive: {
-    backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.15)', themeColors.primaryGlow),
+    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.15)', themeColors.primaryGlow),
     borderColor: 'rgba(16, 185, 129, 0.4)',
   },
   productTabText: {
@@ -1029,7 +889,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     maxWidth: 900,
     width: '100%',
     alignSelf: 'center',
-    backgroundColor: themeColors.adapt('#191C1E', themeColors.surface),
+    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
     borderWidth: 1,
     borderColor: themeColors.adapt('rgba(52, 211, 153, 0.2)', themeColors.border),
     borderRadius: 16,
@@ -1140,7 +1000,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.08)', themeColors.primaryGlow),
+    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.08)', themeColors.primaryGlow),
     borderWidth: 1,
     borderColor: themeColors.adapt('rgba(16, 185, 129, 0.25)', themeColors.border),
     padding: screenWidth < 480 ? 10 : 14,
@@ -1185,7 +1045,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     width: screenWidth < 480 ? 38 : 48,
     height: screenWidth < 480 ? 38 : 48,
     borderRadius: 24,
-    backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.15)', themeColors.primaryGlow),
+    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.15)', themeColors.primaryGlow),
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1228,7 +1088,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     gap: 4,
   },
   marketPill: {
-    backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.15)', themeColors.primaryGlow),
+    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.15)', themeColors.primaryGlow),
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 4,
@@ -1280,7 +1140,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
 
   // SECTION LIGHT (STAGED FLOW)
   sectionLight: {
-    backgroundColor: themeColors.adapt('#191C1E', themeColors.surface),
+    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
     paddingVertical: 64,
     paddingHorizontal: 24,
   },
@@ -1295,7 +1155,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   stepCard: {
     flex: 1,
     minWidth: 240,
-    backgroundColor: themeColors.adapt('#191C1E', themeColors.surface),
+    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.07)',
     borderRadius: 14,
@@ -1354,6 +1214,9 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   carouselImageStyle: {
     borderRadius: 16,
   },
+  carouselPlaceholder: {
+    backgroundColor: themeColors.surfaceMuted,
+  },
   carouselOverlay: {
     flex: 1,
     justifyContent: 'flex-end',
@@ -1397,7 +1260,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
 
   // FEEDBACK SECTION
   feedbackSection: {
-    backgroundColor: themeColors.adapt('#191C1E', themeColors.surfaceLight),
+    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surfaceLight),
     paddingVertical: screenWidth < 480 ? 40 : 64,
     paddingHorizontal: screenWidth < 480 ? 16 : 24,
   },
@@ -1407,7 +1270,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     alignSelf: 'center',
   },
   feedbackCard: {
-    backgroundColor: themeColors.adapt('#191C1E', themeColors.surface),
+    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
     borderWidth: 1,
     borderColor: themeColors.adapt('rgba(52, 211, 153, 0.25)', themeColors.border),
     borderRadius: 16,
@@ -1420,7 +1283,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.12)', themeColors.primaryGlow),
+    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.12)', themeColors.primaryGlow),
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 9999,
@@ -1448,7 +1311,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.15)', themeColors.primaryGlow),
+    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.15)', themeColors.primaryGlow),
     borderWidth: 1,
     borderColor: themeColors.adapt('rgba(16, 185, 129, 0.3)', themeColors.border),
     borderRadius: 8,
@@ -1472,7 +1335,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     marginBottom: 6,
   },
   input: {
-    backgroundColor: themeColors.adapt('#191C1E', themeColors.surfaceLight),
+    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surfaceLight),
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.1)',
     borderRadius: 8,
@@ -1568,7 +1431,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.1)', themeColors.primaryGlow),
+    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.1)', themeColors.primaryGlow),
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 9999,

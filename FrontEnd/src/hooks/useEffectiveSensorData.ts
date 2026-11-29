@@ -1,23 +1,20 @@
-/**
- * HyGrow — Effective Sensor Data Hook
- * Combines live hardware telemetry with automatic offline fallback to last-available
- * or calibrated agronomic dummy data so dashboards, charts, and analytics remain
- * fully populated and functional even when physical sensors are disconnected.
- */
-
 import { useState, useEffect, useMemo } from 'react';
 import useSensorData from './useSensorData';
 import {
-  DEFAULT_FALLBACK_TELEMETRY,
-  generateFallbackHistory,
-  generateFallbackWeekly,
+  EMPTY_TELEMETRY,
   persistLastKnownTelemetry,
   loadLastKnownTelemetry,
-  getCachedLastKnownTelemetry,
+  lastKnownTelemetryKey,
 } from '../utils/fallbackTelemetry';
 import type { Telemetry, HistoryPoint } from '../utils/telemetry';
+import useAppStore from '../store/useAppStore';
+import { hasMeasuredTelemetry, realMeasuredTelemetry } from '../utils/realTelemetry';
 
 export interface EffectiveSensorState {
+  deviceId: string;
+  trustedHardwareId: string;
+  localError: string | null;
+  cloudError: string | null;
   current: Telemetry;
   history: HistoryPoint[];
   weekly: HistoryPoint[];
@@ -30,18 +27,23 @@ export interface EffectiveSensorState {
   isOffline: boolean;
   isFallback: boolean;
   isLastKnown: boolean;
-  source: 'local' | 'cloud' | 'last_known' | 'simulated';
+  source: 'local' | 'cloud' | 'last_known' | 'unavailable';
   refresh: () => void;
 }
 
 export default function useEffectiveSensorData(): EffectiveSensorState {
+  const uid = useAppStore(state => state.user?.id);
+  const mode = useAppStore(state => state.connectionMode);
   const {
     deviceId,
     cloudAvailable,
     localAvailable,
-    current: rawCurrent,
-    history: rawHistory,
-    weekly: rawWeekly,
+    trustedHardwareId,
+    localError,
+    cloudError,
+    current: sensorCurrent,
+    history: sensorHistory,
+    weekly: sensorWeekly,
     loading,
     error,
     stale,
@@ -49,109 +51,64 @@ export default function useEffectiveSensorData(): EffectiveSensorState {
     refresh,
   } = useSensorData();
 
+  const cacheKey = uid && deviceId ? lastKnownTelemetryKey(uid, deviceId) : '';
+  const rawCurrent = useMemo(() => uid && sensorCurrent?.deviceId === deviceId && (mode === 'auto' || sensorCurrent.source === mode)
+    ? realMeasuredTelemetry(sensorCurrent) : null, [uid, sensorCurrent, deviceId, mode]);
+  const rawHistory = useMemo(() => uid ? sensorHistory.filter(point => point.deviceId === deviceId && (mode === 'auto' || point.source === mode) && hasMeasuredTelemetry(point)).map(realMeasuredTelemetry) : [], [uid, sensorHistory, deviceId, mode]);
+  const rawWeekly = useMemo(() => uid ? sensorWeekly.filter(point => point.deviceId === deviceId && (mode === 'auto' || point.source === mode) && hasMeasuredTelemetry(point)).map(realMeasuredTelemetry) : [], [uid, sensorWeekly, deviceId, mode]);
   const [cachedData, setCachedData] = useState<{
+    key: string;
     telemetry: Telemetry | null;
     history: HistoryPoint[];
-  }>(getCachedLastKnownTelemetry);
+  } | null>(null);
 
   // Load any previously persisted telemetry from AsyncStorage on mount
   useEffect(() => {
+    if (!uid || !deviceId) return;
     let active = true;
-    loadLastKnownTelemetry().then((loaded) => {
-      if (active && (loaded.telemetry || loaded.history.length > 0)) {
-        setCachedData(loaded);
-      }
+    loadLastKnownTelemetry(uid, deviceId).then((loaded) => {
+      if (active) setCachedData({ key: cacheKey, ...loaded });
     });
     return () => {
       active = false;
     };
-  }, []);
+  }, [uid, cacheKey, deviceId, rawCurrent]);
 
   // When live telemetry arrives, persist it for future offline sessions
   useEffect(() => {
-    if (rawCurrent && typeof rawCurrent.temperature === 'number') {
-      persistLastKnownTelemetry(rawCurrent, rawHistory);
+    if (uid && !stale && rawCurrent && hasMeasuredTelemetry(rawCurrent)) {
+      void persistLastKnownTelemetry(uid, rawCurrent, rawHistory);
     }
-  }, [rawCurrent, rawHistory]);
+  }, [uid, stale, rawCurrent, rawHistory]);
 
-  // Memoize stable fallback history series (refreshed only hourly if still offline)
-  const defaultHistory = useMemo(() => generateFallbackHistory(24), []);
-  const defaultWeekly = useMemo(() => generateFallbackWeekly(7), []);
+  const live = !stale && rawCurrent && hasMeasuredTelemetry(rawCurrent) ? rawCurrent : null;
 
-  const hasLiveCurrent = Boolean(
-    !stale && rawCurrent && rawCurrent.deviceId === deviceId &&
-    (typeof rawCurrent.temperature === 'number' ||
-      typeof rawCurrent.humidity === 'number' ||
-      typeof rawCurrent.ph === 'number' ||
-      typeof rawCurrent.tds === 'number')
-  );
-
-  const lastKnown = rawCurrent?.deviceId === deviceId ? rawCurrent : cachedData.telemetry;
-  const cachedHistory = cachedData.history.filter((item) => item.deviceId === deviceId);
-  const hasCachedCurrent = Boolean(
-    lastKnown && lastKnown.deviceId === deviceId &&
-    (typeof lastKnown.temperature === 'number' ||
-      typeof lastKnown.humidity === 'number' ||
-      typeof lastKnown.ph === 'number' ||
-      typeof lastKnown.tds === 'number')
-  );
-
-  // Resolve effective current
-  let current: Telemetry;
-  let isFallback = false;
-  let isLastKnown = false;
-  let isOffline = !cloudAvailable && !localAvailable;
-  let effectiveSource: 'local' | 'cloud' | 'last_known' | 'simulated' = 'simulated';
-
-  if (hasLiveCurrent && rawCurrent) {
-    current = rawCurrent;
-    effectiveSource = (rawSource as any) || 'local';
-    isFallback = false;
-    isLastKnown = false;
-  } else if (hasCachedCurrent && lastKnown) {
-    current = lastKnown;
-    effectiveSource = 'last_known';
-    isFallback = true;
-    isLastKnown = true;
-  } else {
-    current = DEFAULT_FALLBACK_TELEMETRY;
-    effectiveSource = 'simulated';
-    isFallback = true;
-    isLastKnown = false;
-  }
-
-  // Resolve effective history
-  let history: HistoryPoint[];
-  if (rawHistory.length > 0 && rawHistory[0].deviceId === deviceId) {
-    history = rawHistory;
-  } else if (cachedHistory.length > 0) {
-    history = cachedHistory;
-  } else {
-    history = defaultHistory;
-  }
-
-  // Resolve effective weekly
-  let weekly: HistoryPoint[];
-  if (rawWeekly.length > 0 && rawWeekly[0].deviceId === deviceId) {
-    weekly = rawWeekly;
-  } else {
-    weekly = defaultWeekly;
-  }
+  const scopedCache = cachedData?.key === cacheKey ? cachedData : null;
+  const lastKnown = rawCurrent && hasMeasuredTelemetry(rawCurrent) ? rawCurrent : scopedCache?.telemetry;
+  const cached = lastKnown && (mode === 'auto' || lastKnown.source === mode) && hasMeasuredTelemetry(lastKnown)
+    ? realMeasuredTelemetry(lastKnown) : null;
+  const cachedHistory = useMemo(() => scopedCache?.history
+    .filter(point => (mode === 'auto' || point.source === mode) && hasMeasuredTelemetry(point))
+    .map(realMeasuredTelemetry) || [], [mode, scopedCache]);
 
   return {
-    current,
-    history,
-    weekly,
+    deviceId,
+    trustedHardwareId,
+    localError,
+    cloudError,
+    current: live || cached || EMPTY_TELEMETRY,
+    history: rawHistory.length ? rawHistory : cachedHistory,
+    weekly: rawWeekly,
     rawCurrent,
     rawHistory,
     rawWeekly,
     loading,
     error,
     stale,
-    isOffline,
-    isFallback,
-    isLastKnown,
-    source: effectiveSource,
+    isOffline: !cloudAvailable && !localAvailable,
+    isFallback: !live,
+    isLastKnown: !live && Boolean(cached),
+    source: live ? rawSource || live.source : cached ? 'last_known' : 'unavailable',
     refresh,
   };
 }

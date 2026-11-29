@@ -52,3 +52,11 @@ Verified on 31 October with real ESP32 readings: external browser requests were
 blocked while LAN requests remained allowed; a full page reload passed and
 Local HTTP samples advanced from sequence 155 to 158. The PC network and router
 WAN were not disconnected. See the IoT hardware verification receipt.
+
+## Google sign-in
+
+Web sign-in uses the Firebase Google provider. The web host must be in the Firebase Authentication authorized domains list.
+
+For an existing account, sign in with your current method and choose **Settings → Sign-in and security → Link Google** before using Google on the sign-in page. Firebase data belongs to the account UID, which stays the same when you link a provider. Set a password before unlinking Google if Google is your only sign-in method.
+
+Native builds use the same Firebase project. Set `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` to its public Web OAuth client ID and `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` to the iOS client ID for `com.farmhelp.app`. Register `com.prithvi.hygrow` with the signing certificate fingerprints of the APK you intend to distribute. Use a private release signing key when enabling Google on distributed Android builds. The GitHub release workflow reads the client IDs from repository variables. For EAS builds, set them in the selected EAS build environment. Rebuild the native app after changing these values.

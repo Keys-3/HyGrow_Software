@@ -321,7 +321,7 @@ const createStyles = (themeColors, width = 360) => {
   return StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: themeColors.adapt('#111315', themeColors.background),
+    backgroundColor: themeColors.adapt('#121212', themeColors.background),
   },
   scrollContent: {
     flexGrow: 1,
@@ -344,7 +344,7 @@ const createStyles = (themeColors, width = 360) => {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.12)', themeColors.primaryGlow),
+    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.12)', themeColors.primaryGlow),
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: 9999,
@@ -386,7 +386,7 @@ const createStyles = (themeColors, width = 360) => {
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: themeColors.adapt('#191C1E', themeColors.surface),
+    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
     borderRadius: 14,
     paddingHorizontal: 16,
     paddingVertical: 12,
@@ -406,7 +406,7 @@ const createStyles = (themeColors, width = 360) => {
     gap: 10,
   },
   catPill: {
-    backgroundColor: themeColors.adapt('#191C1E', themeColors.surface),
+    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 9999,
@@ -437,7 +437,7 @@ const createStyles = (themeColors, width = 360) => {
     marginBottom: isMobile ? 36 : 64,
   },
   articleCard: {
-    backgroundColor: themeColors.adapt('#191C1E', themeColors.surface),
+    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
     borderRadius: 18,
     borderWidth: 1,
     borderColor: themeColors.adapt('rgba(52, 211, 153, 0.2)', themeColors.border),
@@ -459,7 +459,7 @@ const createStyles = (themeColors, width = 360) => {
     position: 'absolute',
     top: 14,
     left: 14,
-    backgroundColor: 'rgba(8, 18, 13, 0.85)',
+    backgroundColor: 'rgba(18, 18, 18, 0.85)',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 6,
@@ -518,7 +518,7 @@ const createStyles = (themeColors, width = 360) => {
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.15)', themeColors.primaryGlow),
+    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.15)', themeColors.primaryGlow),
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -542,7 +542,7 @@ const createStyles = (themeColors, width = 360) => {
     padding: 20,
   },
   modalCard: {
-    backgroundColor: themeColors.adapt('#191C1E', themeColors.surface),
+    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
     borderRadius: 20,
     borderWidth: 1,
     borderColor: themeColors.adapt('rgba(52, 211, 153, 0.3)', themeColors.border),
@@ -600,7 +600,7 @@ const createStyles = (themeColors, width = 360) => {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.18)', themeColors.primaryGlow),
+    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.18)', themeColors.primaryGlow),
     alignItems: 'center',
     justifyContent: 'center',
   },

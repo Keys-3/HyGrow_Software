@@ -7,7 +7,6 @@ import useAppStore from '../../../src/store/useAppStore';
 import { useThemeColors, spacing, borderRadius, typography } from '../../../src/theme/theme';
 import { formatDate, formatTime, getDefaultImage } from '../../../src/utils/helpers';
 import CustomAlert from '../../../src/components/CustomAlert';
-import { FALLBACK_SAMPLE_ORDERS } from '../../../src/utils/fallbackMarket';
 
 type OrderStatus = 'pending' | 'confirmed' | 'processing' | 'out_for_delivery' | 'delivered' | 'cancelled' | 'returned';
 
@@ -38,9 +37,8 @@ export default function OrderDetailScreen() {
   const [trackingLocation, setTrackingLocation] = useState('');
   const [trackingNotes, setTrackingNotes] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<OrderStatus>('pending');
-  const [isSimulating, setIsSimulating] = useState(false);
 
-  const order = orders.find(o => o.id === orderId) || (FALLBACK_SAMPLE_ORDERS.find(o => o.id === orderId) as any);
+  const order = orders.find(o => o.id === orderId);
 
   if (ordersLoading && !order) {
     return (
@@ -212,45 +210,6 @@ export default function OrderDetailScreen() {
     });
   };
 
-  const simulateProgress = async () => {
-    if (isSimulating) return;
-    setIsSimulating(true);
-    let currentIdx = currentStepIndex;
-    
-    const simulateStep = async () => {
-      if (currentIdx >= STATUS_FLOW.length - 1) {
-        setIsSimulating(false);
-        return;
-      }
-      currentIdx++;
-      const nextStatus = STATUS_FLOW[currentIdx];
-      
-      const mockLocations: Record<string, string> = {
-        'confirmed': 'Local Facility',
-        'processing': 'Warehouse A',
-        'out_for_delivery': 'City Distribution Center',
-        'delivered': 'Customer Address'
-      };
-      
-      const mockNotes: Record<string, string> = {
-        'confirmed': 'Order received and confirmed.',
-        'processing': 'Items are being picked and packed.',
-        'out_for_delivery': 'Package is out for delivery in your area.',
-        'delivered': 'Package delivered.'
-      };
-
-      try {
-        await updateOrderStatus(order.id, nextStatus, mockNotes[nextStatus], mockLocations[nextStatus]);
-        setTimeout(simulateStep, 3000); // Wait 3 seconds before next step
-      } catch (err) {
-        console.error(err);
-        setIsSimulating(false);
-      }
-    };
-    
-    simulateStep();
-  };
-
   return (
     <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.content}>
@@ -361,7 +320,7 @@ export default function OrderDetailScreen() {
 
         {/* Actions */}
         {canCancel && (
-          <Pressable style={[styles.actionBtn, styles.cancelBtn]} onPress={handleCancel} disabled={updating || isSimulating}>
+          <Pressable style={[styles.actionBtn, styles.cancelBtn]} onPress={handleCancel} disabled={updating}>
             {updating ? <ActivityIndicator color={themeColors.danger} /> : (
               <Text style={styles.cancelBtnText}>Cancel Order</Text>
             )}
@@ -369,7 +328,7 @@ export default function OrderDetailScreen() {
         )}
 
         {canReturn && (
-          <Pressable style={[styles.actionBtn, styles.returnBtn]} onPress={handleReturn} disabled={updating || isSimulating}>
+          <Pressable style={[styles.actionBtn, styles.returnBtn]} onPress={handleReturn} disabled={updating}>
             {updating ? <ActivityIndicator color={themeColors.warning} /> : (
               <Text style={styles.returnBtnText}>Return Item</Text>
             )}
@@ -377,23 +336,15 @@ export default function OrderDetailScreen() {
         )}
 
         {canUpdateStatus && (
-          <Pressable style={[styles.actionBtn, styles.updateBtn]} onPress={openUpdateModal} disabled={updating || isSimulating}>
+          <Pressable style={[styles.actionBtn, styles.updateBtn]} onPress={openUpdateModal} disabled={updating}>
             {updating ? <ActivityIndicator color={themeColors.background} /> : (
               <Text style={styles.updateBtnText}>Update Tracking</Text>
             )}
           </Pressable>
         )}
 
-        {canUpdateStatus && (
-          <Pressable style={[styles.actionBtn, styles.simulateBtn]} onPress={simulateProgress} disabled={updating || isSimulating}>
-            {isSimulating ? <ActivityIndicator color={themeColors.primary} /> : (
-              <Text style={styles.simulateBtnText}>Simulate Auto-Track</Text>
-            )}
-          </Pressable>
-        )}
-
         {canDelete && (
-          <Pressable style={[styles.actionBtn, styles.deleteBtn]} onPress={handleDelete} disabled={updating || isSimulating}>
+          <Pressable style={[styles.actionBtn, styles.deleteBtn]} onPress={handleDelete} disabled={updating}>
             {updating ? <ActivityIndicator color={themeColors.danger} /> : (
               <Text style={styles.deleteBtnText}>Delete Order History</Text>
             )}
@@ -742,16 +693,6 @@ const createStyles = (colors: any) => StyleSheet.create({
   updateBtnText: {
     ...typography.body,
     color: colors.actionText,
-    fontWeight: '600',
-  },
-  simulateBtn: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.primary,
-  },
-  simulateBtnText: {
-    ...typography.body,
-    color: colors.primary,
     fontWeight: '600',
   },
   deleteBtn: {

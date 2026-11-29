@@ -34,7 +34,7 @@ test('phone plant forms stack fields and keep nested grids within narrow modal w
 });
 test('signup phone role cards and contact fields fit without horizontal expansion', () => {
   for (const os of ['android', 'ios', 'web']) for (const width of [320, 360, 390, 430]) {
-    const styles = stylesFor('../app/(auth)/index.js', width, os);
+    const styles = stylesFor('../app/(auth)/login.js', width, os);
     assert.equal(styles.roleCard.flexDirection, 'column');
     assert.equal(styles.roleCard.minWidth, 0);
     assert.equal(styles.inputWithIcon.minWidth, 0);

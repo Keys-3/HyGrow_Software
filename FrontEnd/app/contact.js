@@ -5,7 +5,6 @@ import { KeyboardAvoidingView,
   StyleSheet,
   ScrollView,
   TextInput,
-  Alert,
   ActivityIndicator,
   Platform,
   useWindowDimensions,
@@ -51,15 +50,18 @@ export default function ContactScreen() {
   const [message, setMessage] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
+  const [formError, setFormError] = useState('');
 
   const handleSubmit = async () => {
+    setSuccessMessage('');
+    setFormError('');
     if (!name.trim() || !email.trim() || !message.trim()) {
-      Alert.alert('Required Fields', 'Please complete your name, email, and inquiry message.');
+      setFormError('Enter your name, email address, and message.');
       return;
     }
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(email.trim())) {
-      Alert.alert('Invalid Email', 'Please enter a valid work or personal email address.');
+      setFormError('Enter a valid email address.');
       return;
     }
 
@@ -71,15 +73,13 @@ export default function ContactScreen() {
           replyTo: email,
         });
 
-      setSuccessMessage('Your transmission has been logged. Our agronomy team will follow up within 2 hours.');
+      setSuccessMessage('Your message was sent.');
       setName('');
       setEmail('');
       setPhone('');
       setMessage('');
-      setTimeout(() => setSuccessMessage(''), 6000);
     } catch (err) {
-      console.error('Contact submit error:', err);
-      Alert.alert('Message not sent', err.message || 'Please try again when connected. Your message has been kept.');
+      setFormError(err.message || 'Your message could not be sent. Check your connection and try again.');
     } finally {
       setIsSending(false);
     }
@@ -102,7 +102,7 @@ export default function ContactScreen() {
               Connect with <Text style={styles.heroTitleAccent}>HyGrow Engineers</Text>
             </Text>
             <Text style={styles.heroSub}>
-              Have questions about deploying S3 IoT hardware, configuring automated dosing manifolds, or procuring pesticide-free living produce? Transmit your blueprint query.
+              Ask about a HyGrow station, the app, or the marketplace.
             </Text>
           </LinearGradient>
         </View>
@@ -168,10 +168,11 @@ export default function ContactScreen() {
                 Fill in your parameters and our team will prepare a customized hardware configuration or produce dispatch estimate.
               </Text>
 
+              {Boolean(formError) && <Text accessibilityRole="alert" style={[styles.successText, { color: themeColors.danger }]}>{formError}</Text>}
               {Boolean(successMessage) && (
                 <View style={styles.successContainer}>
                   <CheckCircle2 size={16} color={themeColors.primary} />
-                  <Text style={styles.successText}>{successMessage}</Text>
+                  <Text style={styles.successText} accessibilityLiveRegion="polite">{successMessage}</Text>
                 </View>
               )}
 
@@ -281,7 +282,7 @@ const createStyles = (themeColors, width = 360) => {
   return StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: themeColors.adapt('#111315', themeColors.background),
+    backgroundColor: themeColors.adapt('#121212', themeColors.background),
   },
   scrollContent: {
     flexGrow: 1,
@@ -304,7 +305,7 @@ const createStyles = (themeColors, width = 360) => {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.12)', themeColors.primaryGlow),
+    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.12)', themeColors.primaryGlow),
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: 9999,
@@ -352,7 +353,7 @@ const createStyles = (themeColors, width = 360) => {
     gap: 24,
   },
   detailCard: {
-    backgroundColor: themeColors.adapt('#191C1E', themeColors.surface),
+    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
     borderRadius: 20,
     borderWidth: 1,
     borderColor: themeColors.adapt('rgba(52, 211, 153, 0.2)', themeColors.border),
@@ -368,7 +369,7 @@ const createStyles = (themeColors, width = 360) => {
     width: 44,
     height: 44,
     borderRadius: 12,
-    backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.15)', themeColors.primaryGlow),
+    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.15)', themeColors.primaryGlow),
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
@@ -404,7 +405,7 @@ const createStyles = (themeColors, width = 360) => {
     marginTop: 2,
   },
   slaCard: {
-    backgroundColor: themeColors.adapt('#191C1E', themeColors.surface),
+    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
     borderRadius: 20,
     borderWidth: 1,
     borderColor: themeColors.adapt('rgba(52, 211, 153, 0.3)', themeColors.border),
@@ -414,7 +415,7 @@ const createStyles = (themeColors, width = 360) => {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.2)', themeColors.primaryGlow),
+    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.2)', themeColors.primaryGlow),
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 9999,
@@ -449,7 +450,7 @@ const createStyles = (themeColors, width = 360) => {
     minWidth: isMobile ? '100%' : 300,
   },
   formCard: {
-    backgroundColor: themeColors.adapt('#191C1E', themeColors.surface),
+    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
     borderRadius: 20,
     borderWidth: 1,
     borderColor: themeColors.adapt('rgba(52, 211, 153, 0.25)', themeColors.border),
@@ -471,7 +472,7 @@ const createStyles = (themeColors, width = 360) => {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: themeColors.adapt('rgba(16, 185, 129, 0.15)', themeColors.primaryGlow),
+    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.15)', themeColors.primaryGlow),
     padding: 14,
     borderRadius: 10,
     borderWidth: 1,

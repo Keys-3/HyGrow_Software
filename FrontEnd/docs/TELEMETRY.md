@@ -11,8 +11,8 @@ Set these public Expo environment variables before starting/exporting the app:
 EXPO_PUBLIC_DEVICE_ID=grow-01
 # Optional known-address local transport. No UDP discovery is implemented.
 EXPO_PUBLIC_LOCAL_STATUS_URL=http://192.168.0.42/status
-# Optional expected physical board identifier; otherwise the first validated board
-# is pinned for the current mounted session.
+# Optional expected physical board identifier for EXPO_PUBLIC_DEVICE_ID.
+# Otherwise HyGrow uses the board identifier from the selected Firestore device.
 EXPO_PUBLIC_HARDWARE_ID=esp32-aabbccddeeff
 ```
 
@@ -22,23 +22,23 @@ Set the Device ID in the signed-in user's Settings, or use `EXPO_PUBLIC_DEVICE_I
 
 An owner can have multiple device documents with the same `owner_uid`. Each document also stores the Firebase Authentication UID for its ESP32 upload account in `device_auth_uid`. Select the device by its document ID in Settings. [Device provisioning and two-device example](https://github.com/Vaibhavsh0120/HyGrow_IoT/blob/main/README.md#device-identity-and-ownership)
 
-`EXPO_PUBLIC_LOCAL_STATUS_URL` is optional and must be a complete plain-HTTP `/status` URL without credentials, query or fragment. Leave it absent for Firestore-only operation. It is an explicitly configured endpoint, not automatic discovery or trusted pairing. The app validates device ID, hardware ID, schema, timing and sensor metadata before accepting a response. A different board is rejected instead of silently replacing the selected board.
+`EXPO_PUBLIC_LOCAL_STATUS_URL` is optional and must be a complete plain-HTTP `/status` URL without credentials, query or fragment. Leave it absent for Firestore-only operation. It enables direct Wi-Fi monitoring for a known address. The app also needs a trusted board ID for the selected device. The app validates device ID, hardware ID, schema, timing and sensor metadata before accepting a response. A different board is rejected instead of silently replacing the selected board.
 
 ## Transport and availability
 
-All screens share one reference-counted subscription/poller. The tab layout keeps it mounted while the session is open. Foreground entry retries the configured local endpoint; background entry cancels HTTP/timers and the cloud subscription. Signing into a different Firebase account and removing the final consumer clear the current sample and observation window.
+Screens share a reference-counted subscription and poller per device and mode. Foreground entry retries the configured local endpoint. Background entry cancels local requests and timers. Signing into a different Firebase account and removing the final consumer clear the current sample and observation window.
 
-Local requests have a two-second deadline and abort signal, with one request in flight. Successful requests poll at `max(2000, readIntervalMs)` milliseconds. Failures retry after 2, 4, 8 and then 15 seconds. Fresh local samples take priority; an authenticated cloud sample is the fallback. LAN reachability does not depend on an internet-connected flag. The app does not implement UDP discovery, subnet scans, Wi-Fi interface binding, automatic DHCP endpoint updates, or a dedicated Wi-Fi change listener. Update the explicitly configured URL when the address changes.
+Local requests have a two-second deadline and abort signal, with one request in flight. Successful requests poll at `max(2000, readIntervalMs)` milliseconds. Failures retry after 2, 4, 8 and then 15 seconds. Auto prefers fresh local readings, then Firebase. Local and Cloud use their selected source. Local validation can use the trusted board ID previously confirmed in Firebase. LAN reachability does not depend on an internet-connected flag. The app does not implement UDP discovery, subnet scans, Wi-Fi interface binding, automatic DHCP endpoint updates, or a dedicated Wi-Fi change listener. Update the explicitly configured URL when the address changes.
 
 A one-second timer updates sample age even when Firestore emits nothing. Sample staleness uses `max(10000, 3 * readIntervalMs)` milliseconds. Cloud sample age adds elapsed time since the genuine Firestore `lastUpdated` timestamp to the uploaded `sampleAgeMs`; missing or future upload timestamps cannot establish freshness. Cloud reachability expires after `max(30000, 3 * readIntervalMs)` milliseconds; this is a recent-upload policy, not proof of a live socket to the board. A successful local response can establish transport reachability while its stalled sensor sample is stale. Sensor health and simulation remain independent of either transport status. Firmware `status: Online` never proves current online status or pump state.
 
 ## Readings and observations
 
-The app maps TDS to `tds` in ppm, air temperature to degrees Celsius, humidity/water level to percent, light to lux, water temperature to degrees Celsius and VPD to kPa. Unsupported EC, CO2, pump and automation states remain null. No ppm-to-EC factor is assumed. Missing, disabled, waiting, failing or nonfinite measurements remain null; zero remains a valid reading. Simulation and the TDS 25-degree fallback compensation limitation appear beside measurements. Threshold notifications exclude stale, unavailable, simulated and fallback-compensated values.
+The app maps TDS to `tds` in ppm, air temperature to degrees Celsius, humidity/water level to percent, light to lux, water temperature to degrees Celsius and VPD to kPa. Unsupported EC, CO2, pump and automation states remain null. No ppm-to-EC factor is assumed. Missing, disabled, waiting, failing or nonfinite measurements remain null; zero remains a valid reading. HyGrow displays real readings only. Firmware demo mode remains available in Device Doctor. TDS readings using 25-degree fallback compensation are labeled. Threshold notifications exclude stale, unavailable, simulated and fallback-compensated values.
 
 History contains at most 100 actually observed completed samples, deduplicated by hardware ID, boot ID and sample sequence. Duplicate responses refresh transport timing without adding chart points. A new boot or simulation configuration starts another observation window. Chart time labels are observation times; the separately displayed estimated sample time is derived from response/upload time minus sample age. The window is in-memory session history, not a persisted 24-hour or weekly archive. Missing chart values leave gaps and are excluded from statistics.
 
-Physical actuator switches are disabled. Command methods reject as unavailable until a real authenticated, acknowledged actuator protocol is implemented. They never claim success based on a request failure or update pump state optimistically.
+The app connection screen provides read-only monitoring.
 
 ## Platform limits and checks
 

@@ -1,10 +1,11 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Animated, StyleProp, StyleSheet, ViewStyle } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { useThemeColors, borderRadius } from '../theme/theme';
 
 interface SkeletonProps {
-  width?: number | string;
-  height?: number | string;
+  width?: ViewStyle['width'];
+  height?: ViewStyle['height'];
   radius?: number;
   style?: StyleProp<ViewStyle>;
 }
@@ -16,37 +17,43 @@ export const SkeletonLoader: React.FC<SkeletonProps> = ({
   style,
 }) => {
   const theme = useThemeColors();
-  const opacity = useRef(new Animated.Value(0.3)).current;
+  const [opacity] = useState(() => new Animated.Value(0.7));
+  const reduceMotion = useReducedMotion();
 
   useEffect(() => {
+    if (reduceMotion) return;
     const animation = Animated.loop(
       Animated.sequence([
         Animated.timing(opacity, {
           toValue: 0.7,
           duration: 800,
           useNativeDriver: true,
+          isInteraction: false,
         }),
         Animated.timing(opacity, {
-          toValue: 0.3,
+          toValue: 0.45,
           duration: 800,
           useNativeDriver: true,
+          isInteraction: false,
         }),
       ])
     );
     animation.start();
     return () => animation.stop();
-  }, [opacity]);
+  }, [opacity, reduceMotion]);
 
   return (
     <Animated.View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
       style={[
         styles.skeleton,
         {
-          width: width as any,
-          height: height as any,
+          width,
+          height,
           borderRadius: radius,
           backgroundColor: theme.surfaceLight,
-          opacity,
+          opacity: reduceMotion ? 1 : opacity,
         },
         style,
       ]}

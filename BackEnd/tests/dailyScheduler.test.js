@@ -178,16 +178,17 @@ test('fetchAndLogSinglePlant routes to assigned sensor set with deterministic do
     plantId: 'plant-butterhead-lettuce',
     date: '2026-11-18',
     timezone: 'Asia/Kolkata',
+    rawReading: { temperature: 24 },
     db: mockDb,
   });
 
   assert.equal(result.success, true);
-  assert.equal(result.id, 'plant-butterhead-lettuce_2026-11-18');
+  assert.equal(result.id, 'demo-farmer_plant-butterhead-lettuce_2026-11-18');
   assert.equal(result.sensorSetId, 'set-main');
   assert.equal(result.record.cropName, 'Butterhead Lettuce');
   assert.equal(result.record.growingSystem, 'NFT (Nutrient Film Technique)');
   assert.equal(result.record.dateString, '2026-11-18');
-  assert(mockDb.store.has('plant_daily_logs/plant-butterhead-lettuce_2026-11-18'));
+  assert(mockDb.store.has('plant_daily_logs/demo-farmer_plant-butterhead-lettuce_2026-11-18'));
 });
 
 test('executeDailyPlantLogging routes readings from the Methi sensor to Methi only', async () => {
@@ -202,7 +203,7 @@ test('executeDailyPlantLogging routes readings from the Methi sensor to Methi on
   assert.equal(result.recordsLogged, 1);
   assert.equal(result.records[0].plantId, 'plant-methi');
   assert.equal(result.records[0].readings.temperature, 24);
-  assert(db.store.has('plant_daily_logs/plant-methi_2026-11-18'));
+  assert(db.store.has('plant_daily_logs/demo-farmer_plant-methi_2026-11-18'));
   assert(db.store.has(`logging_history/${result.executionId}`));
 });
 

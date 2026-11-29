@@ -112,7 +112,6 @@ export default function ListingDetailScreen() {
           createdAt: listingData.created_at?.toDate?.()?.toISOString?.() || new Date().toISOString(),
           seller: {
             name: listingData.farmer_name || 'Unknown Farm',
-            rating: listingData.farmer_rating || 4.5,
             location: listingData.farmer_location || 'Unknown',
           },
           farmer_id: listingData.farmer_id,
@@ -438,7 +437,6 @@ export default function ListingDetailScreen() {
             </Text>
           </View>
           <View style={styles.ratingBadge}>
-            <Text style={styles.ratingText}>⭐ {listing.seller.rating}</Text>
           </View>
         </View>
       </View>
@@ -502,7 +500,7 @@ export default function ListingDetailScreen() {
                       text: 'Sign In', 
                       onPress: () => {
                         setCustomAlert(prev => ({ ...prev, visible: false }));
-                        navigateWithTransition('/(auth)', 'Sign In', 'section');
+                        navigateWithTransition('/login', 'Sign In', 'section');
                       }
                     }
                   ]

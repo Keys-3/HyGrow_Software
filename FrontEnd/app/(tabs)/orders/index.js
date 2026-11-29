@@ -272,7 +272,7 @@ export default function OrdersScreen() {
         <Text style={styles.emptySubtitle}>
           Log into your verified HyGrow account to manage live orders, view dispatch receipts, and track shipments.
         </Text>
-        <PressableScale style={styles.shopBtn} onPress={() => navigateWithTransition('/(auth)', 'Sign In', 'section')}>
+        <PressableScale style={styles.shopBtn} onPress={() => navigateWithTransition('/login', 'Sign In', 'section')}>
           <Text style={styles.shopBtnText}>Sign In</Text>
         </PressableScale>
       </View>

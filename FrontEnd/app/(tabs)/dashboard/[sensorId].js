@@ -21,7 +21,6 @@ import {
   Activity,
   AlertCircle,
   CheckCircle2,
-  Sparkles,
 } from 'lucide-react-native';
 
 import { sensorNote } from '../../../src/utils/telemetry';
@@ -36,6 +35,7 @@ import {
 } from '../../../src/theme/theme';
 import PressableScale from '../../../src/components/PressableScale';
 import StatusBadge from '../../../src/components/StatusBadge';
+import SkeletonLoader from '../../../src/components/SkeletonLoader';
 
 import {
   SENSOR_CONFIG,
@@ -63,7 +63,7 @@ export default function SensorDetailScreen() {
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors), [themeColors]);
 
-  const { current, history, stale, error, isFallback, isLastKnown } = useEffectiveSensorData();
+  const { current, history, stale, error, loading, isLastKnown, source } = useEffectiveSensorData();
 
   const configuredSet = useAppStore((state) => state.sensorSets.find((set) => set.id === state.activeSensorSetId));
   const targetContext = usePlantTargets(configuredSet);
@@ -100,9 +100,11 @@ export default function SensorDetailScreen() {
     : { min: null, max: null, avg: null };
 
   const display = (value) =>
-    typeof value === 'number' ? value.toFixed(1) : '--';
+    typeof value === 'number' ? value.toFixed(1) : '—';
 
-  const note = sensorNote(current, sensorId, stale);
+  const firstLoad = loading && source === 'unavailable';
+  const note = source === 'unavailable' ? firstLoad ? 'Loading' : 'No reading' : sensorNote(current, sensorId, stale);
+  const hasCurrentValue = typeof currentValue === 'number';
   let statusType = 'neutral';
   if (note.toLowerCase().includes('optimal') || note.toLowerCase().includes('normal')) {
     statusType = 'success';
@@ -134,7 +136,7 @@ export default function SensorDetailScreen() {
       {/* Back Button */}
       <PressableScale
         style={styles.backButton}
-        onPress={() => router.back()}
+        onPress={() => router.canGoBack() ? router.back() : router.replace('/dashboard')}
       >
         <ArrowLeft size={16} color={themeColors.text} />
         <Text style={styles.backText}>Dashboard</Text>
@@ -166,7 +168,7 @@ export default function SensorDetailScreen() {
 
         <Text style={styles.headerTitle}>{config.label}</Text>
         <Text style={styles.headerDesc}>
-          {sensorNote(current, sensorId, stale)} · Real-time crop monitoring
+          View readings and sensor targets.
         </Text>
       </View>
 
@@ -179,23 +181,22 @@ export default function SensorDetailScreen() {
           ]}
         />
         <View style={styles.valueCardHeader}>
-          <Text style={styles.valueLabel}>Current Live Reading</Text>
+          <Text style={styles.valueLabel}>{isLastKnown ? 'Last saved reading' : 'Latest reading'}</Text>
           <StatusBadge label={note} status={statusType} size="sm" />
         </View>
 
-        <View style={styles.valueMainRow}>
-          <Text
-            style={[
-              styles.currentValue,
-              { color: config.color || themeColors.primary },
-            ]}
-          >
-            {display(currentValue)}
-          </Text>
-          <Text style={styles.currentUnit}>{config.unit}</Text>
-        </View>
+        {firstLoad ? (
+          <View accessibilityLiveRegion="polite" accessibilityState={{ busy: true }} style={styles.valueMainRow}>
+            <SkeletonLoader width={120} height={48} />
+          </View>
+        ) : (
+          <View style={styles.valueMainRow}>
+            <Text style={[styles.currentValue, { color: config.color || themeColors.primary }]}>{display(currentValue)}</Text>
+            {hasCurrentValue ? <Text style={styles.currentUnit}>{config.unit}</Text> : null}
+          </View>
+        )}
 
-        {threshold && (
+        {threshold && hasCurrentValue && (
           <View style={styles.thresholdStatusRow}>
             {isWithinThreshold ? (
               <CheckCircle2 size={14} color={themeColors.success} />
@@ -204,36 +205,24 @@ export default function SensorDetailScreen() {
             )}
             <Text style={styles.thresholdStatusText}>
               {targetContext.plantName} · {targetContext.period} target: {threshold.min} – {threshold.max} {config.unit}{' '}
-              {isWithinThreshold ? '(Optimal)' : '(Out of Envelope)'}
+              {isWithinThreshold ? '(Optimal)' : '(Outside target)'}
             </Text>
           </View>
         )}
       </View>
 
       {/* Error Callout */}
-      {Boolean(error) && !isFallback && (
+      {Boolean(error) && !firstLoad && (
         <View style={styles.errorBanner}>
           <AlertCircle size={16} color={themeColors.danger} />
           <Text style={styles.errorText}>{error}</Text>
         </View>
       )}
 
-      {/* Fallback Simulation Notice */}
-      {isFallback && (
-        <View style={styles.demoBanner}>
-          <Sparkles size={14} color={themeColors.primary} />
-          <Text style={styles.demoBannerText}>
-            {isLastKnown
-              ? 'Displaying last captured sensor observations from your previous session.'
-              : 'Sensors are offline. Displaying calibrated baseline curve and sample telemetry.'}
-          </Text>
-        </View>
-      )}
-
       {/* Chart Widget */}
       <View style={styles.chartContainer}>
         <ChartWidget
-          title={`${config.label} Time-Series Trend`}
+          title={`${config.label} trend`}
           data={values}
           labels={labels}
           color={config.color}
@@ -242,7 +231,7 @@ export default function SensorDetailScreen() {
       </View>
 
       {/* Statistics Grid */}
-      <Text style={styles.sectionTitle}>Observation Statistics</Text>
+      <Text style={styles.sectionTitle}>Reading statistics</Text>
       <View style={styles.statsGrid}>
         <View style={styles.statCard}>
           <View style={styles.statIconRow}>
@@ -295,14 +284,14 @@ export default function SensorDetailScreen() {
             </View>
             <View style={styles.thresholdDivider} />
             <View style={styles.thresholdRow}>
-              <Text style={styles.thresholdLabel}>Operating State</Text>
+              <Text style={styles.thresholdLabel}>Reading status</Text>
               <Text
                 style={[
                   styles.thresholdValue,
-                  { color: isWithinThreshold ? themeColors.success : themeColors.warning },
+                  { color: !hasCurrentValue ? themeColors.textSecondary : isWithinThreshold ? themeColors.success : themeColors.warning },
                 ]}
               >
-                {isWithinThreshold ? 'Compliant' : 'Deviation Detected'}
+                {!hasCurrentValue ? 'No reading' : isWithinThreshold ? 'In range' : 'Outside target'}
               </Text>
             </View>
           </View>
@@ -338,14 +327,14 @@ const createStyles = (theme) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
-      backgroundColor: theme.adapt('#191C1E', theme.surface),
+      backgroundColor: theme.surface,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.xs,
       borderRadius: borderRadius.full,
       alignSelf: 'flex-start',
       marginBottom: spacing.lg,
       borderWidth: 1,
-      borderColor: theme.adapt('rgba(52, 211, 153, 0.22)', theme.border),
+      borderColor: theme.border,
     },
     backText: {
       ...typography.bodySmall,
@@ -385,12 +374,12 @@ const createStyles = (theme) =>
       marginTop: 4,
     },
     valueCard: {
-      backgroundColor: theme.adapt('#191C1E', theme.surface),
+      backgroundColor: theme.surface,
       borderRadius: borderRadius.xl,
       padding: spacing.xl,
       marginBottom: spacing.xl,
       borderWidth: 1,
-      borderColor: theme.adapt('rgba(52, 211, 153, 0.22)', theme.border),
+      borderColor: theme.border,
       overflow: 'hidden',
       position: 'relative',
       ...Platform.select({
@@ -465,30 +454,13 @@ const createStyles = (theme) =>
       color: theme.danger,
       flex: 1,
     },
-    demoBanner: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.sm,
-      backgroundColor: theme.adapt('rgba(16, 185, 129, 0.08)', theme.primaryGlow),
-      padding: spacing.md,
-      borderRadius: borderRadius.md,
-      marginBottom: spacing.md,
-      borderWidth: 1,
-      borderColor: theme.adapt('rgba(52, 211, 153, 0.25)', theme.border),
-    },
-    demoBannerText: {
-      ...typography.bodySmall,
-      color: theme.adapt('#9CB0A2', theme.textSecondary),
-      flex: 1,
-      lineHeight: 18,
-    },
     chartContainer: {
-      backgroundColor: theme.adapt('#191C1E', theme.surface),
+      backgroundColor: theme.surface,
       borderRadius: borderRadius.xl,
       padding: spacing.lg,
       marginBottom: spacing.xl,
       borderWidth: 1,
-      borderColor: theme.adapt('rgba(52, 211, 153, 0.22)', theme.border),
+      borderColor: theme.border,
       ...Platform.select({
         web: {
           boxShadow: '0 4px 16px rgba(0, 0, 0, 0.25)',
@@ -508,11 +480,11 @@ const createStyles = (theme) =>
     },
     statCard: {
       flex: 1,
-      backgroundColor: theme.adapt('#191C1E', theme.surface),
+      backgroundColor: theme.surface,
       borderRadius: borderRadius.lg,
       padding: spacing.md,
       borderWidth: 1,
-      borderColor: theme.adapt('rgba(52, 211, 153, 0.22)', theme.border),
+      borderColor: theme.border,
       ...Platform.select({
         web: {
           boxShadow: '0 4px 16px rgba(0, 0, 0, 0.25)',
@@ -536,11 +508,11 @@ const createStyles = (theme) =>
       color: theme.text,
     },
     thresholdCard: {
-      backgroundColor: theme.adapt('#191C1E', theme.surface),
+      backgroundColor: theme.surface,
       borderRadius: borderRadius.lg,
       padding: spacing.lg,
       borderWidth: 1,
-      borderColor: theme.adapt('rgba(52, 211, 153, 0.22)', theme.border),
+      borderColor: theme.border,
       ...Platform.select({
         web: {
           boxShadow: '0 4px 16px rgba(0, 0, 0, 0.25)',

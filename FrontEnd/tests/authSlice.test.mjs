@@ -5,7 +5,8 @@ import ts from 'typescript';
 const source = await readFile(new URL('../src/store/slices/authSlice.ts', import.meta.url), 'utf8');
 const settings = await readFile(new URL('../src/store/slices/settingsSlice.ts', import.meta.url), 'utf8');
 const defaults = settings.slice(settings.indexOf('export const createDefaultFarmerFeatures'), settings.indexOf('export const createSettingsSlice'));
-const standalone = source.replace("import { createDefaultFarmerFeatures } from './settingsSlice';", '') + '\n' + defaults;
+const standalone = source.replace(/import (?:\{ createDefaultFarmerFeatures \}|\{ DEFAULT_SENSOR_SETS \})[^\n]+\n/g, '')
+  + '\n' + defaults + '\nconst DEFAULT_SENSOR_SETS = [{ id: "set-main" }];';
 const compiled = ts.transpileModule(standalone, { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText;
 const { createAuthSlice } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 function makeStore() {
@@ -35,4 +36,21 @@ test('account switching clears old session data while profile refresh preserves 
  state.login({ id: 'bob', name: 'Bob', role: 'customer', email: 'bob@example.test' });
  assert.equal(state.sensorData, null);
  assert.deepEqual(state.activeAlerts, []);
+});
+
+test('remembered LAN settings are available only to their account', () => {
+ const alice = { id: 'alice', name: 'Alice', role: 'farmer', email: 'alice@example.test' };
+ const bob = { id: 'bob', name: 'Bob', role: 'farmer', email: 'bob@example.test' };
+ const state = makeStore();
+ state.login(alice);
+ const device = { ip: '192.168.0.2', deviceId: 'alice-board' };
+ state.localDevice = device;
+ state.connectionMode = 'local';
+ state.logout();
+ state.login(bob);
+ assert.equal(state.localDevice, null);
+ assert.equal(state.connectionMode, 'auto');
+ state.login(alice);
+ assert.deepEqual(state.localDevice, device);
+ assert.equal(state.connectionMode, 'local');
 });

@@ -4,7 +4,7 @@
  * Visual Identity: Modern Nature-Tech SaaS
  * - Primary: Deep Forest Green (#0A4D3C / Dark #10B981)
  * - Secondary: Sage Green (#4D7C6F / Dark #84A98C)
- * - Background: Soft Off-White (#F7F9F7 / Dark #121212)
+ * - Background: Soft Sage (#E5EBE1) or Neutral Charcoal (#121212)
  * - Cards: Pure White with subtle nature-neutral hairline borders (#E1E8E2)
  * - Typography: Inter / Geist aesthetic with tight negative tracking
  * - Clean minimal data visualization and enterprise component states
@@ -15,9 +15,9 @@ import useAppStore from '../store/useAppStore';
 
 export const darkColors = {
   leaf: '#2F9E6B',
-  sage: '#35513F',
-  sage2: '#2A4435',
-  activeTint: '#1F3A2E',
+  sage: '#333333',
+  sage2: '#292929',
+  activeTint: '#2D2D2D',
   purple: '#A855F7',
   purpleTint: '#2A1B3B',
   // Brand accents: Deep Nature Forest to Emerald
@@ -43,25 +43,25 @@ export const darkColors = {
   ambientGlow: 'rgba(0, 0, 0, 0)',
   
   // Elevated Surfaces
-  surface: '#15221B',
-  surfaceLight: '#1F3A2E',
-  surfaceMuted: '#15221B',
-  surfaceGlass: 'rgba(21, 34, 27, 0.94)',
+  surface: '#1C1C1C',
+  surfaceLight: '#292929',
+  surfaceMuted: '#222222',
+  surfaceGlass: 'rgba(28, 28, 28, 0.94)',
   
   // Text
-  text: '#EAF2EC',
-  textSecondary: '#B9C9BE',
-  textMuted: '#9DB0A5',
+  text: '#F2F2F2',
+  textSecondary: '#C8C8C8',
+  textMuted: '#A8A8A8',
   
   // Borders and dividers
-  border: '#243429',
-  borderStrong: '#35513F',
+  border: '#363636',
+  borderStrong: '#515151',
   borderActive: '#10B981',
-  card: '#15221B',
-  cardBackground: '#15221B',
+  card: '#1C1C1C',
+  cardBackground: '#1C1C1C',
   overlay: 'rgba(0, 0, 0, 0.75)',
-  tabBar: 'rgba(21, 34, 27, 0.93)',
-  tabBarBorder: '#243429',
+  tabBar: 'rgba(28, 28, 28, 0.93)',
+  tabBarBorder: '#363636',
 
   // Sensor accent colors
   sensor: {
@@ -78,9 +78,9 @@ export const darkColors = {
   
   // Refined Gradients
   gradients: {
-    primary: ['#121212', '#15221B'],
-    primaryVertical: ['#15221B', '#121212'],
-    heroGlow: ['rgba(16, 185, 129, 0.15)', 'rgba(132, 169, 140, 0.04)', 'transparent'],
+    primary: ['#121212', '#1C1C1C'],
+    primaryVertical: ['#1C1C1C', '#121212'],
+    heroGlow: ['rgba(255, 255, 255, 0.06)', 'rgba(255, 255, 255, 0.02)', 'transparent'],
     temperature: ['#F97316', '#EA580C'],
     humidity: ['#06B6D4', '#0284C7'],
     ph: ['#A855F7', '#7E22CE'],
@@ -93,7 +93,7 @@ export const darkColors = {
   },
 
   cardGradients: {
-    default: ['#15221B', '#121212'],
+    default: ['#1C1C1C', '#121212'],
     temperature: ['rgba(249, 115, 22, 0.12)', 'rgba(234, 88, 12, 0.02)'],
     humidity: ['rgba(6, 182, 212, 0.12)', 'rgba(2, 132, 199, 0.02)'],
     ph: ['rgba(168, 85, 247, 0.12)', 'rgba(126, 34, 206, 0.02)'],
@@ -143,8 +143,8 @@ export const lightColors = {
   info: '#0284C7',
   
   // Backgrounds: Soft Off-White Nature Ceramic
-  globalBackground: ['#D7DED0', '#D7DED0'] as const,
-  background: '#D7DED0', // Light sage-neutral canvas
+  globalBackground: ['#E5EBE1', '#E5EBE1'] as const,
+  background: '#E5EBE1',
   ambientGlow: 'rgba(10, 77, 60, 0.06)',
   
   // Elevated Surfaces
@@ -356,13 +356,19 @@ export const shadows = {
     }),
 };
 
+const lightThemeColors = {
+  ...lightColors,
+  isDarkMode: false,
+  adapt: (_darkValue: string, lightValue: string) => lightValue,
+};
+const darkThemeColors = {
+  ...darkColors,
+  isDarkMode: true,
+  adapt: (darkValue: string, _lightValue: string) => darkValue,
+};
+
 export function useThemeColors() {
-  const isDarkMode = useAppStore((state) => state.isDarkMode);
-  return {
-    ...(isDarkMode ? darkColors : lightColors),
-    isDarkMode,
-    adapt: (darkValue: string, lightValue: string) => isDarkMode ? darkValue : lightValue,
-  };
+  return useAppStore((state) => state.isDarkMode ? darkThemeColors : lightThemeColors);
 }
 
 const theme = { colors, darkColors, lightColors, spacing, borderRadius, typography, shadows };
