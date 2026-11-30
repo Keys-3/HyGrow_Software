@@ -667,6 +667,9 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
   // 5. Fetch / Restore historical logs from Firestore database
   const fetchLogsFromDatabase = useCallback(
     async (targetPlantId?: string) => {
+      if (targetPlantId !== undefined && (typeof targetPlantId !== 'string' || !targetPlantId.trim())) {
+        throw new TypeError('Choose a valid crop to restore its records.');
+      }
       if (!db || !user?.id) {
         return { success: false, count: 0, message: 'Database offline or user not logged in.' };
       }

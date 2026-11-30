@@ -732,10 +732,10 @@ function PlantPhotosScreen() {
   };
 
   // 10. Restore / Fetch logs from Cloud Database
-  const handleRestoreLogsFromDatabase = async (plantId = null) => {
+  const handleRestoreLogsFromDatabase = async (plantId) => {
     setIsRestoringDatabase(true);
     try {
-      const res = await fetchLogsFromDatabase(plantId || undefined);
+      const res = await fetchLogsFromDatabase(plantId);
       const msg = res.message || `Successfully fetched ${res.count} historical records from Firestore.`;
 
         showAlert('Database Hydrated', msg);
@@ -1429,7 +1429,7 @@ function PlantPhotosScreen() {
                 <Text style={{ color: themeColors.adapt('#111914', '#FFFFFF'), fontWeight: '700' }}>Add plant</Text>
               </PressableScale>
               <PressableScale accessibilityRole="button" style={styles.restoreBtn}
-                onPress={handleRestoreLogsFromDatabase} disabled={isRestoringDatabase}>
+                onPress={() => handleRestoreLogsFromDatabase()} disabled={isRestoringDatabase}>
                 <Download size={15} color={themeColors.primary} />
                 <Text style={styles.restoreBtnText}>{isRestoringDatabase ? 'Restoring…' : 'Restore records'}</Text>
               </PressableScale>
