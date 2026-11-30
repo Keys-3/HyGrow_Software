@@ -14,5 +14,7 @@ export function createPostgresGoogleAccountsRouter({ google, authLimits }) {
   router.post('/google', ...limits, async (req, res) => res.json(await google.signIn(req.body)));
   router.post('/google/link', ...limits, async (req, res) => res.json({ user: await google.link(bearer(req), req.body) }));
   router.delete('/google/link', ...limits, async (req, res) => res.json({ user: await google.unlink(bearer(req)) }));
+  router.post('/google/password', ...limits, async (req, res) =>
+    res.json({ user: await google.setPassword(bearer(req), req.body) }));
   return router;
 }

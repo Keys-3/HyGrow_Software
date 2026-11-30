@@ -121,6 +121,39 @@ export function createPostgresAccounts(pool, { now = () => new Date(), sessionLi
   }
 
   return {
+    async changePassword(token, body, googleSubject) {
+      const tokenHash = requireToken(token);
+      validateFields(body, googleSubject ? ['password'] : ['currentPassword', 'password']);
+      const password = checkedPassword(body.password, 12);
+      const { rows: [account] } = await pool.query({
+        text: `SELECT uid, password_hash, google_subject FROM hygrow_accounts WHERE uid = (
+          SELECT account_uid FROM hygrow_account_sessions WHERE token_hash = $1 AND expires_at > $2
+        )`,
+        values: [tokenHash, now()],
+      });
+      if (!account) throw new HttpError(401, 'Sign in to continue.');
+      if (googleSubject) {
+        if (account.google_subject !== googleSubject) throw new HttpError(403, 'Choose the Google account linked to this HyGrow account.');
+        if (account.password_hash) throw new HttpError(409, 'A password is already set. Enter your current password to change it.');
+      } else {
+        if (!account.password_hash) throw new HttpError(409, 'Verify your Google sign-in to set a password.');
+        if (!await verifyPassword(checkedPassword(body.currentPassword), account.password_hash)) {
+          throw new HttpError(403, 'Your current password is incorrect.');
+        }
+      }
+      const replacementHash = await hashPassword(password);
+      const { rows: [updated] } = await pool.query({
+        text: `UPDATE hygrow_accounts SET password_hash = $4 WHERE uid = $1
+          AND password_hash IS NOT DISTINCT FROM $5::text
+          AND ($6::text IS NULL OR google_subject = $6)
+          AND EXISTS (SELECT 1 FROM hygrow_account_sessions WHERE account_uid = $1 AND token_hash = $2 AND expires_at > $3)
+          RETURNING ${accountColumns}`,
+        values: [account.uid, tokenHash, now(), replacementHash, account.password_hash, googleSubject ?? null],
+      });
+      if (!updated) throw new HttpError(409, 'Your sign-in details changed. Try again.');
+      return publicAccount(updated);
+    },
+
     async register(body) {
       validateFields(body, ['name', 'email', 'phone', 'role', 'password']);
       const email = normalizeEmail(body.email);

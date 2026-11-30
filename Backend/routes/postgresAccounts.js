@@ -26,6 +26,8 @@ export function createPostgresAccountsRouter({ accounts, authLimits }) {
   });
   router.get('/', async (req, res) => res.json({ user: await accounts.verifyToken(bearer(req)) }));
   router.patch('/', async (req, res) => res.json({ user: await accounts.update(bearer(req), req.body) }));
+  router.patch('/password', ...loginLimits.slice(0, 1), async (req, res) =>
+    res.json({ user: await accounts.changePassword(bearer(req), req.body) }));
   router.patch('/preferences', async (req, res) => res.json({ user: await accounts.updatePreferences(bearer(req), req.body) }));
   return router;
 }

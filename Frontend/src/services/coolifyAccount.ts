@@ -165,6 +165,17 @@ export async function updateCoolifyGoogle(credential?: string, nonce?: string) {
   return accountUser(response.user);
 }
 
+export async function saveCoolifyPassword(password: string, proof: { currentPassword: string } | { credential: string; nonce: string }) {
+  const current = activeSession;
+  if (!current) throw new Error('Sign in to manage your password.');
+  const withGoogle = 'credential' in proof;
+  const response = await requestAccount(withGoogle ? '/google/password' : '/password', withGoogle ? 'POST' : 'PATCH',
+    { password, ...proof }, current.token);
+  const account = accountUser(response.user);
+  if (activeSession !== current || account.id !== current.uid) throw new Error('Your sign-in session changed.');
+  return account;
+}
+
 export async function restoreCoolifyAccount(): Promise<User | null> {
   const expected = revision;
   const credentials = activeSession ?? await loadCredentials(expected);

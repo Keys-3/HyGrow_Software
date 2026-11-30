@@ -41,7 +41,9 @@ import permissionManager from '../../src/services/permissionManager';
 import PressableScale from '../../src/components/PressableScale';
 import { SettingsCard, SettingsPage, SettingsRow } from '../../src/components/SettingsLayout';
 import SensorCustomization from '../../src/components/SensorCustomization';
-import { usesCoolifyAccounts } from '../../src/services/coolifyAccount';
+import CoolifyGoogleButton from '../../src/components/CoolifyGoogleButton';
+import { coolifyMinimumPasswordLength, saveCoolifyPassword, updateCoolifyGoogle, usesCoolifyAccounts } from '../../src/services/coolifyAccount';
+import useAppStore from '../../src/store/useAppStore';
 import { useNavigationTransition } from '../../src/components/transitions/ScreenTransitionProvider';
 
 export default function SettingsScreen() {
@@ -89,8 +91,14 @@ export default function SettingsScreen() {
   const [passwordError, setPasswordError] = useState('');
   const [accountFeedback, setAccountFeedback] = useState(null);
   const [googleBusy, setGoogleBusy] = useState(false);
+  const [showCoolifyGoogleLink, setShowCoolifyGoogleLink] = useState(false);
   const [confirmUnlinkGoogle, setConfirmUnlinkGoogle] = useState(false);
   const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const hasPassword = usesCoolifyAccounts ? user?.hasPassword === true : google.hasPassword;
+  const googleLinked = usesCoolifyAccounts ? user?.googleLinked === true : google.linked;
+  const canVerifyGoogle = usesCoolifyAccounts ? Platform.OS === 'web' : google.configured;
+  const minimumPasswordLength = usesCoolifyAccounts ? coolifyMinimumPasswordLength : 6;
+  const verifyGoogleForPassword = usesCoolifyAccounts && !hasPassword && googleLinked;
 
   const [permissions, setPermissions] = useState({
     camera: false,
@@ -202,38 +210,47 @@ export default function SettingsScreen() {
     setShowPasswordModal(false);
   };
 
-  const handleChangePassword = async () => {
+  const handleChangePassword = async (proof) => {
     if (isChangingPassword) return;
-    if (newPassword.length < 6 || (google.hasPassword && !currentPassword)) {
-      setPasswordError(google.hasPassword && !currentPassword
+    if (newPassword.length < minimumPasswordLength || (hasPassword && !currentPassword)) {
+      setPasswordError(hasPassword && !currentPassword
         ? 'Enter your current password.'
-        : 'Choose a password with at least 6 characters.');
+        : `Choose a password with at least ${minimumPasswordLength} characters.`);
       return;
     }
     setPasswordError('');
     setIsChangingPassword(true);
     try {
-      await google.changePassword(currentPassword, newPassword);
+      if (usesCoolifyAccounts) {
+        const account = await saveCoolifyPassword(newPassword, proof ?? { currentPassword });
+        useAppStore.getState().updateUser(account);
+      } else {
+        await google.changePassword(currentPassword, newPassword);
+      }
       closePassword();
-      setAccountFeedback({ text: google.hasPassword ? 'Password updated.' : 'Password added.' });
+      setAccountFeedback({ text: hasPassword ? 'Password updated.' : 'Password added. You can now sign in with your email and password.' });
     } catch (error) {
-      setPasswordError(googleAccountError(error, 'The password could not be saved. Try again.'));
+      setPasswordError(usesCoolifyAccounts ? error.message : googleAccountError(error, 'The password could not be saved. Try again.'));
     } finally {
       setIsChangingPassword(false);
     }
   };
 
-  const updateGoogleLink = async (unlink) => {
+  const updateGoogleLink = async (unlink, proof) => {
     if (googleBusy) return;
     setConfirmUnlinkGoogle(false);
     setGoogleBusy(true);
     setAccountFeedback(null);
     try {
-      if (unlink) await google.unlink();
+      if (usesCoolifyAccounts) {
+        const account = await updateCoolifyGoogle(proof?.credential, proof?.nonce);
+        useAppStore.getState().updateUser(account);
+        setShowCoolifyGoogleLink(false);
+      } else if (unlink) await google.unlink();
       else if (!(await google.link())) return;
       setAccountFeedback({ text: unlink ? 'Google account unlinked.' : 'Google account linked.' });
     } catch (error) {
-      const text = googleAccountError(error, 'Google linking could not be changed. Try again.');
+      const text = usesCoolifyAccounts ? error.message : googleAccountError(error, 'Google linking could not be changed. Try again.');
       if (text) setAccountFeedback({ text, error: true });
     } finally {
       setGoogleBusy(false);
@@ -242,7 +259,7 @@ export default function SettingsScreen() {
 
   const openPassword = () => {
     setAccountFeedback(null);
-    if (Platform.OS !== 'web' || google.hasPassword) {
+    if (usesCoolifyAccounts || Platform.OS !== 'web' || hasPassword) {
       setShowPasswordModal(true);
       return;
     }
@@ -374,18 +391,27 @@ export default function SettingsScreen() {
 
       {section === 'security' && (
         <View style={styles.overview}>
-          {!usesCoolifyAccounts && <SettingsCard>
+          <SettingsCard>
             <SettingsRow first icon={ShieldCheck} title="Google"
-              description={google.linked ? (google.hasPassword ? 'Linked' : 'Linked · Set a password to unlink') : google.configured ? 'Unlinked' : 'Unavailable in this build'}>
+              description={googleLinked ? (hasPassword ? 'Linked' : 'Linked · Set a password to unlink') : canVerifyGoogle ? 'Unlinked' : 'Link Google on the HyGrow website'}>
               <PressableScale accessibilityRole="button" style={styles.grantBtn}
-                disabled={googleBusy || (google.linked ? !google.hasPassword : !google.configured)}
-                onPress={() => google.linked ? setConfirmUnlinkGoogle(true) : updateGoogleLink(false)}>
-                <Text style={styles.grantBtnText}>{googleBusy ? 'Please wait…' : google.linked ? 'Unlink Google' : 'Link Google'}</Text>
+                disabled={googleBusy || (googleLinked ? !hasPassword : !canVerifyGoogle)}
+                onPress={() => {
+                  if (googleLinked) setConfirmUnlinkGoogle(true);
+                  else if (usesCoolifyAccounts) setShowCoolifyGoogleLink(value => !value);
+                  else void updateGoogleLink(false);
+                }}>
+                <Text style={styles.grantBtnText}>{googleBusy ? 'Please wait…' : googleLinked ? 'Unlink Google' : showCoolifyGoogleLink ? 'Cancel' : 'Link Google'}</Text>
               </PressableScale>
             </SettingsRow>
-            <SettingsRow icon={KeyRound} title={google.hasPassword ? 'Change password' : 'Set a password'}
-              onPress={googleBusy || (!google.hasPassword && !google.configured) ? undefined : openPassword} />
-          </SettingsCard>}
+            {showCoolifyGoogleLink && !googleLinked && <View style={styles.googleVerification}>
+              <CoolifyGoogleButton onError={error => setAccountFeedback({ text: error.message, error: true })}
+                onCredential={(credential, nonce) => updateGoogleLink(false, { credential, nonce })} />
+            </View>}
+            <SettingsRow icon={KeyRound} title={hasPassword ? 'Change password' : 'Set a password'}
+              description={verifyGoogleForPassword && !canVerifyGoogle ? 'Set your password on the HyGrow website' : undefined}
+              onPress={googleBusy || (!hasPassword && !canVerifyGoogle) ? undefined : openPassword} />
+          </SettingsCard>
           {accountFeedback && <Text accessibilityLiveRegion="polite" accessibilityRole={accountFeedback.error ? 'alert' : undefined}
             style={[styles.overviewRole, accountFeedback.error && { color: themeColors.danger }]}>{accountFeedback.text}</Text>}
           <SettingsCard>
@@ -472,12 +498,13 @@ export default function SettingsScreen() {
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>{google.hasPassword ? 'Change password' : 'Set a password'}</Text>
-            {google.hasPassword ? (
+            <Text style={styles.modalTitle}>{hasPassword ? 'Change password' : 'Set a password'}</Text>
+            {hasPassword ? (
               <TextInput style={styles.modalInput} value={currentPassword} onChangeText={setCurrentPassword}
                 accessibilityLabel="Current password" placeholder="Current password" placeholderTextColor={themeColors.textMuted}
                 autoComplete="current-password" secureTextEntry />
-            ) : <Text style={styles.modalMessage}>Confirm your Google sign-in to add a password.</Text>}
+            ) : <Text style={styles.modalMessage}>{verifyGoogleForPassword
+              ? `Enter at least ${minimumPasswordLength} characters, then confirm with Google.` : 'Confirm your Google sign-in to add a password.'}</Text>}
             <TextInput
               style={styles.modalInput}
               value={newPassword}
@@ -487,18 +514,25 @@ export default function SettingsScreen() {
               autoComplete="new-password"
               placeholder="New password"
               placeholderTextColor={themeColors.textMuted}
+              maxLength={usesCoolifyAccounts ? 128 : undefined}
             />
             {passwordError ? <Text accessibilityRole="alert" style={{ color: themeColors.danger }}>{passwordError}</Text> : null}
+            {verifyGoogleForPassword && (isChangingPassword
+              ? <ActivityIndicator color={themeColors.primary} accessibilityLabel="Saving password" />
+              : newPassword.length >= minimumPasswordLength && <CoolifyGoogleButton
+                onError={error => setPasswordError(error.message)}
+                onCredential={(credential, nonce) => handleChangePassword({ credential, nonce })} />)}
             <View style={styles.modalActions}>
               <PressableScale
                 style={styles.modalBtnCancel}
                 onPress={closePassword}
+                disabled={isChangingPassword}
               >
                 <Text style={styles.modalBtnCancelText}>Cancel</Text>
               </PressableScale>
-              <PressableScale
+              {!verifyGoogleForPassword && <PressableScale
                 style={[styles.modalBtnConfirm, { backgroundColor: themeColors.action }]}
-                onPress={handleChangePassword}
+                onPress={() => handleChangePassword()}
                 disabled={isChangingPassword}
               >
                 {isChangingPassword ? (
@@ -506,7 +540,7 @@ export default function SettingsScreen() {
                 ) : (
                   <Text style={[styles.modalBtnConfirmText, { color: themeColors.actionText }]}>Save Password</Text>
                 )}
-              </PressableScale>
+              </PressableScale>}
             </View>
           </View>
         </View>
@@ -526,6 +560,7 @@ export default function SettingsScreen() {
 const createStyles = (theme, compact) =>
   StyleSheet.create({
     overview: { gap: spacing.md },
+    googleVerification: { paddingHorizontal: spacing.md, paddingBottom: spacing.md },
     overviewAccount: {
       flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 80,
       paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: borderRadius.xl,

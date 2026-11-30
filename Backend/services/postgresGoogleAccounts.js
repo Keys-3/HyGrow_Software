@@ -143,5 +143,15 @@ export function createPostgresGoogleAccounts({ pool, getRedis, accounts, clientI
       if (!rows[0]) throw new HttpError(409, 'Google could not be unlinked. Verify your sign-in and password.');
       return publicAccount(rows[0]);
     },
+
+    async setPassword(token, input) {
+      await accounts.verifyToken(token);
+      const { password, ...proof } = input ?? {};
+      if (typeof password !== 'string' || password.length < 12 || password.length > 128) {
+        throw new HttpError(400, 'Use a password between 12 and 128 characters.');
+      }
+      const { subject } = await verify(credentials(proof, false));
+      return accounts.changePassword(token, { password }, subject);
+    },
   };
 }

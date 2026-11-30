@@ -127,6 +127,40 @@ test('Google signup and explicit linking share PostgreSQL sessions and prevent r
     const signedIn = await google.signIn({ ...await proof(google, fields), role: 'farmer' });
     assert.equal(signedIn.user.role, 'customer');
     assert.equal(signedIn.user.uid, signup.user.uid);
+
+    const password = 'fixture-initial-password';
+    const changedPassword = 'fixture-replacement-password';
+    const login = value => accounts.login({ email: fields.email, password: value });
+    await assert.rejects(accounts.changePassword(signup.token, { currentPassword: password, password }), { status: 409 });
+    await assert.rejects(google.setPassword(signup.token, {
+      ...await proof(google, { ...fields, sub: 'another-google-subject' }), password,
+    }), { status: 403 });
+    await assert.rejects(login(password), { status: 401 });
+
+    const setup = { ...await proof(google, fields), password };
+    const passwordEnabled = await google.setPassword(signup.token, setup);
+    assert.equal(passwordEnabled.uid, signup.user.uid);
+    assert.equal(passwordEnabled.hasPassword, true);
+    assert.equal(passwordEnabled.googleLinked, true);
+    await assert.rejects(google.setPassword(signup.token, setup), { status: 401 });
+    await assert.rejects(google.setPassword(signup.token, {
+      ...await proof(google, fields), password: changedPassword,
+    }), { status: 409 });
+    const passwordSession = await login(password);
+    assert.equal(passwordSession.user.uid, signup.user.uid);
+
+    await assert.rejects(accounts.changePassword(passwordSession.token, {
+      currentPassword: 'fixture-incorrect-password', password: changedPassword,
+    }), { status: 403 });
+    await assert.rejects(login(changedPassword), { status: 401 });
+    const changed = await accounts.changePassword(passwordSession.token, { currentPassword: password, password: changedPassword });
+    assert.equal(changed.uid, signup.user.uid);
+    await assert.rejects(login(password), { status: 401 });
+    const currentSession = await login(changedPassword);
+    assert.equal(currentSession.user.uid, signup.user.uid);
+    assert.equal((await google.unlink(currentSession.token)).googleLinked, false);
+    await assert.rejects(google.signIn(await proof(google, fields)), { status: 409 });
+    assert.equal((await login(changedPassword)).user.uid, signup.user.uid);
   } finally {
     await pool.end();
     try {
