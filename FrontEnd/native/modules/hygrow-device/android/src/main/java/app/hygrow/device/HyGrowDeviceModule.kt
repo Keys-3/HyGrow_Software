@@ -13,6 +13,7 @@ import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.ParcelUuid
@@ -20,6 +21,7 @@ import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import org.json.JSONObject
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
@@ -64,6 +66,7 @@ class HyGrowDeviceModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("HyGrowDevice")
+    Function("signingCertificateSha256") { signingCertificateSha256() }
     AsyncFunction("scan") { promise: Promise -> perform(bluetoothWorker, promise, ::scan) }
     AsyncFunction("read") { id: String, kind: String, promise: Promise ->
       perform(bluetoothWorker, promise) {
@@ -104,6 +107,21 @@ class HyGrowDeviceModule : Module() {
       bluetoothWorker.shutdownNow()
       lanWorker.shutdownNow()
     }
+  }
+
+  @Suppress("DEPRECATION")
+  private fun signingCertificateSha256(): String? {
+    val context = context()
+    val packageManager = context.packageManager
+    val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        .signingInfo?.apkContentsSigners
+    } else {
+      packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES).signatures
+    }
+    val signature = signatures?.singleOrNull() ?: return null
+    return MessageDigest.getInstance("SHA-256").digest(signature.toByteArray())
+      .joinToString("") { "%02x".format(it) }
   }
 
   private fun context(): Context = appContext.reactContext

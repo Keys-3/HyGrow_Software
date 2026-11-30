@@ -9,10 +9,11 @@ const code = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 
-function harness() {
+function harness({ signOutError, resetError } = {}) {
   let authObserver, profileObserver, profileError;
   const timers = new Set();
   const auth = { currentUser: null };
+  const resetRequests = [];
   const user = { uid: 'buyer', email: 'buyer@example.test', isAnonymous: false, getIdTokenResult: async () => ({ claims: {} }) };
   const state = {
     authInitialized: false, authRestoreError: null, user: null, logoutCount: 0,
@@ -27,7 +28,19 @@ function harness() {
   const modules = {
     react: { useCallback: fn => fn, useEffect: fn => fn() },
     'react-native': { AppState: { addEventListener: () => ({ remove() {} }) } },
-    'firebase/auth': { onAuthStateChanged: (_, observer) => { authObserver = observer; return () => {}; } },
+    'firebase/auth': {
+      onAuthStateChanged: (_, observer) => { authObserver = observer; return () => {}; },
+      signOut: async () => {
+        if (signOutError) throw signOutError;
+        auth.currentUser = null;
+        authObserver(null);
+      },
+      sendPasswordResetEmail: async (target, email, settings) => {
+        assert.equal(target, auth);
+        resetRequests.push({ email, url: settings.url });
+        if (resetError) throw resetError;
+      },
+    },
     'firebase/firestore': { doc: () => ({}), onSnapshot: (_, __, observer, error) => { profileObserver = observer; profileError = error; return () => {}; } },
     '../../firebase': { auth, db: {} },
     '../store/useAppStore': { default: store, __esModule: true },
@@ -41,7 +54,7 @@ function harness() {
   });
   module.exports.AuthBootstrap();
   return {
-    state, user, auth, hook: module.exports.default, signedInHomePath: module.exports.signedInHomePath,
+    state, user, auth, resetRequests, hook: module.exports.default, signedInHomePath: module.exports.signedInHomePath,
     timeout: () => timers.forEach(fn => fn()),
     restoreUser: () => { auth.currentUser = user; authObserver(user); },
     reportSignedOut: () => { auth.currentUser = null; authObserver(null); },
@@ -97,4 +110,23 @@ test('confirmed Firebase sign-out ends restoration and leaves the screen signed 
   assert.equal(session.state.logoutCount, 1);
   assert.equal(session.hook().authRestoreError, null);
   assert.equal(session.hook().isAuthenticated, false);
+});
+
+test('failed Firebase sign-out keeps the active account and reports the failure', async () => {
+  const session = harness({ signOutError: new Error('Sign-out failed') });
+  session.restoreUser();
+  await session.settle();
+  session.publishProfile();
+  await session.settle();
+  await assert.rejects(session.hook().logout(), /Sign-out failed/);
+  assert.equal(session.hook().isAuthenticated, true);
+  assert.equal(session.state.logoutCount, 0);
+});
+
+test('password recovery uses the same confirmation for known and unknown email addresses', async () => {
+  for (const resetError of [undefined, { code: 'auth/user-not-found' }]) {
+    const session = harness({ resetError });
+    await session.hook().resetPassword('  grower@example.test  ');
+    assert.deepEqual(session.resetRequests, [{ email: 'grower@example.test', url: 'https://hygrow-virid.vercel.app/login' }]);
+  }
 });

@@ -10,10 +10,82 @@ async function compile(relativePath) {
   const source = await readFile(new URL(relativePath, import.meta.url), 'utf8');
   return ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
 }
-const [hookCode, profileCode] = await Promise.all([
+const [hookCode, profileCode, providerCode, redirectCode] = await Promise.all([
   compile('../src/hooks/useGoogleAccount.ts'),
   compile('../src/services/googleAccountProfile.ts'),
+  compile('../src/services/googleProvider.ts'),
+  compile('../src/services/googleAccountRedirect.ts'),
 ]);
+
+test('web starts Google sign-in in the current tab even when pop-ups are blocked', () => {
+  const requests = new Map();
+  const navigations = [];
+  const exports = {};
+  vm.runInNewContext(providerCode, {
+    exports,
+    require: () => ({ auth: { currentUser: null } }),
+    crypto: { randomUUID: () => 'aaaaaaaa-0000-0000-0000-000000000001' },
+    sessionStorage: { setItem: (key, value) => requests.set(key, JSON.parse(value)) },
+    window: { open: () => null, location: { assign: url => navigations.push(url) } },
+  });
+  exports.startGoogleAccount('sign-in', 'customer');
+  const id = 'aaaaaaaa-0000-0000-0000-000000000001';
+  assert.deepEqual(navigations, [`/google-account?request=${id}`]);
+  const request = requests.get(exports.googleTabKey(id));
+  assert.equal(request.action, 'sign-in');
+  assert.equal(request.createRole, 'customer');
+  assert.equal(request.uid, null);
+});
+
+test('Google can return to the same request URL without replaying the initial redirect', async () => {
+  const id = 'aaaaaaaa-0000-0000-0000-000000000001';
+  const key = `hygrow:google-tab:${id}`;
+  const user = { uid: 'linked-user' };
+  const auth = { currentUser: null, authStateReady: async () => {} };
+  const tabAuth = { authStateReady: async () => {}, signOut: async () => {} };
+  const storage = new Map([[key, JSON.stringify({ action: 'sign-in', uid: null, createdAt: Date.now() })]]);
+  const changes = [];
+  const started = Promise.withResolvers();
+  const modules = {
+    '../../firebase': { default: { options: {} }, auth },
+    './googleAccountProfile': { ensureGoogleProfile: async () => changes.push('check-profile') },
+    './googleProvider': {
+      GOOGLE_TAB_LIFETIME: 600_000, googleTabKey: () => key, GOOGLE_ACCOUNT_UPDATED: 'account-updated',
+    },
+    'firebase/app': { getApps: () => [], initializeApp: () => ({}) },
+    'firebase/firestore': { getFirestore: () => ({}) },
+    'firebase/auth': {
+      GoogleAuthProvider: class { setCustomParameters() {} },
+      initializeAuth: () => tabAuth,
+      signInWithRedirect: () => {
+        changes.push('start');
+        started.resolve();
+        return new Promise(() => {});
+      },
+      getRedirectResult: async () => ({ user, operationType: 'signIn' }),
+      updateCurrentUser: async (_, next) => { auth.currentUser = next; },
+    },
+  };
+  const loadFlow = () => {
+    const exports = {};
+    vm.runInNewContext(redirectCode, {
+      exports, require: name => modules[name], URL,
+      window: { location: { href: `https://hygrow-virid.vercel.app/google-account?request=${id}` } },
+      sessionStorage: {
+        getItem: name => storage.get(name) ?? null,
+        setItem: (name, value) => storage.set(name, value),
+        removeItem: name => storage.delete(name),
+      },
+      localStorage: { setItem() {}, removeItem() {} },
+    });
+    return exports.finishGoogleAccountTab;
+  };
+  await Promise.race([started.promise, loadFlow()()]);
+  assert.equal((await loadFlow()()).action, 'sign-in');
+  assert.deepEqual(changes, ['start', 'check-profile']);
+  assert.equal(auth.currentUser, user);
+  await assert.rejects(loadFlow()(), { code: 'hygrow/google-tab-expired' });
+});
 
 function fixture({ existing = false, hasPassword = false, linked = true, platform = 'ios', signInError } = {}) {
   const user = { uid: 'test-uid', email: 'user@example.test', displayName: 'Grower', providerData: [
@@ -55,7 +127,7 @@ function fixture({ existing = false, hasPassword = false, linked = true, platfor
         assert.equal(target, user);
         changes.push(['verify-google', target.uid]);
       },
-      openGoogleTab: (action, role) => changes.push([action, role]),
+      startGoogleAccount: (action, role) => changes.push([action, role]),
     },
     './useAuth': { completeAuthRegistration: register => register() },
   };
@@ -118,14 +190,14 @@ test('a Google-only account adds a password to the same UID after confirming Goo
   ]);
 });
 
-test('web sign-in sends the selected signup role to the tab without creating a profile in the original tab', async () => {
+test('web starts Google with the selected signup role before creating a profile', async () => {
   const { account, changes } = fixture({ platform: 'web' });
   await account.signIn();
   await account.signIn('customer');
   assert.deepEqual(changes, [['sign-in', undefined], ['sign-in', 'customer']]);
 });
 
-test('web settings sends linking and Google-only password setup to the dedicated tab', async () => {
+test('web settings starts Google linking and Google-only password setup', async () => {
   const unlinked = fixture({ platform: 'web', existing: true, linked: false, hasPassword: true });
   assert.equal(await unlinked.account.link(), false);
   assert.deepEqual(unlinked.changes, [['link', undefined]]);

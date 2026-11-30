@@ -1,4 +1,5 @@
 {
   "iosClientId": "149037929627-3tg7bk0tod9buot024hm31cav6f4j7ga.apps.googleusercontent.com",
-  "webClientId": "149037929627-d8tafh2hkaoq2fjjnfrnd756v3slrkae.apps.googleusercontent.com"
+  "webClientId": "149037929627-d8tafh2hkaoq2fjjnfrnd756v3slrkae.apps.googleusercontent.com",
+  "androidReleaseCertificateSha256": "00c61060ceae6a554ef619312874f1d5c52ea5b5956f5d83567203395f22a4bd"
 }

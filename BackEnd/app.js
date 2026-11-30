@@ -15,6 +15,9 @@ export function createApp() {
   const app = express();
   app.disable('x-powered-by');
   const origins = (process.env.ALLOWED_ORIGINS || 'http://localhost:8081,http://localhost:19006').split(',').map(value => value.trim()).filter(Boolean);
+  if (process.env.RENDER_EXTERNAL_URL === 'https://hygrow.onrender.com') {
+    origins.push('https://hygrow-virid.vercel.app');
+  }
   app.use(cors({ origin(origin, callback) {
     if (!origin || origins.includes(origin)) callback(null, true);
     else callback(new HttpError(403, 'Origin is not allowed.'));

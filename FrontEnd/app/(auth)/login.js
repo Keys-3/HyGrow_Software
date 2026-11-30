@@ -1,5 +1,5 @@
 import { BrandIcon } from '../../src/components/BrandIcon';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useEffect, useState, useMemo } from 'react';
 import {
@@ -44,17 +44,20 @@ const ROLES = [
 
 export default function AuthScreen() {
   const router = useRouter();
+  const { mode } = useLocalSearchParams();
   const themeColors = useThemeColors();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const isMobile = width <= 600;
   const styles = useMemo(() => createStyles(themeColors, isMobile), [themeColors, isMobile]);
 
-  const { login, signup, authInitialized, authRestoreError, retryAuthRestore, user, isAuthenticated } = useAuth();
+  const { login, signup, resetPassword, authInitialized, authRestoreError, retryAuthRestore, user, isAuthenticated } = useAuth();
   const googleAccount = useGoogleAccount();
 
-  const [isLoginState, setIsLoginState] = useState(true);
+  const [isLoginState, setIsLoginState] = useState(mode !== 'signup');
   const [signupStep, setSignupStep] = useState(1);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
 
   // Login State
   const [loginEmail, setLoginEmail] = useState('');
@@ -95,7 +98,28 @@ export default function AuthScreen() {
 
   const showLogin = () => {
     setError('');
+    setResetOpen(false);
+    setResetSent(false);
     setIsLoginState(true);
+  };
+
+  const handleReset = async () => {
+    if (loading) return;
+    if (!loginEmail.trim()) {
+      setError('Enter your email address.');
+      return;
+    }
+    setError('');
+    setResetSent(false);
+    setLoading(true);
+    try {
+      await resetPassword(loginEmail);
+      setResetSent(true);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleLogin = async () => {
@@ -283,7 +307,7 @@ export default function AuthScreen() {
                 <View style={styles.header}>
                   <BrandIcon size={isMobile ? 46 : 52} style={styles.logoBadge} />
                   <Text style={styles.brandTitle}>HYGROW</Text>
-                  <Text style={styles.title}>Sign in to your account</Text>
+                  <Text style={styles.title}>{resetOpen ? 'Reset your password' : 'Sign in to your account'}</Text>
                 </View>
 
                 {/* Error Banner */}
@@ -303,14 +327,41 @@ export default function AuthScreen() {
                       placeholder="Email address"
                       placeholderTextColor={themeColors.textMuted}
                       value={loginEmail}
-                      onChangeText={setLoginEmail}
+                      onChangeText={value => {
+                        setLoginEmail(value);
+                        if (resetOpen) setResetSent(false);
+                      }}
                       keyboardType="email-address"
                       autoCapitalize="none"
                       autoCorrect={false}
                       autoComplete="email"
+                      editable={!resetOpen || !loading}
+                      onSubmitEditing={resetOpen ? handleReset : undefined}
                     />
                   </View>
 
+                  {resetOpen ? (
+                    <>
+                      {resetSent && (
+                        <Text style={styles.resetStatus} accessibilityLiveRegion="polite">
+                          If a HyGrow account uses this email, you’ll receive a password reset link.
+                        </Text>
+                      )}
+                      <PressableScale
+                        style={styles.primaryButton}
+                        onPress={handleReset}
+                        disabled={loading}
+                        accessibilityRole="button"
+                        accessibilityState={{ busy: loading }}
+                      >
+                        <Text style={styles.primaryButtonText}>{loading ? 'Sending…' : 'Send reset link'}</Text>
+                      </PressableScale>
+                      <Pressable onPress={showLogin} disabled={loading} style={styles.resetAction} accessibilityRole="button">
+                        <Text style={styles.switchModeHighlight}>Back to sign in</Text>
+                      </Pressable>
+                    </>
+                  ) : (
+                  <>
                   <View style={styles.inputWrapper}>
                     <Lock size={18} color={themeColors.textMuted} style={styles.inputIcon} />
                     <TextInput
@@ -338,6 +389,15 @@ export default function AuthScreen() {
                     </Pressable>
                   </View>
 
+                  <Pressable
+                    onPress={() => { setError(''); setResetOpen(true); }}
+                    disabled={loading || googleLoading}
+                    style={[styles.resetAction, styles.forgotAction]}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.switchModeHighlight}>Forgot password?</Text>
+                  </Pressable>
+
                   {/* Sign In Button */}
                   <PressableScale
                     style={styles.primaryButton}
@@ -363,6 +423,8 @@ export default function AuthScreen() {
                       New to HyGrow? <Text style={styles.switchModeHighlight}>Create an account</Text>
                     </Text>
                   </Pressable>
+                  </>
+                  )}
                 </View>
               </View>
             </View>
@@ -821,6 +883,20 @@ const createStyles = (colors, isMobile) =>
       marginTop: spacing.lg,
       alignItems: 'center',
       paddingVertical: 8,
+    },
+    resetAction: {
+      minHeight: 44,
+      justifyContent: 'center',
+      alignSelf: 'center',
+    },
+    forgotAction: {
+      alignSelf: 'flex-end',
+      marginTop: -spacing.sm,
+    },
+    resetStatus: {
+      color: colors.textSecondary,
+      textAlign: 'center',
+      marginBottom: spacing.sm,
     },
     switchModeText: {
       fontSize: 14,

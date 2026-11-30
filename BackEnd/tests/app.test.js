@@ -19,6 +19,31 @@ test('application rejects untrusted browser origins and returns JSON for unknown
   assert.equal(missing.status, 404); assert.equal(missing.body.success, false);
 });
 
+test('the live API accepts the HyGrow web origin without relaxing authentication', async t => {
+  const previousUrl = process.env.RENDER_EXTERNAL_URL;
+  const previousOrigins = process.env.ALLOWED_ORIGINS;
+  t.after(() => {
+    if (previousUrl === undefined) delete process.env.RENDER_EXTERNAL_URL;
+    else process.env.RENDER_EXTERNAL_URL = previousUrl;
+    if (previousOrigins === undefined) delete process.env.ALLOWED_ORIGINS;
+    else process.env.ALLOWED_ORIGINS = previousOrigins;
+  });
+  process.env.RENDER_EXTERNAL_URL = 'https://hygrow.onrender.com';
+  process.env.ALLOWED_ORIGINS = 'https://custom.example';
+  const app = module.createApp();
+  const path = '/api/daily-sensor-logs';
+  const origin = 'https://hygrow-virid.vercel.app';
+
+  const preflight = await request(app, path, {}, {
+    method: 'OPTIONS',
+    headers: { origin, 'access-control-request-method': 'GET', 'access-control-request-headers': 'Authorization' },
+  });
+  assert.equal(preflight.status, 204);
+  assert.equal((await request(app, path, {}, { method: 'GET', headers: { origin } })).status, 401);
+  assert.equal((await request(app, '/', {}, { method: 'GET', headers: { origin: 'https://custom.example' } })).status, 200);
+  assert.equal((await request(app, '/', {}, { method: 'GET', headers: { origin: `${origin}.example` } })).status, 403);
+});
+
 test('public contact bypasses login but validates input and limits repeated requests', async () => {
  const app = module.createApp();
  for(let index=0; index<5; index++) assert.equal((await request(app, '/api/contact')).status, 400);

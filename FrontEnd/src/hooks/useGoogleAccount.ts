@@ -12,7 +12,7 @@ import {
 } from 'firebase/auth';
 import { auth, db } from '../../firebase';
 import useAppStore from '../store/useAppStore';
-import { googleConfigured, linkGoogle, onGoogleAccountUpdated, openGoogleTab, reauthenticateGoogle, signInWithGoogle } from '../services/googleProvider';
+import { googleConfigured, linkGoogle, onGoogleAccountUpdated, startGoogleAccount, reauthenticateGoogle, signInWithGoogle } from '../services/googleProvider';
 import { ensureGoogleProfile, UNLINKED_GOOGLE, type GoogleSignupRole } from '../services/googleAccountProfile';
 import { completeAuthRegistration } from './useAuth';
 
@@ -29,7 +29,6 @@ function sameSession(user: User) {
 
 const messages: Record<string, string> = {
   [UNLINKED_GOOGLE]: 'This Google account is not linked to HyGrow. Sign in with your email and password, then go to Settings to link Google. New to HyGrow? Choose Create account.',
-  'hygrow/google-tab-blocked': 'The browser could not open the Google tab. Try again.',
   'hygrow/google-session-changed': 'Your sign-in session changed. Return to HyGrow and try again.',
   'hygrow/google-tab-expired': 'This Google session expired or was canceled. Return to HyGrow to start again.',
   'auth/unauthorized-domain': 'Google sign-in is unavailable on this website address.',
@@ -45,6 +44,7 @@ const messages: Record<string, string> = {
   'auth/network-request-failed': 'Check your connection and try again.',
   'auth/too-many-requests': 'Too many attempts. Please try again later.',
   DEVELOPER_ERROR: 'Google sign-in is unavailable in this build.',
+  '10': 'Google sign-in is unavailable in this build.',
   PLAY_SERVICES_NOT_AVAILABLE: 'Google Play Services is unavailable or needs an update.',
 };
 
@@ -76,7 +76,7 @@ export function useGoogleAccount() {
     linked: hasProvider(user, GOOGLE),
     hasPassword: hasProvider(user, PASSWORD),
     async signIn(createRole?: GoogleSignupRole) {
-      if (Platform.OS === 'web') return openGoogleTab('sign-in', createRole);
+      if (Platform.OS === 'web') return startGoogleAccount('sign-in', createRole);
       return completeAuthRegistration(async () => {
         const credential = await signInWithGoogle();
         try {
@@ -91,7 +91,7 @@ export function useGoogleAccount() {
     async link() {
       const current = requireUser();
       if (Platform.OS === 'web' && !hasProvider(current, GOOGLE)) {
-        openGoogleTab('link');
+        startGoogleAccount('link');
         return false;
       }
       if (!hasProvider(current, GOOGLE)) await linkGoogle(current);
@@ -120,7 +120,7 @@ export function useGoogleAccount() {
     },
     openPasswordSetup() {
       requireUser();
-      openGoogleTab('set-password');
+      startGoogleAccount('set-password');
     },
   };
 }

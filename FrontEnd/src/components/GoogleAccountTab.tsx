@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { KeyRound, ShieldCheck } from 'lucide-react-native';
+import { auth } from '../../firebase';
 import { googleAccountError } from '../hooks/useGoogleAccount';
 import { finishGoogleAccountTab, type GoogleTabResult } from '../services/googleAccountRedirect';
+import { UNLINKED_GOOGLE } from '../services/googleAccountProfile';
 import { borderRadius, spacing, typography, useThemeColors } from '../theme/theme';
 import { PressableScale } from './PressableScale';
 
@@ -13,6 +15,7 @@ export default function GoogleAccountTab() {
   const started = useRef(false);
   const [result, setResult] = useState<GoogleTabResult>();
   const [error, setError] = useState('');
+  const [canCreateAccount, setCanCreateAccount] = useState(false);
   const [password, setPassword] = useState('');
   const [saving, setSaving] = useState(false);
   const [passwordSaved, setPasswordSaved] = useState(false);
@@ -21,6 +24,7 @@ export default function GoogleAccountTab() {
     if (started.current) return;
     started.current = true;
     void finishGoogleAccountTab().then(setResult).catch(error => {
+      setCanCreateAccount(error?.code === UNLINKED_GOOGLE);
       setError(googleAccountError(error, 'Google could not finish. Return to HyGrow and try again.') || 'Google sign-in was canceled.');
     });
   }, []);
@@ -48,8 +52,7 @@ export default function GoogleAccountTab() {
   }
 
   function returnToApp() {
-    window.close();
-    if (!window.closed) router.replace('/login');
+    router.replace(auth.currentUser && result?.action !== 'sign-in' ? '/(tabs)/settings' : '/login');
   }
 
   return (
@@ -57,7 +60,7 @@ export default function GoogleAccountTab() {
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
         {setPasswordMode ? <KeyRound size={24} color={theme.primary} /> : <ShieldCheck size={24} color={theme.primary} />}
         <Text accessibilityRole="header" style={[typography.h2, { color: theme.text }]}>{title}</Text>
-        <Text accessibilityLiveRegion="polite" style={[typography.body, { color: error && !setPasswordMode ? theme.danger : theme.textSecondary }]}>{description}</Text>
+        <Text accessibilityLiveRegion="polite" accessibilityRole={error && !setPasswordMode ? 'alert' : undefined} style={[typography.body, { color: error && !setPasswordMode ? theme.danger : theme.textSecondary }]}>{description}</Text>
         {progress && <ActivityIndicator color={theme.primary} />}
         {setPasswordMode && <>
           <TextInput
@@ -76,6 +79,11 @@ export default function GoogleAccountTab() {
             <Text style={[typography.body, { color: theme.adapt('#111914', '#FFFFFF') }]}>{saving ? 'Saving…' : 'Save password'}</Text>
           </PressableScale>
         </>}
+        {canCreateAccount && (
+          <PressableScale accessibilityRole="button" onPress={() => router.replace('/login?mode=signup')} style={[styles.action, { backgroundColor: theme.action }]}>
+            <Text style={[typography.body, { color: theme.actionText }]}>Create an account</Text>
+          </PressableScale>
+        )}
         {!progress && <PressableScale accessibilityRole="button" onPress={returnToApp} style={styles.action}>
           <Text style={[typography.body, { color: theme.primary }]}>{setPasswordMode ? 'Cancel' : 'Return to HyGrow'}</Text>
         </PressableScale>}

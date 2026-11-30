@@ -1,8 +1,7 @@
-name: Build Mobile Releases (Unsigned)
+name: Build Mobile Releases
 
 # Builds installable artifacts for personal testing, at no cost:
-#   - Android: a *release* APK, signed with the project's debug keystore
-#     (committed at FrontEnd/android/app/debug.keystore). This installs
+#   - Android: a release APK signed with the HyGrow release key. This installs
 #     directly on any Android phone with "install from unknown sources"
 #     enabled - no Play Console, no paid account.
 #   - iOS: an unsigned iPhoneOS IPA for LiveContainer or external signing.
@@ -115,16 +114,27 @@ jobs:
         run: |
           echo "=== GRADLE FAILURE LOGS ==="
           find ${{ env.FRONTEND_DIR }}/android -name "*.log" | xargs cat 2>/dev/null | tail -n 100 || true
-        # assembleRelease (not assembleDebug): a real release build, still
-        # signed with the project's debug keystore (see app/build.gradle),
-        # so it installs on any Android device with zero setup and no cost.
-
-      - name: Prepare APK
+      - name: Sign and verify Android APK
         working-directory: ${{ env.FRONTEND_DIR }}
+        env:
+          HYGROW_ANDROID_KEYSTORE: ${{ secrets.HYGROW_ANDROID_RELEASE_KEYSTORE }}
+          HYGROW_ANDROID_PASSWORD: ${{ secrets.HYGROW_ANDROID_RELEASE_PASSWORD }}
         run: |
+          : "${HYGROW_ANDROID_KEYSTORE:?Missing Android release keystore}"
+          : "${HYGROW_ANDROID_PASSWORD:?Missing Android release password}"
+          signing_file="$(mktemp)"
+          trap 'rm -f "$signing_file"' EXIT
+          printf '%s' "$HYGROW_ANDROID_KEYSTORE" | base64 --decode > "$signing_file"
+          unset HYGROW_ANDROID_KEYSTORE
+          signer="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          expected="$(node -p 'require("./googleOAuth.json").androidReleaseCertificateSha256')"
+          input=android/app/build/outputs/apk/release/app-release.apk
+          output="$GITHUB_WORKSPACE/release/${APP_NAME}-${RELEASE_TAG}.apk"
           mkdir -p "$GITHUB_WORKSPACE/release"
-          cp android/app/build/outputs/apk/release/app-release.apk \
-             "$GITHUB_WORKSPACE/release/${APP_NAME}-${{ env.RELEASE_TAG }}.apk"
+          "$signer" sign --ks "$signing_file" --ks-key-alias hygrow-release \
+            --ks-pass env:HYGROW_ANDROID_PASSWORD --v4-signing-enabled false --out "$output" "$input"
+          actual="$("$signer" verify --print-certs "$output" | awk '/certificate SHA-256 digest:/ { print $NF }' | sort -u)"
+          test "$actual" = "$expected"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v5
@@ -322,7 +332,7 @@ jobs:
           {
             echo "${{ env.APP_NAME }} Android APK + iOS IPA (unsigned) - ${{ env.RELEASE_TAG }}"
             echo ""
-            echo '- **Android**: release APK, ready to install. Enable "install from unknown sources" for your file manager/browser, then open the APK.'
+            echo '- **Android**: privately signed release APK with Google sign-in. If your installed version used the old debug key, back up any local-only data and uninstall it before installing this APK. Your HyGrow account and cloud data carry over.'
             echo '- **iOS**: unsigned device `.ipa` for LiveContainer or external signing with Sideloadly/AltStore. LiveContainer device operation is not verified by CI.'
             echo "- **LiveContainer source**: [apps.json](https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/apps.json). Add this URL in LiveContainer Sources; it updates with each release."
           } > "$RUNNER_TEMP/release-notes.md"

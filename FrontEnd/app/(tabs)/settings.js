@@ -239,6 +239,7 @@ export default function SettingsScreen() {
 
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState(false);
 
   const [showDeleteAccountModal, setShowDeleteAccountModal] = useState(false);
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
@@ -324,13 +325,14 @@ export default function SettingsScreen() {
 
   const handleConfirmLogout = async () => {
     setIsLoggingOut(true);
+    setLogoutError(false);
     try {
       await logout();
-      navigateWithTransition('/home', 'Home', 'section', true);
-    } catch (error) {
-      console.error('Logout failed:', error);
-    } finally {
       setShowLogoutModal(false);
+      navigateWithTransition('/home', 'Home', 'section', true);
+    } catch {
+      setLogoutError(true);
+    } finally {
       setIsLoggingOut(false);
     }
   };
@@ -402,10 +404,7 @@ export default function SettingsScreen() {
     setAccountFeedback(null);
     try {
       if (unlink) await google.unlink();
-      else if (!(await google.link())) {
-        setAccountFeedback({ text: 'Continue in the Google tab.' });
-        return;
-      }
+      else if (!(await google.link())) return;
       setAccountFeedback({ text: unlink ? 'Google account unlinked.' : 'Google account linked.' });
     } catch (error) {
       const text = googleAccountError(error, 'Google linking could not be changed. Try again.');
@@ -423,9 +422,8 @@ export default function SettingsScreen() {
     }
     try {
       google.openPasswordSetup();
-      setAccountFeedback({ text: 'Continue in the Google tab.' });
     } catch (error) {
-      setAccountFeedback({ text: googleAccountError(error, 'Could not open the Google tab.'), error: true });
+      setAccountFeedback({ text: googleAccountError(error, 'Could not start Google verification.'), error: true });
     }
   };
 
@@ -1000,7 +998,7 @@ export default function SettingsScreen() {
       <View style={styles.actionsSection}>
         <PressableScale
           style={styles.signOutBtn}
-          onPress={() => setShowLogoutModal(true)}
+          onPress={() => { setLogoutError(false); setShowLogoutModal(true); }}
         >
           <LogOut size={16} color={themeColors.danger} />
           <Text style={styles.signOutText}>Sign Out of Session</Text>
@@ -1030,6 +1028,11 @@ export default function SettingsScreen() {
             <Text style={styles.modalMessage}>
               Are you sure you want to sign out of your active HyGrow session?
             </Text>
+            {logoutError && (
+              <Text accessibilityRole="alert" style={[styles.modalMessage, { color: themeColors.danger }]}>
+                Could not sign out. Try again.
+              </Text>
+            )}
             <View style={styles.modalActions}>
               <PressableScale
                 style={styles.modalBtnCancel}

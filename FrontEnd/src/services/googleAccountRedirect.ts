@@ -60,13 +60,12 @@ export async function finishGoogleAccountTab(): Promise<GoogleTabResult> {
   const url = new URL(window.location.href);
   const id = url.searchParams.get('request');
   const key = id && /^[a-f0-9-]{36}$/.test(id) ? googleTabKey(id) : null;
-  const request = readRequest(key ? localStorage.getItem(key) : sessionStorage.getItem(CALLBACK_KEY));
-  if (key) {
-    localStorage.removeItem(key);
-    window.history.replaceState(window.history.state, '', url.pathname);
-  } else {
-    sessionStorage.removeItem(CALLBACK_KEY);
-  }
+  const callbackKey = key ? `${CALLBACK_KEY}:${id}` : CALLBACK_KEY;
+  const pending = key ? sessionStorage.getItem(key) : null;
+  const request = readRequest(pending ?? sessionStorage.getItem(callbackKey));
+  // Firebase returns to the same URL, so retain the request ID through the
+  // redirect and use separate one-use records for starting and returning.
+  sessionStorage.removeItem(pending !== null && key ? key : callbackKey);
 
   await auth.authStateReady();
   checkPrimarySession(request.uid);
@@ -80,12 +79,12 @@ export async function finishGoogleAccountTab(): Promise<GoogleTabResult> {
     popupRedirectResolver: browserPopupRedirectResolver,
   });
   try {
-    if (key) {
+    if (pending !== null) {
       await tabAuth.authStateReady();
       checkPrimarySession(request.uid);
       const current = auth.currentUser;
       if (current) await updateCurrentUser(tabAuth, current);
-      sessionStorage.setItem(CALLBACK_KEY, JSON.stringify(request));
+      sessionStorage.setItem(callbackKey, JSON.stringify(request));
       if (request.action === 'sign-in') return await signInWithRedirect(tabAuth, provider);
       if (!tabAuth.currentUser) throw new Error('Your sign-in session changed.');
       return await (request.action === 'link'
@@ -124,7 +123,7 @@ export async function finishGoogleAccountTab(): Promise<GoogleTabResult> {
       },
     };
   } catch (error) {
-    sessionStorage.removeItem(CALLBACK_KEY);
+    sessionStorage.removeItem(callbackKey);
     await tabAuth.signOut().catch(() => {});
     throw error;
   }

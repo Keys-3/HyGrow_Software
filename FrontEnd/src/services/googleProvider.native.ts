@@ -1,15 +1,20 @@
 import { GoogleAuthProvider, linkWithCredential, reauthenticateWithCredential, signInWithCredential, type User } from 'firebase/auth';
+import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 import { auth } from '../../firebase';
 import googleOAuth from '../../googleOAuth.json';
 
 const ios = Platform.OS === 'ios';
-const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() || (ios ? googleOAuth.webClientId : undefined);
+const usesRegisteredAndroidCertificate = Platform.OS === 'android'
+  && requireOptionalNativeModule<{ signingCertificateSha256?: () => string | null }>('HyGrowDevice')
+    ?.signingCertificateSha256?.() === googleOAuth.androidReleaseCertificateSha256;
+const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim()
+  || (ios || usesRegisteredAndroidCertificate ? googleOAuth.webClientId : undefined);
 const iosClientId = ios ? (process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim() || googleOAuth.iosClientId) : undefined;
 const validClientId = (id?: string) => typeof id === 'string' && /^[0-9]+-[a-z0-9-]+\.apps\.googleusercontent\.com$/i.test(id);
 export const googleConfigured = validClientId(webClientId) && (!ios || validClientId(iosClientId));
-export function openGoogleTab() {
-  throw new Error('Google account tabs are only used on web.');
+export function startGoogleAccount() {
+  throw new Error('The Google account page is only used on web.');
 }
 export function onGoogleAccountUpdated() {
   return () => {};

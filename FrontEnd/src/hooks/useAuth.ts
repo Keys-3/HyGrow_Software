@@ -5,6 +5,7 @@ import {
   type User as FirebaseUser,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
   signOut,
 } from 'firebase/auth';
 import { doc, onSnapshot, setDoc, serverTimestamp, type DocumentSnapshot } from 'firebase/firestore';
@@ -265,14 +266,21 @@ export default function useAuth() {
     }
   }, []);
 
-  const logout = useCallback(async () => {
+  const resetPassword = useCallback(async (email: string) => {
     try {
-      await signOut(auth);
-    } catch {
-      closeProfile();
-      useAppStore.getState().logout();
+      await sendPasswordResetEmail(auth, email.trim(), {
+        url: 'https://hygrow-virid.vercel.app/login',
+      });
+    } catch (error) {
+      const code = (error as { code?: string })?.code;
+      if (code === 'auth/user-not-found') return;
+      if (code === 'auth/invalid-email') throw new Error('Enter a valid email address.');
+      if (code === 'auth/too-many-requests') throw new Error('Too many attempts. Try again later.');
+      throw new Error('Could not send a reset link. Check your connection and try again.');
     }
   }, []);
+
+  const logout = useCallback(() => signOut(auth), []);
 
   const updateProfile = useCallback(async (updates: Partial<User>) => {
     if (!user || auth.currentUser?.uid !== user.id) throw new Error('Sign in to edit your profile.');
@@ -288,7 +296,7 @@ export default function useAuth() {
 
   return {
     user, isAuthenticated, loading: loading || !authInitialized, authInitialized, authRestoreError, retryAuthRestore,
-    signup, login, logout, updateProfile,
+    signup, login, logout, resetPassword, updateProfile,
   };
 }
 
