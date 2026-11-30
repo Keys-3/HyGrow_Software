@@ -11,10 +11,10 @@ const LEAVES = [
   { x: 180, angles: ['-5deg', '0deg', '3deg'] },
 ];
 
-export default function DashboardZoneIllustration({ theme, width, zoneId }: {
+export default function DashboardDeviceIllustration({ theme, width, deviceKey }: {
   theme: ReturnType<typeof useThemeColors>;
   width: number;
-  zoneId: string;
+  deviceKey: string;
 }) {
   const scale = width / 240;
   const height = 158 * scale;
@@ -35,12 +35,12 @@ export default function DashboardZoneIllustration({ theme, width, zoneId }: {
     const motion = Animated.sequence([timing(1, 1100), timing(-1, 1800), timing(0, 1100)]);
     motion.start();
     return () => motion.stop();
-  }, [isFocused, reduceMotion, sway, zoneId]);
+  }, [isFocused, reduceMotion, sway, deviceKey]);
 
   return (
     <View
       style={{ width, height }}
-      testID="dashboard-zone-illustration"
+      testID="dashboard-device-illustration"
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
@@ -57,7 +57,7 @@ export default function DashboardZoneIllustration({ theme, width, zoneId }: {
       {LEAVES.map(({ x, angles }, index) => (
         <Animated.View
           key={x}
-          testID={`dashboard-zone-leaf-${index}`}
+          testID={`dashboard-device-leaf-${index}`}
           style={[styles.pivot, {
             left: x * scale,
             top: 92 * scale,

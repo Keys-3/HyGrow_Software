@@ -37,10 +37,19 @@ function setup() {
   }
   const db = {
     collection: query,
-    runTransaction: callback => callback({
-      get: async ({ path }) => ({ exists: data.has(path), data: () => data.get(path) }),
-      delete: ({ path }) => data.delete(path),
-    }),
+    async runTransaction(callback) {
+      const writes = [];
+      const result = await callback({
+        get: async ({ path }) => ({ exists: data.has(path), data: () => data.get(path) }),
+        set: ({ path }, value, { merge = false } = {}) => writes.push(() => {
+          const saved = structuredClone(value);
+          data.set(path, merge ? { ...data.get(path), ...saved } : saved);
+        }),
+        delete: ({ path }) => writes.push(() => data.delete(path)),
+      });
+      for (const write of writes) write();
+      return result;
+    },
     batch() {
       const paths = [];
       return { delete: ({ path }) => paths.push(path), commit: async () => paths.forEach(path => data.delete(path)) };
@@ -77,6 +86,23 @@ test('daily log writes require a real channel and never make TDS from EC', async
   assert.equal(saved.body.record.readings.waterLevel, 0);
   assert.equal(Object.hasOwn(saved.body.record.readings, 'ec'), false);
   assert.deepEqual(data.get('plant_logs/daily-avg-buyer_lettuce_2026-11-29').readings, saved.body.record.readings);
+});
+
+test('a daily log fills its missing device ID and preserves it in both documents', async () => {
+  const { app, data } = setup();
+  const body = { date: '2026-11-29', plantId: 'lettuce', readings: { ph: 6 } };
+  const first = await request(app, '/', body);
+  assert.equal(first.status, 200);
+  const linked = await request(app, '/', { ...body, deviceId: 'original-device' });
+  assert.equal(linked.status, 200);
+  assert.equal(linked.body.record.deviceId, 'original-device');
+  const updated = await request(app, '/', { ...body, readings: { ph: 6.2 }, deviceId: 'current-device' });
+  assert.equal(updated.status, 200);
+  assert.equal(updated.body.record.deviceId, 'original-device');
+  for (const path of [`daily_sensor_logs/${first.body.id}`, `plant_logs/daily-avg-${first.body.id}`]) {
+    assert.equal(data.get(path).deviceId, 'original-device');
+    assert.equal(data.get(path).readings.ph, 6.2);
+  }
 });
 
 test('daily log deletion only changes documents owned by the signed-in account', async () => {

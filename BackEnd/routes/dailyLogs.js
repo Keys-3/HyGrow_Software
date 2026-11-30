@@ -16,6 +16,8 @@ function availableKeys(sensorFields) {
 
 function logResponse(record) {
   const result = { ...record };
+  delete result.zone;
+  delete result.zoneId;
   for (const field of ['readings', 'minReadings', 'maxReadings', 'sensorStatuses']) {
     if (record[field]) result[field] = availableKeys(record[field]);
   }
@@ -49,7 +51,6 @@ export function createDailyLogsRouter({ database = getDatabase } = {}) {
       sensorSets: DEFAULT_BACKEND_SENSOR_SETS.map((s) => ({
         id: s.id,
         name: s.name,
-        zone: s.zone,
         crop: s.crop,
         growingSystem: s.growingSystem,
         status: s.status,
@@ -316,13 +317,12 @@ export function createDailyLogsRouter({ database = getDatabase } = {}) {
    * POST /api/daily-sensor-logs
    * Store or update a daily average sensor record in Firestore
    */
-  router.post('/', async (req, res) => {
+  router.post('/', async (req, res, next) => {
     try {
       const {
         date,
         plantId,
         plantName,
-        zone,
         deviceId,
         sampleCount,
         readings,
@@ -343,14 +343,16 @@ export function createDailyLogsRouter({ database = getDatabase } = {}) {
       const userId = req.user.uid;
       const userEmail = req.user.email || '';
       const docId = `${userId}_${plantId}_${date}`;
+      const defaultDeviceId = 'hygrow-sensor-hub';
+      const dailyRef = db.collection('daily_sensor_logs').doc(docId);
+      const summaryRef = db.collection('plant_logs').doc(`daily-avg-${docId}`);
 
       const docPayload = {
         date,
         plantId,
         timestamp: new Date().toISOString(),
         plantName: plantName || 'Hydroponic Crop',
-        zone: zone || 'Production Bay',
-        deviceId: deviceId || 'hygrow-sensor-hub',
+        deviceId: deviceId || defaultDeviceId,
         userId,
         userEmail,
         sampleCount: Number(sampleCount) || 1,
@@ -364,29 +366,42 @@ export function createDailyLogsRouter({ database = getDatabase } = {}) {
         updatedAt: new Date(),
       };
 
-      await db.collection('daily_sensor_logs').doc(docId).set(docPayload, { merge: true });
+      const record = await db.runTransaction(async transaction => {
+        const [daily, summary] = await Promise.all([transaction.get(dailyRef), transaction.get(summaryRef)]);
+        const existingDaily = daily.data();
+        const existingSummary = summary.data();
+        if ([existingDaily, existingSummary].some(existing => existing && existing.userId !== userId)) {
+          throw new HttpError(409, 'This daily log could not be saved.');
+        }
+        const recordedDeviceId = [existingDaily?.deviceId, existingSummary?.deviceId]
+          .find(id => id && id !== defaultDeviceId);
+        const saved = { ...docPayload, deviceId: recordedDeviceId || docPayload.deviceId };
+        transaction.set(dailyRef, saved, { merge: true });
 
-      // Also upsert to plant_logs for unified history
-      await db.collection('plant_logs').doc(`daily-avg-${docId}`).set({
-        plantId,
-        userId,
-        userEmail,
-        plantName: docPayload.plantName,
-        stage: 'Daily Telemetry Summary',
-        notes: docPayload.notes,
-        readings: docPayload.readings,
-        timestamp: new Date().toISOString(),
-        isDailyAverageSummary: true,
-        sampleCount: docPayload.sampleCount,
-        updatedAt: new Date(),
-      }, { merge: true });
+        transaction.set(summaryRef, {
+          plantId,
+          userId,
+          userEmail,
+          plantName: saved.plantName,
+          deviceId: saved.deviceId,
+          stage: 'Daily Telemetry Summary',
+          notes: saved.notes,
+          readings: saved.readings,
+          timestamp: saved.timestamp,
+          isDailyAverageSummary: true,
+          sampleCount: saved.sampleCount,
+          updatedAt: saved.updatedAt,
+        }, { merge: true });
+        return saved;
+      });
 
       res.json({
         success: true,
         id: docId,
-        record: docPayload,
+        record,
       });
     } catch (err) {
+      if (err instanceof HttpError) return next(err);
       console.error('[dailyLogs] Error storing daily sensor log:', err);
       res.status(500).json({
         success: false,

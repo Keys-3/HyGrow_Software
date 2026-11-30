@@ -32,27 +32,24 @@ test('legacy logging follows the selected device’s active crop and ignores ass
 test('Scenario A: Sensor-to-Plant Mapping routes all crops to their assigned sensor sets', () => {
   assert.equal(INITIAL_PLANT_PROFILES.length, 8);
 
-  // Zone A crops -> set-main
   const lettuce = INITIAL_PLANT_PROFILES.find((p) => p.id === 'plant-butterhead-lettuce');
   assert.ok(lettuce);
   assert.equal(lettuce.sensorSetId, 'set-main');
-  assert.equal(lettuce.zoneId, 'zone-a');
+  assert.equal(Object.hasOwn(lettuce, 'zoneId'), false);
 
   const chard = INITIAL_PLANT_PROFILES.find((p) => p.id === 'plant-rainbow-chard');
   assert.ok(chard);
   assert.equal(chard.sensorSetId, 'set-main');
 
-  // Zone B crops -> set-dwc
   const basil = INITIAL_PLANT_PROFILES.find((p) => p.id === 'plant-genovese-basil');
   assert.ok(basil);
   assert.equal(basil.sensorSetId, 'set-dwc');
-  assert.equal(basil.zoneId, 'zone-b');
+  assert.equal(Object.hasOwn(basil, 'zoneId'), false);
 
-  // Zone C crops -> set-nursery
   const strawberry = INITIAL_PLANT_PROFILES.find((p) => p.id === 'plant-hydro-strawberries');
   assert.ok(strawberry);
   assert.equal(strawberry.sensorSetId, 'set-nursery');
-  assert.equal(strawberry.zoneId, 'zone-c');
+  assert.equal(Object.hasOwn(strawberry, 'zoneId'), false);
 
   // Helper getAssignedSensorSetForPlant correctly retrieves set definition
   const assignedLettuceSet = getAssignedSensorSetForPlant(lettuce.id, lettuce.sensorSetId);
@@ -84,11 +81,11 @@ test('Scenario B: Multiple plants sharing one sensor set produce distinct indepe
   assert.notEqual(lettuceLogs[0].id, chardLogs[0].id);
 });
 
-test('Scenario C: Historical Sensor Immutability preserves originally recorded sensor set after reassignment', () => {
+test('Scenario C: Historical attribution preserves the original sensor set and device after reassignment', () => {
   const lettuce = { ...INITIAL_PLANT_PROFILES[0] };
   assert.equal(lettuce.sensorSetId, 'set-main');
 
-  // Suppose Day 100 was recorded under set-main (Zone A NFT)
+  // Record a reading from the main bay before switching devices.
   const historicalMap = {
     [`${lettuce.id}_2026-10-01`]: {
       id: `${lettuce.id}_2026-10-01`,
@@ -97,6 +94,7 @@ test('Scenario C: Historical Sensor Immutability preserves originally recorded s
       formattedDate: 'Oct 1, 2026',
       timestamp: '2026-10-01T12:00:00.000Z',
       sensorSetId: 'set-main',
+      deviceId: 'esp32-main',
       zone: 'Zone A (Bench 1-4)',
       growingSystem: 'NFT (Nutrient Film Technique)',
       source: 'hardware',
@@ -115,11 +113,10 @@ test('Scenario C: Historical Sensor Immutability preserves originally recorded s
     },
   };
 
-  // Reassign lettuce to set-dwc (Zone B DWC) today
+  // Reassign the crop to the DWC device.
   const reassignedLettuce = {
     ...lettuce,
     sensorSetId: 'set-dwc',
-    zone: 'Zone B (Tanks 1-2)',
     growingSystem: 'DWC (Deep Water Culture)',
   };
 
@@ -127,9 +124,9 @@ test('Scenario C: Historical Sensor Immutability preserves originally recorded s
   const octRecord = logs.find((l) => l.dateString === '2026-10-01');
 
   assert.ok(octRecord);
-  // The historical daily record preserves set-main and Zone A even though profile was reassigned
   assert.equal(octRecord.sensorSetId, 'set-main');
-  assert.equal(octRecord.zone, 'Zone A (Bench 1-4)');
+  assert.equal(octRecord.deviceId, 'esp32-main');
+  assert.equal(Object.hasOwn(octRecord, 'zone'), false);
   assert.equal(octRecord.growingSystem, 'NFT (Nutrient Film Technique)');
 });
 

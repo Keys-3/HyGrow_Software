@@ -17,8 +17,6 @@ export interface SensorSetThresholds {
 export interface SensorSet {
   id: string;
   name: string;
-  zone: string;
-  zoneId?: string;
   crop: string;
   growingSystem?: string;
   deviceId: string;
@@ -47,10 +45,11 @@ export interface SensorSet {
 }
 
 export function withoutRetiredSensorFields(sensorSet: SensorSet): SensorSet {
+  const { zone: _location, zoneId: _locationId, ...device } = sensorSet as SensorSet & { zone?: unknown; zoneId?: unknown };
   const omitRetired = <T extends object>(values: T): T => Object.fromEntries(Object.entries(values).filter(([key]) => key !== 'ec')) as T;
   return {
-    ...sensorSet,
-    thresholds: omitRetired(sensorSet.thresholds),
+    ...device,
+    thresholds: omitRetired(sensorSet.thresholds ?? {}),
     ...(sensorSet.calibrationOffsets && { calibrationOffsets: omitRetired(sensorSet.calibrationOffsets) }),
     ...(sensorSet.sensorIds && { sensorIds: sensorSet.sensorIds.filter(id => !/^ec(?:-|$)/i.test(id)) }),
     ...(sensorSet.sensorTypes && { sensorTypes: sensorSet.sensorTypes.filter(type => !/\bEC\b|electroconductivity|electrical conductivity/i.test(type)) }),
@@ -127,8 +126,6 @@ export const DEFAULT_SENSOR_SETS: SensorSet[] = [
   {
     id: 'set-main',
     name: 'Methi',
-    zone: 'Zone A (Bench 1-4)',
-    zoneId: 'zone-a',
     crop: 'Methi',
     growingSystem: 'NFT (Nutrient Film Technique)',
     deviceId: '',
@@ -167,8 +164,6 @@ export const DEFAULT_SENSOR_SETS: SensorSet[] = [
   {
     id: 'set-dwc',
     name: 'Genovese Basil',
-    zone: 'Zone B (Tanks 1-2)',
-    zoneId: 'zone-b',
     crop: 'Genovese Basil',
     growingSystem: 'DWC (Deep Water Culture)',
     deviceId: '',
@@ -201,8 +196,6 @@ export const DEFAULT_SENSOR_SETS: SensorSet[] = [
   {
     id: 'set-nursery',
     name: 'Baby Spinach',
-    zone: 'Zone C (Rack Enclosure)',
-    zoneId: 'zone-c',
     crop: 'Baby Spinach',
     growingSystem: 'Vertical Aeroponic Column & Plug Trays',
     deviceId: '',
@@ -235,7 +228,7 @@ export const DEFAULT_SENSOR_SETS: SensorSet[] = [
 ];
 
 /**
- * Find assigned sensor set for a plant with fallback to matching zone or primary set
+ * Find assigned sensor set for a plant with fallback to its association or the primary set
  */
 export function getAssignedSensorSetForPlant(
   plantId: string,

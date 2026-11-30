@@ -22,7 +22,7 @@ export function buildPlantLogCsv(
     Object.fromEntries(sensorKeys.filter(key => Object.hasOwn(values, key)).map(key => [key, values[key]])),
   );
   const headers = [
-    'PlantId', 'PlantName', 'Category', 'DayNumber', 'Date', 'Timestamp', 'Stage', 'SensorSetId', 'Zone', 'Source',
+    'PlantId', 'PlantName', 'Category', 'DayNumber', 'Date', 'Timestamp', 'Stage', 'SensorSetId', 'DeviceId', 'Source',
     ...sensorKeys.map(key => SENSOR_COLUMNS[key]),
     ...(showCompliance ? ['OptimalStatus'] : []),
     ...(hasSensors ? ['SampleCount', 'TargetPeriod', 'TargetTimezone', 'AppliedTargets_JSON', 'DayAverages_JSON', 'NightAverages_JSON'] : []),
@@ -40,7 +40,7 @@ export function buildPlantLogCsv(
       }));
     return [
       plant.id, plant.name, plant.category, record.dayNumber, record.dateString, record.timestamp, record.stage,
-      record.sensorSetId || plant.sensorSetId, record.zone || plant.zone, record.source,
+      record.sensorSetId || plant.sensorSetId, record.deviceId, record.source,
       ...sensorKeys.map(key => readings[key]),
       ...(showCompliance ? [typeof record.isOptimal === 'boolean' ? record.isOptimal ? 'Optimal' : 'Sub-Optimal' : ''] : []),
       ...(hasSensors ? [

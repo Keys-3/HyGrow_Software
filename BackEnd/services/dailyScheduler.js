@@ -19,8 +19,6 @@ export const DEFAULT_BACKEND_SENSOR_SETS = [
   {
     id: 'set-main',
     name: 'Methi',
-    zone: 'Zone A (Bench 1-4)',
-    zoneId: 'zone-a',
     crop: 'Methi',
     growingSystem: 'NFT (Nutrient Film Technique)',
     deviceId: 'esp32-farm-01',
@@ -32,8 +30,6 @@ export const DEFAULT_BACKEND_SENSOR_SETS = [
   {
     id: 'set-dwc',
     name: 'Genovese Basil',
-    zone: 'Zone B (Tanks 1-2)',
-    zoneId: 'zone-b',
     crop: 'Genovese Basil',
     growingSystem: 'DWC (Deep Water Culture)',
     deviceId: 'esp32-farm-02',
@@ -45,8 +41,6 @@ export const DEFAULT_BACKEND_SENSOR_SETS = [
   {
     id: 'set-nursery',
     name: 'Baby Spinach',
-    zone: 'Zone C (Rack Enclosure)',
-    zoneId: 'zone-c',
     crop: 'Baby Spinach',
     growingSystem: 'Vertical Aeroponic Column & Plug Trays',
     deviceId: 'esp32-farm-03',
@@ -316,10 +310,8 @@ class DailySchedulerService {
             dateString,
             formattedDate,
             timestamp: new Date().toISOString(),
-            // Historical Sensor Immutability: preserve the sensor set assigned at the time of log
+            // Preserve the device assignment recorded when this log was created.
             sensorSetId: existingData?.sensorSetId || set.id,
-            zone: existingData?.zone || set.zone,
-            zoneId: existingData?.zoneId || set.zoneId,
             growingSystem: existingData?.growingSystem || set.growingSystem,
             deviceId: existingData?.deviceId || set.deviceId,
             source: aggregation.source,
@@ -460,10 +452,8 @@ class DailySchedulerService {
       dateString,
       formattedDate,
       timestamp: new Date().toISOString(),
-      // Historical Immutability
+      // Preserve the device assignment recorded when this log was created.
       sensorSetId: existingData?.sensorSetId || targetSet.id,
-      zone: existingData?.zone || targetSet.zone,
-      zoneId: existingData?.zoneId || targetSet.zoneId,
       growingSystem: existingData?.growingSystem || targetSet.growingSystem,
       deviceId: existingData?.deviceId || targetSet.deviceId,
       source: aggregation.source,
@@ -492,7 +482,7 @@ class DailySchedulerService {
     return {
       success: true,
       id: docId,
-      sensorSetId: targetSet.id,
+      sensorSetId: payload.sensorSetId,
       record: payload,
     };
   }

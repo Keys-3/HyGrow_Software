@@ -121,6 +121,11 @@ async function readPendingProfiles(uid: string): Promise<ProfileChange[]> {
   return changes.filter(change => change !== null);
 }
 
+function withoutLegacyLocation(profile: PlantProfile): PlantProfile {
+  const { zone: _location, zoneId: _locationId, ...currentProfile } = profile as PlantProfile & { zone?: unknown; zoneId?: unknown };
+  return currentProfile;
+}
+
 function mergeProfiles(profiles: PlantProfile[], pending: ProfileChange[], deleted: Record<string, boolean>) {
   const profilesById = new Map(profiles.filter(profile => profile?.id && !deleted[profile.id]).map(profile => [profile.id, profile]));
   for (const change of pending) {
@@ -143,7 +148,7 @@ async function drainProfiles(uid: string, email: string) {
       const ref = doc(db, 'plant_profiles', uid + '_' + change.id);
       if (change.profile) {
         await setDoc(ref, cleanFirestorePayload({
-          ...change.profile, userId: uid, userEmail: email,
+          ...withoutLegacyLocation(change.profile), userId: uid, userEmail: email,
           ...(change.create ? { createdAt: serverTimestamp() } : {}),
           updatedAt: serverTimestamp(),
         }), { merge: true });
@@ -326,8 +331,6 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
               id: profId,
               name: data.name,
               variety: data.variety || '',
-              zone: data.zone || '',
-              zoneId: data.zoneId || defaultProfile?.zoneId || 'zone-a',
               category: data.category || 'Produce',
               growingSystem: data.growingSystem || defaultProfile?.growingSystem || 'NFT (Nutrient Film Technique)',
               sensorSetId: data.sensorSetId || defaultProfile?.sensorSetId || 'set-main',
@@ -400,8 +403,7 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
               stage: data.stage || 'Vegetative',
               sensorSetId: data.sensorSetId,
               thresholdContext: data.thresholdContext,
-              zone: data.zone,
-              zoneId: data.zoneId,
+              deviceId: data.deviceId,
               growingSystem: data.growingSystem,
               source: data.source || 'cloud',
               loggingStatus: data.loggingStatus || 'complete',
@@ -455,7 +457,6 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
     plantCategory: sensorPlant.category,
     thresholdPolicy: sensorPlant.thresholdPolicy,
     sensorSetId: options.automaticLogging ? loggingSet?.id : sensorPlant.sensorSetId,
-    zone: sensorPlant.zone,
     backgroundSync: options.automaticLogging === true && !loading,
     enabled: options.automaticLogging === true && !loading && Boolean(userId && monitoredPlant) && user?.role !== 'customer' && !deletedDays[sensorPlant.id + '_all'],
   });
@@ -529,8 +530,6 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
           return {
             ...p,
             sensorSetId: targetSet.id,
-            zone: targetSet.zone,
-            zoneId: targetSet.zoneId || 'zone-a',
             growingSystem: targetSet.growingSystem || p.growingSystem,
             sensorIds: targetSet.sensorIds || p.sensorIds,
           };
@@ -620,7 +619,7 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
     [deletedPlantIds, deletedPlantIdsKey, deletePlantRecords, enqueueProfile, sessionCurrent, profiles, profilesCacheKey, activePlantId, userId, plantDailyLogsCacheKey]
   );
 
-  // 3. Update plant profile details (name, variety, zone, thresholds, notes, etc.)
+  // 3. Update plant profile details (name, variety, thresholds, notes, etc.)
   const updatePlantProfile = useCallback(
     async (plantId: string, updates: Partial<PlantProfile>): Promise<boolean> => {
       const updatedProfiles = profiles.map((p) => {
@@ -704,8 +703,7 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
             stage: data.stage || 'Vegetative',
             sensorSetId: data.sensorSetId,
               thresholdContext: data.thresholdContext,
-            zone: data.zone,
-            zoneId: data.zoneId,
+            deviceId: data.deviceId,
             growingSystem: data.growingSystem,
             source: data.source || 'cloud',
             loggingStatus: data.loggingStatus || 'complete',
@@ -755,8 +753,7 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
                   stage: data.stage || 'Vegetative',
                   sensorSetId: data.sensorSetId,
               thresholdContext: data.thresholdContext,
-                  zone: data.zone,
-                  zoneId: data.zoneId,
+                  deviceId: data.deviceId,
                   growingSystem: data.growingSystem,
                   source: data.source || 'cloud',
                   loggingStatus: data.loggingStatus || 'complete',
@@ -870,7 +867,7 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
         id: logRef.id,
         thresholdContext: getPlantTargets(targetPlant, recordedAt),
         plantId: targetPlant.id,
-        plantName: `${targetPlant.name} (${targetPlant.zone})`,
+        plantName: targetPlant.name,
         stage,
         timestamp: recordedAt.toISOString(),
         dateString: recordedDay,
@@ -938,7 +935,7 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
       const ownProfiles = profiles.filter((profile) => !deletedPlantIds[profile.id]);
       for (const profile of ownProfiles) {
         writes.push({ reference: doc(db, 'plant_profiles', user.id + '_' + profile.id), data: cleanFirestorePayload({
-          ...profile, userId: user.id, userEmail: user.email || '', updatedAt: serverTimestamp(),
+          ...withoutLegacyLocation(profile), userId: user.id, userEmail: user.email || '', updatedAt: serverTimestamp(),
         }) });
         const records = buildRecordedPlantDailyLogs(profile, customPhotos[profile.id] || [], mergedDailyLogsMap, deletedDays);
         for (const record of records) writes.push({ reference: doc(db, 'plant_daily_logs', user.id + '_' + record.id), data: cleanFirestorePayload({

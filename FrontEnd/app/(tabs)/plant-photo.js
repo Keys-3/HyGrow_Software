@@ -58,9 +58,10 @@ function DevicePhotoScreen({ deviceId, cycleId }) {
 }
 
 function LegacyPhotoScreen({ plantId }) {
-  const { profiles, loading, addGrowthPhotoToPlant } = usePlantProfiles();
+  const { profiles, sensorSets, loading, addGrowthPhotoToPlant } = usePlantProfiles();
   const plant = profiles.find(item => item.id === plantId);
-  return <PhotoScreen crop={plant?.name} device={plant?.zone} loading={loading && !plant}
+  const device = sensorSets.find(item => item.id === plant?.sensorSetId);
+  return <PhotoScreen crop={plant?.name} device={device?.name} loading={loading && !plant}
     timeZone={plant?.thresholdPolicy?.timeZone}
     onSave={plant ? (photo, day) => addGrowthPhotoToPlant({ plantId, stage: '', imageUrl: photo.uri,
       imageBase64: photo.base64, dateString: day }) : undefined} savedMessage="Photo saved to today's log." />;

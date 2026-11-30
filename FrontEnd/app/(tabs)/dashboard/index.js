@@ -8,7 +8,7 @@ import { useShallow } from 'zustand/react/shallow';
 
 import { DashboardAlerts } from '../../../src/components/DashboardAlerts';
 import { TelemetrySourceIcon } from '../../../src/components/TelemetrySourceIcon';
-import DashboardZoneIllustration from '../../../src/components/DashboardZoneIllustration';
+import DashboardDeviceIllustration from '../../../src/components/DashboardDeviceIllustration';
 import { PressableScale } from '../../../src/components/PressableScale';
 import SensorCard from '../../../src/components/SensorCard';
 import SkeletonLoader from '../../../src/components/SkeletonLoader';
@@ -51,9 +51,9 @@ export default function DashboardScreen() {
   const desktop = windowWidth >= 768;
   const inset = desktop ? spacing.lg : spacing.md;
   const [contentWidth, setContentWidth] = useState(null);
-  const [showZones, setShowZones] = useState(false);
+  const [showDeviceChooser, setShowDeviceChooser] = useState(false);
   const closeChooser = useRef(null);
-  useEffect(() => { if (!focused) setShowZones(false); }, [focused]);
+  useEffect(() => { if (!focused) setShowDeviceChooser(false); }, [focused]);
   const {
     sensorSets, usingManagedDevices, activeSensorSetId, activeSet, targetContext, activeTelemetry: current,
     deviceId, activeSetAlerts, history, visibleSensorKeys,
@@ -113,7 +113,7 @@ export default function DashboardScreen() {
         </View>
         <View style={styles.toolbarActions}>
           {desktop && <TelemetrySourceIcon source={sourceStatus} />}
-          {desktop && <DashboardAlerts alerts={activeSetAlerts} zone={sensorSets.length ? activeSet.name : undefined} onAdjust={adjust} />}
+          {desktop && <DashboardAlerts alerts={activeSetAlerts} deviceName={sensorSets.length ? activeSet.name : undefined} onAdjust={adjust} />}
         </View>
       </View>
 
@@ -130,27 +130,27 @@ export default function DashboardScreen() {
           </View>
 
           <View style={[styles.overview, wideOverview && styles.horizontalOverview]}>
-            <View style={[styles.zoneCard, wideOverview && styles.zoneWide]} testID="dashboard-zone">
-              <View style={styles.zoneBody}>
-                <View style={styles.zoneCopy}>
+            <View style={[styles.deviceCard, wideOverview && styles.deviceWide]} testID="dashboard-device">
+              <View style={styles.deviceBody}>
+                <View style={styles.deviceCopy}>
                   <Text style={styles.secondary}>Selected device</Text>
-                  <Text accessibilityRole="header" style={styles.zoneName}>{sensorSets.length ? activeSet.name : 'No device'}</Text>
-                  {sensorSets.length > 0 && <Text style={styles.zoneDetail}>{activeSet.crop}{!usingManagedDevices ? ' · ' + (targetContext.period === 'day' ? 'Day' : 'Night') + ' targets' : ''}</Text>}
+                  <Text accessibilityRole="header" style={styles.deviceName}>{sensorSets.length ? activeSet.name : 'No device'}</Text>
+                  {sensorSets.length > 0 && <Text style={styles.deviceDetail}>{activeSet.crop}{!usingManagedDevices ? ' · ' + (targetContext.period === 'day' ? 'Day' : 'Night') + ' targets' : ''}</Text>}
                 </View>
-                {showIllustration && <DashboardZoneIllustration theme={theme} width={desktop ? 156 : 96} zoneId={activeSensorSetId} />}
+                {showIllustration && <DashboardDeviceIllustration theme={theme} width={desktop ? 156 : 96} deviceKey={activeSensorSetId} />}
               </View>
-              <View style={styles.zoneFooter}>
+              <View style={styles.deviceFooter}>
                 <View style={styles.targetSummary}>
                   <CircleCheck size={16} color={theme.primary} />
                   <Text style={styles.summaryText}>{targetSummary}</Text>
                 </View>
                 <PressableScale
                   accessibilityRole="button"
-                  accessibilityState={{ expanded: showZones }}
-                  onPress={() => sensorSets.length ? setShowZones(true) : adjust()}
-                  style={styles.zoneSwitch}
+                  accessibilityState={{ expanded: showDeviceChooser }}
+                  onPress={() => sensorSets.length ? setShowDeviceChooser(true) : adjust()}
+                  style={styles.deviceSwitch}
                 >
-                    <Text style={styles.zoneSwitchText}>{sensorSets.length ? 'Switch device' : 'Manage devices'}</Text>
+                    <Text style={styles.deviceSwitchText}>{sensorSets.length ? 'Switch device' : 'Manage devices'}</Text>
                   {sensorSets.length > 0 && <ChevronDown size={16} color={theme.primary} />}
                 </PressableScale>
               </View>
@@ -179,7 +179,7 @@ export default function DashboardScreen() {
             <Text style={styles.noticeTitle}>{deviceId ? 'Device readings unavailable' : 'No device assigned'}</Text>
             <Text style={styles.secondary}>{error}</Text>
             {typeof error === 'string' && error.includes('Settings') && <PressableScale accessibilityRole="button" onPress={adjust} style={styles.noticeAction}>
-              <Text style={styles.zoneSwitchText}>Open Settings</Text>
+              <Text style={styles.deviceSwitchText}>Open Settings</Text>
             </PressableScale>}
           </View> : null}
           {sensors.length > 0 && isLastKnown && !error ? <View style={styles.notice}>
@@ -224,28 +224,28 @@ export default function DashboardScreen() {
         </View>
       </ScrollView>
 
-      <Modal visible={showZones && focused} transparent statusBarTranslucent navigationBarTranslucent animationType="fade"
-        onShow={() => closeChooser.current?.focus?.()} onRequestClose={() => setShowZones(false)}>
+      <Modal visible={showDeviceChooser && focused} transparent statusBarTranslucent navigationBarTranslucent animationType="fade"
+        onShow={() => closeChooser.current?.focus?.()} onRequestClose={() => setShowDeviceChooser(false)}>
         <View style={styles.chooserOverlay}>
           <Pressable style={StyleSheet.absoluteFill} accessible={false} accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants" tabIndex={-1} onPress={() => setShowZones(false)} />
+            importantForAccessibility="no-hide-descendants" tabIndex={-1} onPress={() => setShowDeviceChooser(false)} />
           <View accessibilityViewIsModal style={styles.chooser} testID="dashboard-device-chooser">
             <View style={styles.chooserHeader}>
               <Text accessibilityRole="header" style={styles.chooserTitle}>Switch device</Text>
               <Pressable ref={closeChooser} accessibilityRole="button" accessibilityLabel="Close device chooser"
-                onPress={() => setShowZones(false)} style={styles.chooserClose}>
+                onPress={() => setShowDeviceChooser(false)} style={styles.chooserClose}>
                 <X size={20} color={theme.textSecondary} />
               </Pressable>
             </View>
-            <ScrollView style={styles.zoneList} keyboardShouldPersistTaps="handled">
+            <ScrollView style={styles.deviceList} keyboardShouldPersistTaps="handled">
               {sensorSets.map(set => {
                 const selected = set.id === activeSensorSetId;
                 return <PressableScale key={set.id} accessibilityRole="button" accessibilityState={{ selected }}
-                  onPress={() => { setActiveSensorSetId(set.id); setShowZones(false); }}
-                  style={[styles.zoneOption, selected && styles.zoneOptionSelected]}>
-                  <View style={styles.zoneCopy}>
+                  onPress={() => { setActiveSensorSetId(set.id); setShowDeviceChooser(false); }}
+                  style={[styles.deviceOption, selected && styles.deviceOptionSelected]}>
+                  <View style={styles.deviceCopy}>
                     <Text style={styles.buttonText}>{set.name}</Text>
-                    <Text style={styles.secondary}>{usingManagedDevices ? set.crop : set.zone}{assignedSetIds.includes(set.id) ? '' : ' · Unassigned'}</Text>
+                    <Text style={styles.secondary}>{set.crop}{assignedSetIds.includes(set.id) ? '' : ' · Unassigned'}</Text>
                   </View>
                   {selected && <CircleCheck size={18} color={theme.primary} />}
                 </PressableScale>;
@@ -276,27 +276,27 @@ function createStyles(theme, desktop, inset, cardGap, safeBottom) {
     subtitle: { ...typography.body, color: theme.textSecondary },
     overview: { gap: desktop ? spacing.md : spacing.sm },
     horizontalOverview: { flexDirection: 'row', alignItems: 'stretch' },
-    zoneCard: { ...surface, paddingHorizontal: desktop ? spacing.lg : 12, paddingTop: desktop ? 12 : spacing.sm, paddingBottom: spacing.xs, gap: spacing.xs, minWidth: 0 },
-    zoneWide: { flex: 2 },
-    zoneBody: { flexDirection: 'row', gap: spacing.md, alignItems: 'center' },
-    zoneCopy: { flex: 1, minWidth: 0, gap: 4 },
+    deviceCard: { ...surface, paddingHorizontal: desktop ? spacing.lg : 12, paddingTop: desktop ? 12 : spacing.sm, paddingBottom: spacing.xs, gap: spacing.xs, minWidth: 0 },
+    deviceWide: { flex: 2 },
+    deviceBody: { flexDirection: 'row', gap: spacing.md, alignItems: 'center' },
+    deviceCopy: { flex: 1, minWidth: 0, gap: 4 },
     secondary: { ...typography.bodySmall, color: theme.textSecondary },
     toolbarTime: { ...typography.bodySmall, color: theme.textSecondary, fontSize: desktop ? 13 : 12, flexShrink: 1 },
-    zoneName: { fontFamily: serif, color: theme.text, fontWeight: '700', fontSize: desktop ? 32 : 26, lineHeight: desktop ? 39 : 33, letterSpacing: -0.4 },
-    zoneDetail: { ...typography.body, color: theme.textSecondary },
-    zoneFooter: { borderTopWidth: 1, borderTopColor: theme.border, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
+    deviceName: { fontFamily: serif, color: theme.text, fontWeight: '700', fontSize: desktop ? 32 : 26, lineHeight: desktop ? 39 : 33, letterSpacing: -0.4 },
+    deviceDetail: { ...typography.body, color: theme.textSecondary },
+    deviceFooter: { borderTopWidth: 1, borderTopColor: theme.border, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
     targetSummary: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexShrink: 1, minHeight: 36 },
     summaryText: { color: theme.text, fontWeight: '700', fontSize: 15 },
-    zoneSwitch: { minHeight: 44, justifyContent: 'center', flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-    zoneSwitchText: { color: theme.primary, fontSize: 14, fontWeight: '700' },
+    deviceSwitch: { minHeight: 44, justifyContent: 'center', flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+    deviceSwitchText: { color: theme.primary, fontSize: 14, fontWeight: '700' },
     chooserOverlay: { flex: 1, justifyContent: desktop ? 'center' : 'flex-end', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.44)', paddingHorizontal: desktop ? inset : 0 },
     chooser: { ...surface, width: '100%', maxWidth: desktop ? 430 : undefined, maxHeight: '78%', paddingHorizontal: spacing.md, paddingTop: spacing.sm, paddingBottom: desktop ? spacing.md : Math.max(spacing.md, safeBottom), borderBottomLeftRadius: desktop ? borderRadius.xl : 0, borderBottomRightRadius: desktop ? borderRadius.xl : 0 },
     chooserHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, marginBottom: spacing.xs },
     chooserTitle: { ...typography.h3, color: theme.text },
     chooserClose: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: borderRadius.md },
-    zoneList: { flexGrow: 0, flexShrink: 1 },
-    zoneOption: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.sm, paddingVertical: 9, borderRadius: borderRadius.md, minHeight: 48 },
-    zoneOptionSelected: { backgroundColor: theme.surfaceLight },
+    deviceList: { flexGrow: 0, flexShrink: 1 },
+    deviceOption: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.sm, paddingVertical: 9, borderRadius: borderRadius.md, minHeight: 48 },
+    deviceOptionSelected: { backgroundColor: theme.surfaceLight },
     buttonText: { fontSize: 14, color: theme.text, fontWeight: '700' },
     quickActions: { flex: 1, gap: spacing.sm },
     actionCard: { ...surface, minHeight: 44, flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.md, paddingVertical: spacing.xs },

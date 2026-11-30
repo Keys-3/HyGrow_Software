@@ -13,9 +13,9 @@ import StatusBadge from './StatusBadge';
 
 const icons = { temperature: Thermometer, tds: Zap, waterLevel: Waves };
 
-export function DashboardAlerts({ alerts, zone, onAdjust, compact = false }: {
+export function DashboardAlerts({ alerts, deviceName, onAdjust, compact = false }: {
   alerts: SetAlert[];
-  zone?: string;
+  deviceName?: string;
   onAdjust: () => void;
   compact?: boolean;
 }) {
@@ -89,7 +89,7 @@ export function DashboardAlerts({ alerts, zone, onAdjust, compact = false }: {
             <View style={styles.header}>
               <View style={styles.headerCopy}>
                 <Text accessibilityRole="header" style={styles.title}>Active alerts</Text>
-                {zone ? <Text style={styles.detail}>{zone}</Text> : null}
+                {deviceName ? <Text style={styles.detail}>{deviceName}</Text> : null}
               </View>
               <Pressable
                 ref={closeButton}

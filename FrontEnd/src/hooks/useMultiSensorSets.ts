@@ -26,7 +26,6 @@ export function useMultiSensorSets() {
     id: managedSetId(device.deviceId),
     name: device.name,
     deviceId: device.deviceId,
-    zone: device.name,
     crop: device.activeCrop || 'No active crop',
     thresholds: device.activeTargets ?? {},
     ...(device.activeTargets && { thresholdPolicy: {

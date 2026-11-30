@@ -5,10 +5,11 @@ import ts from 'typescript';
 const source = await readFile(new URL('../src/store/slices/authSlice.ts', import.meta.url), 'utf8');
 const settings = await readFile(new URL('../src/store/slices/settingsSlice.ts', import.meta.url), 'utf8');
 const defaults = settings.slice(settings.indexOf('export const createDefaultFarmerFeatures'), settings.indexOf('export const createSettingsSlice'));
-const standalone = source.replace(/import (?:\{ createDefaultFarmerFeatures \}|\{ DEFAULT_SENSOR_SETS \})[^\n]+\n/g, '')
+const standalone = source.replace(/import \{ createDefaultFarmerFeatures \}[^\n]+\n/g, '')
+  .replaceAll("'../../utils/sensorSets'", JSON.stringify(new URL('../src/utils/sensorSets.ts', import.meta.url).href))
   .replace("'../../utils/deviceAssignment'", JSON.stringify(new URL('../src/utils/deviceAssignment.ts', import.meta.url).href))
   .replace("'../../utils/sensorPreferences'", JSON.stringify(new URL('../src/utils/sensorPreferences.ts', import.meta.url).href))
-  + '\n' + defaults + '\nconst DEFAULT_SENSOR_SETS = [{ id: "set-main" }];';
+  + '\n' + defaults;
 const compiled = ts.transpileModule(standalone, { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText;
 const { createAuthSlice } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 function makeStore() {
@@ -59,7 +60,7 @@ test('remembered LAN settings are available only to their account', () => {
 
 test('account restore skips a retired selected device and preserves real saved assignments', () => {
  const state = makeStore();
- const sensorSets = [{ id: 'set-main', deviceId: 'main-board' }, { id: 'set-nursery', deviceId: 'esp32-farm-03' }];
+ const sensorSets = [{ id: 'set-main', deviceId: 'main-board', zone: 'Previous bay', zoneId: 'old-bay' }, { id: 'set-nursery', deviceId: 'esp32-farm-03' }];
  const user = { id: 'owner', role: 'farmer', preferences: {
    sensorSets, deviceIdsBySet: { 'set-main': 'esp32-farm-01', 'set-nursery': 'esp32-farm-03' },
  } };
@@ -68,6 +69,7 @@ test('account restore skips a retired selected device and preserves real saved a
  state.login(user);
  assert.equal(state.activeSensorSetId, 'set-main');
  assert.equal(state.deviceIdsBySet.owner['set-main'], 'owner-board');
+ assert.deepEqual(state.sensorSets[0], { id: 'set-main', deviceId: 'main-board', thresholds: {} });
  state.activeSensorSetId = 'set-nursery';
  state.login(user);
  assert.equal(state.activeSensorSetId, 'set-nursery');

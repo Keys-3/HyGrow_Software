@@ -100,7 +100,6 @@ export default function SettingsScreen() {
   const [savingSensorSet, setSavingSensorSet] = useState(false);
   const [sensorSetToDelete, setSensorSetToDelete] = useState(null);
   const [setNameDraft, setSetNameDraft] = useState('');
-  const [setZoneDraft, setSetZoneDraft] = useState('');
   const [setCropDraft, setSetCropDraft] = useState('');
   const [setDeviceDraftVal, setSetDeviceDraftVal] = useState('');
   const [rangeDraft, setRangeDraft] = useState({});
@@ -115,7 +114,6 @@ export default function SettingsScreen() {
     setOriginalRanges({});
     setRangeDraft(rangeInputs());
     setSetNameDraft('');
-    setSetZoneDraft('Zone ' + String.fromCharCode(65 + (sensorSets?.length || 0)));
     setSetCropDraft('Leafy Greens');
     setSetDeviceDraftVal('');
     setSetModalVisible(true);
@@ -128,7 +126,6 @@ export default function SettingsScreen() {
     setOriginalRanges(displayed);
     setRangeDraft(rangeInputs(displayed));
     setSetNameDraft(sSet.name || '');
-    setSetZoneDraft(sSet.zone || '');
     setSetCropDraft(sSet.crop || '');
     setSetDeviceDraftVal(resolveSensorDeviceId(useAppStore.getState(), user?.id, sSet.id));
     setSetModalVisible(true);
@@ -138,7 +135,7 @@ export default function SettingsScreen() {
     if (savingSensorSet) return;
     setSensorError('');
     if (!setNameDraft.trim()) {
-      setSensorError('Enter a name for the sensor set.');
+      setSensorError('Enter a name for the device.');
       return;
     }
 
@@ -157,7 +154,6 @@ export default function SettingsScreen() {
       ...editingSet,
       id: setId,
       name: setNameDraft.trim(),
-      zone: setZoneDraft.trim() || 'General Zone',
       crop: setCropDraft.trim() || 'Crops',
       deviceId,
       isPrimary: editingSet ? editingSet.isPrimary : false,
@@ -182,7 +178,7 @@ export default function SettingsScreen() {
       if (deviceId) setDeviceId(setId, deviceId);
       setSetModalVisible(false);
     } catch (error) {
-      setSensorError(error.message || 'The sensor set could not be saved.');
+      setSensorError(error.message || 'The device settings could not be saved.');
     } finally {
       setSavingSensorSet(false);
     }
@@ -200,7 +196,7 @@ export default function SettingsScreen() {
     try {
       await deleteSensorSet(target.id);
     } catch (error) {
-      setSensorError(error.message || 'The sensor set could not be deleted.');
+      setSensorError(error.message || 'The device could not be removed.');
     }
   };
 
@@ -612,7 +608,7 @@ export default function SettingsScreen() {
               <Text style={styles.cardExplainer}>
                 {deviceConnection.cloudAvailable ? 'Firebase receiving device updates.' : deviceConnection.localAvailable ? 'Receiving locally. Waiting for Firebase updates.' : deviceConnection.error || 'Waiting for the first device update.'}
               </Text>
-            ) : sensorSets.length > 0 ? <Text style={styles.cardExplainer}>No device assigned to this sensor set.</Text> : null}
+            ) : sensorSets.length > 0 ? <Text style={styles.cardExplainer}>No device ID assigned yet.</Text> : null}
             {Platform.OS !== 'web' && <>
               <View style={styles.thresholdChipsRow}>
                 <PressableScale accessibilityRole="button" style={styles.editSetBtn}
@@ -668,13 +664,13 @@ export default function SettingsScreen() {
               onPress={handleOpenAddSet}
             >
               <Plus size={13} color={themeColors.primary} />
-              <Text style={styles.addSetActionText}>Add Sensor Set</Text>
+              <Text style={styles.addSetActionText}>Add existing device</Text>
             </PressableScale>
           </View>
 
           <View style={styles.card}>
             <Text style={styles.cardExplainer}>
-              Configure and track multiple sensor arrays across your hydroponic facility. You can switch between these sets on your Dashboard, and alerts are calculated based on each set's custom thresholds.
+              Choose a device for the Dashboard and set the sensor ranges that trigger alerts.
             </Text>
 
             <View style={styles.sensorSetsList}>
@@ -699,7 +695,7 @@ export default function SettingsScreen() {
                         ) : null}
                       </View>
                       <Text style={styles.setRowSub}>
-                        {sSet.zone} • {sSet.crop} • Device: {resolveSensorDeviceId(useAppStore.getState(), user?.id, sSet.id) || 'Unassigned'}
+                        {sSet.crop} · Device ID {resolveSensorDeviceId(useAppStore.getState(), user?.id, sSet.id) || 'unassigned'}
                       </Text>
 
                       <View style={styles.thresholdChipsRow}>
@@ -1380,7 +1376,7 @@ export default function SettingsScreen() {
         </View>
       </Modal>
 
-      {/* Sensor Set Edit / Add Modal */}
+      {/* Existing device settings */}
       <Modal
         visible={setModalVisible}
         animationType="fade"
@@ -1391,7 +1387,7 @@ export default function SettingsScreen() {
           <View style={[styles.modalContent, styles.editProfileModal, { maxWidth: 500, maxHeight: '90%' }]}>
             <View style={styles.modalHeaderRow}>
               <Text style={styles.modalTitle}>
-                {editingSet ? 'Adjust Sensor Set & Limits' : 'Add New Sensor Set'}
+                {editingSet ? 'Edit device settings' : 'Add existing device'}
               </Text>
               <PressableScale
                 onPress={() => setSetModalVisible(false)}
@@ -1402,26 +1398,15 @@ export default function SettingsScreen() {
             </View>
 
             <ScrollView style={styles.editFormScroll} showsVerticalScrollIndicator={false}>
-              <Text style={styles.formSectionTitle}>Array Identification</Text>
+              <Text style={styles.formSectionTitle}>Device details</Text>
               <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Set Name *</Text>
+                <Text style={styles.inputLabel}>Device name *</Text>
                 <TextInput
                   style={styles.modalInput}
                   placeholder="e.g. NFT Bay 2 or Vertical Tower"
                   placeholderTextColor={themeColors.textMuted}
                   value={setNameDraft}
                   onChangeText={setSetNameDraft}
-                />
-              </View>
-
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Zone / Facility Location *</Text>
-                <TextInput
-                  style={styles.modalInput}
-                  placeholder="e.g. Zone B (North Bay)"
-                  placeholderTextColor={themeColors.textMuted}
-                  value={setZoneDraft}
-                  onChangeText={setSetZoneDraft}
                 />
               </View>
 
@@ -1491,7 +1476,7 @@ export default function SettingsScreen() {
                 onPress={handleSaveSensorSetModal}
               >
                 <Text style={[styles.modalBtnConfirmText, { color: themeColors.actionText }]}>
-                  {savingSensorSet ? 'Saving…' : 'Save Sensor Set'}
+                  {savingSensorSet ? 'Saving…' : 'Save device'}
                 </Text>
               </PressableScale>
             </View>
@@ -1500,10 +1485,10 @@ export default function SettingsScreen() {
       </Modal>
       <CustomAlert
         visible={Boolean(sensorSetToDelete)}
-        title="Delete sensor set?"
+        title="Remove device?"
         message={sensorSetToDelete?.name || ''}
         onDismiss={() => setSensorSetToDelete(null)}
-        buttons={[{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: handleDeleteSensorSet }]}
+        buttons={[{ text: 'Cancel', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: handleDeleteSensorSet }]}
       />
       <CustomAlert
         visible={confirmUnlinkGoogle}

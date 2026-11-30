@@ -88,9 +88,25 @@ export function Sidebar({ isCollapsed: _unused }: SidebarProps) {
   const themeColors = useThemeColors();
 
   useEffect(() => {
-    setHoveredKey(null);
-    setKeyboardFocusLabel(null);
-    setTouchFocusLabel(null);
+    const clearLabels = () => {
+      setHoveredKey(null);
+      setKeyboardFocusLabel(null);
+      setTouchFocusLabel(null);
+    };
+
+    clearLabels();
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') clearLabels();
+    };
+
+    window.addEventListener('blur', clearLabels);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('blur', clearLabels);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
   }, [pathname]);
 
   const styles = useMemo(() => createStyles(themeColors), [themeColors]);
@@ -155,8 +171,12 @@ export function Sidebar({ isCollapsed: _unused }: SidebarProps) {
                   onPress={() => navigateWithTransition(item.href, item.name, 'section')}
                   onHoverIn={() => setHoveredKey(item.name)}
                   onHoverOut={() => setHoveredKey((current) => current === item.name ? null : current)}
-                  onFocus={() => { setHoveredKey(item.name); setKeyboardFocusLabel(item.name); }}
-                  onBlur={() => { setHoveredKey(null); setKeyboardFocusLabel(null); }}
+                  onFocus={(event) => {
+                    if (Platform.OS !== 'web' || (event.currentTarget as unknown as HTMLElement).matches(':focus-visible')) {
+                      setKeyboardFocusLabel(item.name);
+                    }
+                  }}
+                  onBlur={() => setKeyboardFocusLabel((current) => current === item.name ? null : current)}
                   onPressIn={() => setTouchFocusLabel(item.name)}
                   onPressOut={() => setTouchFocusLabel(null)}
                   style={StyleSheet.flatten([

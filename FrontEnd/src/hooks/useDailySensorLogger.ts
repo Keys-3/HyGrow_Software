@@ -75,7 +75,6 @@ export function useDailySensorLogger(options: {
   plantName?: string;
   plantCategory?: string;
   thresholdPolicy?: import('../utils/plantThresholds').ThresholdPolicy;
-  zone?: string;
   sensorSetId?: string;
   enabled?: boolean;
   backgroundSync?: boolean;
@@ -97,7 +96,6 @@ export function useDailySensorLogger(options: {
     createEmptyDailyAccumulator(getFarmDateString(new Date(), targetContext.timeZone), {
       plantId: options.plantId,
       plantName: options.plantName,
-      zone: options.zone,
       deviceId,
     })
   );
@@ -127,7 +125,6 @@ export function useDailySensorLogger(options: {
     setAccumulator(createEmptyDailyAccumulator(todayDateString, {
       plantId: options.plantId,
       plantName: options.plantName,
-      zone: options.zone,
       deviceId,
     }));
     lastSampleTimeRef.current = 0;
@@ -153,7 +150,7 @@ export function useDailySensorLogger(options: {
     return () => {
       active = false;
     };
-  }, [accumCacheKey, recordsCacheKey, todayDateString, options.plantId, options.plantName, options.zone, deviceId]);
+  }, [accumCacheKey, recordsCacheKey, todayDateString, options.plantId, options.plantName, deviceId]);
 
   useEffect(() => {
     if (!user?.id || user.role === 'customer') return;
@@ -330,7 +327,6 @@ export function useDailySensorLogger(options: {
     options.enabled,
     options.plantId,
     options.plantName,
-    options.zone,
     deviceId,
     user,
     userId,
@@ -445,7 +441,7 @@ export function useDailySensorLogger(options: {
       if (telemetry?.deviceId === deviceId && telemetry.lastSensorTimestamp) {
         const sampleDate = new Date(telemetry.lastSensorTimestamp);
         const cachedAccumulator = addReadingToDailyAccumulator(createEmptyDailyAccumulator(getFarmDateString(sampleDate, targetContext.timeZone), {
-          plantId: options.plantId, plantName: options.plantName, zone: options.zone, deviceId,
+          plantId: options.plantId, plantName: options.plantName, deviceId,
         }), telemetry, sampleDate.toISOString(), getPlantTargets(targetPlant, sampleDate));
         candidates.push(computeDailyAveragesFromAccumulator(cachedAccumulator, { userId, userEmail, thresholds }));
       }
@@ -479,7 +475,7 @@ export function useDailySensorLogger(options: {
     } }));
     return pending;
   }, [accumulator, userId, userEmail, options.plantId, loadedAccumulatorKey, accumCacheKey, thresholds, telemetry,
-      isOffline, user?.id, dailyRecordsMap, deviceId, options.plantName, options.zone, isCurrent, targetPlant, targetContext.timeZone, recordsCacheKey]);
+      isOffline, user?.id, dailyRecordsMap, deviceId, options.plantName, isCurrent, targetPlant, targetContext.timeZone, recordsCacheKey]);
 
   const effectiveDailyRecordsMap = useMemo(() => {
     const records = {

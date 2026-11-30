@@ -9,13 +9,14 @@ import {
 // Explicit manual set limits; automatic crop schedules have separate coverage.
 const evaluateSetAlerts = (reading, set) => evaluateAlerts(reading, { ...set, thresholdPolicy: { mode: 'manual', dayStartHour: 6, nightStartHour: 18, timeZone: 'UTC', day: set.thresholds, night: set.thresholds } }, new Date('2026-11-25T12:00:00Z'));
 
-test('default sensor sets have valid configuration, zones, and threshold ranges', () => {
+test('default sensor sets have valid device configuration and threshold ranges', () => {
   assert.equal(DEFAULT_SENSOR_SETS.length >= 3, true);
 
   for (const set of DEFAULT_SENSOR_SETS) {
     assert.equal(typeof set.id, 'string');
     assert.equal(typeof set.name, 'string');
-    assert.equal(typeof set.zone, 'string');
+    assert.equal(Object.hasOwn(set, 'zone'), false);
+    assert.equal(Object.hasOwn(set, 'zoneId'), false);
     assert.equal(typeof set.crop, 'string');
     assert.equal(typeof set.deviceId, 'string');
     assert.equal(typeof set.thresholds, 'object');
@@ -73,7 +74,6 @@ test('evaluateSetAlerts generates alerts based on that specific set thresholds',
   const testSet = {
     id: 'set-test',
     name: 'Strawberry Tower',
-    zone: 'Zone D',
     crop: 'Strawberries',
     deviceId: 'esp32-strawberries',
     thresholds: {

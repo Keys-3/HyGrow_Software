@@ -18,8 +18,6 @@ export interface PlantProfile {
   id: string;
   name: string;
   variety: string;
-  zone: string;
-  zoneId?: string;
   category: string;
   growingSystem: string;
   sensorSetId: string;
@@ -85,8 +83,7 @@ export interface PlantDailyLogRecord {
   stage: string;
   thresholdContext?: any;
   sensorSetId?: string; // Immutable record of assigned sensor set
-  zone?: string; // Immutable zone name
-  zoneId?: string;
+  deviceId?: string;
   growingSystem?: string;
   source?: 'hardware' | 'simulated' | 'cloud';
   loggingStatus?: 'complete' | 'partial' | 'simulated' | 'failed';
@@ -124,8 +121,6 @@ export const METHI_PROFILE: PlantProfile = {
   id: 'plant-methi',
   name: 'Fenugreek (Methi)',
   variety: 'Fenugreek',
-  zone: 'Zone A (Bench 1-4)',
-  zoneId: 'zone-a',
   category: 'Leafy Greens',
   growingSystem: 'Hydroponic System',
   sensorSetId: 'set-main',
@@ -149,8 +144,6 @@ export const INITIAL_PLANT_PROFILES: PlantProfile[] = [
     id: 'plant-butterhead-lettuce',
     name: 'Butterhead Lettuce',
     variety: 'Rex Butterhead',
-    zone: 'NFT Bay 1 (Channel A)',
-    zoneId: 'zone-a',
     category: 'Leafy Greens',
     growingSystem: 'NFT (Nutrient Film Technique)',
     sensorSetId: 'set-main',
@@ -172,8 +165,6 @@ export const INITIAL_PLANT_PROFILES: PlantProfile[] = [
     id: 'plant-genovese-basil',
     name: 'Genovese Basil',
     variety: 'Italian Sweet Basil',
-    zone: 'DWC Raft B (Deep Water)',
-    zoneId: 'zone-b',
     category: 'Aromatic Culinary Herbs',
     growingSystem: 'DWC (Deep Water Culture)',
     sensorSetId: 'set-dwc',
@@ -195,8 +186,6 @@ export const INITIAL_PLANT_PROFILES: PlantProfile[] = [
     id: 'plant-cherry-tomatoes',
     name: 'Cherry Tomatoes',
     variety: 'Sweet Million Indeterminate',
-    zone: 'Dutch Bucket 3 (Substrate)',
-    zoneId: 'zone-a',
     category: 'Vine Fruiting Crops',
     growingSystem: 'Dutch Bucket Substrate System',
     sensorSetId: 'set-main',
@@ -218,8 +207,6 @@ export const INITIAL_PLANT_PROFILES: PlantProfile[] = [
     id: 'plant-hydro-strawberries',
     name: 'Hydro Strawberries',
     variety: 'Albion Day-Neutral',
-    zone: 'Vertical Tower A (Aeroponic)',
-    zoneId: 'zone-c',
     category: 'Soft Berries',
     growingSystem: 'Vertical Aeroponic Tower',
     sensorSetId: 'set-nursery',
@@ -241,8 +228,6 @@ export const INITIAL_PLANT_PROFILES: PlantProfile[] = [
     id: 'plant-rainbow-chard',
     name: 'Rainbow Swiss Chard',
     variety: 'Bright Lights Multicolour',
-    zone: 'NFT Bay 2 (Channel C)',
-    zoneId: 'zone-a',
     category: 'Leafy Greens',
     growingSystem: 'NFT (Nutrient Film Technique)',
     sensorSetId: 'set-main',
@@ -264,8 +249,6 @@ export const INITIAL_PLANT_PROFILES: PlantProfile[] = [
     id: 'plant-crisp-peppers',
     name: 'Crisp Bell Peppers',
     variety: 'California Wonder Yellow',
-    zone: 'Dutch Bucket 1 (Substrate)',
-    zoneId: 'zone-a',
     category: 'Fruiting Crops',
     growingSystem: 'Dutch Bucket Substrate System',
     sensorSetId: 'set-main',
@@ -287,8 +270,6 @@ export const INITIAL_PLANT_PROFILES: PlantProfile[] = [
     id: 'plant-spearmint',
     name: 'Fresh Spearmint',
     variety: 'Mentha Spicata Native',
-    zone: 'DWC Raft A (Herb Bay)',
-    zoneId: 'zone-b',
     category: 'Aromatic Culinary Herbs',
     growingSystem: 'DWC (Deep Water Culture)',
     sensorSetId: 'set-dwc',
@@ -310,8 +291,6 @@ export const INITIAL_PLANT_PROFILES: PlantProfile[] = [
     id: 'plant-baby-spinach',
     name: 'Baby Spinach',
     variety: 'Bloomsdale Long Standing',
-    zone: 'Deep Flow Bed (Bay 4)',
-    zoneId: 'zone-c',
     category: 'Leafy Greens',
     growingSystem: 'Deep Flow Float Bed',
     sensorSetId: 'set-nursery',
@@ -506,7 +485,7 @@ export function generatePlantGrowthPhotos(
     return {
       id: `${profile.id}-photo-${idx + 1}`,
       plantId: profile.id,
-      plantName: `${profile.name} (${profile.zone})`,
+      plantName: profile.name,
       stage: m.stage,
       timestamp: time,
       imageUrl: m.image,
@@ -723,8 +702,7 @@ export function generatePlantDailyLogs(
       season,
       stage: dayEntries[0]?.stage || stage,
       sensorSetId: loggedAvg?.sensorSetId || profile.sensorSetId || 'set-main',
-      zone: loggedAvg?.zone || profile.zone,
-      zoneId: loggedAvg?.zoneId || profile.zoneId,
+      deviceId: loggedAvg?.deviceId,
       growingSystem: loggedAvg?.growingSystem || profile.growingSystem,
       source: loggedAvg?.source || (loggedAvg ? 'cloud' : 'simulated'),
       loggingStatus: loggedAvg?.loggingStatus || 'complete',
@@ -876,8 +854,9 @@ export function buildRecordedPlantDailyLogs(
   return [...days].filter(([date]) => !deleted[profile.id + '_' + date]).map(([date, record]) => {
     const timestamp = record.timestamp || date + 'T12:00:00.000Z';
     const dayEntries = realEntries.filter((entry) => (entry.dateString || entry.timestamp.slice(0, 10)) === date);
+    const { zone: _location, zoneId: _locationId, ...currentRecord } = record;
     return {
-      ...normalizeRecordedMetrics(record),
+      ...normalizeRecordedMetrics(currentRecord),
       id: profile.id + '_' + date,
       plantId: profile.id,
       cropName: profile.name,
@@ -896,7 +875,6 @@ export function buildRecordedPlantDailyLogs(
       isSimulated: false,
       sampleCount: record.sampleCount || 0,
       sensorSetId: record.sensorSetId || profile.sensorSetId,
-      zone: record.zone || profile.zone,
     };
   }).sort((a, b) => b.dateString.localeCompare(a.dateString));
 }

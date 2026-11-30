@@ -34,7 +34,7 @@ test('INITIAL_PLANT_PROFILES contains 8 valid agricultural plant profiles', () =
   for (const plant of INITIAL_PLANT_PROFILES) {
     assert.equal(typeof plant.id, 'string');
     assert.equal(typeof plant.name, 'string');
-    assert.equal(typeof plant.zone, 'string');
+    assert.equal(typeof plant.sensorSetId, 'string');
     assert.equal(typeof plant.category, 'string');
     assert.equal(typeof plant.plantingDate, 'string');
     assert.equal(typeof plant.currentStage, 'string');

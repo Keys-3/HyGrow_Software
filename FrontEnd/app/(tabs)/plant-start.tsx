@@ -79,8 +79,8 @@ function LegacyCropStart({ uid }: { uid: string }) {
       const id = `plant-${Date.now()}`;
       const stage = estimateCropStage({ crop, plantingDate, date: getFarmDateString(new Date(), timeZone), expectedDays });
       await addNewPlantProfile({
-        id, name: crop, variety: '', category, sensorSetId: set.id, zone: set.zone,
-        ...(set.zoneId && { zoneId: set.zoneId }), ...(set.sensorIds && { sensorIds: set.sensorIds }),
+        id, name: crop, variety: '', category, sensorSetId: set.id,
+        ...(set.sensorIds && { sensorIds: set.sensorIds }),
         growingSystem: set.growingSystem || 'Hydroponic System', currentStage: stage?.stage ?? 'Seedling',
         plantingDate: plantingDate + 'T12:00:00.000Z', harvestCycleDays: expectedDays,
         imageUrl: '', notes: '', optimalThresholds: {

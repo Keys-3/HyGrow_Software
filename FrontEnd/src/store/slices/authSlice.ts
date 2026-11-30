@@ -2,7 +2,7 @@ import { createDefaultFarmerFeatures } from './settingsSlice';
 import type { StateCreator } from 'zustand';
 import type { StoreState } from '../useAppStore';
 import type { SensorSet } from '../../utils/sensorSets';
-import { DEFAULT_SENSOR_SETS } from '../../utils/sensorSets';
+import { DEFAULT_SENSOR_SETS, withoutRetiredSensorFields } from '../../utils/sensorSets';
 import { isRetiredDemoDeviceId, restoreActiveSensorSet } from '../../utils/deviceAssignment';
 import { normalizeSensorPreferences } from '../../utils/sensorPreferences';
 
@@ -81,7 +81,8 @@ export const createAuthSlice: StateCreator<StoreState, [], [], AuthSlice> = (set
     const accountSettingsByUid = changed ? rememberAccountSettings(state) : state.accountSettingsByUid;
     const restored = changed ? accountSettingsByUid[user.id] : undefined;
     const preferences = user.preferences;
-    const sensorSets = preferences?.sensorSets ?? restored?.sensorSets ?? (changed ? DEFAULT_SENSOR_SETS : state.sensorSets);
+    const cachedSets = preferences?.sensorSets ?? restored?.sensorSets;
+    const sensorSets = cachedSets?.map(withoutRetiredSensorFields) ?? (changed ? DEFAULT_SENSOR_SETS : state.sensorSets);
     const currentSet = restored?.activeSensorSetId ?? (changed ? '' : state.activeSensorSetId);
     const savedAssignments = state.deviceIdsBySet[user.id];
     const cloudAssignments = Object.entries(preferences?.deviceIdsBySet ?? {}).filter(([, id]) => !isRetiredDemoDeviceId(id));

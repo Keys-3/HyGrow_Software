@@ -39,7 +39,6 @@ export interface DailySensorAccumulator {
   dateString: string; // 'YYYY-MM-DD'
   plantId?: string;
   plantName?: string;
-  zone?: string;
   deviceId?: string;
   sampleCount: number;
   firstSampleAt: string;
@@ -67,7 +66,6 @@ export interface DailySensorLogRecord {
   timestamp: string; // ISO
   plantId?: string;
   plantName?: string;
-  zone?: string;
   deviceId?: string;
   userId?: string;
   userEmail?: string;
@@ -111,7 +109,6 @@ export function createEmptyDailyAccumulator(
   options: {
     plantId?: string;
     plantName?: string;
-    zone?: string;
     deviceId?: string;
   } = {}
 ): DailySensorAccumulator {
@@ -119,7 +116,6 @@ export function createEmptyDailyAccumulator(
     dateString,
     plantId: options.plantId,
     plantName: options.plantName,
-    zone: options.zone,
     deviceId: options.deviceId,
     sampleCount: 0,
     firstSampleAt: new Date().toISOString(),
@@ -162,7 +158,7 @@ export function addReadingToDailyAccumulator(
     updated.maxs[key] = previousCount ? Math.max(acc.maxs[key] ?? value, value) : value;
   }
   if (context) {
-    const period = acc.periods?.[context.period] || createEmptyDailyAccumulator(acc.dateString, { plantId: acc.plantId, plantName: acc.plantName, zone: acc.zone, deviceId: acc.deviceId });
+    const period = acc.periods?.[context.period] || createEmptyDailyAccumulator(acc.dateString, { plantId: acc.plantId, plantName: acc.plantName, deviceId: acc.deviceId });
     const measured = dailyChannels.filter(key => context.thresholds[key] && finite(telemetry[key]));
     const optimal = measured.length > 0 && measured.every(key => {
       const limits = context.thresholds[key];
@@ -221,7 +217,6 @@ export function computeDailyAveragesFromAccumulator(
     timestamp: acc.lastSampleAt,
     plantId: acc.plantId,
     plantName: acc.plantName,
-    zone: acc.zone,
     deviceId: acc.deviceId,
     userId: options.userId,
     userEmail: options.userEmail,
@@ -270,11 +265,12 @@ export function mergeDailyAveragesIntoPlantDailyLogs(
 
 /** Remove retired channels when reusing a legacy log from the offline queue. */
 export function currentDailySensorRecord(record: DailySensorLogRecord): DailySensorLogRecord {
+  const { zone: _location, ...currentRecord } = record as DailySensorLogRecord & { zone?: unknown };
   const periods: DailySensorLogRecord['periodAverages'] = {};
   if (record.periodAverages?.day) periods.day = currentDailySensorRecord(record.periodAverages.day);
   if (record.periodAverages?.night) periods.night = currentDailySensorRecord(record.periodAverages.night);
   return {
-    ...record,
+    ...currentRecord,
     ...(record.periodAverages ? { periodAverages: periods } : {}),
     ...(record.thresholdContext ? { thresholdContext: currentTargetContext(record.thresholdContext) } : {}),
     readings: currentReadings(record.readings),
@@ -296,9 +292,8 @@ export function buildDailyLogFirestorePayload(saved: DailySensorLogRecord) {
     ...(record.thresholdContext ? { thresholdContext: record.thresholdContext } : {}),
     formattedDate: record.formattedDate,
     timestamp: record.timestamp,
-    plantId: record.plantId || 'all-zones',
+    plantId: record.plantId || 'all-devices',
     plantName: record.plantName || 'General Hydroponic Crop',
-    zone: record.zone || 'Main Greenhouse Zone',
     deviceId: record.deviceId || 'hygrow-hub',
     userId: record.userId || 'demo-farmer',
     userEmail: record.userEmail || 'farmer@hygrow.local',

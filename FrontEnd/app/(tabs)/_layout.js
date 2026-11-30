@@ -39,7 +39,7 @@ function MobileDashboardIndicators() {
   const source = live ? activeTelemetry.source : isLastKnown ? 'saved' : loading ? 'loading' : 'offline';
   return <>
     <TelemetrySourceIcon source={source} />
-    <DashboardAlerts compact alerts={activeSetAlerts} zone={sensorSets.length ? activeSet.name : undefined}
+    <DashboardAlerts compact alerts={activeSetAlerts} deviceName={sensorSets.length ? activeSet.name : undefined}
       onAdjust={() => router.push('/settings')} />
   </>;
 }
