@@ -1,6 +1,7 @@
 import { HttpError } from '../utils/errors.js';
 
 const detailedTrendDays = 7;
+const observationIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 
 export const sensorBounds = Object.freeze({
   temperature: [-80, 150],
@@ -106,6 +107,12 @@ export function closeCurrentCycle(transaction, current, now, reason) {
 }
 
 export function createCycleService(db, { now = Date.now } = {}) {
+  const requireDeviceCycle = (cycle, deviceId) => {
+    if (!cycle || cycle.deviceId !== deviceId) throw new HttpError(404, 'Crop cycle was not found for this device.');
+    return cycle;
+  };
+  const cycleRef = (uid, cycleId) => cycleCollection(db, uid).doc(identifier(cycleId, 'Crop cycle ID'));
+
   return {
     async listAll(uid) {
       const snapshot = await cycleCollection(db, uid).orderBy('startedAt', 'desc').limit(100).get();
@@ -166,9 +173,8 @@ export function createCycleService(db, { now = Date.now } = {}) {
 
     async logs(uid, id, cycleId) {
       const deviceId = identifier(id);
-      const ref = cycleCollection(db, uid).doc(identifier(cycleId, 'Crop cycle ID'));
-      const cycle = (await ref.get()).data();
-      if (!cycle || cycle.deviceId !== deviceId) throw new HttpError(404, 'Crop cycle was not found for this device.');
+      const ref = cycleRef(uid, cycleId);
+      requireDeviceCycle((await ref.get()).data(), deviceId);
       const snapshot = await ref.collection('days').orderBy('dateString', 'desc').limit(365).get();
       return snapshot.docs.map((doc, index) => {
         const { totals, trendBuckets, ...log } = doc.data();
@@ -179,6 +185,50 @@ export function createCycleService(db, { now = Date.now } = {}) {
         })).sort((left, right) => left.timestamp - right.timestamp);
         return { ...log, trend };
       });
+    },
+
+    async listObservations(uid, id, cycleId) {
+      const deviceId = identifier(id);
+      const ref = cycleRef(uid, cycleId);
+      requireDeviceCycle((await ref.get()).data(), deviceId);
+      const snapshot = await ref.collection('observations').orderBy('timestamp', 'desc').limit(365).get();
+      return snapshot.docs.map(doc => doc.data());
+    },
+
+    async createObservation(uid, id, cycleId, input) {
+      const deviceId = identifier(id);
+      const ref = cycleRef(uid, cycleId);
+      if (!input || typeof input !== 'object' || Array.isArray(input) ||
+          Object.keys(input).some(key => !['id', 'notes', 'stage'].includes(key)) ||
+          typeof input.id !== 'string' || !observationIdPattern.test(input.id)) {
+        throw new HttpError(400, 'Invalid crop observation.');
+      }
+      const notes = requiredText(input.notes, 'Notes', 2000);
+      const stage = input.stage === undefined || input.stage === '' ? '' : requiredText(input.stage, 'Stage', 60);
+      const noteRef = ref.collection('observations').doc(input.id.toLowerCase());
+      const previous = note => {
+        if (!note || note.notes !== notes || note.stage !== stage) throw new HttpError(409, 'A different observation uses this ID.');
+        return note;
+      };
+      try {
+        return await db.runTransaction(async transaction => {
+          const cycle = requireDeviceCycle((await transaction.get(ref)).data(), deviceId);
+          const saved = (await transaction.get(noteRef)).data();
+          if (saved) return previous(saved);
+          const device = activeOwner(await transaction.get(registryRef(db, deviceId)), uid);
+          if (cycle.status !== 'active' || device.activeCycleId !== ref.id || device.ownershipEpoch !== cycle.ownershipEpoch) {
+            throw new HttpError(409, 'This crop cycle is no longer active.');
+          }
+          const time = now();
+          const observation = { id: noteRef.id, deviceId, cycleId: ref.id, ownershipEpoch: cycle.ownershipEpoch,
+            notes, stage, timestamp: new Date(time).toISOString(), dateString: dateTimeInZone(time, cycle.timeZone).date };
+          transaction.create(noteRef, observation);
+          return observation;
+        });
+      } catch (error) {
+        if (error?.code !== 'already-exists') throw error;
+        return previous((await noteRef.get()).data());
+      }
     },
   };
 }

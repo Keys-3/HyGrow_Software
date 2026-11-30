@@ -106,6 +106,30 @@ const cycleInput = { crop: 'Methi', plantingDate: '2026-11-29', timeZone: 'Asia/
 const deviceUser = identity => JSON.parse(identity.customToken);
 const rejected = status => error => error.status === status;
 
+test('crop observations belong to the original cycle owner and retry without duplicate notes', async () => {
+  const { service, advance } = fixture(Date.parse('2026-11-29T20:00:00Z'));
+  await pair(service, 'owner');
+  const cycle = await service.startCycle('owner', boardId, cycleInput);
+  const input = { id: '0a3136bf-bea7-4d9d-b34b-c6074d0bf218', notes: '  New leaves  ', stage: 'Seedling' };
+  const first = await service.createObservation('owner', boardId, cycle.id, input);
+  assert.equal(first.notes, 'New leaves');
+  assert.equal(first.dateString, '2026-11-30');
+  assert.equal(first.ownershipEpoch, cycle.ownershipEpoch);
+  await assert.rejects(service.createObservation('owner', boardId, cycle.id, { ...input, imageUrl: 'https://example.test/photo' }), rejected(400));
+  await assert.rejects(service.createObservation('owner', boardId, cycle.id, { ...input, notes: ' ' }), rejected(400));
+  await assert.rejects(service.listObservations('owner', 'other-board', cycle.id), rejected(404));
+  await assert.rejects(service.listObservations('other-owner', boardId, cycle.id), rejected(404));
+  advance(1000);
+  assert.deepEqual(await service.createObservation('owner', boardId, cycle.id, input), first);
+  await assert.rejects(service.createObservation('owner', boardId, cycle.id, { ...input, notes: 'Different notes' }), rejected(409));
+  await service.harvestCycle('owner', boardId, cycle.id);
+  assert.deepEqual(await service.listObservations('owner', boardId, cycle.id), [first]);
+  assert.deepEqual(await service.createObservation('owner', boardId, cycle.id, input), first);
+  await assert.rejects(service.createObservation('owner', boardId, cycle.id, { ...input, id: '370ba86b-8d2f-457e-acb8-889d42564f8d' }), rejected(409));
+  await service.release('owner', boardId);
+  assert.deepEqual(await service.listObservations('owner', boardId, cycle.id), [first]);
+});
+
 test('a direct board renews without Firebase and cannot renew after release', async () => {
   let now = startTime;
   const { db } = fixture();

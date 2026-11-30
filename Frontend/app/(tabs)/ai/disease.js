@@ -13,6 +13,8 @@ import {
 } from 'react-native';
 
 import { uploadDiseaseImage } from '../../../src/services/diseaseApi';
+import { captureAuthSession } from '../../../src/services/authHeaders';
+import useAppStore from '../../../src/store/useAppStore';
 import {
   borderRadius,
   useThemeColors,
@@ -25,6 +27,7 @@ export default function DiseaseScreen() {
   const router = useRouter();
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors), [themeColors]);
+  const uid = useAppStore(state => state.user?.id);
 
   const [photo, setPhoto] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -33,52 +36,56 @@ export default function DiseaseScreen() {
   const [error, setError] = useState('');
   const busy = useRef(false);
 
-  const analyzeImage = async (asset) => {
+  const analyzeImage = async (asset, isCurrent) => {
     setLoading(true);
     setError('');
     setResults(null);
     try {
-      const data = await uploadDiseaseImage(asset);
+      const data = await uploadDiseaseImage(asset, isCurrent);
+      if (!isCurrent()) return;
       if (data.success) setResults(data.result);
       else setError(data.message);
     } catch {
-      setError('Disease analysis is unavailable. Try again in a moment.');
+      if (isCurrent()) setError('Disease analysis is unavailable. Try again in a moment.');
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   };
 
   const selectPhoto = async (camera) => {
-    if (busy.current) return;
+    const isCurrent = captureAuthSession(uid);
+    if (busy.current || !isCurrent()) return;
     busy.current = true;
     setPicking(true);
     try {
       if (camera && Platform.OS !== 'web' && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
-        setError('Enable camera access in Settings or choose a photo from your library.');
+        if (isCurrent()) setError('Enable camera access in Settings or choose a photo from your library.');
         return;
       }
+      if (!isCurrent()) return;
       const options = { mediaTypes: ['images'], quality: 0.7, base64: true };
       const selection = camera
         ? await ImagePicker.launchCameraAsync({ ...options, cameraType: ImagePicker.CameraType.back })
         : await ImagePicker.launchImageLibraryAsync(options);
       const asset = selection.assets?.[0];
-      if (selection.canceled || !asset) return;
+      if (selection.canceled || !asset || !isCurrent()) return;
       setPhoto(asset);
       setPicking(false);
-      await analyzeImage(asset);
+      await analyzeImage(asset, isCurrent);
     } catch {
-      setError('The photo picker could not open. Try again.');
+      if (isCurrent()) setError('The photo picker could not open. Try again.');
     } finally {
       busy.current = false;
-      setPicking(false);
+      if (isCurrent()) setPicking(false);
     }
   };
 
   const retry = async () => {
-    if (!photo || busy.current) return;
+    const isCurrent = captureAuthSession(uid);
+    if (!photo || busy.current || !isCurrent()) return;
     busy.current = true;
     try {
-      await analyzeImage(photo);
+      await analyzeImage(photo, isCurrent);
     } finally {
       busy.current = false;
     }

@@ -1,6 +1,5 @@
 import { fetchWithAuth } from './authHeaders';
 import { Platform } from 'react-native';
-import { getBackendUrl } from '../utils/apiConfig';
 
 async function readImage(asset) {
   if (asset.base64) return asset.base64;
@@ -22,7 +21,7 @@ async function readImage(asset) {
   return files.readAsStringAsync(uri, { encoding: files.EncodingType.Base64 });
 }
 
-export async function uploadDiseaseImage(asset) {
+export async function uploadDiseaseImage(asset, isCurrent = () => true) {
   let imageBase64;
   try {
     if (asset) imageBase64 = await readImage(asset);
@@ -30,11 +29,12 @@ export async function uploadDiseaseImage(asset) {
     return { success: false, message: 'This photo could not be opened. Choose another photo.' };
   }
   if (!imageBase64) return { success: false, message: 'Choose or take a leaf photo first.' };
+  if (!isCurrent()) return { success: false, message: 'Your sign-in session changed.' };
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 30000);
   try {
-    const response = await fetchWithAuth(`${getBackendUrl()}/api/disease-detect`, {
+    const response = await fetchWithAuth('/api/disease-detect', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: controller.signal,

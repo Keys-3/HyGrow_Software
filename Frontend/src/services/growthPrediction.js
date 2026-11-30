@@ -1,4 +1,3 @@
-import { getBackendUrl } from '../utils/apiConfig.js';
 import { fetchWithAuth } from './authHeaders.js';
 
 export const GROWTH_SENSOR_FIELDS = [
@@ -132,9 +131,8 @@ export async function predictGrowth(data) {
   const input = buildGrowthInput(data?.crop, data);
   if (!input) return { success: false };
   try {
-    const backendUrl = getBackendUrl();
     const response = await fetchWithAuth(
-      `${backendUrl}/growth`,
+      '/growth',
       {
         method: "POST",
         headers: {

@@ -53,5 +53,11 @@ export function createDeviceSetupRouter({ database = getDatabase, authenticate =
     res.json({ cycle: await devices.harvestCycle(req.user.uid, req.params.deviceId, req.params.cycleId) })));
   router.get('/devices/:deviceId/cycles/:cycleId/logs', route(async (devices, req, res) =>
     res.json({ logs: await devices.logs(req.user.uid, req.params.deviceId, req.params.cycleId) })));
+  if (directCredentials) {
+    router.get('/devices/:deviceId/cycles/:cycleId/observations', route(async (devices, req, res) =>
+      res.json({ observations: await devices.listObservations(req.user.uid, req.params.deviceId, req.params.cycleId) })));
+    router.post('/devices/:deviceId/cycles/:cycleId/observations', route(async (devices, req, res) =>
+      res.status(201).json({ observation: await devices.createObservation(req.user.uid, req.params.deviceId, req.params.cycleId, req.body) })));
+  }
   return router;
 }

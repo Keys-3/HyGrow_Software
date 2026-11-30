@@ -15,14 +15,8 @@ import {
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, Sparkles } from 'lucide-react-native';
-import {
-  collection,
-  query,
-  where,
-  getDocs,
-} from 'firebase/firestore';
-import { db } from '../../../firebase';
 import useInventory from '../../../src/hooks/useInventory';
+import { usesCoolifyAccounts } from '../../../src/services/coolifyAccount';
 import useAppStore from '../../../src/store/useAppStore';
 import { useThemeColors, spacing, borderRadius, typography } from '../../../src/theme/theme';
 import { getProduceImageSource, getPublicProducePhotoUrl, PRODUCE_PRESETS } from '../../../src/utils/produceImages';
@@ -38,12 +32,14 @@ export default function EditInventoryScreen() {
   const { inventoryId } = useLocalSearchParams();
   const {
     inventory,
+    loading: inventoryLoading,
+    error: inventoryError,
     fetchInventory,
     addInventoryItem,
     updateInventoryItem,
     deleteInventoryItem,
     listItemToMarket,
-    unlistItemFromMarket,
+    unlistInventoryItem,
   } = useInventory();
   const user = useAppStore((state) => state.user);
 
@@ -63,6 +59,8 @@ export default function EditInventoryScreen() {
 
   const isEditing = !!inventoryId;
   const editingItem = inventory.find((item) => item.id === inventoryId);
+  const waitingForItem = usesCoolifyAccounts && isEditing && !editingItem;
+  const visibleError = error || (waitingForItem && !inventoryLoading && (inventoryError || 'Inventory item was not found.'));
   const cropKey = getCropPresetKey(name);
 
   useEffect(() => {
@@ -72,7 +70,7 @@ export default function EditInventoryScreen() {
         if (typeof unsubscribe === 'function') unsubscribe();
       };
     }
-  }, [fetchInventory, user]);
+  }, [fetchInventory, user?.id, user?.role]);
 
   useEffect(() => {
     if (editingItem) {
@@ -91,11 +89,17 @@ export default function EditInventoryScreen() {
       setError('Name is required');
       return false;
     }
-    if (!quantity || parseFloat(quantity) <= 0) {
+    const stock = Number(quantity);
+    if (usesCoolifyAccounts && (!quantity.trim() || !Number.isSafeInteger(stock) || stock < 0 || stock > 1_000_000)) {
+      setError('Enter a whole stock quantity from 0 to 1,000,000.');
+      return false;
+    }
+    if (!usesCoolifyAccounts && (!quantity || parseFloat(quantity) <= 0)) {
       setError('Quantity must be greater than 0');
       return false;
     }
-    if (!price || parseFloat(price) <= 0) {
+    const unitPrice = usesCoolifyAccounts ? Number(price) : parseFloat(price);
+    if (!price.trim() || !Number.isFinite(unitPrice) || unitPrice <= 0) {
       setError('Price must be greater than 0');
       return false;
     }
@@ -107,7 +111,7 @@ export default function EditInventoryScreen() {
   };
 
   const handleSave = async () => {
-    if (!validateForm()) return;
+    if (waitingForItem || !validateForm()) return;
 
     try {
       setLoading(true);
@@ -117,9 +121,9 @@ export default function EditInventoryScreen() {
         name: name.trim(),
         description: description.trim() || null,
         category,
-        quantity: parseFloat(quantity),
+        quantity: usesCoolifyAccounts ? Number(quantity) : parseFloat(quantity),
         unit,
-        price_per_unit: parseFloat(price),
+        price_per_unit: usesCoolifyAccounts ? Number(price) : parseFloat(price),
         image_url: getPublicProducePhotoUrl(imageUrl),
       };
 
@@ -192,21 +196,7 @@ export default function EditInventoryScreen() {
       setLoading(true);
       setError('');
 
-      // Find the active market listing for this inventory item
-      const listingsQuery = query(
-        collection(db, 'market_listings'),
-        where('inventory_id', '==', inventoryId),
-        where('is_active', '==', true)
-      );
-      const snapshot = await getDocs(listingsQuery);
-
-      if (!snapshot.empty) {
-        const listingDoc = snapshot.docs[0];
-        await unlistItemFromMarket(listingDoc.id, inventoryId);
-      } else {
-        // Just update inventory item as not listed
-        await updateInventoryItem(inventoryId, { is_listed: false });
-      }
+      await unlistInventoryItem(inventoryId);
 
       Alert.alert('Success', 'Item has been unlisted from the market.');
       goBack();
@@ -235,9 +225,9 @@ export default function EditInventoryScreen() {
           {isEditing ? 'Edit Item' : 'Add to Inventory'}
         </Text>
 
-        {error ? (
+        {visibleError ? (
           <View style={styles.errorContainer}>
-            <Text style={styles.errorText}>{error}</Text>
+            <Text accessibilityRole="alert" style={styles.errorText}>{visibleError}</Text>
           </View>
         ) : null}
 
@@ -359,7 +349,7 @@ export default function EditInventoryScreen() {
               placeholderTextColor={themeColors.textMuted}
               value={quantity}
               onChangeText={setQuantity}
-              keyboardType="decimal-pad"
+              keyboardType={usesCoolifyAccounts ? 'number-pad' : 'decimal-pad'}
               editable={!loading}
             />
           </View>
@@ -397,11 +387,11 @@ export default function EditInventoryScreen() {
 
         {/* Save Button */}
         <Pressable
-          style={({ pressed }) => [styles.saveBtn, pressed && styles.pressed, loading && styles.disabled]}
+          style={({ pressed }) => [styles.saveBtn, pressed && styles.pressed, (loading || waitingForItem) && styles.disabled]}
           onPress={handleSave}
-          disabled={loading}
+          disabled={loading || waitingForItem}
         >
-          {loading ? (
+          {loading || (waitingForItem && inventoryLoading) ? (
             <ActivityIndicator color={themeColors.background} />
           ) : (
             <Text style={styles.saveBtnText}>
@@ -443,7 +433,7 @@ export default function EditInventoryScreen() {
         )}
 
         {/* Delete Button - Only for editing */}
-        {isEditing && (
+        {isEditing && !waitingForItem && (
           <Pressable
             style={({ pressed }) => [styles.deleteBtn, pressed && styles.pressed]}
             onPress={handleDelete}

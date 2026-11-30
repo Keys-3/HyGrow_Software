@@ -1,9 +1,11 @@
 import SafeImage from '../../../src/components/SafeImage';
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator, KeyboardAvoidingView, Modal, TextInput, Platform } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import useOrders from '../../../src/hooks/useOrders';
+import useCoolifyOrders, { coolifyOrderActions, type CoolifyOrder } from '../../../src/hooks/useCoolifyOrders';
+import { usesCoolifyAccounts } from '../../../src/services/coolifyAccount';
 import useAppStore from '../../../src/store/useAppStore';
 import { useThemeColors, spacing, borderRadius, typography } from '../../../src/theme/theme';
 import { formatDate, formatTime } from '../../../src/utils/helpers';
@@ -24,14 +26,39 @@ const getStatusConfig = (colors: any): Record<OrderStatus, { color: string; labe
 
 const STATUS_FLOW: OrderStatus[] = ['pending', 'confirmed', 'processing', 'out_for_delivery', 'delivered'];
 
-export default function OrderDetailScreen() {
+type DetailOrders = {
+  orders: CoolifyOrder[];
+  loading: boolean;
+  error: string | null;
+  fetchOrders: () => unknown;
+  cancelOrder: (id: string) => Promise<unknown>;
+  updateOrderStatus: (id: string, status: OrderStatus, notes?: string, location?: string) => Promise<unknown>;
+  deleteOrder?: (id: string) => Promise<unknown>;
+};
+
+export default function OrderDetailRoute() {
   const { orderId } = useLocalSearchParams();
+  const id = typeof orderId === 'string' && orderId ? orderId : null;
+  return usesCoolifyAccounts ? <CoolifyOrderDetail key={id} orderId={id} /> : <LegacyOrderDetail orderId={id} />;
+}
+
+function LegacyOrderDetail({ orderId }: { orderId: string | null }) {
+  const ordersState = useOrders();
+  return <OrderDetailScreen orderId={orderId} ordersState={ordersState} />;
+}
+
+function CoolifyOrderDetail({ orderId }: { orderId: string | null }) {
+  const ordersState = useCoolifyOrders(orderId);
+  return <OrderDetailScreen orderId={orderId} ordersState={ordersState} />;
+}
+
+function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; ordersState: DetailOrders }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const goBack = () => router.canGoBack() ? router.back() : router.replace('/orders');
   const themeColors = useThemeColors();
   const styles = createStyles(themeColors);
-  const { orders, loading: ordersLoading, cancelOrder, updateOrderStatus, deleteOrder } = useOrders();
+  const { orders, loading: ordersLoading, error: orderError, fetchOrders, cancelOrder, updateOrderStatus, deleteOrder } = ordersState;
   const user = useAppStore((state) => state.user);
   const [updating, setUpdating] = useState(false);
   const [customAlert, setCustomAlert] = useState({ visible: false, title: '', message: '', buttons: [] as any });
@@ -57,8 +84,13 @@ export default function OrderDetailScreen() {
       <View style={styles.container}>
         <View style={styles.errorContainer}>
           <Text style={styles.errorEmoji}>😕</Text>
-          <Text style={styles.errorTitle}>Order not found</Text>
-          <Text style={styles.errorSubtitle}>This order may have been removed or does not exist</Text>
+          <Text accessibilityRole="alert" style={styles.errorTitle}>{orderError || 'Order not found'}</Text>
+          {!orderError && <Text style={styles.errorSubtitle}>This order may have been removed or does not exist</Text>}
+          {usesCoolifyAccounts && Boolean(orderId) && (
+            <Pressable accessibilityRole="button" style={styles.errorBackBtn} onPress={() => void fetchOrders()}>
+              <Text style={styles.errorBackBtnText}>Try again</Text>
+            </Pressable>
+          )}
           <Pressable style={styles.errorBackBtn} onPress={goBack}>
             <Text style={styles.errorBackBtnText}>Go Back</Text>
           </Pressable>
@@ -72,10 +104,13 @@ export default function OrderDetailScreen() {
   const isCustomer = user?.role === 'customer';
   const isSeller = order.items?.some((item: any) => item.seller_id === user?.id);
   const isAdmin = user?.role === 'admin';
-  const canCancel = (isCustomer || isSeller || isAdmin) && (order.status !== 'delivered' && order.status !== 'cancelled' && order.status !== 'returned');
-  const canUpdateStatus = (isSeller || isAdmin) && order.status !== 'delivered' && order.status !== 'cancelled' && order.status !== 'returned';
-  const canReturn = (isCustomer || isSeller || isAdmin) && order.status === 'delivered';
-  const canDelete = (order.status === 'delivered' || order.status === 'cancelled' || order.status === 'returned') && (isCustomer || isSeller || isAdmin);
+  const openOrder = order.status !== 'delivered' && order.status !== 'cancelled' && order.status !== 'returned';
+  const actions = usesCoolifyAccounts ? coolifyOrderActions(order, user) : null;
+  const canCancel = actions ? actions.canCancel : (isCustomer || isSeller || isAdmin) && openOrder;
+  const canUpdateStatus = actions ? Boolean(actions.nextStatus) : (isSeller || isAdmin) && openOrder;
+  const canReturn = !usesCoolifyAccounts && (isCustomer || isSeller || isAdmin) && order.status === 'delivered';
+  const canDelete = !usesCoolifyAccounts && deleteOrder && !openOrder && (isCustomer || isSeller || isAdmin);
+  const trackingStatuses = actions?.nextStatus ? [actions.nextStatus] : STATUS_FLOW;
 
   const handleCancel = () => {
     setCustomAlert({
@@ -152,7 +187,7 @@ export default function OrderDetailScreen() {
   };
 
   const openUpdateModal = () => {
-    const nextStatus = STATUS_FLOW[currentStepIndex + 1] || STATUS_FLOW[STATUS_FLOW.length - 1];
+    const nextStatus = actions?.nextStatus || STATUS_FLOW[currentStepIndex + 1] || STATUS_FLOW[STATUS_FLOW.length - 1];
     setSelectedStatus(nextStatus);
     setTrackingLocation('');
     setTrackingNotes('');
@@ -196,7 +231,7 @@ export default function OrderDetailScreen() {
             setCustomAlert((prev: any) => ({ ...prev, visible: false }));
             try {
               setUpdating(true);
-              await deleteOrder(order.id);
+              await deleteOrder?.(order.id);
               goBack();
             } catch (err: any) {
               setCustomAlert({
@@ -382,7 +417,7 @@ export default function OrderDetailScreen() {
             
             <Text style={styles.inputLabel}>Status</Text>
             <View style={styles.statusChips}>
-              {STATUS_FLOW.map(status => (
+              {trackingStatuses.map(status => (
                 <Pressable 
                   key={status}
                   accessibilityRole="radio"
@@ -401,15 +436,17 @@ export default function OrderDetailScreen() {
               ))}
             </View>
 
-            <Text style={styles.inputLabel}>Current Location (Optional)</Text>
-            <TextInput
-              accessibilityLabel="Current location"
-              style={styles.textInput}
-              placeholder="e.g. Warehouse A"
-              placeholderTextColor={themeColors.textSecondary}
-              value={trackingLocation}
-              onChangeText={setTrackingLocation}
-            />
+            {!usesCoolifyAccounts && <>
+              <Text style={styles.inputLabel}>Current Location (Optional)</Text>
+              <TextInput
+                accessibilityLabel="Current location"
+                style={styles.textInput}
+                placeholder="e.g. Warehouse A"
+                placeholderTextColor={themeColors.textSecondary}
+                value={trackingLocation}
+                onChangeText={setTrackingLocation}
+              />
+            </>}
 
             <Text style={styles.inputLabel}>Notes (Optional)</Text>
             <TextInput
@@ -419,6 +456,7 @@ export default function OrderDetailScreen() {
               placeholderTextColor={themeColors.textSecondary}
               value={trackingNotes}
               onChangeText={setTrackingNotes}
+              maxLength={usesCoolifyAccounts ? 2000 : undefined}
               multiline
               numberOfLines={3}
             />

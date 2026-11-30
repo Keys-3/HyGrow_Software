@@ -177,7 +177,7 @@ test('Coolify restores and edits only its server profile and routes customers to
   session.hook().retryAuthRestore();
   await session.settle();
   assert.equal(session.hook().isAuthenticated, true);
-  assert.equal(session.signedInHomePath('customer'), '/(tabs)/settings');
+  assert.equal(session.signedInHomePath('customer'), '/(tabs)/market');
   await session.hook().updateProfile({ name: 'Updated', phone: '+91 55501', address: 'Legacy field' });
   assert.equal(session.state.user.name, 'Updated');
   await assert.rejects(session.hook().resetPassword(profile.email), /unavailable/);

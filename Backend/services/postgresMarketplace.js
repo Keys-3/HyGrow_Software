@@ -1,0 +1,324 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { HttpError } from '../utils/errors.js';
+import { moneyInPaise, quantity, text } from '../utils/validation.js';
+
+export const postgresMarketplaceSchema = `
+  CREATE TABLE IF NOT EXISTS hygrow_market_inventory (
+    id uuid PRIMARY KEY,
+    farmer_id uuid NOT NULL REFERENCES hygrow_accounts(uid),
+    name varchar(100) NOT NULL CHECK (length(name) > 0),
+    description varchar(2000),
+    category varchar(80) NOT NULL CHECK (length(category) > 0),
+    quantity integer NOT NULL CHECK (quantity >= 0),
+    unit varchar(40) NOT NULL CHECK (length(unit) > 0),
+    price_paise integer NOT NULL CHECK (price_paise > 0 AND price_paise <= 1000000000),
+    image_url varchar(2048),
+    listing_id uuid UNIQUE,
+    listed_at timestamptz,
+    archived_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    CHECK (listed_at IS NULL OR (listing_id IS NOT NULL AND archived_at IS NULL))
+  );
+  CREATE INDEX IF NOT EXISTS hygrow_market_inventory_farmer_idx ON hygrow_market_inventory (farmer_id, created_at DESC, id)
+    WHERE archived_at IS NULL;
+  CREATE INDEX IF NOT EXISTS hygrow_market_inventory_listed_idx ON hygrow_market_inventory (listed_at DESC, listing_id)
+    WHERE listed_at IS NOT NULL;
+  CREATE TABLE IF NOT EXISTS hygrow_market_orders (
+    id uuid PRIMARY KEY,
+    customer_id uuid NOT NULL REFERENCES hygrow_accounts(uid),
+    seller_id uuid NOT NULL REFERENCES hygrow_accounts(uid),
+    inventory_id uuid NOT NULL REFERENCES hygrow_market_inventory(id),
+    listing_id uuid NOT NULL,
+    idempotency_key uuid NOT NULL,
+    request_hash char(64) NOT NULL,
+    product_name varchar(100) NOT NULL,
+    product_description varchar(2000),
+    unit varchar(40) NOT NULL,
+    quantity integer NOT NULL CHECK (quantity > 0),
+    price_paise integer NOT NULL CHECK (price_paise > 0),
+    status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'confirmed', 'processing', 'out_for_delivery', 'delivered', 'cancelled')),
+    shipping_address varchar(500) NOT NULL,
+    shipping_city varchar(100) NOT NULL,
+    shipping_state varchar(100) NOT NULL,
+    shipping_pincode varchar(20) NOT NULL,
+    notes varchar(2000),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (customer_id, idempotency_key),
+    CHECK (customer_id <> seller_id)
+  );
+  CREATE INDEX IF NOT EXISTS hygrow_market_orders_customer_idx ON hygrow_market_orders (customer_id, created_at DESC, id);
+  CREATE INDEX IF NOT EXISTS hygrow_market_orders_seller_idx ON hygrow_market_orders (seller_id, created_at DESC, id);
+  CREATE TABLE IF NOT EXISTS hygrow_market_order_tracking (
+    order_id uuid NOT NULL REFERENCES hygrow_market_orders(id),
+    status text NOT NULL,
+    updated_by uuid NOT NULL REFERENCES hygrow_accounts(uid),
+    notes varchar(2000),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (order_id, status)
+  );
+`;
+
+const uuidPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const inventoryColumns = 'id, farmer_id, name, description, category, quantity, unit, price_paise, image_url, listing_id, listed_at, created_at, updated_at';
+const activeListings = `SELECT item.*, farmer.name AS farmer_name FROM hygrow_market_inventory AS item
+  JOIN hygrow_accounts AS farmer ON farmer.uid = item.farmer_id AND farmer.role = 'farmer'
+  WHERE item.listed_at IS NOT NULL AND item.archived_at IS NULL`;
+
+const inventoryFields = {
+  name: value => text(value, 'produce name', 100),
+  description: value => text(value, 'description', 2000, true) || null,
+  category: value => text(value, 'category', 80),
+  quantity: value => {
+    if (!Number.isSafeInteger(value) || value < 0 || value > 1_000_000) throw new HttpError(400, 'Use a stock quantity from 0 to 1,000,000.');
+    return value;
+  },
+  unit: value => text(value, 'unit', 40),
+  price_per_unit: value => moneyInPaise(value),
+  image_url: value => {
+    if (value === undefined || value === null || value === '') return null;
+    const raw = text(value, 'photo URL', 2048);
+    const url = URL.parse(raw);
+    if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || /[\s\\]/u.test(raw)) {
+      throw new HttpError(400, 'Use a public HTTP or HTTPS photo URL.');
+    }
+    return url.href;
+  },
+};
+
+function uuid(value, label) {
+  if (typeof value !== 'string' || !uuidPattern.test(value)) throw new HttpError(400, `Invalid ${label}.`);
+  return value;
+}
+
+function userId(user, role) {
+  if (!user?.uid || user.hygrowDevice === true || (role ? user.role !== role : !['farmer', 'customer'].includes(user.role))) {
+    throw new HttpError(403, `${role === 'farmer' ? 'A Farmer' : 'A user'} account is required.`);
+  }
+  return uuid(user.uid, 'account ID');
+}
+
+function inventoryInput(body, patch = false) {
+  if (!body || typeof body !== 'object' || Array.isArray(body) || !Object.keys(body).length ||
+      Object.keys(body).some(key => !Object.hasOwn(inventoryFields, key))) throw new HttpError(400, 'Unexpected inventory fields.');
+  const fields = patch ? Object.keys(body) : Object.keys(inventoryFields);
+  return fields.map(field => [field === 'price_per_unit' ? 'price_paise' : field, inventoryFields[field](body[field])]);
+}
+
+function inventoryItem(row) {
+  return { id: row.id, farmer_id: row.farmer_id, name: row.name, description: row.description, category: row.category,
+    quantity: row.quantity, unit: row.unit, price_per_unit: row.price_paise / 100, currency: 'INR', image_url: row.image_url,
+    is_listed: row.listed_at !== null, listing_id: row.listing_id, created_at: row.created_at, updated_at: row.updated_at };
+}
+
+function marketListing(row) {
+  return { id: row.listing_id, inventory_id: row.id, farmer_id: row.farmer_id, title: row.name, description: row.description,
+    category: row.category, price: row.price_paise / 100, price_per_unit: row.price_paise / 100, currency: 'INR',
+    unit: row.unit, stock: row.quantity, image_url: row.image_url, is_active: true, farmer_name: row.farmer_name,
+    farmer_rating: 0, created_at: row.listed_at, updated_at: row.updated_at };
+}
+
+function requireRow(row, name) {
+  if (!row) throw new HttpError(404, `${name} was not found.`);
+  return row;
+}
+
+function orderInput(body) {
+  const fields = ['listing_id', 'quantity', 'shipping_address', 'shipping_city', 'shipping_state', 'shipping_pincode', 'notes', 'idempotency_key'];
+  if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !fields.includes(key))) {
+    throw new HttpError(400, 'Unexpected order fields.');
+  }
+  return {
+    listingId: uuid(body.listing_id, 'listing ID'), quantity: quantity(body.quantity),
+    address: text(body.shipping_address, 'shipping address', 500), city: text(body.shipping_city, 'shipping city', 100),
+    state: text(body.shipping_state, 'shipping state', 100), pincode: text(body.shipping_pincode, 'shipping pincode', 20),
+    notes: text(body.notes, 'order notes', 2000, true) || null, key: uuid(body.idempotency_key, 'order retry key'),
+  };
+}
+
+const statusTransitions = {
+  pending: ['confirmed', 'cancelled'], confirmed: ['processing', 'cancelled'], processing: ['out_for_delivery', 'cancelled'],
+  out_for_delivery: ['delivered'], delivered: [], cancelled: [],
+};
+
+function orderResult(row, tracking = []) {
+  const item = { order_id: row.id, seller_id: row.seller_id, listing_id: row.listing_id, inventory_id: row.inventory_id,
+    product_name: row.product_name, product_description: row.product_description, unit: row.unit, quantity: row.quantity,
+    price_per_unit: row.price_paise / 100, total_price: row.price_paise * row.quantity / 100, created_at: row.created_at };
+  return { id: row.id, customer_id: row.customer_id, seller_id: row.seller_id, seller_ids: [row.seller_id], status: row.status,
+    payment_method: 'COD', total_amount: item.total_price, currency: 'INR', shipping_address: row.shipping_address,
+    shipping_city: row.shipping_city, shipping_state: row.shipping_state, shipping_pincode: row.shipping_pincode,
+    notes: row.notes, created_at: row.created_at, updated_at: row.updated_at, items: [item], tracking };
+}
+
+async function transaction(pool, work) {
+  const client = await pool.connect();
+  let releaseError;
+  try {
+    await client.query('BEGIN');
+    const value = await work(client);
+    await client.query('COMMIT');
+    return value;
+  } catch (error) {
+    try { await client.query('ROLLBACK'); } catch (rollbackError) { releaseError = rollbackError; }
+    throw error;
+  } finally {
+    client.release(releaseError);
+  }
+}
+
+async function readOrder(client, row) {
+  const { rows } = await client.query(`SELECT order_id, status, updated_by, notes, created_at
+    FROM hygrow_market_order_tracking WHERE order_id = $1 ORDER BY created_at, status`, [row.id]);
+  return orderResult(row, rows);
+}
+
+async function readOrderRetry(client, customer, key, hash) {
+  const { rows } = await client.query('SELECT * FROM hygrow_market_orders WHERE customer_id = $1 AND idempotency_key = $2', [customer, key]);
+  const order = rows[0];
+  if (order && order.request_hash !== hash) throw new HttpError(409, 'This retry key already belongs to another order request.');
+  return order;
+}
+
+function addTracking(client, id, status, actor, notes) {
+  return client.query(`INSERT INTO hygrow_market_order_tracking (order_id, status, updated_by, notes, created_at)
+    VALUES ($1, $2, $3, $4, clock_timestamp())`,
+    [id, status, actor, notes]);
+}
+
+export function createPostgresMarketplace(pool) {
+  const ownedInventory = 'WHERE id = $1 AND farmer_id = $2 AND archived_at IS NULL';
+
+  return {
+    async listings() {
+      const { rows } = await pool.query(`${activeListings} ORDER BY listed_at DESC, listing_id LIMIT 100`);
+      return rows.map(marketListing);
+    },
+
+    async listing(id) {
+      const { rows } = await pool.query(`${activeListings} AND item.listing_id = $1`, [uuid(id, 'listing ID')]);
+      return marketListing(requireRow(rows[0], 'Listing'));
+    },
+
+    async inventory(user) {
+      const { rows } = await pool.query(`SELECT ${inventoryColumns} FROM hygrow_market_inventory
+        WHERE farmer_id = $1 AND archived_at IS NULL ORDER BY created_at DESC, id LIMIT 200`, [userId(user, 'farmer')]);
+      return rows.map(inventoryItem);
+    },
+
+    async createInventory(user, body) {
+      const farmerId = userId(user, 'farmer');
+      const fields = inventoryInput(body);
+      const { rows } = await pool.query(`INSERT INTO hygrow_market_inventory (id, farmer_id, ${fields.map(([name]) => name).join(', ')})
+        VALUES ($1, $2, ${fields.map((_, index) => `$${index + 3}`).join(', ')}) RETURNING ${inventoryColumns}`,
+      [randomUUID(), farmerId, ...fields.map(([, value]) => value)]);
+      return inventoryItem(rows[0]);
+    },
+
+    async updateInventory(user, id, body) {
+      const farmerId = userId(user, 'farmer');
+      const fields = inventoryInput(body, true);
+      const assignments = fields.map(([name], index) => `${name} = $${index + 3}`).join(', ');
+      const { rows } = await pool.query(`UPDATE hygrow_market_inventory SET ${assignments}, updated_at = now()
+        ${ownedInventory} RETURNING ${inventoryColumns}`, [uuid(id, 'inventory ID'), farmerId, ...fields.map(([, value]) => value)]);
+      return inventoryItem(requireRow(rows[0], 'Inventory item'));
+    },
+
+    async archiveInventory(user, id) {
+      const { rows } = await pool.query(`UPDATE hygrow_market_inventory SET listed_at = NULL, archived_at = now(), updated_at = now()
+        ${ownedInventory} RETURNING id`, [uuid(id, 'inventory ID'), userId(user, 'farmer')]);
+      requireRow(rows[0], 'Inventory item');
+    },
+
+    async publishListing(user, id) {
+      const { rows } = await pool.query(`WITH item AS (
+          UPDATE hygrow_market_inventory SET listing_id = coalesce(listing_id, $3), listed_at = coalesce(listed_at, now()), updated_at = now()
+          ${ownedInventory} RETURNING ${inventoryColumns}
+        ) SELECT item.*, farmer.name AS farmer_name FROM item JOIN hygrow_accounts AS farmer ON farmer.uid = item.farmer_id
+          AND farmer.role = 'farmer'`, [uuid(id, 'inventory ID'), userId(user, 'farmer'), randomUUID()]);
+      return marketListing(requireRow(rows[0], 'Inventory item'));
+    },
+
+    async unpublishListing(user, id) {
+      const { rows } = await pool.query(`UPDATE hygrow_market_inventory SET listed_at = NULL, updated_at = now()
+        ${ownedInventory} RETURNING id`, [uuid(id, 'inventory ID'), userId(user, 'farmer')]);
+      requireRow(rows[0], 'Inventory item');
+    },
+
+    async orders(user) {
+      const owner = userId(user);
+      const participant = user.role === 'farmer' ? 'seller_id' : 'customer_id';
+      const { rows } = await pool.query(`SELECT * FROM hygrow_market_orders WHERE ${participant} = $1
+        ORDER BY created_at DESC, id LIMIT 100`, [owner]);
+      return rows.map(order => orderResult(order));
+    },
+
+    async order(user, id) {
+      const owner = userId(user);
+      const participant = user.role === 'farmer' ? 'seller_id' : 'customer_id';
+      const { rows } = await pool.query(`SELECT * FROM hygrow_market_orders WHERE id = $1 AND ${participant} = $2`,
+        [uuid(id, 'order ID'), owner]);
+      return readOrder(pool, requireRow(rows[0], 'Order'));
+    },
+
+    async createOrder(user, body) {
+      const customer = userId(user, 'customer');
+      const input = orderInput(body);
+      const hash = createHash('sha256').update(JSON.stringify(input)).digest('hex');
+      return transaction(pool, async client => {
+        const prior = await readOrderRetry(client, customer, input.key, hash);
+        if (prior) return readOrder(client, prior);
+        const { rows: candidates } = await client.query(`${activeListings} AND item.listing_id = $1 FOR UPDATE OF item`, [input.listingId]);
+        const duplicate = await readOrderRetry(client, customer, input.key, hash);
+        if (duplicate) return readOrder(client, duplicate);
+        const item = requireRow(candidates[0], 'Listing');
+        if (item.quantity < input.quantity) throw new HttpError(409, 'Insufficient stock.');
+        if (item.price_paise * input.quantity > 1_000_000_000) throw new HttpError(400, 'Order total is too large.');
+        const { rows } = await client.query(`INSERT INTO hygrow_market_orders (id, customer_id, seller_id, inventory_id, listing_id,
+            idempotency_key, request_hash, product_name, product_description, unit, quantity, price_paise, shipping_address,
+            shipping_city, shipping_state, shipping_pincode, notes)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+          ON CONFLICT (customer_id, idempotency_key) DO NOTHING RETURNING *`,
+        [randomUUID(), customer, item.farmer_id, item.id, item.listing_id, input.key, hash, item.name, item.description,
+          item.unit, input.quantity, item.price_paise, input.address, input.city, input.state, input.pincode, input.notes]);
+        if (!rows.length) {
+          const existing = await readOrderRetry(client, customer, input.key, hash);
+          if (!existing) throw new HttpError(409, 'The order could not be resolved. Retry with the same key.');
+          return readOrder(client, existing);
+        }
+        const order = rows[0];
+        await client.query('UPDATE hygrow_market_inventory SET quantity = quantity - $2, updated_at = now() WHERE id = $1',
+          [item.id, input.quantity]);
+        await addTracking(client, order.id, 'pending', customer, 'Order placed.');
+        return readOrder(client, order);
+      });
+    },
+
+    async updateOrderStatus(user, id, body) {
+      const actor = userId(user);
+      const orderId = uuid(id, 'order ID');
+      if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !['status', 'notes'].includes(key)) ||
+          typeof body.status !== 'string' || !Object.hasOwn(statusTransitions, body.status)) throw new HttpError(400, 'Invalid order status.');
+      const notes = text(body.notes, 'tracking notes', 2000, true) || null;
+      const participant = user.role === 'farmer' ? 'seller_id' : 'customer_id';
+      return transaction(pool, async client => {
+        const { rows: existing } = await client.query(`SELECT * FROM hygrow_market_orders
+          WHERE id = $1 AND ${participant} = $2 FOR UPDATE`, [orderId, actor]);
+        const order = requireRow(existing[0], 'Order');
+        if (user.role === 'customer' && body.status !== 'cancelled') throw new HttpError(403, 'A customer can only cancel a pending order.');
+        if (order.status === body.status) return readOrder(client, order);
+        if (user.role === 'customer' && order.status !== 'pending') throw new HttpError(403, 'A customer can only cancel a pending order.');
+        if (!statusTransitions[order.status].includes(body.status)) throw new HttpError(409, 'Invalid order status transition.');
+        if (body.status === 'cancelled') {
+          await client.query('UPDATE hygrow_market_inventory SET quantity = quantity + $2, updated_at = now() WHERE id = $1',
+            [order.inventory_id, order.quantity]);
+        }
+        const { rows } = await client.query('UPDATE hygrow_market_orders SET status = $2, updated_at = clock_timestamp() WHERE id = $1 RETURNING *',
+          [orderId, body.status]);
+        await addTracking(client, orderId, body.status, actor, notes);
+        return readOrder(client, rows[0]);
+      });
+    },
+  };
+}

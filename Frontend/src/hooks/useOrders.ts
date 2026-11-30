@@ -1,5 +1,6 @@
 import { onAuthStateChanged } from 'firebase/auth';
 import { useState, useEffect, useCallback } from 'react';
+import { usesCoolifyAccounts } from '../services/coolifyAccount';
 import {
   collection,
   query,
@@ -153,7 +154,7 @@ export default function useOrders() {
     let revision = 0;
     setOrders([]);
     setError(null);
-    if (!user || !isAuthenticated) { setLoading(false); return; }
+    if (usesCoolifyAccounts || !user || !isAuthenticated) { setLoading(false); return; }
     const userId = user.id;
     const role = user.role;
     const currentSession = () => !disposed && auth.currentUser?.uid === userId &&

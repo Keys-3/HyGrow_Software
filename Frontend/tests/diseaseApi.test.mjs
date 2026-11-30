@@ -8,7 +8,6 @@ const fixture = `
   let handler;
   export function handleRequest(callback) { handler = callback; }
   const fetchWithAuth = (...args) => handler(...args);
-  const getBackendUrl = () => 'https://hygrow.invalid';
   const Platform = { OS: 'web' };
 `;
 const { uploadDiseaseImage, handleRequest } = await import(`data:text/javascript;base64,${Buffer.from(fixture + standalone).toString('base64')}`);
@@ -23,7 +22,7 @@ test('an unavailable model returns no diagnosis and uses only the configured bac
   const response = await uploadDiseaseImage(image);
   assert.equal(response.success, false);
   assert.equal(response.result, undefined);
-  assert.deepEqual(targets, ['https://hygrow.invalid/api/disease-detect']);
+  assert.deepEqual(targets, ['/api/disease-detect']);
 });
 
 test('a successful image diagnosis comes from the configured model', async () => {
@@ -39,5 +38,12 @@ test('a missing image does not start an inference request', async () => {
   let requested = false;
   handleRequest(async () => { requested = true; });
   assert.equal((await uploadDiseaseImage(null)).success, false);
+  assert.equal(requested, false);
+});
+
+test('a photo selected by the previous session never starts a new inference request', async () => {
+  let requested = false;
+  handleRequest(async () => { requested = true; });
+  assert.match((await uploadDiseaseImage(image, () => false)).message, /session changed/);
   assert.equal(requested, false);
 });

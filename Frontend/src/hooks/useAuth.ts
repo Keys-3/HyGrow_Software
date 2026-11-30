@@ -38,7 +38,7 @@ export interface SignupData {
 const AUTH_INIT_TIMEOUT_MS = 8000;
 
 export function signedInHomePath(role: UserRole) {
-  if (role === 'customer') return usesCoolifyAccounts ? '/(tabs)/settings' : '/(tabs)/market';
+  if (role === 'customer') return '/(tabs)/market';
   return '/(tabs)/dashboard';
 }
 

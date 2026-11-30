@@ -37,6 +37,10 @@ test('the device store initializes once and binds document fields, values, and q
   const { sql, parameters } = calls.find(call => call.sql.includes('SELECT document_id'));
   assert.ok(!sql.includes("grow'quoted"));
   assert.deepEqual(parameters, ['users/farmer1/deviceCycles', '"grow\'quoted"', '25', 1]);
+  const observations = cycles.doc('cycle-a').collection('observations');
+  await observations.orderBy('timestamp', 'desc').limit(365).get();
+  assert.deepEqual(calls.at(-1).parameters, ['users/farmer1/deviceCycles/cycle-a/observations', 365]);
+  assert.match(calls.at(-1).sql, /ORDER BY \(payload -> 'timestamp'\) DESC/i);
   await assert.rejects(db.collection('users').doc('farmer1').get(), /device collection/i);
   assert.throws(() => cycles.where('unknown', '==', 'value'), /field/i);
 });

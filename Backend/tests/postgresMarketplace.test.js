@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import test from 'node:test';
+import express from 'express';
+import { createPostgresMarketplaceRouter } from '../routes/postgresMarketplace.js';
+import { postgresAccountsSchema } from '../services/postgresAccounts.js';
+import { createPostgresMarketplace, postgresMarketplaceSchema } from '../services/postgresMarketplace.js';
+import { errorHandler } from '../utils/errors.js';
+
+function httpFixture(t, marketplace, users) {
+  const app = express();
+  const authenticate = (req, res, next) => {
+    const user = users?.get(req.get('Authorization'));
+    if (!user) return res.status(401).json({ message: 'Authentication required.' });
+    req.user = user;
+    next();
+  };
+  app.use('/api/marketplace', createPostgresMarketplaceRouter({ marketplace, authenticate, browseLimits: [], writeLimits: [] }));
+  app.use(errorHandler);
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  return async (path, { method = 'GET', body, token } = {}) => {
+    if (!server.listening) await once(server, 'listening');
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/marketplace${path}`, {
+      method,
+      headers: { ...(body && { 'Content-Type': 'application/json' }), ...(token && { Authorization: token }) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return { status: response.status, body: await response.json() };
+  };
+}
+
+test('published listings are public while inventory and orders require sign-in', async t => {
+  const request = httpFixture(t, { listings: async () => [] });
+  assert.deepEqual(await request('/listings'), { status: 200, body: { listings: [] } });
+  assert.equal((await request('/inventory')).status, 401);
+  assert.equal((await request('/orders')).status, 401);
+});
+
+test('the store rejects device and Customer inventory writes and rejects injected fields', async () => {
+  const marketplace = createPostgresMarketplace({ query: () => { throw new Error('Validation must precede SQL.'); } });
+  const farmer = { uid: randomUUID(), role: 'farmer' };
+  await assert.rejects(marketplace.createInventory({ ...farmer, hygrowDevice: true }, {}), { status: 403 });
+  await assert.rejects(marketplace.createInventory({ ...farmer, role: 'customer' }, {}), { status: 403 });
+  await assert.rejects(marketplace.createInventory(farmer, { farmer_id: randomUUID() }), { status: 400 });
+  await assert.rejects(marketplace.updateInventory(farmer, randomUUID(), { image_url: 'https://alice:private@example.test/photo' }), { status: 400 });
+  await assert.rejects(marketplace.createOrder(farmer, {}), { status: 403 });
+  await assert.rejects(marketplace.updateOrderStatus(farmer, randomUUID(), { status: ['cancelled'] }), { status: 400 });
+});
+
+test('PostgreSQL publishes Farmer-owned inventory and keeps stock and COD orders consistent', {
+  skip: !process.env.HYGROW_TEST_POSTGRES_URL,
+}, async () => {
+  const { Pool } = await import('pg');
+  const connectionString = process.env.HYGROW_TEST_POSTGRES_URL;
+  const schema = `market_test_${randomUUID().replaceAll('-', '')}`;
+  const admin = new Pool({ connectionString });
+  const pool = new Pool({ connectionString, options: `-c search_path=${schema}` });
+  let created = false;
+  try {
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    created = true;
+    await pool.query(postgresAccountsSchema);
+    await pool.query(postgresMarketplaceSchema);
+    const [farmer, otherFarmer, customer, otherCustomer] = ['farmer', 'farmer', 'customer', 'customer']
+      .map(role => ({ uid: randomUUID(), role }));
+    await Promise.all([farmer, otherFarmer, customer, otherCustomer].map((account, index) => pool.query(`
+      INSERT INTO hygrow_accounts(uid,email,name,role,password_hash,created_at) VALUES($1,$2,$3,$4,$5,now())`,
+    [account.uid, `fixture-${index}@example.test`, `Grower ${index}`, account.role, 'fixture-hash'])));
+    const market = createPostgresMarketplace(pool);
+    assert.deepEqual(await market.listings(), []);
+    const item = await market.createInventory(farmer, {
+      name: 'Methi', category: 'Herbs', quantity: 3, unit: 'bundle', price_per_unit: 12.50,
+    });
+    assert.equal(item.is_listed, false);
+    assert.deepEqual(await market.listings(), []);
+    assert.deepEqual(await market.inventory(otherFarmer), []);
+    await assert.rejects(market.updateInventory(otherFarmer, item.id, { quantity: 20 }), { status: 404 });
+    await assert.rejects(market.publishListing(otherFarmer, item.id), { status: 404 });
+    const listing = await market.publishListing(farmer, item.id);
+    assert.equal(listing.farmer_name, 'Grower 0');
+    assert.equal((await market.publishListing(farmer, item.id)).id, listing.id);
+    assert.equal((await market.listing(listing.id)).price, 12.50);
+    await market.updateInventory(farmer, item.id, { price_per_unit: 14.75 });
+    assert.equal((await market.listing(listing.id)).price, 14.75);
+
+    const purchase = {
+      listing_id: listing.id, quantity: 2, shipping_address: 'Example line', shipping_city: 'City',
+      shipping_state: 'State', shipping_pincode: '12345', idempotency_key: randomUUID(),
+    };
+    const [first, retry] = await Promise.all([market.createOrder(customer, purchase), market.createOrder(customer, purchase)]);
+    assert.equal(first.id, retry.id);
+    assert.equal(first.total_amount, 29.50);
+    assert.equal(first.payment_method, 'COD');
+    assert.equal((await market.listing(listing.id)).stock, 1);
+    await assert.rejects(market.createOrder(customer, { ...purchase, quantity: 1 }), { status: 409 });
+    await assert.rejects(market.createOrder(otherCustomer, { ...purchase, idempotency_key: randomUUID() }), { status: 409 });
+    await assert.rejects(market.order(otherFarmer, first.id), { status: 404 });
+    await assert.rejects(market.order(otherCustomer, first.id), { status: 404 });
+    await assert.rejects(market.updateOrderStatus(customer, first.id, { status: 'confirmed' }), { status: 403 });
+    assert.deepEqual((await market.orders(farmer)).map(order => order.id), [first.id]);
+    await market.updateOrderStatus(farmer, first.id, { status: 'confirmed' });
+    await assert.rejects(market.updateOrderStatus(customer, first.id, { status: 'cancelled' }), { status: 403 });
+    await Promise.all([1, 2].map(() => market.updateOrderStatus(farmer, first.id, { status: 'cancelled' })));
+    assert.equal((await market.listing(listing.id)).stock, 3);
+    assert.deepEqual((await market.order(customer, first.id)).tracking.map(event => event.status), ['pending', 'confirmed', 'cancelled']);
+    await market.unpublishListing(farmer, item.id);
+    await assert.rejects(market.listing(listing.id), { status: 404 });
+    await market.publishListing(farmer, item.id);
+    await market.archiveInventory(farmer, item.id);
+    assert.deepEqual(await market.listings(), []);
+    assert.deepEqual(await market.inventory(farmer), []);
+    assert.equal((await market.order(customer, first.id)).items[0].product_name, 'Methi');
+  } finally {
+    await pool.end();
+    try {
+      if (created) await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+    } finally {
+      await admin.end();
+    }
+  }
+});

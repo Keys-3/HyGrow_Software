@@ -13,6 +13,7 @@ function harness(role = 'admin') {
   const store = { user, isAuthenticated: true };
   let detailFailure = false;
   const modules = {
+    '../services/coolifyAccount': { usesCoolifyAccounts: false },
     react: { useState: (initial) => { const i = index++; if (!(i in values)) values[i] = initial; return [values[i], (value) => { values[i] = typeof value === 'function' ? value(values[i]) : value; }]; }, useCallback: (fn) => fn, useEffect: (fn, next) => { if (deps && next.every((value, i) => value === deps[i])) return; cleanup?.(); deps = next; cleanup = fn(); } },
     'firebase/auth': { onAuthStateChanged: (_, fn) => { authListener = fn; return () => {}; } },
     'firebase/firestore': { collection: (_, path) => path, where: (...args) => args, query: (...args) => args, orderBy: (...args) => args, Timestamp: class {},

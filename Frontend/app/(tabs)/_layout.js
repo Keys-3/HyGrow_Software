@@ -68,9 +68,9 @@ export default function TabLayout() {
     return <SessionRestoreNotice error={authRestoreError} retry={retryAuthRestore} />;
   }
 
-  const canManageFarm = isAuthenticated && (user?.role === 'farmer' || user?.role === 'admin');
+  const canManageFarm = isAuthenticated && (user?.role === 'farmer' || (!usesCoolifyAccounts && user?.role === 'admin'));
   const route = pathname.split('/')[1];
-  if (usesCoolifyAccounts && ['market', 'orders', 'inventory', 'ai', 'plant-photo'].includes(route)) {
+  if (usesCoolifyAccounts && route === 'plant-photo') {
     return <Redirect href={isAuthenticated ? (canManageFarm ? '/dashboard' : '/settings') : '/login'} />;
   }
   const farmerRoute = ['dashboard', 'plants', 'plant-log', 'plant-start', 'plant-photo', 'ai', 'inventory', 'analytics', 'manage-devices'].includes(route);

@@ -3,7 +3,7 @@ import cors from 'cors';
 import { createRedisRateLimit } from './services/redisRateLimit.js';
 import { errorHandler } from './utils/errors.js';
 
-export function createCoolifyApp(runtime, { accountRouter, googleRouter, deviceRouter, origins = process.env.ALLOWED_ORIGINS } = {}) {
+export function createCoolifyApp(runtime, { accountRouter, googleRouter, deviceRouter, aiRouter, marketplaceRouter, contactRouter, origins = process.env.ALLOWED_ORIGINS } = {}) {
   const app = express();
   const allowedOrigins = new Set((origins || '').split(',').map(value => value.trim()).filter(Boolean));
   app.disable('x-powered-by');
@@ -28,6 +28,9 @@ export function createCoolifyApp(runtime, { accountRouter, googleRouter, deviceR
   if (deviceRouter) {
     app.use('/api/device-setup', express.json({ limit: '64kb', strict: true }), deviceRouter);
   }
+  if (aiRouter) app.use(aiRouter);
+  if (marketplaceRouter) app.use('/api/marketplace', marketplaceRouter);
+  if (contactRouter) app.use(contactRouter);
   app.use('/api', (_req, res) => res.status(503).json({
     success: false, message: 'This feature is not available on the Coolify deployment yet.',
   }));

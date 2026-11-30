@@ -4,13 +4,17 @@ import { coolifyAuthLimits, createCoolifyApp } from './coolifyApp.js';
 import { createRequireAuth } from './middleware/auth.js';
 import { createDeviceSetupRouter } from './routes/deviceSetup.js';
 import { createPostgresAccountsRouter } from './routes/postgresAccounts.js';
+import { createPostgresAiRouter } from './routes/postgresAi.js';
+import { createPostgresContactRouter } from './routes/postgresContact.js';
 import { createPostgresGoogleAccountsRouter } from './routes/postgresGoogleAccounts.js';
+import { createPostgresMarketplaceRouter } from './routes/postgresMarketplace.js';
 import { createCoolifyRuntime } from './services/coolifyRuntime.js';
 import { createDeviceCredentials } from './services/deviceCredentials.js';
 import { createDeviceSetupService } from './services/deviceSetup.js';
 import { createPostgresAccounts, postgresAccountsSchema } from './services/postgresAccounts.js';
 import { createPostgresDeviceStore } from './services/postgresDeviceStore.js';
 import { createPostgresGoogleAccounts } from './services/postgresGoogleAccounts.js';
+import { createPostgresMarketplace, postgresMarketplaceSchema } from './services/postgresMarketplace.js';
 const port = Number(process.env.PORT || 3000);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer between 1 and 65535.');
 const runtime = createCoolifyRuntime();
@@ -20,6 +24,7 @@ async function startCoolify() {
     const credentials = createDeviceCredentials(process.env.HYGROW_DEVICE_TOKEN_KEY);
     const database = createPostgresDeviceStore(runtime.pool);
     await runtime.pool.query(postgresAccountsSchema);
+    await runtime.pool.query(postgresMarketplaceSchema);
     await database.initialize();
     const accounts = createPostgresAccounts(runtime.pool);
     const { HYGROW_GOOGLE_CLIENT_ID: googleClientId } = process.env;
@@ -27,6 +32,7 @@ async function startCoolify() {
       pool: runtime.pool, getRedis: runtime.getRedis, accounts, clientId: googleClientId,
     }) : null;
     const authLimits = coolifyAuthLimits(runtime);
+    const authenticateAccount = createRequireAuth(token => accounts.verifyToken(token));
     const authenticate = createRequireAuth(token => token.startsWith('hgd1.')
       ? credentials.verify(token)
       : accounts.verifyToken(token));
@@ -36,6 +42,9 @@ async function startCoolify() {
     return createCoolifyApp(runtime, {
       accountRouter: createPostgresAccountsRouter({ accounts, authLimits }),
       googleRouter: google ? createPostgresGoogleAccountsRouter({ google, authLimits: authLimits.slice(0, 1) }) : undefined,
+      aiRouter: createPostgresAiRouter({ authenticate: authenticateAccount, getRedis: runtime.getRedis }),
+      marketplaceRouter: createPostgresMarketplaceRouter({ marketplace: createPostgresMarketplace(runtime.pool), authenticate: authenticateAccount }),
+      contactRouter: createPostgresContactRouter({ getRedis: runtime.getRedis }),
       deviceRouter: createDeviceSetupRouter({
         database: async () => database,
         authenticate,

@@ -1,10 +1,11 @@
 import SafeImage from '../../../src/components/SafeImage';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useWindowDimensions, View, Text, StyleSheet, ScrollView, Pressable, Alert, ActivityIndicator, Modal, TextInput, KeyboardAvoidingView, Platform, Linking } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ArrowLeft } from 'lucide-react-native';
 import Constants from 'expo-constants';
 import * as WebBrowser from 'expo-web-browser';
+import { randomUUID } from 'expo-crypto';
 
 let RazorpayCheckout;
 let loadRazorpayScript = () => Promise.resolve(false);
@@ -41,6 +42,8 @@ import CustomAlert from '../../../src/components/CustomAlert';
 import { getBackendUrl } from '../../../src/utils/apiConfig';
 import { isInventoryMarketListing } from '../../../src/utils/marketListings';
 import { useNavigationTransition } from '../../../src/components/transitions/ScreenTransitionProvider';
+import { usesCoolifyAccounts } from '../../../src/services/coolifyAccount';
+import { requestCoolifyMarketplace } from '../../../src/services/coolifyMarketplace';
 
 export default function ListingDetailScreen() {
   const { listingId } = useLocalSearchParams();
@@ -65,6 +68,7 @@ export default function ListingDetailScreen() {
   const [stateVal, setStateVal] = useState('');
   const [pincode, setPincode] = useState('');
   const [placingOrder, setPlacingOrder] = useState(false);
+  const checkoutKey = useRef(null);
   const [customAlert, setCustomAlert] = useState({ visible: false, title: '', message: '', buttons: [] });
 
   useEffect(() => {
@@ -81,6 +85,20 @@ export default function ListingDetailScreen() {
     if (!listingId) return;
 
     setLoading(true);
+
+    if (usesCoolifyAccounts) {
+      const request = new AbortController();
+      void requestCoolifyMarketplace('/listings/' + String(listingId), { signal: request.signal }).then(({ listing: data }) => {
+        if (request.signal.aborted) return;
+        setError(null);
+        setListing({ ...data, currency: '₹', createdAt: data.created_at, seller: { name: data.farmer_name } });
+      }).catch(error => {
+        if (!request.signal.aborted) setError(error.message);
+      }).finally(() => {
+        if (!request.signal.aborted) setLoading(false);
+      });
+      return () => request.abort();
+    }
 
     const listingRef = doc(db, 'market_listings', listingId);
 
@@ -375,8 +393,16 @@ export default function ListingDetailScreen() {
         transaction_id: transactionId,
       };
 
-      // Create order (stock is updated inside createOrder)
-      const newOrder = await createOrder(orderData);
+      if (usesCoolifyAccounts) {
+        checkoutKey.current ??= randomUUID();
+        await requestCoolifyMarketplace('/orders', { method: 'POST', authenticated: true, body: {
+          listing_id: listing.id, quantity: buyQuantity, idempotency_key: checkoutKey.current,
+          shipping_address: orderData.shipping_address, shipping_city: orderData.shipping_city,
+          shipping_state: orderData.shipping_state, shipping_pincode: orderData.shipping_pincode,
+        } });
+      } else {
+        await createOrder(orderData);
+      }
 
       setCustomAlert({
         visible: true,
@@ -435,9 +461,9 @@ export default function ListingDetailScreen() {
           </View>
           <View style={styles.sellerInfo}>
             <Text style={styles.sellerName}>{listing.seller.name}</Text>
-            <Text style={styles.sellerLocation}>
+            {!!listing.seller.location && <Text style={styles.sellerLocation}>
               📍 {listing.seller.location}
-            </Text>
+            </Text>}
           </View>
           <View style={styles.ratingBadge}>
           </View>
@@ -474,9 +500,9 @@ export default function ListingDetailScreen() {
             <Text style={[styles.contactBtnText, { color: themeColors.text }]}>Manage Your Listing</Text>
           </Pressable>
         </View>
-      ) : (
+      ) : (!usesCoolifyAccounts || !user || user.role === 'customer') && (
         <View style={styles.buttonRow}>
-          <Pressable
+          {!usesCoolifyAccounts && <Pressable
             style={({ pressed }) => [
               styles.contactBtnHalf,
               pressed && styles.pressed,
@@ -484,7 +510,7 @@ export default function ListingDetailScreen() {
             onPress={handleContact}
           >
             <Text style={styles.contactBtnHalfText}>Contact Seller</Text>
-          </Pressable>
+          </Pressable>}
 
           <Pressable
             style={({ pressed }) => [
@@ -511,6 +537,7 @@ export default function ListingDetailScreen() {
                 return;
               }
               if (listing.stock > 0) {
+                checkoutKey.current = null;
                 setIsBuyModalVisible(true);
                 setPaymentMethod('COD');
               }
@@ -629,7 +656,7 @@ export default function ListingDetailScreen() {
                 <Text style={[styles.paymentOptionText, paymentMethod === 'COD' && styles.paymentOptionTextActive]}>Cash on Delivery</Text>
               </Pressable>
 
-              <Pressable
+              {!usesCoolifyAccounts && <Pressable
                 style={[
                   styles.paymentOption, 
                   paymentMethod === 'ONLINE' && styles.paymentOptionActive,
@@ -641,7 +668,7 @@ export default function ListingDetailScreen() {
                   <Text style={[styles.paymentOptionText, paymentMethod === 'ONLINE' && styles.paymentOptionTextActive]}>Pay Online (Razorpay)</Text>
                   <Text style={styles.upiInfoText}>Secure online payment via credit/debit card, net banking, or UPI</Text>
                 </View>
-              </Pressable>
+              </Pressable>}
             </View>
 
             {/* Order Summary */}

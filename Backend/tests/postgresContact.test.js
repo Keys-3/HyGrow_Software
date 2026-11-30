@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import test from 'node:test';
+import express from 'express';
+import { createPostgresContactRouter } from '../routes/postgresContact.js';
+import { errorHandler } from '../utils/errors.js';
+
+const form = { replyTo: 'sender@example.test', subject: 'Help with HyGrow', text: 'Please contact me.' };
+
+async function fixture(t, { redisUnavailable = false } = {}) {
+  const buckets = [];
+  const deliveries = [];
+  const counters = new Map();
+  const getRedis = async () => {
+    if (redisUnavailable) throw new Error('Redis unavailable');
+    return { withAbortSignal: () => ({
+      async eval(_script, { keys: [key], arguments: [window] }) {
+        assert.equal(window, '3600000');
+        buckets.push(key);
+        const count = (counters.get(key) ?? 0) + 1;
+        counters.set(key, count);
+        return count;
+      },
+    }) };
+  };
+  const app = express();
+  app.use(createPostgresContactRouter({ getRedis, supportEmail: 'support@example.test', getTransport: () => ({
+    async sendMail(message) { deliveries.push(message); return { messageId: 'fixture-id' }; },
+  }) }));
+  app.use((_req, res) => res.status(404).json({ message: 'Missing route' }));
+  app.use(errorHandler);
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const request = async (body, headers) => {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/contact`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body),
+    });
+    return { status: response.status, body: await response.json() };
+  };
+  return { request, buckets, deliveries };
+}
+
+test('public Coolify contact uses the fixed recipient and validates request and image fields', async t => {
+  const { request, deliveries } = await fixture(t);
+  const response = await request({ ...form, attachments: [{
+    encoding: 'base64', filename: '../evidence.png', content: 'iVBORw0KGgo=',
+  }] });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.messageId, 'fixture-id');
+  assert.equal(deliveries[0].to, 'support@example.test');
+  assert.equal(deliveries[0].replyTo, form.replyTo);
+  assert.equal(deliveries[0].attachments[0].filename, 'evidence.png');
+  assert.equal(deliveries[0].disableFileAccess, true);
+  assert.equal((await request({ ...form, to: 'outside@example.test' })).status, 400);
+  assert.equal((await request({ ...form, text: 'x'.repeat(7 * 1024 * 1024) })).status, 413);
+  assert.equal(deliveries.length, 1);
+});
+
+test('network rate limits ignore untrusted forwarding headers and stop delivery when Redis is unavailable', async t => {
+  const allowed = await fixture(t);
+  for (let index = 0; index < 5; index += 1) {
+    assert.equal((await allowed.request(form, { 'X-Forwarded-For': `192.0.2.${index + 1}` })).status, 200);
+  }
+  const limited = await allowed.request(form, { 'X-Forwarded-For': '198.51.100.1' });
+  assert.equal(limited.status, 429);
+  assert.equal(allowed.deliveries.length, 5);
+  assert.equal(new Set(allowed.buckets).size, 1);
+  assert.match(allowed.buckets[0], /^hygrow:limits:support-contact:[a-f0-9]{64}$/);
+  const unavailable = await fixture(t, { redisUnavailable: true });
+  assert.equal((await unavailable.request(form)).status, 503);
+  assert.deepEqual(unavailable.deliveries, []);
+});

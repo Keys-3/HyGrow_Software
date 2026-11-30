@@ -14,12 +14,14 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { auth, db } from '../../firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import useAppStore from '../store/useAppStore';
 import { isInventoryMarketListing } from '../utils/marketListings';
 import { getPublicProducePhotoUrl } from '../utils/produceImages';
+import { getCoolifySessionUid, usesCoolifyAccounts } from '../services/coolifyAccount';
+import { requestCoolifyMarketplace } from '../services/coolifyMarketplace';
 
 interface InventoryItem {
   id: string;
@@ -58,7 +60,7 @@ interface MarketListing {
 
 interface CreateInventoryData {
   name: string;
-  description?: string;
+  description?: string | null;
   category: string;
   quantity: number;
   unit: string;
@@ -68,9 +70,109 @@ interface CreateInventoryData {
 
 const INVENTORY_COLLECTION = 'inventory';
 const MARKET_LISTINGS_COLLECTION = 'market_listings';
-const USERS_COLLECTION = 'users';
 
-function useInventory() {
+const itemPath = (id: string) => `/inventory/${encodeURIComponent(id)}`;
+
+function useCoolifyInventory() {
+  const [inventory, setInventory] = useState<InventoryItem[]>([]);
+  const [listings, setListings] = useState<MarketListing[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const owner = useAppStore(state => state.isAuthenticated && state.user?.role === 'farmer' ? state.user.id : null);
+  const loadedOwner = useRef<string | null>(null);
+  const inventoryRequest = useRef<AbortController | null>(null);
+  const marketRequest = useRef<AbortController | null>(null);
+
+  const refreshInventory = useCallback(async () => {
+    inventoryRequest.current?.abort();
+    if (!owner || getCoolifySessionUid() !== owner) {
+      loadedOwner.current = null;
+      setInventory([]);
+      setLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    inventoryRequest.current = controller;
+    const isCurrent = () => !controller.signal.aborted && getCoolifySessionUid() === owner;
+    setLoading(true);
+    setError(null);
+    try {
+      const result = await requestCoolifyMarketplace<{ inventory: InventoryItem[] }>('/inventory', {
+        authenticated: true, signal: controller.signal,
+      });
+      if (!isCurrent()) return;
+      loadedOwner.current = owner;
+      setInventory(result.inventory);
+    } catch (failure) {
+      if (isCurrent()) setError(failure instanceof Error ? failure.message : 'Could not load inventory.');
+    } finally {
+      if (isCurrent()) setLoading(false);
+      if (inventoryRequest.current === controller) inventoryRequest.current = null;
+    }
+  }, [owner]);
+
+  const fetchInventory = useCallback(() => {
+    void refreshInventory();
+    return () => inventoryRequest.current?.abort();
+  }, [refreshInventory]);
+
+  const fetchMarketListings = useCallback(async () => {
+    marketRequest.current?.abort();
+    const controller = new AbortController();
+    marketRequest.current = controller;
+    setLoading(true);
+    setError(null);
+    try {
+      const result = await requestCoolifyMarketplace<{ listings: MarketListing[] }>('/listings', { signal: controller.signal });
+      if (!controller.signal.aborted) setListings(result.listings);
+    } catch (failure) {
+      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Could not load market listings.');
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+      if (marketRequest.current === controller) marketRequest.current = null;
+    }
+  }, []);
+
+  const subscribeToMarketListings = useCallback(() => {
+    void fetchMarketListings();
+    return () => marketRequest.current?.abort();
+  }, [fetchMarketListings]);
+
+  function write<T>(path: string, method: 'POST' | 'PATCH' | 'DELETE', body?: unknown) {
+    if (!owner || getCoolifySessionUid() !== owner) throw new Error('Your sign-in session changed.');
+    return requestCoolifyMarketplace<T>(path, { method, authenticated: true, body });
+  }
+
+  async function addInventoryItem(data: CreateInventoryData) {
+    const { item } = await write<{ item: InventoryItem }>('/inventory', 'POST', data);
+    return item;
+  }
+
+  async function updateInventoryItem(id: string, updates: Partial<CreateInventoryData>) {
+    await write(itemPath(id), 'PATCH', updates);
+  }
+
+  async function deleteInventoryItem(id: string) {
+    await write(itemPath(id), 'DELETE');
+  }
+
+  async function listItemToMarket(item: InventoryItem) {
+    const { listing } = await write<{ listing: MarketListing }>(itemPath(item.id) + '/listing', 'POST');
+    return listing;
+  }
+
+  async function unlistInventoryItem(id: string) {
+    await write(itemPath(id) + '/listing', 'DELETE');
+  }
+
+  return {
+    inventory: loadedOwner.current === owner ? inventory : [], listings, loading, error,
+    fetchInventory, refreshInventory, fetchMarketListings, subscribeToMarketListings,
+    addInventoryItem, updateInventoryItem, deleteInventoryItem, listItemToMarket, unlistInventoryItem,
+  };
+}
+
+function useFirebaseInventory() {
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [listings, setListings] = useState<MarketListing[]>([]);
   const [loading, setLoading] = useState(true);
@@ -444,6 +546,16 @@ function useInventory() {
     await unlistBatch.commit();
   }, [user, updateInventoryItem]);
 
+  const unlistInventoryItem = useCallback(async (inventoryId: string): Promise<void> => {
+    const snapshot = await getDocs(query(collection(db, MARKET_LISTINGS_COLLECTION),
+      where('inventory_id', '==', inventoryId), where('is_active', '==', true)));
+    if (snapshot.empty) {
+      await updateInventoryItem(inventoryId, { is_listed: false });
+    } else {
+      await unlistItemFromMarket(snapshot.docs[0].id, inventoryId);
+    }
+  }, [unlistItemFromMarket, updateInventoryItem]);
+
   // Update market listing stock
   const updateMarketListingStock = useCallback(async (
     listingId: string,
@@ -463,6 +575,7 @@ function useInventory() {
     loading,
     error,
     fetchInventory,
+    refreshInventory: null,
     fetchMarketListings,
     subscribeToMarketListings,
     addInventoryItem,
@@ -470,9 +583,10 @@ function useInventory() {
     deleteInventoryItem,
     listItemToMarket,
     unlistItemFromMarket,
+    unlistInventoryItem,
     updateMarketListingStock,
   };
 }
 
 
-export default useInventory
+export default usesCoolifyAccounts ? useCoolifyInventory : useFirebaseInventory;

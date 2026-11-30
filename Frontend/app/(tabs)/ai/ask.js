@@ -1,6 +1,5 @@
-import api from '../../../src/services/api';
+import { captureAuthSession, fetchWithAuth } from '../../../src/services/authHeaders';
 import { createChatSession, chatRequestHistory } from '../../../src/utils/chatSession';
-import { auth } from '../../../firebase';
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { 
   View, 
@@ -43,6 +42,7 @@ export default function AskAIScreen() {
   const [isLoading, setIsLoading] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const flatListRef = useRef(null);
+  const pendingRequest = useRef(null);
   const session = useMemo(() => createChatSession(AsyncStorage, setChat, initialMessages), [initialMessages]);
 
   useEffect(() => {
@@ -50,36 +50,55 @@ export default function AskAIScreen() {
     setIsLoading(false);
     setConfirmClear(false);
     session.switchUser(user?.id || null);
-    return () => { session.switchUser(null); };
+    return () => {
+      pendingRequest.current?.abort();
+      pendingRequest.current = null;
+      session.switchUser(null);
+    };
   }, [session, user?.id]);
 
   const handleClearChats = () => {
     setConfirmClear(false);
+    pendingRequest.current?.abort();
+    pendingRequest.current = null;
     session.clear();
     setIsLoading(false);
   };
 
   const handleSend = async () => {
-    if (!inputText.trim() || inputText.trim().length > 4000 || isLoading || !ready || !user || auth.currentUser?.uid !== user.id) return;
-    const uid = user.id;
+    const isCurrent = captureAuthSession(user?.id);
+    if (!inputText.trim() || inputText.trim().length > 4000 || pendingRequest.current || !ready || !isCurrent()) return;
     const request = session.token();
     const userMessage = { id: `${Date.now()}-user`, role: 'user', text: inputText.trim() };
     if (!session.append(request, userMessage)) return;
+    const controller = new AbortController();
+    pendingRequest.current = controller;
+    const deadline = setTimeout(() => controller.abort(), 40_000);
     setInputText('');
     Keyboard.dismiss();
     setIsLoading(true);
     try {
       const history = chatRequestHistory(messages);
-      const result = await api.post('/api/chat', { message: userMessage.text, history });
-      if (auth.currentUser?.uid === uid) session.append(request, {
+      const response = await fetchWithAuth('/api/chat', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
+        body: JSON.stringify({ message: userMessage.text, history }),
+      });
+      if (!response.ok) throw new Error('Chat request failed.');
+      const result = await response.json();
+      if (!result?.success || typeof result.reply !== 'string' || !result.reply.trim()) throw new Error('Chat reply is unavailable.');
+      if (isCurrent()) session.append(request, {
         id: `${Date.now()}-assistant`, role: 'assistant', text: result.reply
       });
-    } catch (error) {
-      if (auth.currentUser?.uid === uid) session.append(request, {
+    } catch {
+      if (isCurrent()) session.append(request, {
         id: `${Date.now()}-error`, role: 'assistant', text: 'The assistant is unavailable. Please try again later.'
       });
     } finally {
-      if (request === session.token()) setIsLoading(false);
+      clearTimeout(deadline);
+      if (pendingRequest.current === controller) {
+        pendingRequest.current = null;
+        if (request === session.token()) setIsLoading(false);
+      }
     }
   };
 

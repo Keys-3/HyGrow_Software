@@ -317,5 +317,7 @@ export function createDeviceSetupService(db, { now = Date.now, authProvider = ge
     startCycle: cycles.start,
     harvestCycle: cycles.harvest,
     logs: cycles.logs,
+    listObservations: cycles.listObservations,
+    createObservation: cycles.createObservation,
   };
 }

@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import { View, Text, StyleSheet, FlatList, TextInput, RefreshControl, Pressable, ScrollView, Platform, useWindowDimensions } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Search, AlertCircle, RefreshCw, ClipboardList, PackageOpen } from 'lucide-react-native';
 import { useThemeColors, spacing, borderRadius, typography } from '../../../src/theme/theme';
 import MarketListingCard from '../../../src/components/MarketListingCard';
@@ -15,6 +15,7 @@ import { SagePageHero } from '../../../src/components/SagePageHero';
 import { SageFeatureCards } from '../../../src/components/SageFeatureCards';
 import { useNavigationTransition } from '../../../src/components/transitions/ScreenTransitionProvider';
 import { canOpenMarketInventory, canOpenMarketOrders } from '../../../src/utils/appNavigation';
+import { usesCoolifyAccounts } from '../../../src/services/coolifyAccount';
 
 export default function MarketScreen() {
   const router = useRouter();
@@ -28,6 +29,7 @@ export default function MarketScreen() {
   const { users: adminUsers } = useAdminUsers();
   const user = useAppStore((state) => state.user);
   const isAuthenticated = useAppStore((state) => state.isAuthenticated);
+  const canBrowse = isAuthenticated || usesCoolifyAccounts;
   const farmerFeatures = useAppStore((state) => state.farmerFeatures);
   const showInventory = isAuthenticated && canOpenMarketInventory(user?.role, farmerFeatures);
   const showOrders = isAuthenticated && canOpenMarketOrders(user?.role);
@@ -36,23 +38,23 @@ export default function MarketScreen() {
   const adminSelectedFarmerId = useAppStore((state) => state.adminSelectedFarmerId);
   const [refreshing, setRefreshing] = useState(false);
 
-  useEffect(() => {
-    if (!isAuthenticated) return;
+  useFocusEffect(useCallback(() => {
+    if (!canBrowse) return;
     const unsubscribe = subscribeToMarketListings();
     return () => {
       if (typeof unsubscribe === 'function') unsubscribe();
     };
-  }, [isAuthenticated, subscribeToMarketListings]);
+  }, [canBrowse, subscribeToMarketListings]));
 
   const onRefresh = useCallback(async () => {
-    if (!isAuthenticated) return;
+    if (!canBrowse) return;
     setRefreshing(true);
     await fetchMarketListings();
     setRefreshing(false);
-  }, [fetchMarketListings, isAuthenticated]);
+  }, [fetchMarketListings, canBrowse]);
 
-  const availableListings = isAuthenticated ? listings : [];
-  const firstLoad = isAuthenticated && loading && availableListings.length === 0;
+  const availableListings = canBrowse ? listings : [];
+  const firstLoad = canBrowse && loading && availableListings.length === 0;
   const filteredListings = availableListings.filter((l) => {
     const searchTerm = search.toLowerCase();
     const matchesSearch = (l.title || '').toLowerCase().includes(searchTerm) ||
@@ -66,7 +68,7 @@ export default function MarketScreen() {
   const farmersList = adminUsers.filter(u => u.role === 'farmer' || u.role === 'admin');
 
   const navigateToDetail = (id) => {
-    if (!isAuthenticated) {
+    if (!canBrowse) {
       navigateWithTransition('/login', 'Sign In', 'section');
       return;
     }
@@ -86,7 +88,7 @@ export default function MarketScreen() {
               eyebrow="HYGROW"
               title="Produce market"
               subtitle="Find available produce from growers."
-              actionLabel={isAuthenticated ? 'Refresh listings' : undefined}
+              actionLabel={canBrowse ? 'Refresh listings' : undefined}
               actionIcon={<RefreshCw color="#0E4F3B" size={21} />}
               onAction={onRefresh}
               scene="market"
@@ -133,7 +135,7 @@ export default function MarketScreen() {
               { tag: 'Vegetables', title: 'Browse vegetables', description: 'Filter the market to available vegetables.', graphic: 'inventory', onPress: () => setActiveCategory('Vegetables') },
             ]} />}
 
-            {isAuthenticated && <View style={styles.searchContainer}>
+            {canBrowse && <View style={styles.searchContainer}>
               <Search size={18} color={themeColors.textMuted} style={styles.searchIcon} />
               <TextInput
                 style={styles.searchInput}
@@ -145,7 +147,7 @@ export default function MarketScreen() {
               />
             </View>}
 
-            {isAuthenticated && <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.categoriesRow} contentContainerStyle={styles.categoriesContent}>
+            {canBrowse && <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.categoriesRow} contentContainerStyle={styles.categoriesContent}>
               {['All', 'Vegetables', 'Fruits', 'Herbs', 'Microgreens'].map((cat) => {
                 const isActive = activeCategory === cat;
                 return (
@@ -169,7 +171,7 @@ export default function MarketScreen() {
                 <SkeletonLoader height={155} radius={borderRadius.lg} />
                 <Text style={styles.loadingText} accessibilityLiveRegion="polite">Loading listings…</Text>
               </View>
-            ) : isAuthenticated && error ? (
+            ) : canBrowse && error ? (
               <View style={styles.errorContainer}>
                 <AlertCircle size={44} color={themeColors.danger} style={{ marginBottom: 12 }} />
                 <Text style={styles.errorText}>{error}</Text>
@@ -208,7 +210,7 @@ export default function MarketScreen() {
           )}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
-          refreshControl={isAuthenticated ? (
+          refreshControl={canBrowse ? (
             <RefreshControl
               refreshing={refreshing}
               onRefresh={onRefresh}
@@ -217,10 +219,10 @@ export default function MarketScreen() {
             />
           ) : undefined}
           ListEmptyComponent={
-            !firstLoad && (!error || !isAuthenticated) ? (
+            !firstLoad && (!error || !canBrowse) ? (
               <View style={styles.emptyContainer}>
-                <Text style={styles.emptyTitle}>{isAuthenticated ? 'No listings found' : 'Sign in to see available produce'}</Text>
-                {isAuthenticated && (search || activeCategory !== 'All') && (
+                <Text style={styles.emptyTitle}>{canBrowse ? 'No listings found' : 'Sign in to see available produce'}</Text>
+                {canBrowse && (search || activeCategory !== 'All') && (
                   <Text style={styles.emptySubtitle}>Try a different search or category.</Text>
                 )}
               </View>

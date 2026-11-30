@@ -14,21 +14,26 @@ const activeDevice = { deviceId: 'board-b', name: 'Greenhouse', ownershipEpoch: 
 const earlier = { id: 'earlier', deviceId: 'board-a', deviceName: 'Former nursery', ownershipEpoch: 1, crop: 'Basil', status: 'harvested' };
 const active = { id: 'active', deviceId: 'board-b', deviceName: 'Former greenhouse', ownershipEpoch: 2, crop: 'Kale', status: 'active' };
 
-function mount({ params = {}, isDetail = false, devices = [inactiveDevice, activeDevice], cycles = [earlier, active] } = {}) {
+function mount({ params = {}, isDetail = false, devices = [inactiveDevice, activeDevice], cycles = [earlier, active], coolify = false } = {}) {
   let stateIndex = 0;
   const jsx = (type, props) => ({ type, props });
   const exports = {};
   const navigations = [];
+  const updates = [];
   const state = { user: { id: uid, role: 'farmer' }, farmerFeatures: { sensors: {}, analytics: { enabled: true } } };
   const modules = {
     react: {
       useCallback: callback => callback, useEffect() {}, useMemo: callback => callback(), useRef: current => ({ current }),
-      useState: initial => [stateIndex++ === 0 ? { uid, settled: true, items: cycles } : initial, () => {}],
+      useState(initial) {
+        const index = stateIndex++;
+        return [index === 0 ? { uid, settled: true, items: cycles } : initial, value => updates.push(value)];
+      },
     },
     'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' },
     'react-native': { Platform: { OS: 'web' }, StyleSheet: { create: styles => styles }, ScrollView: 'ScrollView' },
     'expo-router': { useIsFocused: () => true, useLocalSearchParams: () => params,
       useRouter: () => ({ push: href => navigations.push(href) }) },
+    '../services/coolifyAccount': { usesCoolifyAccounts: coolify, getCoolifySessionUid: () => uid },
     '../store/useAppStore': { __esModule: true, default: select => select(state) },
     '../store/deviceDirectory': { useDeviceDirectory: () => ({ uid, devices, activeDeviceId: 'board-b' }), managedSetId: id => 'device:' + id },
     '../utils/plantLogWindow': { plantLogsInWindow: records => records },
@@ -42,7 +47,7 @@ function mount({ params = {}, isDetail = false, devices = [inactiveDevice, activ
   };
   vm.runInNewContext(outputText, { exports, require: key => modules[key] ?? {} });
   const output = exports.DeviceCropWorkspace({ isDetail, renderLegacy: props => props });
-  return { output, navigations };
+  return { output, navigations, updates };
 }
 
 function find(element, predicate) {
@@ -82,6 +87,20 @@ test('opening an owned board with an active crop shows that cycle without offeri
   assert.equal(workspace.props.plant.name, 'Kale');
   assert.equal(workspace.props.canAdd, true);
   assert.equal(find(output, element => element.props?.label === 'Choose a crop'), undefined);
+});
+
+test('Coolify opens the existing log editor on an active cycle instead of the Firebase photo route', () => {
+  const options = { isDetail: true, params: { mode: 'paired', deviceId: 'board-b' } };
+  const coolify = mount({ ...options, coolify: true });
+  const legacy = mount(options);
+  for (const result of [coolify, legacy]) {
+    const workspace = find(result.output, element => element.type === 'PlantEvidenceWorkspace');
+    assert.ok(workspace.props.canAdd);
+    workspace.props.onAdd();
+  }
+  assert.deepEqual(coolify.navigations, []);
+  assert.equal(coolify.updates.at(-1), 'log');
+  assert.equal(legacy.navigations.at(-1).pathname, '/plant-photo');
 });
 
 test('a board-specific crop form does not switch to another board when the requested one is occupied', () => {

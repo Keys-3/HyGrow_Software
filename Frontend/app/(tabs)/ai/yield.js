@@ -7,6 +7,7 @@ import useEffectiveSensorData from '../../../src/hooks/useEffectiveSensorData';
 import useAppStore from '../../../src/store/useAppStore';
 import { buildGrowthInput, GROWTH_SENSOR_FIELDS, predictGrowth } from '../../../src/services/growthPrediction';
 import { isSensorEnabled } from '../../../src/utils/sensorPreferences';
+import { captureAuthSession } from '../../../src/services/authHeaders';
 import { getProduceImageUrl } from '../../../src/utils/produceImages';
 
 const CROP_OPTIONS = ['Butterhead Lettuce', 'Tomatoes', 'Basil', 'Spinach', 'Strawberries']
@@ -15,6 +16,7 @@ const CROP_OPTIONS = ['Butterhead Lettuce', 'Tomatoes', 'Basil', 'Spinach', 'Str
 export default function YieldScreen() {
   const router = useRouter();
   const { current, source, stale } = useEffectiveSensorData();
+  const uid = useAppStore(state => state.user?.id);
   const sensorPreferences = useAppStore((state) => state.farmerFeatures?.sensors);
   const enabledFields = GROWTH_SENSOR_FIELDS.filter(({ key }) => isSensorEnabled(key, sensorPreferences));
   const enabledKeys = enabledFields.map(({ key }) => key);
@@ -54,7 +56,8 @@ export default function YieldScreen() {
   };
 
   const handlePredict = async () => {
-    if (loading || !predictionEnabled) return;
+    const isCurrent = captureAuthSession(uid);
+    if (loading || !predictionEnabled || !isCurrent()) return;
     setError('');
     setResults(null);
     const payload = buildGrowthInput(crop, readings, enabledKeys);
@@ -65,15 +68,16 @@ export default function YieldScreen() {
     setLoading(true);
     try {
       const response = await predictGrowth(payload);
+      if (!isCurrent()) return;
       if (response?.success && response.prediction) {
         setResults({ ...response.prediction, local: response.localSimulation === true, inputSource, sensorSelection });
       } else {
         setError('Yield prediction is unavailable. Try again in a moment.');
       }
     } catch {
-      setError('Yield prediction is unavailable. Try again in a moment.');
+      if (isCurrent()) setError('Yield prediction is unavailable. Try again in a moment.');
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   };
 

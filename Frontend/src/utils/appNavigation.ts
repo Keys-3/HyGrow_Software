@@ -16,7 +16,7 @@ type PrimaryDestination = (typeof primaryNavigation)[number];
 
 export function getPrimaryNavigation(role: UserRole, features?: Features) {
   return primaryNavigation.filter(({ key }) => {
-    if (usesCoolifyAccounts) return key === 'settings' || (role === 'farmer' && (key === 'dashboard' || key === 'plants'));
+    if (usesCoolifyAccounts) return role === 'farmer' || (role === 'customer' && (key === 'market' || key === 'settings'));
     if (role === 'admin') return true;
     if (role === 'customer') return key === 'market' || key === 'settings';
     return role === 'farmer' && (key !== 'ai' || features?.aiTools?.enabled);
@@ -32,9 +32,11 @@ export function isPrimaryDestinationActive(destination: PrimaryDestination, path
 }
 
 export function canOpenMarketInventory(role?: UserRole, features?: Features) {
+  if (usesCoolifyAccounts) return role === 'farmer';
   return role === 'admin' || (role === 'farmer' && features?.inventory?.enabled === true);
 }
 
 export function canOpenMarketOrders(role?: UserRole) {
+  if (usesCoolifyAccounts) return role === 'farmer' || role === 'customer';
   return role === 'customer' || role === 'admin';
 }

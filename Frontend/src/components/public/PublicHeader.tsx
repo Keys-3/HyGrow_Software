@@ -112,9 +112,7 @@ export function PublicHeader({ activeRoute = 'home' }: PublicHeaderProps) {
           >
             <Text style={styles.navSignInText}>
               {isAuthenticated
-                ? user?.role === 'admin'
-                  ? 'Admin Suite'
-                  : user?.role === 'customer' ? 'Market' : 'Dashboard'
+                ? user?.role === 'customer' ? 'Market' : 'Dashboard'
                 : 'Sign in'}
             </Text>
             <ArrowRight size={13} color={themeColors.actionText} />

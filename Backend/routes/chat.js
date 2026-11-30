@@ -2,10 +2,8 @@ import express from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import { text } from '../utils/validation.js';
 import { HttpError } from '../utils/errors.js';
-export function createChatRouter(deps = {}) {
-  const router = express.Router();
-  router.use(deps.authenticate || requireAuth);
-  router.post('/', async (req, res) => {
+export function createChatHandler(deps = {}) {
+  return async (req, res) => {
     const message = text(req.body?.message, 'message', 4000);
     const history = req.body?.history ?? [];
     if (!Array.isArray(history) || history.length > 20) throw new HttpError(400, 'Chat history may contain at most 20 messages.');
@@ -33,7 +31,13 @@ export function createChatRouter(deps = {}) {
       if (!reply) throw new Error('Provider returned no answer.');
       res.json({ success: true, reply });
     } catch { throw new HttpError(502, 'Chat is temporarily unavailable. Please try again later.'); }
-  });
+  };
+}
+
+export function createChatRouter(deps = {}) {
+  const router = express.Router();
+  router.use(deps.authenticate || requireAuth);
+  router.post('/', createChatHandler(deps));
   return router;
 }
 export default createChatRouter();

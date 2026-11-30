@@ -31,6 +31,17 @@ export interface DeviceCycle {
   targets?: Record<string, { min: number; max: number }>;
 }
 
+export interface CycleObservation {
+  id: string;
+  deviceId: string;
+  cycleId: string;
+  ownershipEpoch: number;
+  notes: string;
+  stage: string;
+  timestamp: string;
+  dateString: string;
+}
+
 export interface PairingProof {
   deviceId: string;
   resetCounter: number;
@@ -102,3 +113,8 @@ export const listDeviceCycleLogs = (id: string, cycleId: string) =>
   }> }>(
     devicePath(id) + '/cycles/' + encodeURIComponent(cycleId) + '/logs',
   );
+const observationsPath = (id: string, cycleId: string) => devicePath(id) + '/cycles/' + encodeURIComponent(cycleId) + '/observations';
+export const listDeviceCycleObservations = (id: string, cycleId: string) =>
+  request<{ observations: CycleObservation[] }>(observationsPath(id, cycleId));
+export const createDeviceCycleObservation = (id: string, cycleId: string, observation: Pick<CycleObservation, 'id' | 'notes' | 'stage'>) =>
+  request<{ observation: CycleObservation }>(observationsPath(id, cycleId), 'POST', observation);

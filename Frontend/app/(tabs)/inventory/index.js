@@ -1,5 +1,5 @@
 import SafeImage from '../../../src/components/SafeImage';
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useCallback, useState, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
@@ -11,7 +11,7 @@ import {
   Platform,
   useWindowDimensions,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import {
   Boxes,
   Package,
@@ -33,6 +33,7 @@ import { SagePageHero } from '../../../src/components/SagePageHero';
 import { SageFeatureCards } from '../../../src/components/SageFeatureCards';
 import useAdminUsers from '../../../src/hooks/useAdminUsers';
 import useAppStore from '../../../src/store/useAppStore';
+import { usesCoolifyAccounts } from '../../../src/services/coolifyAccount';
 import { useThemeColors, spacing, borderRadius, typography } from '../../../src/theme/theme';
 import { formatDate } from '../../../src/utils/helpers';
 import PressableScale from '../../../src/components/PressableScale';
@@ -117,7 +118,7 @@ function InventoryCard({ item, onPress, themeColors, styles }) {
 export default function InventoryScreen() {
   const router = useRouter();
   const navigateWithTransition = useNavigationTransition();
-  const { inventory, loading, error, fetchInventory } = useInventory();
+  const { inventory, loading, error, fetchInventory, refreshInventory } = useInventory();
   const { users: adminUsers } = useAdminUsers();
   const user = useAppStore((state) => state.user);
   const adminSelectedFarmerId = useAppStore((state) => state.adminSelectedFarmerId);
@@ -129,13 +130,17 @@ export default function InventoryScreen() {
   const styles = useMemo(() => createStyles(themeColors, isMobile), [themeColors, isMobile]);
 
   useEffect(() => {
-    if (user?.role === 'farmer' || user?.role === 'admin') {
+    if (!usesCoolifyAccounts && (user?.role === 'farmer' || user?.role === 'admin')) {
       const unsubscribe = fetchInventory();
       return () => {
         if (typeof unsubscribe === 'function') unsubscribe();
       };
     }
   }, [fetchInventory, user?.id, user?.role]);
+
+  useFocusEffect(useCallback(() => {
+    if (usesCoolifyAccounts) return fetchInventory();
+  }, [fetchInventory]));
 
   const navigateToEdit = (itemId = null) => {
     if (itemId) {
@@ -147,7 +152,15 @@ export default function InventoryScreen() {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    setTimeout(() => setRefreshing(false), 500);
+    if (refreshInventory) {
+      try {
+        await refreshInventory();
+      } finally {
+        setRefreshing(false);
+      }
+    } else {
+      setTimeout(() => setRefreshing(false), 500);
+    }
   };
 
   const filteredInventory = useMemo(() => {
@@ -183,7 +196,7 @@ export default function InventoryScreen() {
   const listedItems = filteredInventory.filter((i) => i.is_listed).length;
   const totalStock = filteredInventory.reduce((sum, i) => sum + (Number(i.quantity) || 0), 0);
 
-  if (!user || (user.role !== 'farmer' && user.role !== 'admin')) {
+  if (user?.role !== 'farmer' && (usesCoolifyAccounts || user?.role !== 'admin')) {
     return (
       <View style={styles.restrictedContainer}>
         <View style={styles.restrictedIconCircle}>
@@ -191,7 +204,8 @@ export default function InventoryScreen() {
         </View>
         <Text style={styles.emptyTitle}>Access Restricted</Text>
         <Text style={styles.emptySubtitle}>
-          Inventory management and harvest batch publishing are available exclusively for registered farmers and administrators.
+          {usesCoolifyAccounts ? 'Sign in as a Farmer to manage inventory and publish harvest batches.'
+            : 'Inventory management and harvest batch publishing are available exclusively for registered farmers and administrators.'}
         </Text>
       </View>
     );

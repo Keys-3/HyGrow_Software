@@ -19,8 +19,8 @@ const schema = `
     ON hygrow_device_records (expires_at) WHERE expires_at IS NOT NULL;
 `;
 
-const deviceCollections = /^(?:devices|deviceRegistry(?:\/[^/]+\/deviceSamples)?|users\/[^/]+\/deviceCycles(?:\/[^/]+\/days)?)$/;
-const fields = { ownerUid: 'string', deviceId: 'string', ownershipEpoch: 'number', startedAt: 'number', dateString: 'string' };
+const deviceCollections = /^(?:devices|deviceRegistry(?:\/[^/]+\/deviceSamples)?|users\/[^/]+\/deviceCycles(?:\/[^/]+\/(?:days|observations))?)$/;
+const fields = { ownerUid: 'string', deviceId: 'string', ownershipEpoch: 'number', startedAt: 'number', dateString: 'string', timestamp: 'string' };
 const comparison = { '==': '=', '<=': '<=', '<': '<', '>=': '>=', '>': '>' };
 const retryable = new Set(['40001', '40P01']);
 

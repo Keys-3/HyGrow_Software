@@ -29,6 +29,8 @@ import {
 } from 'lucide-react-native';
 
 import useOrders from '../../../src/hooks/useOrders';
+import useCoolifyOrders from '../../../src/hooks/useCoolifyOrders';
+import { usesCoolifyAccounts } from '../../../src/services/coolifyAccount';
 import { useNavigationTransition } from '../../../src/components/transitions/ScreenTransitionProvider';
 import useAdminUsers from '../../../src/hooks/useAdminUsers';
 import useAppStore from '../../../src/store/useAppStore';
@@ -47,6 +49,7 @@ const getStatusBadgeType = (status) => {
     case 'confirmed':
     case 'processing':
     case 'shipped':
+    case 'out_for_delivery':
       return 'info';
     case 'pending':
       return 'warning';
@@ -187,20 +190,38 @@ function OrderCard({ order, onPress, styles: propStyles }) {
   );
 }
 
-export default function OrdersScreen() {
+function LegacyOrdersScreen() {
+  const ordersState = useOrders();
+  const { users: adminUsers } = useAdminUsers();
+  return <OrdersScreen ordersState={ordersState} adminUsers={adminUsers} />;
+}
+
+function CoolifyOrdersScreen() {
+  const ordersState = useCoolifyOrders();
+  return <OrdersScreen ordersState={ordersState} />;
+}
+
+export default function OrdersRoute() {
+  return usesCoolifyAccounts ? <CoolifyOrdersScreen /> : <LegacyOrdersScreen />;
+}
+
+const noAdminUsers = [];
+
+function OrdersScreen({ ordersState, adminUsers = noAdminUsers }) {
   const router = useRouter();
   const navigateWithTransition = useNavigationTransition();
   const { width } = useWindowDimensions();
   const isMobile = width < 768;
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors, isMobile), [themeColors, isMobile]);
-  const { orders, loading, error, fetchOrders } = useOrders();
-  const { users: adminUsers } = useAdminUsers();
+  const { orders, loading, error, fetchOrders } = ordersState;
   const user = useAppStore((state) => state.user);
   const adminSelectedFarmerId = useAppStore((state) => state.adminSelectedFarmerId);
   const adminSelectedCustomerId = useAppStore((state) => state.adminSelectedCustomerId);
   const [search, setSearch] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('all');
+  const isSeller = user?.role === 'farmer';
+  const dispatchStatus = usesCoolifyAccounts ? 'out_for_delivery' : 'shipped';
 
   const navigateToDetail = (orderId) => {
     router.push(`/(tabs)/orders/${orderId}`);
@@ -210,7 +231,7 @@ export default function OrdersScreen() {
     { key: 'all', label: 'All' },
     { key: 'pending', label: 'Pending' },
     { key: 'confirmed', label: 'Confirmed' },
-    { key: 'shipped', label: 'Shipped' },
+    { key: dispatchStatus, label: usesCoolifyAccounts ? 'Out for delivery' : 'Shipped' },
     { key: 'delivered', label: 'Delivered' },
   ];
 
@@ -224,7 +245,8 @@ export default function OrdersScreen() {
         const orderIdMatch = (o.id || '').toLowerCase().includes(searchTerm);
         const buyerNameMatch = (o.buyer_name || '').toLowerCase().includes(searchTerm);
         const sellerNameMatch = (o.seller_name || '').toLowerCase().includes(searchTerm);
-        return orderIdMatch || buyerNameMatch || sellerNameMatch;
+        const itemMatch = usesCoolifyAccounts && o.items?.some(item => item.product_name?.toLowerCase().includes(searchTerm));
+        return orderIdMatch || buyerNameMatch || sellerNameMatch || itemMatch;
       });
     }
 
@@ -287,20 +309,20 @@ export default function OrdersScreen() {
           <>
             <SagePageHero
               eyebrow="Commerce & dispatch"
-              title={user?.role === 'admin' ? 'System' : 'My'}
+              title={user?.role === 'admin' ? 'System' : usesCoolifyAccounts && isSeller ? 'Received' : 'My'}
               titleAccent="Orders"
-              subtitle="Follow fulfillment, payment settlement, and delivery progress from harvest to your door."
+              subtitle={usesCoolifyAccounts ? (isSeller ? 'Manage orders for your produce.' : 'Track your produce orders.') : 'Follow fulfillment, payment settlement, and delivery progress from harvest to your door.'}
               actionLabel="Refresh orders"
               actionIcon={<PackageCheck color="#0E4F3B" size={21} />}
               onAction={fetchOrders}
               scene="orders"
               tickerItems={['Pending', 'Confirmed', 'In transit', 'Delivered']}
-              chips={[selectedStatus === 'all' ? 'All order statuses' : `${selectedStatus} orders`, 'Secure payment tracking', `${orders.length} total orders`]}
+              chips={[selectedStatus === 'all' ? 'All order statuses' : `${STATUS_TABS.find(tab => tab.key === selectedStatus)?.label || selectedStatus} orders`, usesCoolifyAccounts ? 'Cash on delivery' : 'Secure payment tracking', `${orders.length} total orders`]}
             />
 
             <SageFeatureCards cards={[
-              { tag: 'Dispatch', title: 'Delivery progress', description: 'Follow each parcel from order confirmation through delivery.', graphic: 'orders', onPress: () => setSelectedStatus('shipped') },
-              { tag: 'Payments', title: 'Order settlement', description: 'Review payment status and order totals in one place.', graphic: 'analytics', onPress: () => setSelectedStatus('all') },
+              { tag: 'Dispatch', title: 'Delivery progress', description: 'Follow each parcel from order confirmation through delivery.', graphic: 'orders', onPress: () => setSelectedStatus(dispatchStatus) },
+              { tag: 'Payments', title: usesCoolifyAccounts ? 'Order totals' : 'Order settlement', description: usesCoolifyAccounts ? 'Review order totals for cash on delivery.' : 'Review payment status and order totals in one place.', graphic: 'analytics', onPress: () => setSelectedStatus('all') },
             ]} />
 
             {/* Search Input */}
@@ -308,7 +330,7 @@ export default function OrdersScreen() {
               <Search size={16} color={themeColors.textSecondary} />
               <TextInput
                 style={styles.searchInput}
-                placeholder="Search by order ID, buyer, or seller..."
+                placeholder={usesCoolifyAccounts ? 'Search order ID or produce' : 'Search by order ID, buyer, or seller...'}
                 placeholderTextColor={themeColors.textMuted}
                 value={search}
                 onChangeText={setSearch}
@@ -379,7 +401,7 @@ export default function OrdersScreen() {
           />
         }
         ListEmptyComponent={
-          !loading ? (
+          !loading && !error ? (
             <View style={styles.emptyContainer}>
               <View style={styles.emptyIconCircle}>
                 <ShoppingBag size={36} color={themeColors.textSecondary} />
@@ -388,7 +410,7 @@ export default function OrdersScreen() {
               <Text style={styles.emptySubtitle}>
                 {search || selectedStatus !== 'all'
                   ? 'No orders match your filter criteria. Try clearing filters.'
-                  : 'Orders placed through the marketplace will be tracked and displayed here.'}
+                  : usesCoolifyAccounts && isSeller ? 'Orders for your published produce appear here.' : 'Orders placed through the marketplace will be tracked and displayed here.'}
               </Text>
               <PressableScale style={styles.shopBtn} onPress={() => navigateWithTransition('/(tabs)/market', 'Marketplace', 'tab')}>
                 <Text style={styles.shopBtnText}>Browse Marketplace</Text>
