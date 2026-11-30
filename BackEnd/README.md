@@ -91,7 +91,24 @@ Use the same ID for `HYGROW_SETUP_DEVICE_ID`. Set `HYGROW_SETUP_API_URL` to the 
 | POST `/devices/:deviceId/cycles/:cycleId/harvest` | Mark the active cycle harvested. |
 | GET `/devices/:deviceId/cycles/:cycleId/logs` | Daily measured averages, minimums, maximums and sample counts for that cycle. |
 
-Deployment must include the new Firestore rules and indexes. New board reads are owner-only, and only the backend writes the paired board’s cloud data. Unenrolled legacy boards keep their current rules until enrollment. Run enrollment only when ready to pair the board, because enrolling an existing Device ID disables its legacy cloud path. If the ESP32 resets offline, the backend learns about the reset at the next attested setup request.
+Roll out the Express API with the matching
+[Firestore rules](firebase/firestore.rules) and
+[indexes](firebase/firestore.indexes.json) before enrolling production boards.
+The checked-in indexes include the existing production inventory, marketplace,
+and order indexes as well as the new crop-cycle indexes. Compare with the
+target database before deploying, decline any proposed index deletions, and
+wait for the new indexes to finish building.
+
+Automatic expiration of `deviceSamples` records uses Firestore TTL, which
+requires [billing](https://firebase.google.com/docs/firestore/quotas#free-quota).
+On a project without billing, add the required composite indexes separately
+and run `firebase deploy --only firestore:rules` from `BackEnd/firebase`.
+
+The new rules scope enrolled board reads to the owner. The backend writes the
+paired board’s cloud data. Unenrolled legacy boards keep their existing access
+until enrollment. Enrolling an existing Device ID disables its legacy cloud
+path, so enroll it when ready to pair. If the ESP32 resets offline, the backend
+learns about the reset at the next attested setup request.
 
 ## Operational limits
 

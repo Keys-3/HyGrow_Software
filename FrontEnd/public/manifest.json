@@ -1,22 +1,22 @@
 {
   "short_name": "HyGrow",
-  "name": "HyGrow Farm Help",
+  "name": "HyGrow",
   "icons": [
     {
-      "src": "/assets/images/hygrow-icon.png",
+      "src": "/icons/hygrow-192.png",
       "type": "image/png",
       "sizes": "192x192"
     },
     {
-      "src": "/assets/images/hygrow-icon.png",
+      "src": "/icons/hygrow-512.png",
       "type": "image/png",
       "sizes": "512x512"
     }
   ],
   "start_url": "/",
-  "background_color": "#0F172A",
+  "background_color": "#F0F1ED",
   "display": "standalone",
   "scope": "/",
-  "theme_color": "#0F172A",
-  "description": "An advanced agentic coding farm helper application"
+  "theme_color": "#F0F1ED",
+  "description": "Monitor hydroponic growing conditions, keep plant logs, and connect to your HyGrow devices."
 }

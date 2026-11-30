@@ -22,6 +22,9 @@ export default function RootLayout() {
       Appearance.setColorScheme(isDarkMode ? 'dark' : 'light');
     } else if (typeof document !== 'undefined') {
       document.documentElement.dataset.theme = isDarkMode ? 'dark' : 'light';
+      const favicon = document.querySelector('link[rel="icon"]');
+      favicon?.setAttribute('href', isDarkMode ? '/icons/hygrow-dark-64.png' : '/icons/hygrow-192.png');
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', isDarkMode ? '#121212' : '#F0F1ED');
     }
   }, [isDarkMode]);
 

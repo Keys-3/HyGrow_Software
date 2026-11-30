@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { Activity, ArrowRight, ChevronDown, CircleCheck, Settings2, Sprout } from 'lucide-react-native';
+import { Activity, ArrowRight, ChevronDown, CircleCheck, Settings2 } from 'lucide-react-native';
+import { BrandIcon } from '../../../src/components/BrandIcon';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useShallow } from 'zustand/react/shallow';
@@ -87,7 +88,7 @@ export default function DashboardScreen() {
     <View style={styles.container}>
       <View style={styles.toolbar} testID="dashboard-toolbar">
         <View style={styles.toolbarContext}>
-          {desktop && <View style={styles.brand}><Sprout size={23} color={theme.primary} /><Text style={styles.brandName}>HyGrow</Text></View>}
+          {desktop && <View style={styles.brand}><BrandIcon size={23} /><Text style={styles.brandName}>HyGrow</Text></View>}
           <StatusBadge label={status} status={live ? 'online' : 'offline'} />
           {desktop && updated && <Text style={styles.secondary}>Updated {updated}</Text>}
         </View>

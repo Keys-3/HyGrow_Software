@@ -1,4 +1,4 @@
-import SafeImage from './SafeImage';
+import { BrandIcon } from './BrandIcon';
 import React, { useState } from 'react';
 import {
   Modal,
@@ -111,13 +111,7 @@ export function MobileNavDrawer({ visible, onClose }: MobileNavDrawerProps) {
           {/* Drawer Header */}
           <View style={[styles.drawerHeader, { paddingTop: Math.max(spacing.xl, insets.top + spacing.sm) }]}>
             <View style={styles.brandRow}>
-              <View style={styles.logoBadge}>
-                <SafeImage
-                  source={require('../../assets/images/logo.png')}
-                  style={styles.logoImage}
-                  resizeMode="contain"
-                />
-              </View>
+              <BrandIcon size={42} />
               <View style={styles.brandTextWrap}>
                 <Text style={styles.brandTitle}>HYGROW</Text>
                 <View style={styles.liveBadge}>
@@ -316,20 +310,6 @@ const createStyles = (colors: any, windowWidth: number) => {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 12,
-    },
-    logoBadge: {
-      width: 42,
-      height: 42,
-      borderRadius: borderRadius.md,
-      backgroundColor: colors.primary + '18',
-      borderWidth: 1,
-      borderColor: colors.primary + '35',
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-    logoImage: {
-      width: 26,
-      height: 26,
     },
     brandTextWrap: {
       justifyContent: 'center',

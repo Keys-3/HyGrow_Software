@@ -7,6 +7,8 @@
   "gradle.nestedProjects": false,
   "java.import.exclusions": [
     "**/node_modules/**",
+    "**/FrontEnd/modules/**",
+    "**/native/modules/**",
     "**/.gradle/**",
     "**/.expo/**",
     "**/build/**",

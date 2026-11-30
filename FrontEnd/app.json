@@ -4,7 +4,7 @@
     "slug": "hygrow-root",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/hygrow-icon.png",
+    "icon": "./assets/branding/hygrow-icon-light.png",
     "scheme": "farmhelp",
     "userInterfaceStyle": "automatic",
     "plugins": [
@@ -14,9 +14,14 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/images/hygrow-icon.png",
+          "image": "./assets/branding/hygrow-icon-light.png",
+          "imageWidth": 144,
           "resizeMode": "contain",
-          "backgroundColor": "#0F172A"
+          "backgroundColor": "#F0F1ED",
+          "dark": {
+            "image": "./assets/branding/hygrow-icon-dark.png",
+            "backgroundColor": "#121212"
+          }
         }
       ],
       "expo-status-bar",
@@ -26,7 +31,10 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.farmhelp.app",
-      "icon": "./assets/images/hygrow-icon.png",
+      "icon": {
+        "light": "./assets/branding/hygrow-icon-light.png",
+        "dark": "./assets/branding/hygrow-icon-dark.png"
+      },
       "userInterfaceStyle": "automatic",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
@@ -41,7 +49,6 @@
       }
     },
     "android": {
-      "icon": "./assets/images/hygrow-icon.png",
       "package": "app.hygrow.mobile",
       "permissions": [
         "INTERNET",
@@ -49,14 +56,14 @@
       ],
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
-        "backgroundColor": "#0F172A",
-        "foregroundImage": "./assets/images/hygrow-icon.png"
+        "backgroundColor": "#F0F1ED",
+        "foregroundImage": "./assets/branding/hygrow-adaptive-foreground.png",
+        "monochromeImage": "./assets/branding/hygrow-monochrome.png"
       }
     },
     "web": {
       "bundler": "metro",
-      "output": "single",
-      "favicon": "./assets/images/hygrow-icon.png"
+      "output": "single"
     },
     "experiments": {
       "typedRoutes": true

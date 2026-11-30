@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="FrontEnd/assets/images/hygrow-icon.png" width="100" alt="HyGrow icon">
+  <picture>
+    <source srcset="FrontEnd/assets/branding/hygrow-brand-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="FrontEnd/assets/branding/hygrow-brand-light.png" width="100" alt="HyGrow icon">
+  </picture>
 </p>
 
 # HyGrow Software
@@ -50,6 +53,8 @@ Missing readings remain unavailable.
 
 Requires **Node.js 22.13+** and **PowerShell 5.1 or newer**. Install `age` if you use the
 encrypted environment backups. Run these commands from the software root.
+
+Run `.\dev.ps1` for the numbered menu, or pass an action directly:
 
 ```powershell
 .\dev.ps1 Setup

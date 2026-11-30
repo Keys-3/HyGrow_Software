@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { View, Text, StyleSheet, Platform, useWindowDimensions } from 'react-native';
-import { Sprout, ShieldCheck, HeartHandshake, Zap, ArrowRight, ExternalLink } from 'lucide-react-native';
+import { ShieldCheck, HeartHandshake, Zap, ArrowRight, ExternalLink } from 'lucide-react-native';
+import { BrandIcon } from '../BrandIcon';
 import { PressableScale } from '../PressableScale';
 import { useThemeColors } from '../../theme/theme';
 import { useNavigationTransition } from '../transitions/ScreenTransitionProvider';
@@ -21,9 +22,7 @@ export function PublicFooter() {
         <View style={styles.topRow}>
           <View style={styles.brandBlock}>
             <View style={styles.brandRow}>
-              <View style={styles.brandLogoWrap}>
-                <Sprout size={18} color={themeColors.primary} />
-              </View>
+              <BrandIcon size={32} />
               <Text style={styles.brandTitle}>HYGROW</Text>
             </View>
             <Text style={styles.tagline}>
@@ -194,16 +193,6 @@ const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolea
       alignItems: 'center',
       gap: 10,
       marginBottom: 12,
-    },
-    brandLogoWrap: {
-      width: 32,
-      height: 32,
-      borderRadius: 8,
-      backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.15)', themeColors.primaryGlow),
-      borderWidth: 1,
-      borderColor: themeColors.adapt('rgba(16, 185, 129, 0.35)', themeColors.borderStrong),
-      alignItems: 'center',
-      justifyContent: 'center',
     },
     brandTitle: {
       fontSize: 20,

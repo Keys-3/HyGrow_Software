@@ -3,7 +3,7 @@
 param(
     [Parameter(Position = 0)]
     [ValidateSet('Setup', 'CheckEnv', 'Decrypt', 'Encrypt', 'Local', 'Hosted')]
-    [string]$Action = 'Setup',
+    [string]$Action,
 
     # Public recipient for the existing HyGrow age backups.
     [string]$Recipient = 'age19ml0m6z9prakmc2jfhtpu4d8gn8kyn7t3g2td79gl30l7cs97qsqspu45g',
@@ -24,6 +24,34 @@ $ErrorActionPreference = 'Stop'
 $frontend = Join-Path $PSScriptRoot 'FrontEnd'
 $backend = Join-Path $PSScriptRoot 'BackEnd'
 $packages = @($frontend, $backend)
+
+function Select-DevAction {
+    $options = [ordered]@{
+        '1' = @('Setup', 'Set up the project')
+        '2' = @('Decrypt', 'Decrypt environment backups')
+        '3' = @('Encrypt', 'Encrypt environment backups')
+        '4' = @('CheckEnv', 'Check environment files against templates')
+        '5' = @('Local', 'Run the frontend and backend locally')
+        '6' = @('Hosted', 'Run the frontend with the hosted backend')
+    }
+
+    Write-Host ''
+    Write-Host 'HyGrow developer tools' -ForegroundColor Cyan
+    foreach ($number in $options.Keys) {
+        Write-Host "  $number. " -ForegroundColor Green -NoNewline
+        Write-Host $options[$number][1]
+    }
+    Write-Host '  0. Exit' -ForegroundColor DarkGray
+    Write-Host ''
+
+    while ($true) {
+        $choice = Read-Host 'Enter a number'
+        if ($null -eq $choice -or $choice.Trim() -eq '0') { return }
+        $choice = $choice.Trim()
+        if ($options.Contains($choice)) { return $options[$choice][0] }
+        Write-Host 'Choose a number from 0 to 6.' -ForegroundColor Yellow
+    }
+}
 
 function Invoke-PackageNpm([string]$Directory, [string[]]$Arguments) {
     Push-Location -LiteralPath $Directory
@@ -120,8 +148,8 @@ function Invoke-EnvironmentBackup([bool]$Decrypting) {
             if ($Decrypting -and !$Force -and (Test-Path -LiteralPath $item.Target)) { continue }
             Move-Item -LiteralPath $item.Temp -Destination $item.Target -Force
         }
-        if ($Decrypting) { Write-Host 'Restored both local .env files.' }
-        else { Write-Host 'Updated both encrypted .env.age backups.' }
+        if ($Decrypting) { Write-Host 'Restored both local .env files.' -ForegroundColor Green }
+        else { Write-Host 'Updated both encrypted .env.age backups.' -ForegroundColor Green }
     } finally {
         $identity = $null
         if ($secureIdentity) { $secureIdentity.Dispose() }
@@ -151,6 +179,29 @@ function Start-LocalBackend {
     return [System.Diagnostics.Process]::Start($start)
 }
 
+function Test-LocalApiListener {
+    $client = [System.Net.Sockets.TcpClient]::new()
+    try {
+        $connection = $client.ConnectAsync([System.Net.IPAddress]::Loopback, $ApiPort)
+        return $connection.Wait(100) -and $client.Connected
+    } catch [System.AggregateException] {
+        return $false
+    } finally {
+        $client.Dispose()
+    }
+}
+
+function Wait-LocalBackend([System.Diagnostics.Process]$Process) {
+    $deadline = [DateTime]::UtcNow.AddSeconds(10)
+    do {
+        if ($Process.WaitForExit(100)) {
+            throw "The local API exited on startup (code $($Process.ExitCode)). Check the error above or choose a different -ApiPort."
+        }
+        if ((Test-LocalApiListener) -and !$Process.HasExited) { return }
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw "The local API did not open port $ApiPort within 10 seconds."
+}
+
 function Start-HyGrow([bool]$UseLocalApi) {
     $url = $BackendUrl
     if ($UseLocalApi) {
@@ -161,6 +212,7 @@ function Start-HyGrow([bool]$UseLocalApi) {
             throw 'For a native development build, set -LanAddress to this computer''s LAN address.'
         }
         if ($Tunnel) { throw 'Use Hosted -Tunnel when working from another network.' }
+        if (Test-LocalApiListener) { throw "Port $ApiPort is already in use. Choose a different -ApiPort." }
         $url = "http://${LanAddress}:${ApiPort}"
     } else {
         $hosted = $null
@@ -177,12 +229,11 @@ function Start-HyGrow([bool]$UseLocalApi) {
     try {
         if ($UseLocalApi) {
             $api = Start-LocalBackend
-            if ($api.WaitForExit(500)) {
-                throw "The local API exited on startup (code $($api.ExitCode)). Check the error above or choose a different -ApiPort."
-            }
+            Wait-LocalBackend $api
         }
         [Environment]::SetEnvironmentVariable('EXPO_PUBLIC_BACKEND_URL', $url)
         [Environment]::SetEnvironmentVariable('EXPO_PUBLIC_CONTACT_BACKEND_URL', $url)
+        Write-Host "Expo will use the API at $url" -ForegroundColor Cyan
         $expo = @('start', '--', '--port', [string]$ExpoPort)
         if ($Native) { $expo += '--dev-client' } else { $expo += '--web' }
         if ($Tunnel) { $expo += '--tunnel' }
@@ -200,20 +251,26 @@ function Start-HyGrow([bool]$UseLocalApi) {
     }
 }
 
-switch ($Action) {
+$selectedAction = $Action
+if (!$selectedAction) { $selectedAction = Select-DevAction }
+if (!$selectedAction) { return }
+
+switch ($selectedAction) {
     'Setup' {
+        Write-Host 'Installing the frontend and backend dependencies.' -ForegroundColor Cyan
         foreach ($directory in $packages) { Invoke-PackageNpm $directory @('ci') }
         $autolinkingCache = Join-Path $frontend 'android/build/generated/autolinking/autolinking.json'
         if (Test-Path -LiteralPath $autolinkingCache -PathType Leaf) {
             Remove-Item -LiteralPath $autolinkingCache
         }
         if ($packages | Where-Object { !(Test-Path -LiteralPath (Join-Path $_ '.env')) }) {
-            Write-Host 'Run .\dev.ps1 Decrypt to restore the environment backups, or copy and configure each .env.example.'
+            Write-Host 'Choose Decrypt to restore the backups, or copy and configure each .env.example.' -ForegroundColor Yellow
         }
+        Write-Host 'Setup complete.' -ForegroundColor Green
     }
     'CheckEnv' {
         foreach ($directory in $packages) { Assert-EnvKeys $directory (Join-Path $directory '.env') }
-        Write-Host 'Both .env files match their .env.example keys.'
+        Write-Host 'Both .env files match their .env.example keys.' -ForegroundColor Green
     }
     'Decrypt' { Invoke-EnvironmentBackup $true }
     'Encrypt' { Invoke-EnvironmentBackup $false }

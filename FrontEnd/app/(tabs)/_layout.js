@@ -1,4 +1,4 @@
-import SafeImage from '../../src/components/SafeImage';
+import { BrandIcon } from '../../src/components/BrandIcon';
 import { Redirect, Tabs, useIsFocused, usePathname, useRouter } from 'expo-router';
 import { House, Menu, Moon, Sun } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
@@ -102,7 +102,7 @@ export default function TabLayout() {
               {isAuthenticated ? <Menu size={22} color={themeColors.text} /> : <House size={20} color={themeColors.text} />}
             </PressableScale>
             <View style={styles.mobileBrandWrap}>
-              <SafeImage source={require('../../assets/images/logo.png')} style={styles.mobileLogo} resizeMode="contain" />
+              <BrandIcon size={24} />
               <Text numberOfLines={1} style={styles.mobileBrandText}>HYGROW</Text>
             </View>
             <View style={styles.mobileHeaderActions}>
@@ -197,10 +197,6 @@ const createStyles = (colors) => StyleSheet.create({
     gap: 8,
     flexShrink: 1,
     minWidth: 0,
-  },
-  mobileLogo: {
-    width: 24,
-    height: 24,
   },
   mobileBrandText: {
     fontSize: 18,

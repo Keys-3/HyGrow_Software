@@ -1,4 +1,4 @@
-import SafeImage from '../../src/components/SafeImage';
+import { BrandIcon } from '../../src/components/BrandIcon';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useEffect, useState, useMemo } from 'react';
@@ -281,9 +281,7 @@ export default function AuthScreen() {
               <View style={styles.scrollContent}>
                 {/* Logo & Header */}
                 <View style={styles.header}>
-                  <View style={styles.logoBadge}>
-                    <SafeImage source={require('../../assets/images/logo.png')} style={styles.logoImage} resizeMode="contain" />
-                  </View>
+                  <BrandIcon size={isMobile ? 46 : 52} style={styles.logoBadge} />
                   <Text style={styles.brandTitle}>HYGROW</Text>
                   <Text style={styles.title}>Sign in to your account</Text>
                 </View>
@@ -375,9 +373,7 @@ export default function AuthScreen() {
               <View style={styles.scrollContent}>
                 {/* Header */}
                 <View style={styles.header}>
-                  <View style={styles.logoBadge}>
-                    <SafeImage source={require('../../assets/images/logo.png')} style={styles.logoImage} resizeMode="contain" />
-                  </View>
+                  <BrandIcon size={isMobile ? 46 : 52} style={styles.logoBadge} />
                   <Text style={styles.brandTitle}>HYGROW</Text>
                   <Text style={styles.title}>
                     {signupStep === 1 ? 'Create Account' : 'Complete Setup'}
@@ -623,19 +619,8 @@ const createStyles = (colors, isMobile) =>
       marginBottom: isMobile ? spacing.md : spacing.lg,
     },
     logoBadge: {
-      width: isMobile ? 46 : 52,
-      height: isMobile ? 46 : 52,
       borderRadius: 14,
-      backgroundColor: colors.primary + '14',
-      borderWidth: 1,
-      borderColor: colors.primary + '30',
-      justifyContent: 'center',
-      alignItems: 'center',
       marginBottom: isMobile ? 8 : 10,
-    },
-    logoImage: {
-      width: 32,
-      height: 32,
     },
     brandTitle: {
       fontSize: 13,

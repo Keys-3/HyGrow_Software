@@ -1,4 +1,4 @@
-import SafeImage from './SafeImage';
+import { BrandIcon } from './BrandIcon';
 import { usePathname } from 'expo-router';
 import { Platform } from 'react-native';
 import {
@@ -194,11 +194,7 @@ export function Sidebar({ isCollapsed: _unused }: SidebarProps) {
           style={styles.logoBtn}
         >
           <View style={styles.logoBadge}>
-            <SafeImage
-              source={require('../../assets/images/logo.png')}
-              style={styles.logo}
-              resizeMode="contain"
-            />
+            <BrandIcon size={40} />
             <View style={styles.logoOnlineDot} />
           </View>
 
@@ -396,17 +392,7 @@ const createStyles = (colors: any) =>
     logoBadge: {
       width: 40,
       height: 40,
-      borderRadius: 13,
-      backgroundColor: colors.primary + '18',
-      borderWidth: 1,
-      borderColor: colors.primary + '32',
-      justifyContent: 'center',
-      alignItems: 'center',
       position: 'relative',
-    },
-    logo: {
-      width: 24,
-      height: 24,
     },
     logoOnlineDot: {
       position: 'absolute',

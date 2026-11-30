@@ -1,7 +1,8 @@
 import React, { useMemo } from 'react';
 import { View, Text, StyleSheet, Platform, ScrollView, useWindowDimensions, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Sprout, ShoppingBag, ArrowRight, Sun, Moon } from 'lucide-react-native';
+import { ShoppingBag, ArrowRight, Sun, Moon } from 'lucide-react-native';
+import { BrandIcon } from '../BrandIcon';
 import { PressableScale } from '../PressableScale';
 import useAuth from '../../hooks/useAuth';
 import { useThemeColors } from '../../theme/theme';
@@ -42,9 +43,7 @@ export function PublicHeader({ activeRoute = 'home' }: PublicHeaderProps) {
           onPress={() => navigateWithTransition('/home', 'Home', 'section')}
           activeScale={0.97}
         >
-          <View style={styles.brandLogoWrap}>
-            <Sprout size={18} color={themeColors.primary} />
-          </View>
+          <BrandIcon size={32} />
           <Text style={styles.brandTitle}>HYGROW</Text>
         </PressableScale>
 
@@ -188,16 +187,6 @@ const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolea
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,
-    },
-    brandLogoWrap: {
-      width: 32,
-      height: 32,
-      borderRadius: 9,
-      backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.15)', themeColors.primaryGlow),
-      borderWidth: 1,
-      borderColor: themeColors.adapt('rgba(16, 185, 129, 0.35)', themeColors.borderStrong),
-      alignItems: 'center',
-      justifyContent: 'center',
     },
     brandTitle: {
       fontSize: isSmallMobile ? 16 : 18,
