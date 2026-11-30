@@ -16,8 +16,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { offlineFarmer, isOfflineFailure, profileDeadline } from '../utils/offlineProfile';
 import { googleAccountEmail } from '../services/googleAccountProfile';
 import {
-  usesCoolifyAccounts, getCoolifySessionUid, loginCoolifyAccount, logoutCoolifyAccount,
-  registerCoolifyAccount, restoreCoolifyAccount, updateCoolifyProfile,
+  usesCoolifyAccounts, getCoolifySessionUid, isCoolifySessionOffline, loginCoolifyAccount, logoutCoolifyAccount,
+  registerCoolifyAccount, restoreCoolifyAccount, supportsCoolifyOfflineRestore, updateCoolifyProfile,
 } from '../services/coolifyAccount';
 
 export interface SignupData {
@@ -36,6 +36,7 @@ export interface SignupData {
 }
 
 const AUTH_INIT_TIMEOUT_MS = 8000;
+const OFFLINE_RECHECK_INTERVAL_MS = 60_000;
 
 export function signedInHomePath(role: UserRole) {
   if (role === 'customer') return '/(tabs)/market';
@@ -159,14 +160,18 @@ function connectProfile(firebaseUser: FirebaseUser) {
   return ready;
 }
 
-function restoreCoolifySession() {
+function restoreCoolifySession(revalidate = false) {
   const store = useAppStore.getState();
-  if (store.authInitialized || coolifyRestore) return;
-  useAppStore.setState({ authRestoreError: null, loading: true });
+  if (coolifyRestore || (store.authInitialized && (!revalidate || !store.user))) return;
+  if (!revalidate || !store.authInitialized) useAppStore.setState({ authRestoreError: null, loading: true });
   coolifyRestore = restoreCoolifyAccount().then(profile => {
-    if (useAppStore.getState().authInitialized) return;
-    if (profile) store.login(profile);
-    else store.logout();
+    const current = useAppStore.getState();
+    if (!revalidate && current.authInitialized) return;
+    if (profile && getCoolifySessionUid() === profile.id) {
+      if (!isCoolifySessionOffline() || current.user?.id !== profile.id) store.login(profile);
+    } else if (!current.authInitialized || (current.user && !getCoolifySessionUid())) {
+      store.logout();
+    }
   }).catch(error => {
     if (!useAppStore.getState().authInitialized) {
       useAppStore.setState({ authRestoreError: error.message || 'Could not restore your session. Try again.', loading: false });
@@ -189,7 +194,20 @@ export function AuthBootstrap() {
   useEffect(() => {
     if (usesCoolifyAccounts) {
       restoreCoolifySession();
-      return;
+      if (!supportsCoolifyOfflineRestore) return;
+      const resume = AppState.addEventListener('change', state => {
+        if (state === 'active') restoreCoolifySession(true);
+      });
+      const reconnect = setInterval(() => {
+        const current = useAppStore.getState();
+        if (AppState.currentState === 'active' && (isCoolifySessionOffline() || (!current.authInitialized && current.authRestoreError))) {
+          restoreCoolifySession(true);
+        }
+      }, OFFLINE_RECHECK_INTERVAL_MS);
+      return () => {
+        clearInterval(reconnect);
+        resume.remove();
+      };
     }
     const deadline = setTimeout(() => {
       if (!useAppStore.getState().authInitialized) {

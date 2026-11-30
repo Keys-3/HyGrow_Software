@@ -1,4 +1,5 @@
 const sessionKey = 'hygrow:coolify-account-session';
+export const supportsCoolifyOfflineRestore = false;
 
 export type CoolifyAccountRequest = {
   method: string;

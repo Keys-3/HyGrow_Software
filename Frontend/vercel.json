@@ -1,25 +1,13 @@
 {
   "framework": null,
   "installCommand": "npm ci",
-  "buildCommand": "EXPO_PUBLIC_HYGROW_DATA_BACKEND=postgres EXPO_PUBLIC_BACKEND_URL=https://hygrow-india.duckdns.org EXPO_PUBLIC_CONTACT_BACKEND_URL=https://hygrow-india.duckdns.org npm run build:web",
+  "buildCommand": "EXPO_PUBLIC_HYGROW_DATA_BACKEND=firebase EXPO_PUBLIC_BACKEND_URL=https://hygrow.onrender.com EXPO_PUBLIC_CONTACT_BACKEND_URL=https://hygrow.onrender.com npm run build:web",
   "outputDirectory": "dist",
   "cleanUrls": true,
   "rewrites": [
     {
-      "source": "/api/:path*",
-      "destination": "https://hygrow-india.duckdns.org/api/:path*"
-    },
-    {
-      "source": "/growth",
-      "destination": "https://hygrow-india.duckdns.org/growth"
-    },
-    {
-      "source": "/chat",
-      "destination": "https://hygrow-india.duckdns.org/chat"
-    },
-    {
-      "source": "/readyz",
-      "destination": "https://hygrow-india.duckdns.org/readyz"
+      "source": "/__/auth/:path*",
+      "destination": "https://farm-help-383f1.firebaseapp.com/__/auth/:path*"
     },
     {
       "source": "/(.*)",

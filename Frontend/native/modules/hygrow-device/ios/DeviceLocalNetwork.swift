@@ -7,23 +7,48 @@ private struct LANEndpoint: Equatable {
   let host: String
   let port: Int
   let resolvedAt = ProcessInfo.processInfo.systemUptime
+
+  func url(path: String) throws -> URL {
+    var components = URLComponents()
+    components.scheme = "http"
+    components.host = host
+    components.port = port
+    components.path = path
+    guard let url = components.url else {
+      throw DeviceTransportError("invalid_device", "The board advertised an invalid local address.")
+    }
+    return url
+  }
 }
 
 final class DeviceLocalNetwork {
   private typealias Resolution = Result<LANEndpoint, Error>
+  private typealias VerifiedStatus = Result<(endpoint: LANEndpoint, status: String), Error>
   private var endpoints: [String: LANEndpoint] = [:]
   private var resolutions: [String: BonjourResolution] = [:]
   private var waiting: [String: [(Resolution) -> Void]] = [:]
 
   func readStatus(_ deviceId: String, epoch: Int, key: String,
     _ completion: @escaping (Result<String, Error>) -> Void) {
+    verifyEndpoint(deviceId, epoch: epoch, key: key) { completion($0.map { $0.status }) }
+  }
+
+  func readDoctorUrl(_ deviceId: String, epoch: Int, key: String,
+    _ completion: @escaping (Result<String, Error>) -> Void) {
+    verifyEndpoint(deviceId, epoch: epoch, key: key) { result in
+      completion(result.flatMap { verified in Result { try verified.endpoint.url(path: "/").absoluteString } })
+    }
+  }
+
+  private func verifyEndpoint(_ deviceId: String, epoch: Int, key: String,
+    _ completion: @escaping (VerifiedStatus) -> Void) {
     guard epoch >= 1, deviceId.range(of: "^[A-Za-z0-9_-]{1,128}$", options: .regularExpression) != nil else {
       return completion(.failure(DeviceTransportError("invalid_device", "This device does not have a valid local access record.")))
     }
     if let cached = endpoints[deviceId], ProcessInfo.processInfo.systemUptime - cached.resolvedAt < 30 {
       exchange(cached, deviceId: deviceId, epoch: epoch, key: key) { result in
         switch result {
-        case .success: completion(result)
+        case .success: completion(result.map { (endpoint: cached, status: $0) })
         case .failure:
           if self.endpoints[deviceId] == cached { self.endpoints[deviceId] = nil }
           self.searchAndExchange(deviceId, epoch: epoch, key: key, completion)
@@ -35,7 +60,7 @@ final class DeviceLocalNetwork {
   }
 
   private func searchAndExchange(_ deviceId: String, epoch: Int, key: String,
-    _ completion: @escaping (Result<String, Error>) -> Void) {
+    _ completion: @escaping (VerifiedStatus) -> Void) {
     discover(deviceId) { result in
       switch result {
       case .success(let endpoint):
@@ -44,7 +69,7 @@ final class DeviceLocalNetwork {
             if self.endpoints.count >= 50 { self.endpoints.removeAll() }
             self.endpoints[deviceId] = endpoint
           }
-          completion(received)
+          completion(received.map { (endpoint: endpoint, status: $0) })
         }
       case .failure(let error): completion(.failure(error))
       }
@@ -66,14 +91,7 @@ final class DeviceLocalNetwork {
   private func exchange(_ endpoint: LANEndpoint, deviceId: String, epoch: Int, key: String,
     _ completion: @escaping (Result<String, Error>) -> Void) {
     do {
-      var components = URLComponents()
-      components.scheme = "http"
-      components.host = endpoint.host
-      components.port = endpoint.port
-      components.path = statusPath
-      guard let url = components.url else {
-        throw DeviceTransportError("invalid_device", "The board advertised an invalid local address.")
-      }
+      let url = try endpoint.url(path: statusPath)
       let nonce = try deviceNonce()
       let proof = try deviceProof("lan-v1\n\(deviceId)\n\(epoch)\n\(nonce)", key: key)
       var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)

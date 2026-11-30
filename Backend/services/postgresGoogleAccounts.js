@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { OAuth2Client } from 'google-auth-library';
 import { HttpError } from '../utils/errors.js';
 import { accountColumns, accountSessionResult, createAccountSession, normalizeEmail, publicAccount, requireToken } from './postgresAccounts.js';
@@ -7,8 +7,12 @@ const clientIdPattern = /^[0-9]+-[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/;
 const noncePattern = /^[A-Za-z0-9_-]{43}$/;
 const jwtPattern = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 const subjectPattern = /^[A-Za-z0-9_-]{1,255}$/;
+const proofKeyChallengePattern = /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
+const proofKeyVerifierPattern = /^[A-Za-z0-9._~-]{43,128}$/;
 const nonceTtlSeconds = 300;
+const mobileCodeTtlSeconds = 180;
 const nonceKey = nonce => 'hygrow:google:nonce:' + nonce;
+const mobileKey = (code, challenge) => 'hygrow:google:mobile:' + createHash('sha256').update(`${code}\n${challenge}`).digest('hex');
 
 function credentials(body, registerAllowed) {
   const allowed = registerAllowed ? ['credential', 'nonce', 'role'] : ['credential', 'nonce'];
@@ -67,6 +71,34 @@ export function createPostgresGoogleAccounts({ pool, getRedis, accounts, clientI
     return rows[0] ? accountSessionResult(rows[0], session) : null;
   }
 
+  async function signInIdentity(identity, role) {
+    const existing = await existingSession(identity.subject);
+    if (existing) return existing;
+    const emailAccount = await pool.query({
+      name: 'hygrow-google-email-exists', text: 'SELECT 1 FROM hygrow_accounts WHERE email = $1', values: [identity.email],
+    });
+    if (emailAccount.rows.length) throw new HttpError(409, 'Google is not linked to this email. Sign in with your current method and link Google in Settings.');
+    if (!role) throw new HttpError(404, 'No account is linked to this Google account. Create an account first.');
+
+    const session = createAccountSession(now);
+    const { rows } = await pool.query({
+      name: 'hygrow-google-register-session',
+      text: `WITH account AS (
+        INSERT INTO hygrow_accounts (uid, email, name, role, google_subject, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING RETURNING ${accountColumns}
+      ), session AS (
+        INSERT INTO hygrow_account_sessions (token_hash, account_uid, created_at, expires_at)
+        SELECT $7, uid, $6, $8 FROM account RETURNING account_uid
+      ) SELECT ${accountColumns} FROM account JOIN session ON account.uid = session.account_uid`,
+      values: [randomUUID(), identity.email, identity.name, role, identity.subject,
+        session.createdAt, session.tokenHash, session.expiresAt],
+    });
+    if (rows[0]) return accountSessionResult(rows[0], session);
+    const concurrent = await existingSession(identity.subject);
+    if (concurrent) return concurrent;
+    throw new HttpError(409, 'An account already exists for this email. Sign in with your current method.');
+  }
+
   return {
     async challenge() {
       const nonce = randomBytes(32).toString('base64url');
@@ -79,32 +111,37 @@ export function createPostgresGoogleAccounts({ pool, getRedis, accounts, clientI
 
     async signIn(input) {
       const body = credentials(input, true);
-      const identity = await verify(body);
-      const existing = await existingSession(identity.subject);
-      if (existing) return existing;
-      const emailAccount = await pool.query({
-        name: 'hygrow-google-email-exists', text: 'SELECT 1 FROM hygrow_accounts WHERE email = $1', values: [identity.email],
-      });
-      if (emailAccount.rows.length) throw new HttpError(409, 'Google is not linked to this email. Sign in with your current method and link Google in Settings.');
-      if (!body.role) throw new HttpError(404, 'No account is linked to this Google account. Create an account first.');
+      return signInIdentity(await verify(body), body.role);
+    },
 
-      const session = createAccountSession(now);
-      const { rows } = await pool.query({
-        name: 'hygrow-google-register-session',
-        text: `WITH account AS (
-          INSERT INTO hygrow_accounts (uid, email, name, role, google_subject, created_at)
-          VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING RETURNING ${accountColumns}
-        ), session AS (
-          INSERT INTO hygrow_account_sessions (token_hash, account_uid, created_at, expires_at)
-          SELECT $7, uid, $6, $8 FROM account RETURNING account_uid
-        ) SELECT ${accountColumns} FROM account JOIN session ON account.uid = session.account_uid`,
-        values: [randomUUID(), identity.email, identity.name, body.role, identity.subject,
-          session.createdAt, session.tokenHash, session.expiresAt],
-      });
-      if (rows[0]) return accountSessionResult(rows[0], session);
-      const concurrent = await existingSession(identity.subject);
-      if (concurrent) return concurrent;
-      throw new HttpError(409, 'An account already exists for this email. Sign in with your current method.');
+    async authorizeMobile(input) {
+      const { challenge, ...fields } = input ?? {};
+      if (typeof challenge !== 'string' || !proofKeyChallengePattern.test(challenge)) {
+        throw new HttpError(400, 'Invalid mobile Google sign-in request.');
+      }
+      const body = credentials(fields, true);
+      const identity = await verify(body);
+      const code = randomBytes(32).toString('base64url');
+      const payload = JSON.stringify({ identity, role: body.role });
+      const result = await useRedis(redis => redis.set(mobileKey(code, challenge), payload, {
+        expiration: { type: 'EX', value: mobileCodeTtlSeconds }, condition: 'NX',
+      }));
+      if (result !== 'OK') throw new HttpError(503, 'Google sign-in is temporarily unavailable.');
+      return { code };
+    },
+
+    async redeemMobile(input) {
+      if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).length !== 2 ||
+          typeof input.code !== 'string' || !noncePattern.test(input.code) ||
+          typeof input.verifier !== 'string' || !proofKeyVerifierPattern.test(input.verifier)) {
+        throw new HttpError(400, 'Invalid mobile Google sign-in request.');
+      }
+      const challenge = createHash('sha256').update(input.verifier).digest('base64url');
+      // An incorrect verifier addresses a different key. A valid request can retrieve and delete the handoff only once.
+      const stored = await useRedis(redis => redis.getDel(mobileKey(input.code, challenge)));
+      if (stored === null) throw new HttpError(401, 'This mobile Google sign-in is invalid or expired. Start again.');
+      const { identity, role } = JSON.parse(stored);
+      return signInIdentity(identity, role);
     },
 
     async link(token, input) {

@@ -34,7 +34,8 @@ export default function CoolifyGoogleButton({ mode = 'signin', onCredential, onE
     const container = host.current;
     async function render() {
       const challenge = await fetchCoolifyGoogleChallenge();
-      if (!current || !challenge || !container) return;
+      if (!current || !container) return;
+      if (!challenge) throw new Error('Google sign-in is temporarily unavailable. Try again later.');
       const google = await loadGoogleIdentity();
       if (!current) return;
       callbacks.current.onAvailable?.();

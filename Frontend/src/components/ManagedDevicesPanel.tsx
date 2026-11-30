@@ -1,14 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Linking, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Bluetooth, Cpu, Plus, Wifi } from 'lucide-react-native';
 import { PressableScale } from './PressableScale';
 import { borderRadius, spacing, typography, useThemeColors } from '../theme/theme';
 import {
   cancelPairing, changeDoctorPassword, configureWifi, getConnectedWifiSsid, identifyPairingDevice, isDeviceTransportAvailable,
-  listPairingDevices, listWifiNetworks, loadDeviceKey, readPairingInfo, recoverWifi, type PairingDevice,
+  isWebDoctorAvailable, listPairingDevices, listWifiNetworks, loadDeviceKey, readPairingInfo, readWebDoctorUrl,
+  recoverWifi, type PairingDevice,
 } from '../services/deviceTransport';
 import { beginDeviceClaim, releaseOwnedDevice, renameOwnedDevice, type OwnedDevice } from '../services/ownedDevices';
 import { refreshOwnedDevices, selectManagedDevice, useDeviceDirectory } from '../store/deviceDirectory';
+
+const defaultDoctorPassword = 'hygrowadmin';
+type DeviceTarget = Pick<OwnedDevice, 'deviceId' | 'name'>;
+type TargetedSetup = { device: DeviceTarget; action: 'wifi' | 'password' };
 
 export function ManagedDevicesPanel({ onOpenCrop }: { onOpenCrop?: (deviceId: string) => void }) {
   const theme = useThemeColors();
@@ -21,7 +26,8 @@ export function ManagedDevicesPanel({ onOpenCrop }: { onOpenCrop?: (deviceId: st
   const [password, setPassword] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
   const [newAdminPassword, setNewAdminPassword] = useState('');
-  const [changeFor, setChangeFor] = useState<OwnedDevice | null>(null);
+  const [setup, setSetup] = useState<TargetedSetup | null>(null);
+  const [passwordPrompt, setPasswordPrompt] = useState<(DeviceTarget & { ownerUid: string | null }) | null>(null);
   const [editing, setEditing] = useState<OwnedDevice | null>(null);
   const [name, setName] = useState('');
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -30,6 +36,8 @@ export function ManagedDevicesPanel({ onOpenCrop }: { onOpenCrop?: (deviceId: st
   const [feedback, setFeedback] = useState('');
   const alive = useRef(false);
   const canPair = isDeviceTransportAvailable();
+  const canOpenWebDoctor = isWebDoctorAvailable();
+  const changeFor = setup?.action === 'password' ? setup.device : null;
   const pairingActive = nearby !== null || pairing !== null;
   const checkingDevices = !devices.length && (loading || (!confirmed && !listError));
 
@@ -42,7 +50,7 @@ export function ManagedDevicesPanel({ onOpenCrop }: { onOpenCrop?: (deviceId: st
     cancelPairing();
     setNearby(null);
     setPairing(null);
-    setChangeFor(null);
+    setSetup(null);
     setPassword('');
     setAdminPassword('');
     setNewAdminPassword('');
@@ -65,11 +73,11 @@ export function ManagedDevicesPanel({ onOpenCrop }: { onOpenCrop?: (deviceId: st
     }
   }
 
-  function scan(changeDevice: OwnedDevice | null = null) {
+  function scan(target: TargetedSetup | null = null) {
     return work(async () => {
       setEditing(null);
       stopPairing();
-      setChangeFor(changeDevice);
+      setSetup(target);
       setNearby([]);
       const found = await listPairingDevices();
       if (alive.current) setNearby(found);
@@ -78,6 +86,12 @@ export function ManagedDevicesPanel({ onOpenCrop }: { onOpenCrop?: (deviceId: st
 
   function choose(device: PairingDevice) {
     return work(async () => {
+      if (setup) {
+        const proof = await readPairingInfo(device.id);
+        if (proof.deviceId !== setup.device.deviceId) {
+          throw new Error('Select the Bluetooth entry for ' + setup.device.name + '.');
+        }
+      }
       setPairing(device);
       await identifyPairingDevice(device.id).catch(() => {});
       if (changeFor) return;
@@ -93,12 +107,17 @@ export function ManagedDevicesPanel({ onOpenCrop }: { onOpenCrop?: (deviceId: st
     if (!pairing || !adminPassword || (!changeFor && !ssid.trim())) return;
     return work(async () => {
       const proof = await readPairingInfo(pairing.id);
+      if (setup && proof.deviceId !== setup.device.deviceId) {
+        throw new Error('Select the Bluetooth entry for ' + setup.device.name + '.');
+      }
       const owned = devices.find(device => device.deviceId === proof.deviceId && device.ownershipEpoch === proof.ownershipEpoch);
       const key = uid && owned ? await loadDeviceKey(uid, owned.deviceId, owned.ownershipEpoch).catch(() => null) : null;
+      const usedDefaultPassword = !changeFor && !owned && adminPassword === defaultDoctorPassword;
       try {
         if (changeFor) {
           if (!owned || changeFor.deviceId !== proof.deviceId) throw new Error('Select the Bluetooth entry for ' + changeFor.name + '.');
           if (!key) throw new Error('Connect to the internet once to restore access to this board.');
+          if (newAdminPassword === defaultDoctorPassword) throw new Error('Choose a password different from the default.');
           await changeDoctorPassword(pairing.id, key, owned.ownershipEpoch, proof.challenge, adminPassword, newAdminPassword);
         } else if (owned && key) {
           await recoverWifi(pairing.id, key, owned.ownershipEpoch, proof.challenge, ssid, password, adminPassword);
@@ -112,6 +131,8 @@ export function ManagedDevicesPanel({ onOpenCrop }: { onOpenCrop?: (deviceId: st
       }
       if (!alive.current) return;
       stopPairing();
+      if (usedDefaultPassword) setPasswordPrompt({ deviceId: proof.deviceId, name: pairing.name, ownerUid: uid });
+      if (changeFor) setPasswordPrompt(prompt => prompt?.deviceId === changeFor.deviceId ? null : prompt);
       if (!changeFor) {
         if (!owned) {
           await refreshOwnedDevices();
@@ -120,6 +141,15 @@ export function ManagedDevicesPanel({ onOpenCrop }: { onOpenCrop?: (deviceId: st
         selectManagedDevice(proof.deviceId);
       }
       setFeedback(changeFor ? 'Web Doctor password updated.' : owned ? 'Device connected to Wi-Fi.' : pairing.name + ' paired.');
+    });
+  }
+
+  function openWebDoctor(device: OwnedDevice) {
+    return work(async () => {
+      const key = uid ? await loadDeviceKey(uid, device.deviceId, device.ownershipEpoch) : null;
+      if (!key) throw new Error('Connect to the internet once to restore access to this board.');
+      const url = await readWebDoctorUrl(device.deviceId, device.ownershipEpoch, key);
+      if (alive.current && useDeviceDirectory.getState().uid === uid) await Linking.openURL(url);
     });
   }
 
@@ -141,8 +171,18 @@ export function ManagedDevicesPanel({ onOpenCrop }: { onOpenCrop?: (deviceId: st
         </PressableScale>}
       </View>
 
+      {passwordPrompt && passwordPrompt.ownerUid === uid && !pairingActive && <View style={styles.subpanel}>
+        <Text style={styles.itemTitle}>Change the default Web Doctor password</Text>
+        <Text style={styles.secondary}>{passwordPrompt.name} is paired. Hold BOOT for 3 seconds and release, then choose a new password.</Text>
+        <View style={styles.actions}>
+          <Button label="Change password" onPress={() => scan({ device: passwordPrompt, action: 'password' })}
+            theme={theme} styles={styles} disabled={busy} />
+          <Button label="Later" onPress={() => setPasswordPrompt(null)} theme={theme} styles={styles} disabled={busy} />
+        </View>
+      </View>}
+
       {nearby !== null && !pairing && <View style={styles.subpanel}>
-        <Text style={styles.itemTitle}>{changeFor ? `Find ${changeFor.name}` : 'Nearby devices'}</Text>
+        <Text style={styles.itemTitle}>{setup ? `Find ${setup.device.name}` : 'Nearby devices'}</Text>
         <Text style={styles.secondary}>Hold BOOT for 3 seconds and release to put an existing board in Bluetooth setup.</Text>
         {busy ? <View style={styles.statusRow} accessibilityLiveRegion="polite">
           <ActivityIndicator color={theme.primary} /><Text style={styles.secondary}>Searching for HyGrow devices…</Text>
@@ -151,7 +191,7 @@ export function ManagedDevicesPanel({ onOpenCrop }: { onOpenCrop?: (deviceId: st
           <Text style={styles.itemTitle}>{device.name}</Text>
         </PressableScale>)}
         <View style={styles.actions}><Button label="Cancel" onPress={stopPairing} theme={theme} styles={styles} disabled={busy} />
-          <Button label="Scan again" onPress={() => scan(changeFor)} theme={theme} styles={styles} disabled={busy} /></View>
+          <Button label="Scan again" onPress={() => scan(setup)} theme={theme} styles={styles} disabled={busy} /></View>
       </View>}
 
       {pairing && <View style={styles.subpanel}>
@@ -170,7 +210,7 @@ export function ManagedDevicesPanel({ onOpenCrop }: { onOpenCrop?: (deviceId: st
         {changeFor ? <TextInput accessibilityLabel="New Web Doctor password" placeholder="New password (8 characters minimum)"
           placeholderTextColor={theme.textMuted} autoCapitalize="none" autoCorrect={false} secureTextEntry value={newAdminPassword}
           onChangeText={setNewAdminPassword} style={styles.input} editable={!busy} />
-          : <Text style={styles.secondary}>A board whose ownership was reset uses hygrowadmin.</Text>}
+          : <Text style={styles.secondary}>A board whose ownership was reset uses {defaultDoctorPassword}.</Text>}
         <View style={styles.actions}><Button label="Cancel" onPress={stopPairing} theme={theme} styles={styles} disabled={busy} />
           <Button label={changeFor ? 'Save password' : 'Pair device'} onPress={pair} theme={theme} styles={styles}
             disabled={busy || !adminPassword || (changeFor ? newAdminPassword.length < 8 : !ssid.trim())} /></View>
@@ -217,9 +257,13 @@ export function ManagedDevicesPanel({ onOpenCrop }: { onOpenCrop?: (deviceId: st
           {onOpenCrop && <Button label={editing.activeCycleId ? 'Open crop log' : 'Choose crop'}
             onPress={() => onOpenCrop(editing.deviceId)} theme={theme} styles={styles} disabled={busy} />}
           {canPair && <>
-            <Button label="Set up Wi-Fi" onPress={() => scan()} theme={theme} styles={styles} disabled={busy} />
-            <Button label="Change Web Doctor password" onPress={() => scan(editing)} theme={theme} styles={styles} disabled={busy} />
+            <Button label="Set up Wi-Fi" onPress={() => scan({ device: editing, action: 'wifi' })}
+              theme={theme} styles={styles} disabled={busy} />
+            <Button label="Change Web Doctor password" onPress={() => scan({ device: editing, action: 'password' })}
+              theme={theme} styles={styles} disabled={busy} />
           </>}
+          {canOpenWebDoctor && <Button label="Open Web Doctor" onPress={() => openWebDoctor(editing)}
+            theme={theme} styles={styles} disabled={busy} />}
         </View>
         {!confirmRemove ? <Button label="Remove device" onPress={() => setConfirmRemove(true)} theme={theme} styles={styles} disabled={busy} />
           : <View style={styles.subpanel}>

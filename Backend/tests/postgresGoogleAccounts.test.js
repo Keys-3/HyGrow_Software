@@ -1,14 +1,19 @@
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import test from 'node:test';
+import express from 'express';
 import { OAuth2Client } from 'google-auth-library';
+import { createPostgresGoogleAccountsRouter } from '../routes/postgresGoogleAccounts.js';
 import { createPostgresAccounts, postgresAccountsSchema } from '../services/postgresAccounts.js';
 import { createPostgresGoogleAccounts } from '../services/postgresGoogleAccounts.js';
+import { errorHandler } from '../utils/errors.js';
+import { request } from './helpers.js';
 
 const clientId = '123456789-fixture.apps.googleusercontent.com';
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const certificate = publicKey.export({ type: 'spki', format: 'pem' });
 const sha256 = value => createHash('sha256').update(value).digest('hex');
+const codeChallenge = value => createHash('sha256').update(value).digest('base64url');
 
 function googleToken(nonce, fields = {}) {
   const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -27,7 +32,8 @@ function service(pool, accounts = {}, getRedis) {
   const pending = new Map();
   const redis = {
     async set(key, value, options) {
-      assert.deepEqual(options, { expiration: { type: 'EX', value: 300 }, condition: 'NX' });
+      const ttl = key.startsWith('hygrow:google:mobile:') ? 180 : 300;
+      assert.deepEqual(options, { expiration: { type: 'EX', value: ttl }, condition: 'NX' });
       if (pending.has(key)) return null;
       pending.set(key, value);
       return 'OK';
@@ -79,6 +85,43 @@ test('an email match cannot link Google or silently create a login session', asy
 test('Google returns unavailable when Redis cannot issue a one-time challenge', async () => {
   const google = service({}, {}, async () => { throw new Error('fixture Redis unavailable'); });
   await assert.rejects(google.challenge(), { status: 503 });
+});
+
+test('mobile Google authorization defers account access and allows one correct verifier only', async () => {
+  const queries = [];
+  const google = service({ async query(query) { queries.push(query.name); return { rows: [] }; } });
+  const verifier = 'c'.repeat(43);
+  const challenge = codeChallenge(verifier);
+  await assert.rejects(google.authorizeMobile({ challenge, ...await proof(google, { nonce: 'wrong' }) }), { status: 401 });
+  const authorization = { challenge, ...await proof(google) };
+  await assert.rejects(google.authorizeMobile({ ...authorization, role: 'admin' }), { status: 400 });
+  await assert.rejects(google.authorizeMobile({ ...authorization, challenge: 'weak' }), { status: 400 });
+  const { code } = await google.authorizeMobile(authorization);
+  assert.match(code, /^[A-Za-z0-9_-]{43}$/);
+  assert.deepEqual(queries, []);
+  await assert.rejects(google.authorizeMobile(authorization), { status: 401 });
+  await assert.rejects(google.redeemMobile({ code, verifier: 'bad' }), { status: 400 });
+  await assert.rejects(google.redeemMobile({ code, verifier: 'b'.repeat(43) }), { status: 401 });
+  await assert.rejects(google.redeemMobile({ code, verifier, role: 'farmer' }), { status: 400 });
+  assert.deepEqual(queries, []);
+  const attempts = await Promise.allSettled([google.redeemMobile({ code, verifier }), google.redeemMobile({ code, verifier })]);
+  assert.deepEqual(attempts.map(result => result.reason.status).sort(), [401, 404]);
+  assert.deepEqual(queries, ['hygrow-google-login-session', 'hygrow-google-email-exists']);
+});
+
+test('mobile Google router returns only an authorization code before redemption', async () => {
+  const app = express();
+  const session = { user: { uid: 'fixture' }, token: 'fixture-token', expiresAt: '2027-01-01T00:00:00Z' };
+  const google = {
+    async authorizeMobile(input) { assert.deepEqual(input, { credential: 'fixture' }); return { code: 'fixture-code' }; },
+    async redeemMobile(input) { assert.deepEqual(input, { code: 'fixture-code', verifier: 'fixture' }); return session; },
+  };
+  app.use('/api/account', createPostgresGoogleAccountsRouter({ google, authLimits: [] }));
+  app.use(errorHandler);
+  const auth = await request(app, '/api/account/google/mobile/authorize', { credential: 'fixture' });
+  assert.deepEqual(auth, { status: 200, body: { code: 'fixture-code' } });
+  const redemption = await request(app, '/api/account/google/mobile/redeem', { code: 'fixture-code', verifier: 'fixture' });
+  assert.deepEqual(redemption, { status: 200, body: session });
 });
 
 test('Google signup and explicit linking share PostgreSQL sessions and prevent removing the last credential', {
@@ -142,6 +185,7 @@ test('Google signup and explicit linking share PostgreSQL sessions and prevent r
     assert.equal(passwordEnabled.uid, signup.user.uid);
     assert.equal(passwordEnabled.hasPassword, true);
     assert.equal(passwordEnabled.googleLinked, true);
+    await assert.rejects(accounts.verifyToken(signedIn.token), { status: 401 });
     await assert.rejects(google.setPassword(signup.token, setup), { status: 401 });
     await assert.rejects(google.setPassword(signup.token, {
       ...await proof(google, fields), password: changedPassword,
@@ -155,12 +199,26 @@ test('Google signup and explicit linking share PostgreSQL sessions and prevent r
     await assert.rejects(login(changedPassword), { status: 401 });
     const changed = await accounts.changePassword(passwordSession.token, { currentPassword: password, password: changedPassword });
     assert.equal(changed.uid, signup.user.uid);
+    assert.equal((await accounts.verifyToken(passwordSession.token)).uid, signup.user.uid);
+    await assert.rejects(accounts.verifyToken(signup.token), { status: 401 });
     await assert.rejects(login(password), { status: 401 });
     const currentSession = await login(changedPassword);
     assert.equal(currentSession.user.uid, signup.user.uid);
     assert.equal((await google.unlink(currentSession.token)).googleLinked, false);
     await assert.rejects(google.signIn(await proof(google, fields)), { status: 409 });
     assert.equal((await login(changedPassword)).user.uid, signup.user.uid);
+
+    const verifier = 'a1'.repeat(32);
+    const mobile = { sub: 'mobile-farmer-subject', email: 'new-farmer@example.test' };
+    const mobileSignup = await google.authorizeMobile({ ...await proof(google, mobile), challenge: codeChallenge(verifier), role: 'farmer' });
+    assert.equal((await pool.query('SELECT uid FROM hygrow_accounts WHERE email = $1', [mobile.email])).rowCount, 0);
+    const mobileSession = await google.redeemMobile({ ...mobileSignup, verifier });
+    assert.equal(mobileSession.user.role, 'farmer');
+    assert.equal(mobileSession.user.email, mobile.email);
+    assert.equal((await accounts.verifyToken(mobileSession.token)).uid, mobileSession.user.uid);
+    await assert.rejects(google.redeemMobile({ ...mobileSignup, verifier }), { status: 401 });
+    const mobileLogin = await google.authorizeMobile({ ...await proof(google, mobile), challenge: codeChallenge(verifier) });
+    assert.equal((await google.redeemMobile({ ...mobileLogin, verifier })).user.uid, mobileSession.user.uid);
   } finally {
     await pool.end();
     try {

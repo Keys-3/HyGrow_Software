@@ -12,6 +12,7 @@ type NativeTransport = {
   cancel(): void;
   connectedSsid(): Promise<string | null>;
   ownedStatus(deviceId: string, epoch: number, lanKey: string): Promise<string>;
+  ownedDoctorUrl?(deviceId: string, epoch: number, lanKey: string): Promise<string>;
   storeDeviceKey(ownerUid: string, deviceId: string, epoch: number, secret: string | null): Promise<void>;
   loadDeviceKey(ownerUid: string, deviceId: string, epoch: number): Promise<string | null>;
 };
@@ -20,6 +21,10 @@ const transport = requireOptionalNativeModule<NativeTransport>('HyGrowDevice');
 
 export function isDeviceTransportAvailable(): boolean {
   return transport !== null;
+}
+
+export function isWebDoctorAvailable(): boolean {
+  return typeof transport?.ownedDoctorUrl === 'function';
 }
 
 function nativeTransport(): NativeTransport {
@@ -136,11 +141,22 @@ export async function changeDoctorPassword(id: string, lanKey: string, epoch: nu
   checkAdminPassword(newAdminPassword, 8);
   return ownerOperation(id, lanKey, epoch, challenge, 'change_admin', { adminPassword, newAdminPassword });
 }
-export async function readOwnedStatus(deviceId: string, ownershipEpoch: number, lanKey: string): Promise<unknown> {
+function checkLocalAccess(deviceId: string, ownershipEpoch: number, lanKey: string) {
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(deviceId) || !Number.isSafeInteger(ownershipEpoch) || ownershipEpoch < 1 || !validHex(lanKey, 32)) {
     throw new Error('This device does not have a valid local access record.');
   }
+}
+
+export async function readOwnedStatus(deviceId: string, ownershipEpoch: number, lanKey: string): Promise<unknown> {
+  checkLocalAccess(deviceId, ownershipEpoch, lanKey);
   return JSON.parse(await nativeTransport().ownedStatus(deviceId, ownershipEpoch, lanKey));
+}
+
+export async function readWebDoctorUrl(deviceId: string, ownershipEpoch: number, lanKey: string): Promise<string> {
+  checkLocalAccess(deviceId, ownershipEpoch, lanKey);
+  const module = nativeTransport();
+  if (!module.ownedDoctorUrl) throw new Error('Update the HyGrow app to open Web Doctor.');
+  return module.ownedDoctorUrl(deviceId, ownershipEpoch, lanKey);
 }
 
 export function storeDeviceKey(ownerUid: string, deviceId: string, ownershipEpoch: number, secret: string | null): Promise<void> {

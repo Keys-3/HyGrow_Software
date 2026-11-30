@@ -1,6 +1,8 @@
 import type { User } from '../store/slices/authSlice';
 import { SENSOR_CHANNELS } from '../utils/sensorPreferences';
-import { coolifyAccountUrl, fetchCoolifyAccount, readCoolifySession, writeCoolifySession } from './coolifyAccountPlatform';
+import { coolifyAccountUrl, fetchCoolifyAccount, readCoolifySession, supportsCoolifyOfflineRestore, writeCoolifySession } from './coolifyAccountPlatform';
+
+export { supportsCoolifyOfflineRestore };
 
 export const usesCoolifyAccounts = process.env.EXPO_PUBLIC_HYGROW_DATA_BACKEND === 'postgres';
 export const coolifyMinimumPasswordLength = 12;
@@ -8,7 +10,9 @@ export const coolifyMinimumPasswordLength = 12;
 const sessionPattern = /^[A-Za-z0-9_-]{43}$/;
 
 type Credentials = { token: string; expiresAt: string };
-type ActiveSession = Credentials & { uid: string };
+type CachedProfile = Pick<User, 'id' | 'email' | 'name' | 'role' | 'created_at'>;
+type SessionRecord = Credentials & { profile?: CachedProfile };
+type ActiveSession = Credentials & { uid: string; profile: CachedProfile; offline: boolean };
 type Signup = Pick<User, 'name' | 'email' | 'phone' | 'role'> & { password: string };
 type ProfileUpdate = { name?: string; phone?: string | null };
 
@@ -19,6 +23,7 @@ let storageWrites = Promise.resolve();
 class AccountRequestError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
+class AccountConnectionError extends Error {}
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -49,7 +54,19 @@ function accountUser(value: unknown): User {
     ...(typeof hasPassword === 'boolean' && { hasPassword }), ...(typeof googleLinked === 'boolean' && { googleLinked }) };
 }
 
-function persistCredentials(credentials: Credentials | null, expected: number) {
+function cacheProfile(user: User): CachedProfile {
+  const { id, email, name, role, created_at } = user;
+  return { id, email, name, role, created_at };
+}
+
+function readCachedProfile(value: unknown): CachedProfile | undefined {
+  const { id, email, name, role, created_at } = record(value);
+  if (typeof id !== 'string' || !id || typeof email !== 'string' || typeof name !== 'string' ||
+    (role !== 'farmer' && role !== 'customer') || typeof created_at !== 'string' || !Number.isFinite(Date.parse(created_at))) return;
+  return { id, email, name, role, created_at };
+}
+
+function persistCredentials(credentials: SessionRecord | null, expected: number) {
   const write = storageWrites.then(() => {
     assertCurrent(expected);
     return writeCoolifySession(credentials ? JSON.stringify(credentials) : null);
@@ -58,15 +75,16 @@ function persistCredentials(credentials: Credentials | null, expected: number) {
   return write;
 }
 
-async function loadCredentials(expected: number): Promise<Credentials | null> {
+async function loadCredentials(expected: number): Promise<SessionRecord | null> {
   await storageWrites;
   assertCurrent(expected);
   const raw = await readCoolifySession();
   assertCurrent(expected);
   if (!raw) return null;
   try {
-    const credentials = validCredentials(JSON.parse(raw));
-    if (credentials) return credentials;
+    const saved = record(JSON.parse(raw));
+    const credentials = validCredentials(saved);
+    if (credentials) return supportsCoolifyOfflineRestore ? { ...credentials, profile: readCachedProfile(saved.profile) } : credentials;
   } catch { /* Damaged records cannot start a session. */ }
   await persistCredentials(null, expected).catch(() => {});
   assertCurrent(expected);
@@ -94,21 +112,22 @@ async function requestAccount(path = '', method = 'GET', body?: unknown, token?:
     return payload;
   } catch (error) {
     if (error instanceof AccountRequestError) throw error;
-    throw new Error('Could not reach the account service. Check your connection and try again.');
+    throw new AccountConnectionError('Could not reach the account service. Check your connection and try again.');
   } finally {
     clearTimeout(deadline);
   }
 }
 
-function activate(credentials: Credentials, user: User) {
-  activeSession = { ...credentials, uid: user.id };
+function activate(credentials: Credentials, user: User, offline = false) {
+  const { token, expiresAt } = credentials;
+  activeSession = { token, expiresAt, uid: user.id, profile: cacheProfile(user), offline };
   return user;
 }
 
-async function clearSession() {
+async function clearSession(requireStorage = false) {
   const expected = ++revision;
   activeSession = null;
-  await persistCredentials(null, expected).catch(() => {});
+  await persistCredentials(null, expected).catch(error => { if (requireStorage) throw error; });
   assertCurrent(expected);
 }
 
@@ -116,20 +135,21 @@ function assertCurrent(expected: number) {
   if (revision !== expected) throw new Error('Your sign-in session changed.');
 }
 
-async function authenticate(path: '/register' | '/login' | '/google', data: Signup | { email: string; password: string } | { credential: string; nonce: string; role?: string }) {
+async function authenticate(path: '/register' | '/login' | '/google' | '/google/mobile/redeem', data: Signup | { email: string; password: string } | { credential: string; nonce: string; role?: string } | { code: string; verifier: string }) {
   const expected = ++revision;
   const payload = await requestAccount(path, 'POST', data);
   assertCurrent(expected);
   const credentials = validCredentials(payload);
   if (!credentials) throw new Error('The account service returned an invalid session.');
   const user = accountUser(payload.user);
-  await persistCredentials(credentials, expected);
+  await persistCredentials(supportsCoolifyOfflineRestore ? { ...credentials, profile: cacheProfile(user) } : credentials, expected);
   assertCurrent(expected);
   return activate(credentials, user);
 }
 
-export function getCoolifySessionUid() { return activeSession?.uid ?? null; }
-export function getCoolifyToken() { return activeSession?.token ?? null; }
+export function getCoolifySessionUid() { return activeSession && validCredentials(activeSession) ? activeSession.uid : null; }
+export function getCoolifyToken() { return activeSession && validCredentials(activeSession) ? activeSession.token : null; }
+export function isCoolifySessionOffline() { return activeSession?.offline === true; }
 
 export async function saveCoolifyPreferences(uid: string, preferences: { isDarkMode?: boolean; sensors?: Record<string, boolean> }) {
   const current = activeSession;
@@ -156,6 +176,16 @@ export function loginCoolifyGoogle(credential: string, nonce: string, role?: Use
   return authenticate('/google', { credential, nonce, ...(role && { role }) });
 }
 
+export async function authorizeCoolifyGoogleMobile(credential: string, nonce: string, challenge: string, role?: 'farmer' | 'customer') {
+  const { code } = await requestAccount('/google/mobile/authorize', 'POST', { credential, nonce, challenge, ...(role && { role }) });
+  if (typeof code !== 'string' || !sessionPattern.test(code)) throw new Error('Google could not return to HyGrow. Try again.');
+  return { code };
+}
+
+export function redeemCoolifyGoogleMobile(data: { code: string; verifier: string }) {
+  return authenticate('/google/mobile/redeem', data);
+}
+
 export async function updateCoolifyGoogle(credential?: string, nonce?: string) {
   const current = activeSession;
   if (!current) throw new Error('Sign in to manage your Google account.');
@@ -178,20 +208,48 @@ export async function saveCoolifyPassword(password: string, proof: { currentPass
 
 export async function restoreCoolifyAccount(): Promise<User | null> {
   const expected = revision;
-  const credentials = activeSession ?? await loadCredentials(expected);
+  const session = activeSession;
+  const previousProfile = session?.profile;
+  const credentials = session ?? await loadCredentials(expected);
   if (!credentials) return null;
+  const valid = validCredentials(credentials);
+  if (!valid) {
+    assertCurrent(expected);
+    await clearSession();
+    return null;
+  }
   try {
     const response = await requestAccount('', 'GET', undefined, credentials.token);
     assertCurrent(expected);
     const user = accountUser(response.user);
-    if (activeSession && activeSession.uid !== user.id) throw new Error('Your sign-in session changed.');
-    if (activeSession) return user;
-    return activate({ token: credentials.token, expiresAt: credentials.expiresAt }, user);
-  } catch (error) {
-    if (error instanceof AccountRequestError && error.status === 401) {
-      assertCurrent(expected);
+    if (credentials.profile && credentials.profile.id !== user.id) {
       await clearSession();
       return null;
+    }
+    if (supportsCoolifyOfflineRestore) {
+      if (session && session.profile !== previousProfile) throw new Error('Your account profile changed.');
+      await persistCredentials({ ...valid, profile: cacheProfile(user) }, expected).catch(() => {});
+      assertCurrent(expected);
+      if (activeSession) {
+        if (session && session.profile !== previousProfile) throw new Error('Your account profile changed.');
+        activeSession.profile = cacheProfile(user);
+        activeSession.offline = false;
+        return user;
+      }
+    }
+    if (activeSession) return user;
+    return activate(valid, user);
+  } catch (error) {
+    assertCurrent(expected);
+    if (error instanceof AccountRequestError && error.status === 401) {
+      await clearSession();
+      return null;
+    }
+    if (supportsCoolifyOfflineRestore && credentials.profile && validCredentials(credentials) &&
+      (error instanceof AccountConnectionError || (error instanceof AccountRequestError && error.status >= 500))) {
+      if (!activeSession) return activate(valid, credentials.profile, true);
+      activeSession.offline = true;
+      return activeSession.profile;
     }
     throw error;
   }
@@ -200,6 +258,12 @@ export async function restoreCoolifyAccount(): Promise<User | null> {
 export async function logoutCoolifyAccount() {
   const expected = ++revision;
   const credentials = activeSession ?? await loadCredentials(expected);
+  if (supportsCoolifyOfflineRestore) {
+    await clearSession(true);
+    // Local sign-out also works without a connection. Server revocation is best-effort in that case.
+    if (credentials) void requestAccount('/logout', 'POST', undefined, credentials.token).catch(() => {});
+    return;
+  }
   if (credentials) await requestAccount('/logout', 'POST', undefined, credentials.token);
   assertCurrent(expected);
   await clearSession();
@@ -212,6 +276,11 @@ export async function updateCoolifyProfile(uid: string, updates: ProfileUpdate) 
     const response = await requestAccount('', 'PATCH', updates, current.token);
     const user = accountUser(response.user);
     if (activeSession !== current || user.id !== uid) throw new Error('Your sign-in session changed.');
+    if (supportsCoolifyOfflineRestore) {
+      current.profile = cacheProfile(user);
+      await persistCredentials({ token: current.token, expiresAt: current.expiresAt, profile: current.profile }, revision).catch(() => {});
+      if (activeSession !== current) throw new Error('Your sign-in session changed.');
+    }
     return user;
   } catch (error) {
     if (activeSession === current && error instanceof AccountRequestError && error.status === 401) await clearSession();

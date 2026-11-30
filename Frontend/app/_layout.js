@@ -54,6 +54,7 @@ export default function RootLayout() {
             <Stack.Screen name="blogs" />
             <Stack.Screen name="faq" />
             <Stack.Screen name="contact" />
+            <Stack.Screen name="google-mobile" />
             <Stack.Screen name="logout" />
             <Stack.Screen name="(auth)" />
             <Stack.Screen name="(tabs)" />

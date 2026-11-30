@@ -3,6 +3,8 @@ import { getBackendUrl, PRODUCTION_BACKEND_URL } from '../utils/apiConfig';
 import { requireBackendUrl } from '../utils/securityPolicy';
 import type { CoolifyAccountRequest } from './coolifyAccountPlatform';
 
+export const supportsCoolifyOfflineRestore = true;
+
 function backendOrigin() {
   const configured = requireBackendUrl(process.env.EXPO_PUBLIC_BACKEND_URL?.trim());
   const url = new URL(requireBackendUrl(getBackendUrl()));

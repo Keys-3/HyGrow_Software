@@ -23,13 +23,24 @@ import java.util.concurrent.TimeoutException
 private const val ownedStatusPath = "/api/owned-status"
 private const val maxLanResponseBytes = 32768
 private data class Endpoint(val address: InetAddress, val port: Int, val network: Network?,
-  val discoveredAt: Long = System.nanoTime())
+  val discoveredAt: Long = System.nanoTime()) {
+  fun authority(): String {
+    val host = address.hostAddress.orEmpty().substringBefore('%')
+    return if (host.contains(':')) "[$host]:$port" else "$host:$port"
+  }
+}
 
 internal class LanFinder(private val context: Context) {
   private val networkLock = Any()
   private val cache = ConcurrentHashMap<String, Endpoint>()
 
-  fun readStatus(deviceId: String, epoch: Int, lanKey: String): String {
+  fun readStatus(deviceId: String, epoch: Int, lanKey: String): String =
+    verifyEndpoint(deviceId, epoch, lanKey).second
+
+  fun readDoctorUrl(deviceId: String, epoch: Int, lanKey: String): String =
+    "http://${verifyEndpoint(deviceId, epoch, lanKey).first.authority()}/"
+
+  private fun verifyEndpoint(deviceId: String, epoch: Int, lanKey: String): Pair<Endpoint, String> {
     if (epoch < 1 || !deviceId.matches(Regex("[a-zA-Z0-9_-]{1,128}"))) {
       transportError("invalid_device", "This device does not have a valid local access record.")
     }
@@ -37,7 +48,7 @@ internal class LanFinder(private val context: Context) {
     val cached = cache[deviceId]?.takeIf { System.nanoTime() - it.discoveredAt < TimeUnit.SECONDS.toNanos(30) }
     if (cached != null) {
       try {
-        return exchange(cached, deviceId, epoch, lanKey)
+        return cached to exchange(cached, deviceId, epoch, lanKey)
       } catch (_: Exception) {
         cache.remove(deviceId, cached)
       }
@@ -46,7 +57,7 @@ internal class LanFinder(private val context: Context) {
     val response = exchange(endpoint, deviceId, epoch, lanKey)
     if (cache.size > 50) cache.clear()
     cache[deviceId] = endpoint
-    return response
+    return endpoint to response
   }
 
   @Suppress("DEPRECATION")
@@ -143,9 +154,7 @@ internal class LanFinder(private val context: Context) {
     val proof = sign("lan-v1\n$deviceId\n$epoch\n$nonce", lanKey)
     val body = JSONObject().put("nonce", nonce).put("ownershipEpoch", epoch).put("proof", proof).toString().toByteArray(Charsets.UTF_8)
     // The socket carries an authenticated encrypted payload. Ordinary HTTP keeps the app's cleartext policy.
-    val host = endpoint.address.hostAddress.orEmpty().substringBefore('%')
-    val authority = if (host.contains(':')) "[$host]" else host
-    val request = "POST $ownedStatusPath HTTP/1.1\r\nHost: $authority:" + endpoint.port + "\r\n" +
+    val request = "POST $ownedStatusPath HTTP/1.1\r\nHost: ${endpoint.authority()}\r\n" +
       "Connection: close\r\nContent-Type: application/json\r\nContent-Length: " + body.size + "\r\n\r\n"
     val reply = (endpoint.network?.socketFactory?.createSocket() ?: Socket()).use { socket ->
       socket.connect(InetSocketAddress(endpoint.address, endpoint.port), 2000)

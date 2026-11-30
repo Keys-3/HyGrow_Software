@@ -142,16 +142,27 @@ export function createPostgresAccounts(pool, { now = () => new Date(), sessionLi
         }
       }
       const replacementHash = await hashPassword(password);
-      const { rows: [updated] } = await pool.query({
-        text: `UPDATE hygrow_accounts SET password_hash = $4 WHERE uid = $1
-          AND password_hash IS NOT DISTINCT FROM $5::text
-          AND ($6::text IS NULL OR google_subject = $6)
-          AND EXISTS (SELECT 1 FROM hygrow_account_sessions WHERE account_uid = $1 AND token_hash = $2 AND expires_at > $3)
-          RETURNING ${accountColumns}`,
-        values: [account.uid, tokenHash, now(), replacementHash, account.password_hash, googleSubject ?? null],
-      });
-      if (!updated) throw new HttpError(409, 'Your sign-in details changed. Try again.');
-      return publicAccount(updated);
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const { rows: [updated] } = await client.query({
+          text: `UPDATE hygrow_accounts SET password_hash = $4 WHERE uid = $1
+            AND password_hash IS NOT DISTINCT FROM $5::text
+            AND ($6::text IS NULL OR google_subject = $6)
+            AND EXISTS (SELECT 1 FROM hygrow_account_sessions WHERE account_uid = $1 AND token_hash = $2 AND expires_at > $3)
+            RETURNING ${accountColumns}`,
+          values: [account.uid, tokenHash, now(), replacementHash, account.password_hash, googleSubject ?? null],
+        });
+        if (!updated) throw new HttpError(409, 'Your sign-in details changed. Try again.');
+        await client.query('DELETE FROM hygrow_account_sessions WHERE account_uid = $1 AND token_hash <> $2', [account.uid, tokenHash]);
+        await client.query('COMMIT');
+        return publicAccount(updated);
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw error;
+      } finally {
+        client.release();
+      }
     },
 
     async register(body) {
@@ -195,7 +206,7 @@ export function createPostgresAccounts(pool, { now = () => new Date(), sessionLi
       const issued = await pool.query({
         name: 'hygrow-account-login-session',
         text: `WITH account AS (
-          SELECT ${accountColumns} FROM hygrow_accounts WHERE uid = $1 AND password_hash = $2
+          SELECT ${accountColumns} FROM hygrow_accounts WHERE uid = $1 AND password_hash = $2 FOR UPDATE
         ), session AS (
           INSERT INTO hygrow_account_sessions (token_hash, account_uid, created_at, expires_at)
           SELECT $3, uid, $4, $5 FROM account

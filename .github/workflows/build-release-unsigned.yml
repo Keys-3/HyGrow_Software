@@ -283,6 +283,9 @@ jobs:
               bundle = plistlib.load(file)
           if bundle.get('CFBundleIdentifier') != config['ios']['bundleIdentifier']:
               raise SystemExit('The iOS bundle identifier does not match the release configuration.')
+          schemes = {scheme for entry in bundle.get('CFBundleURLTypes', []) for scheme in entry.get('CFBundleURLSchemes', [])}
+          if 'hygrow-auth' not in schemes:
+              raise SystemExit('The iOS bundle is missing the HyGrow sign-in callback scheme.')
           if not bundle.get('NSBluetoothAlwaysUsageDescription') or '_hygrow._tcp' not in bundle.get('NSBonjourServices', []):
               raise SystemExit('The iOS bundle is missing HyGrow device discovery configuration.')
           PY
@@ -340,7 +343,7 @@ jobs:
           {
             echo "${{ env.APP_NAME }} Android APK + iOS IPA (unsigned) - ${{ env.RELEASE_TAG }}"
             echo ""
-            echo '- **HyGrow Cloud** uses the same account and devices on the website, Android, and iPhone. Use email and password in the mobile app to sign in and pair a board as a Farmer. If you registered with Google, set a password under Sign-in and security on the website first.'
+            echo '- **HyGrow Cloud** uses the same account and devices on web, Android, and iPhone. Choose Google or email and password to sign in. Device pairing requires a Farmer account.'
             echo '- **Android**: signed release APK for direct installation.'
             echo '- **iOS**: unsigned `com.hygrow.app` IPA for LiveContainer or external signing. LiveContainer lists this bundle separately from `com.farmhelp.app`.'
             echo "- **LiveContainer source**: [apps.json](https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/apps.json). Add this URL in LiveContainer Sources; it updates with each release."

@@ -20,7 +20,7 @@
   <a href="#run-locally">Local setup</a>
 </p>
 
-This repository contains the Android, iOS, and web app for [HyGrow](https://github.com/Vaibhavsh0120/HyGrow), its Express API, and Firebase configuration.
+This repository contains the Android, iOS, and web app for [HyGrow](https://github.com/Vaibhavsh0120/HyGrow), its Express API, and Firebase configuration for the standby deployment.
 
 | Feature | What it does |
 | --- | --- |
@@ -56,22 +56,16 @@ For a fresh clone, choose **1**, then **2** if you have the private age key, the
 | [`docs/`](docs/TELEMETRY.md) | Device setup, telemetry, and crop cycle guide |
 | [`deploy/`](docs/DOCKER.md) | Optional Docker deployment |
 
-```mermaid
-flowchart LR
-    Board[ESP32-S3] -->|Paired cloud upload| API[Express API]
-    Board -. Legacy cloud upload .-> Latest[(Firestore latest readings)]
-    API -->|Updates device reading| Latest
-    API <-->|Stores and reads summaries| History[(Firestore crop history)]
-    Latest -->|Cloud dashboard readings| App[Android, iOS and web]
-    API -->|Plant Logs summaries| App
-    Board -->|Direct Wi-Fi, mobile only| App
-```
+## Active deployments
 
-The Cloud dashboard subscribes directly to Firestore's `devices/{deviceId}`
-document. For a paired board, Express verifies the upload and writes that
-document. An unenrolled legacy board can write its cloud reading directly.
-For paired devices, Plant Logs requests historical sensor summaries through
-Express. Android and iOS can also read from a paired board on the same Wi-Fi.
+| Stack | Website | API and data |
+| --- | --- | --- |
+| Primary | [HyGrow Cloud](https://hygrow-india.duckdns.org/) | Oracle Coolify frontend, Express, PostgreSQL, and Redis. Current mobile releases use this stack. |
+| Standby | [HyGrow on Vercel](https://hygrow-virid.vercel.app/) | [Render API](https://hygrow.onrender.com/) and Firebase Authentication and Firestore. |
+
+The stacks have independent accounts and data. A Coolify account, device claim, crop cycle, or order is available in the stack where it was created. The standby site opens separately.
+
+Android and iOS can read live sensor measurements directly from a paired ESP32 on the same local Wi-Fi network while the internet is down. The primary website reads measurements and crop history through the Coolify API.
 
 For account setup, sensor visibility, and native builds, see the [frontend guide](Frontend/README.md). For Bluetooth provisioning, crop records, and offline behavior, see the [telemetry guide](docs/TELEMETRY.md).
 

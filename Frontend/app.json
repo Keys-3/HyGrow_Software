@@ -2,10 +2,10 @@
   "expo": {
     "name": "HyGrow",
     "slug": "hygrow-root",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "orientation": "portrait",
     "icon": "./assets/branding/hygrow-icon-light.png",
-    "scheme": "farmhelp",
+    "scheme": ["farmhelp", "hygrow-auth"],
     "userInterfaceStyle": "automatic",
     "plugins": [
       "expo-router",

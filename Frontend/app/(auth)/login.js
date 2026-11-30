@@ -32,7 +32,8 @@ import {
 } from 'lucide-react-native';
 import useAuth, { signedInHomePath } from '../../src/hooks/useAuth';
 import { googleAccountError, useGoogleAccount } from '../../src/hooks/useGoogleAccount';
-import { coolifyMinimumPasswordLength, loginCoolifyGoogle, usesCoolifyAccounts } from '../../src/services/coolifyAccount';
+import { coolifyMinimumPasswordLength, loginCoolifyGoogle, redeemCoolifyGoogleMobile, usesCoolifyAccounts } from '../../src/services/coolifyAccount';
+import { coolifyGoogleMobileAvailable, openCoolifyGoogleMobile } from '../../src/services/coolifyGoogleMobile';
 import useAppStore from '../../src/store/useAppStore';
 import CoolifyGoogleButton from '../../src/components/CoolifyGoogleButton';
 import { borderRadius, useThemeColors, spacing, typography, shadows } from '../../src/theme/theme';
@@ -127,6 +128,7 @@ export default function AuthScreen() {
   };
 
   const handleLogin = async () => {
+    if (googleLoading) return;
     if (!loginEmail.trim() || !loginPassword.trim()) {
       setError('Please enter both email and password');
       return;
@@ -143,18 +145,26 @@ export default function AuthScreen() {
   };
 
   const handleGoogleLogin = async () => {
+    if (loading || googleLoading) return;
     setError('');
     setGoogleLoading(true);
     try {
-      await googleAccount.signIn(isLoginState ? undefined : role);
+      const signupRole = isLoginState ? undefined : role;
+      if (usesCoolifyAccounts) {
+        const authorization = await openCoolifyGoogleMobile(signupRole);
+        if (authorization) useAppStore.getState().login(await redeemCoolifyGoogleMobile(authorization));
+      } else {
+        await googleAccount.signIn(signupRole);
+      }
     } catch (err) {
-      setError(googleAccountError(err, 'Could not sign in with Google.'));
+      setError(usesCoolifyAccounts ? err.message || 'Could not sign in with Google.' : googleAccountError(err, 'Could not sign in with Google.'));
     } finally {
       setGoogleLoading(false);
     }
   };
 
-  const renderGoogleButton = () => usesCoolifyAccounts ? (
+  const canUseGoogleButton = usesCoolifyAccounts ? coolifyGoogleMobileAvailable || Platform.OS === 'web' : googleAccount.configured;
+  const renderGoogleButton = () => usesCoolifyAccounts && Platform.OS === 'web' ? (
     <CoolifyGoogleButton mode={isLoginState ? 'signin' : 'signup'}
       onError={error => setError(error.message || 'Could not sign in with Google.')}
       onCredential={async (credential, nonce) => {
@@ -166,12 +176,12 @@ export default function AuthScreen() {
     <PressableScale
       style={styles.googleButton}
       onPress={handleGoogleLogin}
-      disabled={loading || googleLoading || !googleAccount.configured}
+      disabled={loading || googleLoading || !canUseGoogleButton}
       accessibilityRole="button"
-      accessibilityState={{ busy: googleLoading, disabled: !googleAccount.configured }}
+      accessibilityState={{ busy: googleLoading, disabled: loading || googleLoading || !canUseGoogleButton }}
     >
       {googleLoading ? <ActivityIndicator color={themeColors.primary} /> : <Text style={styles.googleButtonText}>
-        {googleAccount.configured ? 'Continue with Google' : 'Google sign-in unavailable in this build'}
+        {canUseGoogleButton ? 'Continue with Google' : 'Google sign-in unavailable in this build'}
       </Text>}
     </PressableScale>
   );
@@ -185,7 +195,7 @@ export default function AuthScreen() {
   };
 
   const handleSignup = async () => {
-    if (loading || !validateSignup()) return;
+    if (loading || googleLoading || !validateSignup()) return;
     try {
       setLoading(true);
       setError('');

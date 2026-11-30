@@ -21,6 +21,10 @@ export function isDeviceTransportAvailable(): boolean {
   return false;
 }
 
+export function isWebDoctorAvailable(): boolean {
+  return false;
+}
+
 function nativeOnly(): never {
   throw new Error('Use the HyGrow mobile app to pair or discover devices.');
 }
@@ -68,6 +72,12 @@ export async function changeDoctorPassword(
 export async function readOwnedStatus(
   _deviceId: string, _ownershipEpoch: number, _lanKey: string,
 ): Promise<unknown> {
+  return nativeOnly();
+}
+
+export async function readWebDoctorUrl(
+  _deviceId: string, _ownershipEpoch: number, _lanKey: string,
+): Promise<string> {
   return nativeOnly();
 }
 

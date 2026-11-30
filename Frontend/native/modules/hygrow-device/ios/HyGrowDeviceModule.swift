@@ -95,6 +95,17 @@ public final class HyGrowDeviceModule: Module {
       }
     }
 
+    AsyncFunction("ownedDoctorUrl") { (deviceId: String, epoch: Int, key: String, promise: Promise) in
+      DispatchQueue.main.async {
+        self.localNetwork.readDoctorUrl(deviceId, epoch: epoch, key: key) { result in
+          switch result {
+          case .success(let url): promise.resolve(url)
+          case .failure(let error): rejectDeviceTransport(promise, error)
+          }
+        }
+      }
+    }
+
     AsyncFunction("storeDeviceKey") { (owner: String, device: String, epoch: Int, secret: String?, promise: Promise) in
       do {
         try LocalDeviceKeys.store(owner, device: device, epoch: epoch, secret: secret)

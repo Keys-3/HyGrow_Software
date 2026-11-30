@@ -10,7 +10,7 @@ const code = ts.transpileModule(source, {
 }).outputText;
 
 function harness({ signOutError, resetError, cachedFarmer, coolifyAccounts } = {}) {
-  let authObserver, profileObserver, profileError;
+  let authObserver, profileObserver, profileError, appStateObserver, reconnect;
   const timers = new Set();
   const auth = { currentUser: null };
   const resetRequests = [];
@@ -29,7 +29,7 @@ function harness({ signOutError, resetError, cachedFarmer, coolifyAccounts } = {
   });
   const modules = {
     react: { useCallback: fn => fn, useEffect: fn => fn() },
-    'react-native': { AppState: { addEventListener: () => ({ remove() {} }) } },
+    'react-native': { AppState: { currentState: 'active', addEventListener: (_, callback) => { appStateObserver = callback; return { remove() {} }; } } },
     'firebase/auth': {
       onAuthStateChanged: (_, observer) => { authObserver = observer; return () => {}; },
       signOut: async () => {
@@ -48,7 +48,7 @@ function harness({ signOutError, resetError, cachedFarmer, coolifyAccounts } = {
     '../store/useAppStore': { default: store, __esModule: true },
     '@react-native-async-storage/async-storage': { default: { getItem: async () => cachedFarmer ? JSON.stringify(cachedFarmer) : null, removeItem: async () => {}, setItem: async () => {} }, __esModule: true },
     '../services/googleAccountProfile': { googleAccountEmail: identity => identity.email || identity.providerData?.[0]?.email || null },
-    '../services/coolifyAccount': { usesCoolifyAccounts: Boolean(coolifyAccounts), ...coolifyAccounts },
+    '../services/coolifyAccount': { usesCoolifyAccounts: Boolean(coolifyAccounts), isCoolifySessionOffline: () => false, ...coolifyAccounts },
     '../utils/offlineProfile': {
       offlineFarmer: (profile, uid, email) => profile?.id === uid && profile?.email === email ? profile : null,
       isOfflineFailure: error => error.code === 'unavailable',
@@ -59,11 +59,14 @@ function harness({ signOutError, resetError, cachedFarmer, coolifyAccounts } = {
   vm.runInNewContext(code, {
     module, exports: module.exports, require: name => modules[name],
     setTimeout: fn => { timers.add(fn); return fn; }, clearTimeout: fn => timers.delete(fn),
+    setInterval: fn => { reconnect = fn; return fn; }, clearInterval: () => { reconnect = undefined; },
   });
   module.exports.AuthBootstrap();
   return {
     state, user, auth, resetRequests, hook: module.exports.default, signedInHomePath: module.exports.signedInHomePath,
     timeout: () => timers.forEach(fn => fn()),
+    activate: () => appStateObserver?.('active'),
+    reconnect: () => reconnect?.(),
     restoreUser: () => { auth.currentUser = user; authObserver(user); },
     reportSignedOut: () => { auth.currentUser = null; authObserver(null); },
     profileOffline: () => profileError({ code: 'unavailable' }),
@@ -183,4 +186,40 @@ test('Coolify restores and edits only its server profile and routes customers to
   await assert.rejects(session.hook().resetPassword(profile.email), /unavailable/);
   await session.hook().logout();
   assert.equal(session.hook().isAuthenticated, false);
+});
+
+test('Coolify native rechecks an offline session on foreground and a bounded interval', async () => {
+  const profile = { id: 'native-farmer', email: 'farmer@example.test', name: 'Farmer', role: 'farmer' };
+  let uid = null;
+  let offline = true;
+  let revoked = false;
+  let checks = 0;
+  const session = harness({ coolifyAccounts: {
+    supportsCoolifyOfflineRestore: true,
+    isCoolifySessionOffline: () => offline,
+    getCoolifySessionUid: () => uid,
+    async restoreCoolifyAccount() {
+      checks++;
+      await Promise.resolve();
+      uid = revoked ? null : profile.id;
+      return revoked ? null : { ...profile, name: offline ? profile.name : 'Online farmer' };
+    },
+  } });
+  await session.settle();
+  assert.equal(checks, 1);
+  assert.equal(session.hook().isAuthenticated, true);
+  session.reconnect();
+  session.activate();
+  offline = false;
+  await session.settle();
+  assert.equal(checks, 2);
+  assert.equal(session.hook().user.name, 'Online farmer');
+  revoked = true;
+  session.activate();
+  await session.settle();
+  assert.equal(checks, 3);
+  assert.equal(session.hook().isAuthenticated, false);
+  session.activate();
+  await session.settle();
+  assert.equal(checks, 3);
 });

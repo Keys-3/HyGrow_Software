@@ -20,6 +20,7 @@ const user = {
   uid: 'test-grower', name: 'Grower', role: 'farmer', email: 'grower@example.test', phone: null,
   createdAt: '2026-11-30T06:00:00.000Z', preferences: { isDarkMode: true, farmerFeatures: { sensors: { ph: false } } },
 };
+const cachedUser = { id: user.uid, email: user.email, role: user.role, name: user.name, created_at: user.createdAt };
 
 function client(nextResponse, values = new Map(), { native = false, origin = coolifyOrigin, resolvedOrigin = origin, beforeWrite = async () => {}, beforeRead = async () => {} } = {}) {
   const calls = [];
@@ -123,7 +124,7 @@ test('native writes an origin-scoped secure credential and verifies it after sta
   assert.equal(first.calls[0].options.redirect, 'error');
   assert.equal(first.calls[0].options.credentials, 'omit');
   assert.equal(first.writes[0].options.keychainAccessible, 7);
-  assert.deepEqual(JSON.parse(first.writes[0].value), { token, expiresAt });
+  assert.deepEqual(JSON.parse(first.writes[0].value), { token, expiresAt, profile: cachedUser });
 
   const different = client(async () => { assert.fail('another origin cannot read this credential'); }, first.values, {
     native: true, origin: 'https://preview.example.test',
@@ -198,5 +199,64 @@ test('native secure writes finish in order and only the latest login publishes a
   await stale;
   assert.equal((await newRequest).id, second.uid);
   assert.equal(api.getCoolifyToken(), secondToken);
-  assert.deepEqual(JSON.parse([...values.values()][0]), { token: secondToken, expiresAt });
+  assert.deepEqual(JSON.parse([...values.values()][0]), {
+    token: secondToken, expiresAt, profile: { ...cachedUser, id: second.uid, email: second.email, role: second.role },
+  });
+});
+
+test('native cold start falls back only on transient failures and a later 401 removes the saved account', async () => {
+  const first = client(async () => ({ body: { user, token, expiresAt } }), new Map(), { native: true });
+  await first.api.loginCoolifyAccount(user.email, 'a sufficient password');
+  let status = 503;
+  const { api, values } = client(async () => ({ status, body: status === 200 ? { user: { ...user, name: 'Updated farmer' } } : { message: 'Server status error.' } }), first.values, { native: true });
+  assert.equal(api.getCoolifyToken(), null);
+  const profile = await api.restoreCoolifyAccount();
+  assert.equal(profile.id, user.uid);
+  assert.equal(profile.preferences, undefined);
+  assert.equal(api.isCoolifySessionOffline(), true);
+  status = 200;
+  assert.equal((await api.restoreCoolifyAccount()).name, 'Updated farmer');
+  assert.equal(api.isCoolifySessionOffline(), false);
+  status = 401;
+  assert.equal(await api.restoreCoolifyAccount(), null);
+  assert.equal(api.getCoolifySessionUid(), null);
+  assert.equal(values.size, 0);
+});
+
+test('native logout clears secure storage without waiting for a network response', async () => {
+  const first = client(async () => ({ body: { user, token, expiresAt } }), new Map(), { native: true });
+  await first.api.loginCoolifyAccount(user.email, 'a sufficient password');
+  let finishLogout;
+  const remoteLogout = new Promise(resolve => { finishLogout = resolve; });
+  const { api, values, calls } = client(async url => {
+    if (url.endsWith('/logout')) return remoteLogout;
+    throw new Error('Offline');
+  }, first.values, { native: true });
+  assert.equal((await api.restoreCoolifyAccount()).id, user.uid);
+  await api.logoutCoolifyAccount();
+  assert.equal(values.size, 0);
+  assert.equal(api.getCoolifySessionUid(), null);
+  assert.equal(calls.at(-1).url, `${coolifyOrigin}/api/account/logout`);
+  finishLogout({ status: 503 });
+});
+
+test('older native credentials require one successful restore and forbidden or expired credentials do not restore offline', async () => {
+  const first = client(async () => ({ body: { user, token, expiresAt } }), new Map(), { native: true });
+  await first.api.loginCoolifyAccount(user.email, 'a sufficient password');
+  const [key] = first.values.keys();
+  first.values.set(key, JSON.stringify({ token, expiresAt }));
+  let status = 503;
+  const older = client(async () => ({ status, body: status === 200 ? { user } : { message: 'Unavailable.' } }), first.values, { native: true });
+  await assert.rejects(older.api.restoreCoolifyAccount(), /Unavailable/);
+  assert.equal(older.api.getCoolifyToken(), null);
+  status = 200;
+  assert.equal((await older.api.restoreCoolifyAccount()).id, user.uid);
+  assert.deepEqual(JSON.parse(first.values.get(key)).profile, cachedUser);
+  const forbidden = client(async () => ({ status: 403, body: { message: 'Forbidden.' } }), first.values, { native: true });
+  await assert.rejects(forbidden.api.restoreCoolifyAccount(), /Forbidden/);
+  assert.equal(forbidden.api.getCoolifyToken(), null);
+  first.values.set(key, JSON.stringify({ token, expiresAt: '2000-01-01T00:00:00Z', profile: cachedUser }));
+  const expired = client(async () => { assert.fail('Expired sessions must not be sent'); }, first.values, { native: true });
+  assert.equal(await expired.api.restoreCoolifyAccount(), null);
+  assert.equal(expired.values.size, 0);
 });
