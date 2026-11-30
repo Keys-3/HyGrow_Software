@@ -10,6 +10,7 @@ import {
   INITIAL_PLANT_PROFILES,
   generatePlantDailyLogs,
   filterPlantDailyLogs,
+  getMonitoredPlant,
 } from '../src/utils/plantProfileData.ts';
 
 import {
@@ -18,6 +19,15 @@ import {
   computeDailyAveragesFromAccumulator,
   buildDailyLogFirestorePayload,
 } from '../src/utils/dailySensorAveraging.ts';
+
+test('legacy logging follows the selected device’s active crop and ignores assignments from other devices', () => {
+  const profiles = INITIAL_PLANT_PROFILES;
+  const newCrop = { ...profiles[0], id: 'new-crop', sensorSetId: 'set-dwc' };
+  const plants = [...profiles, newCrop];
+  assert.equal(getMonitoredPlant(plants, { id: 'set-dwc', activePlantId: newCrop.id }), newCrop);
+  assert.equal(getMonitoredPlant(plants, { id: 'set-main', activePlantId: newCrop.id }), profiles.find(plant => plant.sensorSetId === 'set-main'));
+  assert.equal(getMonitoredPlant(plants, { id: 'empty-set', activePlantId: newCrop.id }), undefined);
+});
 
 test('Scenario A: Sensor-to-Plant Mapping routes all crops to their assigned sensor sets', () => {
   assert.equal(INITIAL_PLANT_PROFILES.length, 8);

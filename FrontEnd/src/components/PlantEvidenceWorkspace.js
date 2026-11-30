@@ -183,7 +183,7 @@ export default function PlantEvidenceWorkspace({
   const metric = orderedMetrics.find(metric => metric.key === metricKey) || orderedMetrics[0];
   const photos = selectedLog?.photos?.filter(photo => photo.imageUrl) ?? [];
   const photo = photos[0];
-  const cropImage = plant?.name ? getCropImage(plant.name) : undefined;
+  const cropImage = plant?.name ? getCropImage(plant.name) ?? (plant.imageUrl ? { uri: plant.imageUrl } : undefined) : undefined;
   const selectedPeriod = EVIDENCE_PERIODS.find(option => option.id === period);
   const showChart = trendsEnabled && metric;
   const sourceLogs = logs.filter(log => !!sensorSet && log.sensorSetId === sensorSet.id);
@@ -411,8 +411,8 @@ function createStyles(theme, desktop) {
     phoneControl: { flex: 1, minWidth: 0 },
     centerAction: { justifyContent: 'center' },
     hero: { ...edge, borderRadius: borderRadius.xl, overflow: 'hidden' },
-    heroImage: { aspectRatio: 2.25, overflow: 'hidden', backgroundColor: theme.surfaceLight },
-    heroSelectors: { flexDirection: 'row', paddingVertical: spacing.xs, backgroundColor: theme.surface },
+    heroImage: { aspectRatio: 1.8, overflow: 'hidden', backgroundColor: theme.surfaceLight },
+    heroSelectors: { flexDirection: 'row', backgroundColor: theme.surface },
     heroControl: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', gap: spacing.xs, alignItems: 'center', paddingHorizontal: spacing.sm },
     heroDevice: { borderLeftWidth: 1, borderLeftColor: theme.border },
     heroStage: { ...typography.bodySmall, color: theme.textSecondary, paddingHorizontal: spacing.md, paddingBottom: spacing.sm },

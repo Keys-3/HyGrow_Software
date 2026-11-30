@@ -16,6 +16,11 @@ const schedules: Record<PresetKey, { days: number; fruiting: boolean }> = {
   strawberry: { days: 70, fruiting: true },
 };
 
+export function getExpectedCropDays(crop: string) {
+  const key = getCropPresetKey(crop);
+  return key ? schedules[key].days : undefined;
+}
+
 interface StageEstimateInput {
   crop: string | null | undefined;
   plantingDate: string | null | undefined;

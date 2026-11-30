@@ -31,6 +31,7 @@ import {
   PlantDailyLogRecord,
   buildRecordedPlantDailyLogs,
   filterPlantDailyLogs,
+  getMonitoredPlant,
   calculatePlantProfileStats,
   PlantProfileSummaryStats,
 } from '../utils/plantProfileData';
@@ -165,6 +166,7 @@ async function drainProfiles(uid: string, email: string) {
 export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, any>; automaticLogging?: boolean } = {}) {
   const user = useAppStore((state) => state.user);
   const sensorSets = useAppStore((state) => state.sensorSets);
+  const activeSensorSetId = useAppStore((state) => options.automaticLogging ? state.activeSensorSetId : undefined);
   const userId = user?.id || '';
   const session = auth.currentUser;
   const sessionCurrent = useCallback(() => Boolean(userId && session?.uid === userId &&
@@ -433,7 +435,9 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
     return () => { active = false; unsubscribe(); };
   }, [loading, userId, user?.role, plantDailyLogsCacheKey, options.automaticLogging, sessionCurrent]);
 
-  const sensorPlant =
+  const loggingSet = sensorSets.find(set => set.id === activeSensorSetId) ?? sensorSets[0];
+  const monitoredPlant = options.automaticLogging ? getMonitoredPlant(profiles, loggingSet) : undefined;
+  const viewedPlant =
     profiles.find((profile) => profile.id === activePlantId) ||
     profiles.find(
       (profile) =>
@@ -444,15 +448,16 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
     ) ||
     profiles[0] ||
     METHI_PROFILE;
+  const sensorPlant = options.automaticLogging ? monitoredPlant ?? METHI_PROFILE : viewedPlant;
   const dailyLogger = useDailySensorLogger({
-    plantId: profiles.length ? sensorPlant.id : undefined,
+    plantId: options.automaticLogging ? monitoredPlant?.id : profiles.length ? sensorPlant.id : undefined,
     plantName: sensorPlant.name,
     plantCategory: sensorPlant.category,
     thresholdPolicy: sensorPlant.thresholdPolicy,
-    sensorSetId: sensorPlant.sensorSetId,
+    sensorSetId: options.automaticLogging ? loggingSet?.id : sensorPlant.sensorSetId,
     zone: sensorPlant.zone,
     backgroundSync: options.automaticLogging === true && !loading,
-    enabled: options.automaticLogging === true && !loading && Boolean(userId && profiles.length) && user?.role !== 'customer' && !deletedDays[sensorPlant.id + '_all'],
+    enabled: options.automaticLogging === true && !loading && Boolean(userId && monitoredPlant) && user?.role !== 'customer' && !deletedDays[sensorPlant.id + '_all'],
   });
 
   // Active plant profile
