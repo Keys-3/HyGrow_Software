@@ -13,7 +13,6 @@ import { uploadDiseaseImage } from '../../../src/services/diseaseApi';
 import useAppStore from '../../../src/store/useAppStore';
 import { borderRadius, buttonLabelAlignment, spacing, typography, useThemeColors } from '../../../src/theme/theme';
 
-const exampleLeaf = require('../../../assets/crops/basil.jpg');
 const tips = [
   { icon: Sun, label: 'Use daylight' },
   { icon: Focus, label: 'Focus on one leaf' },
@@ -25,6 +24,7 @@ export default function DiseaseScreen() {
   const focused = useIsFocused();
   const theme = useThemeColors();
   const { width } = useWindowDimensions();
+  const desktop = Platform.OS === 'web' && width >= 768;
   const wide = width >= 1000;
   const styles = useMemo(() => createStyles(theme, wide), [theme, wide]);
   const uid = useAppStore(state => state.user?.id);
@@ -152,20 +152,12 @@ export default function DiseaseScreen() {
               <View style={styles.iconTile}><ImagePlus size={19} color={theme.primary} strokeWidth={1.8} /></View>
               <Text role="heading" aria-level={2} style={styles.cardTitle}>Leaf photo</Text>
             </View>
-            <View style={styles.imageFrame} testID="disease-photo-frame">
+            {(cameraOpen || photo) && <View style={[styles.imageFrame, cameraOpen && styles.cameraFrame, desktop && styles.desktopFrame]}
+              testID="disease-photo-frame">
               {cameraOpen ? <DiseaseCamera visible={cameraOpen} captureRef={captureRef} onCapture={acceptCameraPhoto}
-                onStatusChange={setCameraStatus} /> : <SafeImage
-                source={photo ? { uri: photo.uri } : exampleLeaf}
-                style={styles.image}
-                useFallback={false}
-                resizeMode={photo ? 'contain' : 'cover'}
-                accessibilityLabel={photo ? 'Selected leaf photo' : 'Example photo of basil leaves'}
-                alt={photo ? 'Selected leaf photo' : 'Example photo of basil leaves'}
-              />}
-              {!photo && !cameraOpen && <View style={styles.exampleLabel} pointerEvents="none">
-                <Text style={styles.exampleText}>Example photo</Text>
-              </View>}
-            </View>
+                onStatusChange={setCameraStatus} /> : <SafeImage source={{ uri: photo.uri }} style={styles.image}
+                useFallback={false} resizeMode="contain" accessibilityLabel="Selected leaf photo" alt="Selected leaf photo" />}
+            </View>}
             <View style={[styles.actions, width < 385 && styles.actionsStacked]}>
               <PressableScale accessibilityRole="button" disabled={disabled || (cameraOpen && cameraStatus === 'loading')}
                 style={[styles.action, styles.primaryAction, (disabled || (cameraOpen && cameraStatus === 'loading')) && styles.disabled]} onPress={takePhoto}>
@@ -264,10 +256,9 @@ function createStyles(theme, wide) {
     secondary: { ...typography.bodySmall, color: theme.textSecondary, lineHeight: 19, flexShrink: 1 },
     imageFrame: { aspectRatio: wide ? 2.1 : 1.8, width: '100%', position: 'relative', borderRadius: borderRadius.lg,
       overflow: 'hidden', backgroundColor: theme.surfaceLight },
+    cameraFrame: { backgroundColor: theme.surfaceMuted },
+    desktopFrame: { backgroundColor: theme.adapt('#000000', '#FFFFFF') },
     image: { width: '100%', height: '100%' },
-    exampleLabel: { position: 'absolute', bottom: spacing.sm, left: spacing.sm, paddingHorizontal: spacing.sm,
-      paddingVertical: spacing.xs, borderRadius: borderRadius.sm, backgroundColor: '#13271EEB' },
-    exampleText: { ...typography.caption, color: '#FFFFFF', fontWeight: '700' },
     actions: { flexDirection: 'row', gap: spacing.sm },
     actionsStacked: { flexDirection: 'column' },
     cancelCamera: { minHeight: 44, alignSelf: 'center', justifyContent: 'center', paddingHorizontal: spacing.md },

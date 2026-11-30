@@ -147,7 +147,7 @@ function CameraPreview({ onCapture, captureRef, onStatusChange }: Omit<DiseaseCa
 }
 
 const createStyles = (theme: ReturnType<typeof useThemeColors>) => StyleSheet.create({
-  preview: { ...StyleSheet.absoluteFill, backgroundColor: theme.surfaceMuted, overflow: 'hidden' },
-  previewStatus: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', gap: spacing.sm, padding: spacing.md },
+  preview: { ...StyleSheet.absoluteFill, overflow: 'hidden' },
+  previewStatus: { ...StyleSheet.absoluteFill, backgroundColor: theme.surfaceMuted, alignItems: 'center', justifyContent: 'center', gap: spacing.sm, padding: spacing.md },
   status: { ...typography.body, color: theme.textSecondary, textAlign: 'center', maxWidth: 340 },
 });
