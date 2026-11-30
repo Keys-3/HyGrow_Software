@@ -36,6 +36,22 @@ export function dateTimeInZone(time, timeZone) {
   return { date: values.year + '-' + values.month + '-' + values.day, hour: Number(values.hour) };
 }
 
+function targetRanges(inputTargets) {
+  if (!inputTargets || typeof inputTargets !== 'object' || Array.isArray(inputTargets)) {
+    throw new HttpError(400, 'Crop targets are invalid.');
+  }
+  const targets = {};
+  for (const [key, range] of Object.entries(inputTargets)) {
+    const bounds = Object.hasOwn(sensorBounds, key) ? sensorBounds[key] : null;
+    if (!bounds || !range || !Number.isFinite(range.min) || !Number.isFinite(range.max) ||
+        range.min < bounds[0] || range.max > bounds[1] || range.min > range.max) {
+      throw new HttpError(400, 'The target range for ' + key + ' is invalid.');
+    }
+    targets[key] = { min: range.min, max: range.max };
+  }
+  return targets;
+}
+
 function cropConfig(input, now) {
   const crop = requiredText(input?.crop, 'Crop name');
   const plantingDate = input?.plantingDate;
@@ -60,19 +76,7 @@ function cropConfig(input, now) {
     throw new HttpError(400, 'The farm time zone is invalid.');
   }
 
-  const inputTargets = input.targets ?? {};
-  if (!inputTargets || typeof inputTargets !== 'object' || Array.isArray(inputTargets)) {
-    throw new HttpError(400, 'Crop targets are invalid.');
-  }
-  const targets = {};
-  for (const [key, range] of Object.entries(inputTargets)) {
-    const bounds = Object.hasOwn(sensorBounds, key) ? sensorBounds[key] : null;
-    if (!bounds || !range || !Number.isFinite(range.min) || !Number.isFinite(range.max) ||
-        range.min < bounds[0] || range.max > bounds[1] || range.min > range.max) {
-      throw new HttpError(400, 'The target range for ' + key + ' is invalid.');
-    }
-    targets[key] = { min: range.min, max: range.max };
-  }
+  const targets = targetRanges(input.targets ?? {});
   return { crop, plantingDate, timeZone, targets, ...(expectedDays !== undefined && { expectedDays }) };
 }
 
@@ -168,6 +172,29 @@ export function createCycleService(db, { now = Date.now } = {}) {
         transaction.update(cycleRef, fields);
         transaction.update(ref, { activeCycleId: null, activeCrop: null, activeTargets: null, activeTimeZone: null });
         return { ...cycle, ...fields };
+      });
+    },
+
+    async updateTargets(uid, id, cycleId, input) {
+      const ref = registryRef(db, id);
+      const expectedCycleId = identifier(cycleId, 'Crop cycle ID');
+      const ownershipEpoch = input?.ownershipEpoch;
+      if (!Number.isSafeInteger(ownershipEpoch) || ownershipEpoch < 1) {
+        throw new HttpError(400, 'The device ownership record is invalid.');
+      }
+      const targets = targetRanges(input?.targets);
+      return db.runTransaction(async transaction => {
+        const device = activeOwner(await transaction.get(ref), uid);
+        if (device.ownershipEpoch !== ownershipEpoch || device.activeCycleId !== expectedCycleId) {
+          throw new HttpError(409, 'The active crop changed. Reopen the threshold editor to try again.');
+        }
+        const current = await readCurrentCycle(transaction, db, device);
+        if (!current || current.cycle.deviceId !== ref.id) {
+          throw new HttpError(409, 'The active crop changed. Reopen the threshold editor to try again.');
+        }
+        transaction.update(current.ref, { targets });
+        transaction.update(ref, { activeTargets: targets });
+        return { ...current.cycle, targets };
       });
     },
 

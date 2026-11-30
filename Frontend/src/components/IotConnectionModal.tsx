@@ -5,6 +5,7 @@ import {
 import { AlertCircle, Check, Cloud, HardDrive, Radio, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import useAppStore from '../store/useAppStore';
+import { isDeviceTransportAvailable } from '../services/deviceTransport';
 import {
   fetchLocalStatus, getConfiguredLocalAddress, getLocalTransportError, parseLocalStatusUrl, resolveLocalEndpoint,
 } from '../services/localIotService';
@@ -19,6 +20,7 @@ interface IotConnectionModalProps {
   trustedHardwareId?: string;
   localError?: string | null;
   modesOnly?: boolean;
+  managedDevice?: boolean;
   onClose: () => void;
 }
 
@@ -29,19 +31,21 @@ const modes = [
 ] as const;
 
 export default function IotConnectionModal({
-  visible, activeSource, deviceId = '', trustedHardwareId = '', localError, modesOnly = false, onClose,
+  visible, activeSource, deviceId = '', trustedHardwareId = '', localError, modesOnly = false, managedDevice = false, onClose,
 }: IotConnectionModalProps) {
   const themeColors = useThemeColors();
   const insets = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(themeColors), [themeColors]);
   const connectionMode = useAppStore(state => state.connectionMode);
   const web = Platform.OS === 'web';
-  const selectedMode = web ? 'auto' : connectionMode;
+  const selectedMode = web ? 'cloud' : connectionMode;
   const setConnectionMode = useAppStore(state => state.setConnectionMode);
   const accountId = useAppStore(state => state.user?.id);
   const setLocalDevice = useAppStore(state => state.setLocalDevice);
   const protocol = globalThis.location?.protocol;
-  const platformError = getLocalTransportError(Platform.OS, protocol);
+  const platformError = managedDevice && !web
+    ? isDeviceTransportAvailable() ? null : 'Direct requires the HyGrow mobile app with device setup support.'
+    : getLocalTransportError(Platform.OS, protocol);
   const [inputIp, setInputIp] = useState('');
   const [isTesting, setIsTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
@@ -83,7 +87,7 @@ export default function IotConnectionModal({
   }
 
   function selectMode(mode: ConnectionMode) {
-    if (!web && mode !== connectionMode) setConnectionMode(mode);
+    if (!web && !(mode === 'local' && platformError) && mode !== connectionMode) setConnectionMode(mode);
   }
 
   async function testAddress() {
@@ -151,18 +155,19 @@ export default function IotConnectionModal({
             <View style={styles.modesContainer}>
               {modes.map(({ value, label, description, Icon }) => {
                 const selected = selectedMode === value;
-                const active = selectedMode === 'auto' && value === (web ? 'cloud' : activeSource);
+                const active = selectedMode === 'auto' && value === activeSource;
                 const unavailable = value === 'local' && (web || !!platformError);
+                const disabled = web || unavailable;
                 return (
                   <TouchableOpacity
                     key={value}
                     accessibilityRole="radio"
-                    accessibilityState={{ checked: selected, selected, disabled: unavailable || (web && active) }}
+                    accessibilityState={{ checked: selected, selected, disabled }}
                     aria-checked={selected}
-                    aria-disabled={unavailable || (web && active)}
-                    style={[styles.modeOption, (selected || active) && styles.modeOptionSelected, unavailable && styles.btnDisabled]}
+                    aria-disabled={disabled}
+                    style={[styles.modeOption, (selected || active) && styles.modeOptionSelected, disabled && !selected && styles.btnDisabled]}
                     onPress={() => selectMode(value)}
-                    disabled={unavailable || (web && active)}
+                    disabled={disabled}
                     activeOpacity={0.7}
                   >
                     <View style={styles.modeIconWrap}>
@@ -179,7 +184,9 @@ export default function IotConnectionModal({
               })}
             </View>
 
-            {modesOnly && web && <Text style={styles.inputLabel}>Auto uses Cloud in the browser. Direct is available in the Android and iPhone app.</Text>}
+            {modesOnly && web && <Text style={styles.inputLabel}>The browser uses Cloud. Open the HyGrow mobile app for Direct.</Text>}
+            {modesOnly && !web && (platformError || (selectedMode === 'local' && activeSource !== 'local' && localError))
+              ? <Text accessibilityLiveRegion="polite" style={styles.inputLabel}>{platformError || localError}</Text> : null}
             {!modesOnly && <><Text style={styles.sectionTitle}>Device address</Text>
             <View style={styles.manualInputCard}>
               {restricted ? <Text style={styles.inputLabel}>{restricted}</Text> : (

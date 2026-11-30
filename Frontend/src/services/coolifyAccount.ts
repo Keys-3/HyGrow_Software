@@ -1,6 +1,7 @@
 import type { User } from '../store/slices/authSlice';
 import { SENSOR_CHANNELS } from '../utils/sensorPreferences';
 import { coolifyAccountUrl, fetchCoolifyAccount, readCoolifySession, supportsCoolifyOfflineRestore, writeCoolifySession } from './coolifyAccountPlatform';
+import { openCoolifyGoogleMobile, type CoolifyGoogleMobileCode, type CoolifyGoogleMobilePurpose } from './coolifyGoogleMobile';
 
 export { supportsCoolifyOfflineRestore };
 
@@ -176,8 +177,11 @@ export function loginCoolifyGoogle(credential: string, nonce: string, role?: Use
   return authenticate('/google', { credential, nonce, ...(role && { role }) });
 }
 
-export async function authorizeCoolifyGoogleMobile(credential: string, nonce: string, challenge: string, role?: 'farmer' | 'customer') {
-  const { code } = await requestAccount('/google/mobile/authorize', 'POST', { credential, nonce, challenge, ...(role && { role }) });
+export async function authorizeCoolifyGoogleMobile(credential: string, nonce: string, challenge: string,
+  role?: 'farmer' | 'customer', purpose?: CoolifyGoogleMobilePurpose) {
+  const { code } = await requestAccount('/google/mobile/authorize', 'POST', {
+    credential, nonce, challenge, ...(role && { role }), ...(purpose && { purpose }),
+  });
   if (typeof code !== 'string' || !sessionPattern.test(code)) throw new Error('Google could not return to HyGrow. Try again.');
   return { code };
 }
@@ -195,15 +199,24 @@ export async function updateCoolifyGoogle(credential?: string, nonce?: string) {
   return accountUser(response.user);
 }
 
-export async function saveCoolifyPassword(password: string, proof: { currentPassword: string } | { credential: string; nonce: string }) {
+export async function saveCoolifyPassword(password: string, proof: { currentPassword: string } | { credential: string; nonce: string } | CoolifyGoogleMobileCode) {
   const current = activeSession;
   if (!current) throw new Error('Sign in to manage your password.');
-  const withGoogle = 'credential' in proof;
+  const withGoogle = !('currentPassword' in proof);
   const response = await requestAccount(withGoogle ? '/google/password' : '/password', withGoogle ? 'POST' : 'PATCH',
     { password, ...proof }, current.token);
   const account = accountUser(response.user);
-  if (activeSession !== current || account.id !== current.uid) throw new Error('Your sign-in session changed.');
+  if (getCoolifyToken() !== current.token || account.id !== current.uid) throw new Error('Your sign-in session changed.');
   return account;
+}
+
+export async function saveCoolifyPasswordWithMobileGoogle(password: string) {
+  const token = getCoolifyToken();
+  if (!token) throw new Error('Sign in to manage your password.');
+  const proof = await openCoolifyGoogleMobile(undefined, 'password');
+  if (!proof) return null;
+  if (getCoolifyToken() !== token) throw new Error('Your sign-in session changed.');
+  return saveCoolifyPassword(password, proof);
 }
 
 export async function restoreCoolifyAccount(): Promise<User | null> {

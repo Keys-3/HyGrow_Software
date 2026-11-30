@@ -55,16 +55,21 @@ export interface SealedDeviceData {
   tag: string;
 }
 
-async function request<T>(path: string, method = 'GET', payload?: unknown): Promise<T> {
+async function request<T>(path: string, method = 'GET', payload?: unknown, signal?: AbortSignal): Promise<T> {
   const session = auth?.currentUser;
   const currentUid = () => usesCoolifyAccounts ? getCoolifySessionUid() : auth?.currentUser?.uid;
   const uid = currentUid();
   if (!uid || session?.isAnonymous) throw new Error('Sign in to manage your devices.');
   const origin = requireBackendUrl(getBackendUrl(), __DEV__).replace(/\/$/, '');
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 12000);
+  const abort = () => controller.abort();
+  if (signal?.aborted) abort();
+  signal?.addEventListener('abort', abort, { once: true });
+  const timeout = setTimeout(abort, 12000);
   const send = async (forceRefresh = false) => {
+    if (controller.signal.aborted) throw new Error('The device request was cancelled.');
     const token = usesCoolifyAccounts ? getCoolifyToken() : await session?.getIdToken(forceRefresh);
+    if (controller.signal.aborted) throw new Error('The device request was cancelled.');
     if (!token || currentUid() !== uid) throw new Error('Your sign-in session changed.');
     return fetch(origin + '/api/device-setup' + path, {
       method,
@@ -87,14 +92,19 @@ async function request<T>(path: string, method = 'GET', payload?: unknown): Prom
     return data as T;
   } finally {
     clearTimeout(timeout);
+    signal?.removeEventListener('abort', abort);
   }
 }
 
 export const beginDeviceClaim = (proof: PairingProof) => request<{ claimId: string; pairingKey: string; sealed: SealedDeviceData }>('/claim', 'POST', proof);
 export const fetchOwnedDevices = () => request<{ devices: Array<OwnedDevice & { lanKey?: string }> }>('/devices');
+export const fetchOwnedDevicePresence = (signal?: AbortSignal) => request<{
+  devices: Array<{ deviceId: string; ownershipEpoch: number; remainingMs: number }>;
+}>('/devices/presence', 'GET', undefined, signal);
 
 const devicePath = (id: string) => '/devices/' + encodeURIComponent(id);
-export const fetchOwnedDeviceLatest = (id: string) => request<{ latest: Record<string, unknown> | null }>(devicePath(id) + '/latest');
+export const fetchOwnedDeviceLatest = (id: string, signal?: AbortSignal) =>
+  request<{ latest: Record<string, unknown> | null }>(devicePath(id) + '/latest', 'GET', undefined, signal);
 export const renameOwnedDevice = (id: string, name: string) => request<{ device: OwnedDevice }>(devicePath(id), 'PATCH', { name });
 export const releaseOwnedDevice = (id: string) => request<{ released: boolean }>(devicePath(id), 'DELETE');
 export const listDeviceCycles = (id: string) => request<{ cycles: DeviceCycle[] }>(devicePath(id) + '/cycles');
@@ -103,6 +113,8 @@ export const startDeviceCycle = (id: string, payload: Pick<DeviceCycle, 'crop' |
   request<{ cycle: DeviceCycle }>(devicePath(id) + '/cycles', 'POST', payload);
 export const harvestDeviceCycle = (id: string, cycleId: string) =>
   request<{ cycle: DeviceCycle }>(devicePath(id) + '/cycles/' + encodeURIComponent(cycleId) + '/harvest', 'POST');
+export const updateDeviceCycleTargets = (id: string, cycleId: string, ownershipEpoch: number, targets: NonNullable<DeviceCycle['targets']>) =>
+  request<{ cycle: DeviceCycle }>(devicePath(id) + '/cycles/' + encodeURIComponent(cycleId) + '/targets', 'PATCH', { ownershipEpoch, targets });
 export const listDeviceCycleLogs = (id: string, cycleId: string) =>
   request<{ logs: Array<{
     id: string;

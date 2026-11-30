@@ -106,6 +106,34 @@ const cycleInput = { crop: 'Methi', plantingDate: '2026-11-29', timeZone: 'Asia/
 const deviceUser = identity => JSON.parse(identity.customToken);
 const rejected = status => error => error.status === status;
 
+test('threshold edits update only the current crop and its device', async () => {
+  const { db, service } = fixture();
+  await pair(service, 'owner');
+  db.data.set('deviceRegistry/grow-02', { ...db.data.get(registry), deviceId: 'grow-02', ownershipEpoch: 2, authReadyEpoch: 2 });
+  const cycle = await service.startCycle('owner', boardId, cycleInput);
+  const other = await service.startCycle('owner', 'grow-02', cycleInput);
+  const targets = { temperature: { min: 18, max: 29 }, waterLevel: { min: 25, max: 95 } };
+  const payload = { ownershipEpoch: cycle.ownershipEpoch, targets };
+
+  await assert.rejects(service.updateCycleTargets('other-owner', boardId, cycle.id, payload), rejected(404));
+  await assert.rejects(service.updateCycleTargets('owner', boardId, other.id, payload), rejected(409));
+  await assert.rejects(service.updateCycleTargets('owner', boardId, cycle.id, { ...payload, ownershipEpoch: 2 }), rejected(409));
+  await assert.rejects(service.updateCycleTargets('owner', boardId, cycle.id, { ...payload, targets: { ph: { min: 6, max: 16 } } }), rejected(400));
+  await assert.rejects(service.updateCycleTargets('owner', boardId, cycle.id, { ...payload, targets: { humidity: { min: 80, max: 20 } } }), rejected(400));
+
+  assert.deepEqual((await service.updateCycleTargets('owner', boardId, cycle.id, payload)).targets, targets);
+  assert.deepEqual((await service.listCycles('owner', boardId))[0].targets, targets);
+  assert.deepEqual((await service.listCycles('owner', 'grow-02'))[0].targets, cycleInput.targets);
+  const owned = await service.devices('owner');
+  assert.deepEqual(owned.find(device => device.deviceId === boardId).activeTargets, targets);
+  assert.deepEqual(owned.find(device => device.deviceId === 'grow-02').activeTargets, cycleInput.targets);
+  await service.updateCycleTargets('owner', boardId, cycle.id, { ...payload, targets: {} });
+  assert.deepEqual((await service.listCycles('owner', boardId))[0].targets, {});
+  await service.harvestCycle('owner', boardId, cycle.id);
+  await service.startCycle('owner', boardId, cycleInput);
+  await assert.rejects(service.updateCycleTargets('owner', boardId, cycle.id, payload), rejected(409));
+});
+
 test('crop observations belong to the original cycle owner and retry without duplicate notes', async () => {
   const { service, advance } = fixture(Date.parse('2026-11-29T20:00:00Z'));
   await pair(service, 'owner');
@@ -260,6 +288,27 @@ function upload(epoch, capturedAt, status, backfill) {
   const payload = JSON.stringify({ ownershipEpoch: epoch, capturedAt, status, backfill });
   return { deviceId: boardId, payload, proof: proof('telemetry-v1\n' + payload) };
 }
+
+test('presence expires by capture time, ignores replay and recovers on a new boot report', async () => {
+  const { service, advance } = fixture();
+  const principal = deviceUser(await pair(service, 'owner'));
+  const capturedAt = advance(2000);
+  const first = upload(1, capturedAt, sensorStatus(1, 20));
+  const readPresence = async () => (await service.presence('owner'))[0].remainingMs;
+  assert.equal(await readPresence(), 0);
+  await service.telemetry(principal, first);
+  assert.equal(await readPresence(), 30_000);
+  assert.deepEqual(await service.presence('other'), []);
+  const resumedAt = advance(31_000);
+  assert.equal(await readPresence(), 0);
+  await service.telemetry(principal, first);
+  assert.equal(await readPresence(), 0);
+  const rebooted = { ...sensorStatus(1, null), bootId: 'boot-02', uploadIntervalMs: 15_000 };
+  rebooted.sensorStatus.dht = { enabled: true, simulated: false, state: 'error' };
+  await service.telemetry(principal, upload(1, resumedAt, rebooted));
+  assert.equal(await readPresence(), 45_000);
+  assert.equal((await service.latest('owner', boardId)).sensorStatus.dht.state, 'error');
+});
 
 test('signed telemetry de-duplicates and routes late readings to the original cycle without rewinding the dashboard', async () => {
   const { service, db, advance } = fixture();

@@ -18,14 +18,14 @@ function openApp(callback) {
   }
 }
 
-function GoogleMobileCard({ children }) {
+function GoogleMobileCard({ children, title = 'Continue with Google' }) {
   const theme = useThemeColors();
   return (
     <View style={[styles.page, { backgroundColor: theme.background }]}>
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
         <ShieldCheck size={24} color={theme.primary} />
         <Text accessibilityRole="header" style={[typography.h2, { color: theme.text }]}>
-          Continue with Google
+          {title}
         </Text>
         {children}
       </View>
@@ -33,7 +33,7 @@ function GoogleMobileCard({ children }) {
   );
 }
 
-function GoogleMobileHandoff({ challenge, state, role }) {
+function GoogleMobileHandoff({ challenge, state, role, purpose }) {
   const theme = useThemeColors();
   const [callback, setCallback] = useState('');
   const [busy, setBusy] = useState(false);
@@ -47,7 +47,7 @@ function GoogleMobileHandoff({ challenge, state, role }) {
     setError('');
     setBusy(true);
     try {
-      const { code } = await authorizeCoolifyGoogleMobile(credential, nonce, challenge, role);
+      const { code } = await authorizeCoolifyGoogleMobile(credential, nonce, challenge, role, purpose);
       if (!hasHandoffValue(code)) throw new Error('Google could not return to HyGrow. Try again.');
       setCallback(`hygrow-auth://google-mobile?code=${code}&state=${state}`);
     } finally {
@@ -56,9 +56,11 @@ function GoogleMobileHandoff({ challenge, state, role }) {
   }
 
   return (
-    <GoogleMobileCard>
+    <GoogleMobileCard title={purpose === 'password' ? 'Verify your Google account' : undefined}>
       <Text accessibilityLiveRegion="polite" style={[typography.body, { color: theme.textSecondary }]}>
-        {callback ? 'Return to the HyGrow app to finish.' : busy ? 'Checking your Google sign-in…' : 'Choose your Google account to continue to the HyGrow app.'}
+        {callback ? 'Return to the HyGrow app to finish.' : busy ? 'Checking your Google sign-in…'
+          : purpose === 'password' ? 'Choose the Google account linked to HyGrow to set your password.'
+            : 'Choose your Google account to continue to the HyGrow app.'}
       </Text>
       {error ? (
         <Text accessibilityRole="alert" style={[typography.body, { color: theme.danger }]}>{error}</Text>
@@ -82,11 +84,12 @@ function GoogleMobileHandoff({ challenge, state, role }) {
 }
 
 export default function GoogleMobileRoute() {
-  const { challenge, state, role } = useLocalSearchParams();
+  const { challenge, state, role, purpose } = useLocalSearchParams();
   const theme = useThemeColors();
   if (Platform.OS !== 'web' || !usesCoolifyAccounts) return <Redirect href="/login" />;
 
-  if (!hasHandoffValue(challenge) || !hasHandoffValue(state) || (role !== undefined && role !== 'farmer' && role !== 'customer')) {
+  if (!hasHandoffValue(challenge) || !hasHandoffValue(state) || (role !== undefined && role !== 'farmer' && role !== 'customer') ||
+      (purpose !== undefined && (purpose !== 'password' || role !== undefined))) {
     return (
       <GoogleMobileCard>
         <Text accessibilityRole="alert" style={[typography.body, { color: theme.textSecondary }]}>
@@ -96,7 +99,8 @@ export default function GoogleMobileRoute() {
     );
   }
 
-  return <GoogleMobileHandoff key={`${challenge}:${state}:${role ?? ''}`} challenge={challenge} state={state} role={role} />;
+  return <GoogleMobileHandoff key={`${challenge}:${state}:${role ?? ''}:${purpose ?? ''}`}
+    challenge={challenge} state={state} role={role} purpose={purpose} />;
 }
 
 const styles = StyleSheet.create({

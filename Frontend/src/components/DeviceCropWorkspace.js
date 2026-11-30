@@ -372,7 +372,7 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
       pathname: '/plant-start', params: { deviceId: device.deviceId },
     })} disabled={busy} />}
     {isCurrent && <Button label="Mark harvested" onPress={() => changePanel('harvest')} disabled={busy} />}
-    <Button label="Earlier plant records" onPress={openLegacyCatalog} />
+    {!usesCoolifyAccounts && <Button label="Earlier plant records" onPress={openLegacyCatalog} />}
   </View>;
   const controls = <>
     {!cycle && management}
@@ -420,9 +420,10 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
       onAdd={usesCoolifyAccounts ? () => openLog(null) : () => router.push({ pathname: '/plant-photo', params: { deviceId: cycle.deviceId, cycleId: cycle.id } })}
       onExport={() => exportDays(filtered)} onDetails={setAllEntries} detailed={allEntries}
       onInspectPhoto={openLog} onDownload={day => exportDays([day])} exporting={busy}
-      controls={controls} onBack={backToCatalog} emptyMessage={cycle ? undefined : device?.activeCycleId
+      controls={controls} onBack={() => router.canGoBack() ? router.back() : backToCatalog()} showPhotoEmpty={!usesCoolifyAccounts}
+      emptyMessage={cycle ? undefined : device?.activeCycleId
         ? (catalogLoading ? 'Loading the active crop…' : 'The active crop is unavailable. Reconnect to load it.')
-        : 'Choose a crop to start tracking readings and photos for this device.'}
+        : 'Choose a crop to start tracking readings for this device.'}
     />
     {cycle && management}
   </ScrollView>;

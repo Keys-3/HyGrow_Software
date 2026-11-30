@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { Activity, ArrowRight, ChevronDown, CircleCheck, ClipboardList, Settings2, X } from 'lucide-react-native';
+import { Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Activity, ArrowRight, ChevronDown, CircleCheck, ClipboardList, CloudOff, Settings2, WifiOff, X } from 'lucide-react-native';
 import { BrandIcon } from '../../../src/components/BrandIcon';
 import { useIsFocused, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -22,7 +22,7 @@ import { resolveSensorDeviceId } from '../../../src/utils/deviceAssignment';
 import { formatSensorValue } from '../../../src/utils/helpers';
 import { targetStatus } from '../../../src/utils/plantThresholds';
 import { SENSOR_CHANNELS } from '../../../src/utils/sensorPreferences';
-import { alertEligible, formatSampleAge, shouldBreakTelemetryTrend } from '../../../src/utils/telemetry';
+import { alertEligible, formatSampleAge, SENSOR_HEALTH_KEYS, shouldBreakTelemetryTrend } from '../../../src/utils/telemetry';
 
 const MAX_CONTENT_WIDTH = 1460;
 const TREND_SAMPLE_LIMIT = 50;
@@ -56,8 +56,8 @@ export default function DashboardScreen() {
   useEffect(() => { if (!focused) setShowDeviceChooser(false); }, [focused]);
   const {
     sensorSets, usingManagedDevices, activeSensorSetId, activeSet, targetContext, activeTelemetry: current,
-    deviceId, activeSetAlerts, history, visibleSensorKeys,
-    loading, error, isOffline, stale, isLastKnown, setActiveSensorSetId,
+    localError, cloudError, activeSetAlerts, history, visibleSensorKeys,
+    loading, isOffline, stale, isLastKnown, setActiveSensorSetId,
   } = useMultiSensorSets();
 
   const assignedSetIds = useAppStore(useShallow(state => sensorSets
@@ -75,10 +75,23 @@ export default function DashboardScreen() {
   const wideOverview = availableWidth >= 720;
   const styles = useMemo(() => createStyles(theme, desktop, inset, cardGap, bottom), [theme, desktop, inset, cardGap, bottom]);
   const showIllustration = availableWidth >= (desktop ? 520 : 305) * Math.max(1, fontScale);
-  const adjust = () => navigateWithTransition('/settings', 'Settings', 'tab');
+  const manageDevices = () => router.push('/manage-devices');
+  const adjust = () => {
+    if (usingManagedDevices && activeSet?.deviceId) {
+      router.push({ pathname: '/device-thresholds', params: { deviceId: activeSet.deviceId, returnTo: 'dashboard' } });
+    } else {
+      manageDevices();
+    }
+  };
   const sourceStatus = activeSource ?? (isLastKnown ? 'saved' : loading ? 'loading' : 'offline');
+  const offline = Boolean(activeSet && !live && !firstLoad);
+  const localPermissionDenied = Boolean(localError?.includes('Allow Local Network'));
+  const localStatus = localError
+    ? localPermissionDenied ? 'Local Network access off' : 'Device not found on local Wi-Fi'
+    : null;
+  const hasReadings = live && visibleSensorKeys.some(key => typeof current?.[key] === 'number');
   const status = activeSet
-    ? live ? 'Live readings' : isLastKnown ? 'Saved readings' : firstLoad ? 'Loading readings' : 'Device offline'
+    ? hasReadings ? 'Live readings' : live ? 'Device online' : isLastKnown ? 'Saved readings' : firstLoad ? 'Loading readings' : 'Device offline'
     : loading ? 'Loading devices' : 'No device paired';
 
   const sensors = useMemo(() => {
@@ -104,7 +117,7 @@ export default function DashboardScreen() {
   const thresholds = activeSet?.thresholds;
   const targets = live ? sensors.filter(({ key }) => thresholds?.[key] && alertEligible(current, key)) : [];
   const inRange = targets.filter(({ key, value }) => targetStatus(value, thresholds?.[key]) === 'normal').length;
-  const targetSummary = targets.length ? inRange + ' of ' + targets.length + ' in range' : sensors.length ? 'Waiting for live readings' : 'Sensors hidden';
+  const targetSummary = targets.length ? `${inRange} of ${targets.length} in range` : null;
 
   return (
     <View style={styles.container}>
@@ -115,7 +128,8 @@ export default function DashboardScreen() {
           <ReadingTimestamp timestamp={current?.lastSensorTimestamp} style={styles.toolbarTime} />
         </View>
         <View style={styles.toolbarActions}>
-          {desktop && activeSet && <TelemetrySourceIcon source={sourceStatus} />}
+          {activeSet && desktop &&
+            <TelemetrySourceIcon source={sourceStatus} managedDevice={usingManagedDevices} localError={localError} offline={offline} />}
           {desktop && <DashboardAlerts alerts={activeSetAlerts} deviceName={activeSet?.name} onAdjust={adjust} />}
         </View>
       </View>
@@ -143,20 +157,41 @@ export default function DashboardScreen() {
                 {showIllustration && <DashboardDeviceIllustration theme={theme} width={desktop ? 156 : 96} deviceKey={activeSensorSetId} />}
               </View>
               <View style={styles.deviceFooter}>
-                {activeSet && <View style={styles.targetSummary}>
+                {offline ? <View style={styles.targetSummary} testID="dashboard-device-offline">
+                  <CloudOff size={16} color={theme.danger} />
+                  <Text accessibilityLiveRegion="polite" style={[styles.summaryText, { color: theme.danger }]}>Device offline</Text>
+                </View> : targetSummary && <View style={styles.targetSummary}>
                   <CircleCheck size={16} color={theme.primary} />
                   <Text style={styles.summaryText}>{targetSummary}</Text>
                 </View>}
                 <PressableScale
                   accessibilityRole="button"
                   accessibilityState={{ expanded: showDeviceChooser }}
-                  onPress={() => sensorSets.length ? setShowDeviceChooser(true) : adjust()}
+                  onPress={() => sensorSets.length ? setShowDeviceChooser(true) : manageDevices()}
                   style={styles.deviceSwitch}
                 >
                     <Text style={styles.deviceSwitchText}>{sensorSets.length ? 'Switch device' : 'Manage devices'}</Text>
                   {sensorSets.length > 0 && <ChevronDown size={16} color={theme.primary} />}
                 </PressableScale>
+                {usingManagedDevices && activeSet?.deviceId && <PressableScale accessibilityRole="button" onPress={adjust}
+                  style={styles.deviceSwitch} testID="dashboard-adjust-thresholds">
+                  <Text style={styles.deviceSwitchText}>Adjust thresholds</Text>
+                </PressableScale>}
               </View>
+              {(localStatus || (cloudError && (live || localStatus))) && <View style={styles.connectionDetails}>
+                {cloudError && <View style={styles.connectionLine}>
+                  <CloudOff size={14} color={theme.danger} />
+                  <Text style={styles.secondary}>Cloud connection unavailable</Text>
+                </View>}
+                {localStatus && <View style={styles.connectionLine} testID="dashboard-local-status">
+                  <WifiOff size={14} color={theme.danger} />
+                  <Text style={styles.secondary}>{localStatus}</Text>
+                  {localPermissionDenied && Platform.OS !== 'web' && <PressableScale accessibilityRole="button"
+                    onPress={() => { void Linking.openSettings().catch(() => {}); }} style={styles.deviceSwitch}>
+                    <Text style={styles.deviceSwitchText}>Open Settings</Text>
+                  </PressableScale>}
+                </View>}
+              </View>}
             </View>
 
             {wideOverview && <View style={styles.quickActions}>
@@ -170,7 +205,7 @@ export default function DashboardScreen() {
                 <Text style={styles.actionLabel}>Plant logs</Text>
                 <ArrowRight size={17} color={theme.textSecondary} />
               </PressableScale>
-              <PressableScale accessibilityRole="button" onPress={adjust} style={styles.actionCard} testID="dashboard-device-settings">
+              <PressableScale accessibilityRole="button" onPress={manageDevices} style={styles.actionCard} testID="dashboard-device-settings">
                 <Settings2 size={21} color={theme.primary} />
                 <Text style={styles.actionLabel}>Device settings</Text>
                 <ArrowRight size={17} color={theme.textSecondary} />
@@ -178,31 +213,15 @@ export default function DashboardScreen() {
             </View>}
           </View>
 
-          {error && !firstLoad ? <View style={styles.notice}>
-            <Text style={styles.noticeTitle}>{deviceId ? 'Device readings unavailable' : 'No device assigned'}</Text>
-            <Text style={styles.secondary}>{error}</Text>
-            {typeof error === 'string' && error.includes('Settings') && <PressableScale accessibilityRole="button" onPress={adjust} style={styles.noticeAction}>
-              <Text style={styles.deviceSwitchText}>Open Settings</Text>
-            </PressableScale>}
-          </View> : null}
-          {sensors.length > 0 && isLastKnown && !error ? <View style={styles.notice}>
-            <Text style={styles.noticeTitle}>Showing last saved readings</Text>
-            <Text style={styles.secondary}>Fresh readings will appear when the device reconnects.</Text>
-          </View> : null}
-
           <View style={styles.readings}>
             <Text accessibilityRole="header" style={styles.sectionTitle}>Sensor readings</Text>
             {!activeSet && !loading ? <View style={styles.notice}>
               <Text style={styles.noticeTitle}>No sensor readings yet</Text>
-              <Text style={styles.secondary}>{Platform.OS === 'web' ? 'Use the mobile app to pair a device.' : 'Pair a device in Settings.'}</Text>
+              <Text style={styles.secondary}>{Platform.OS === 'web' ? 'Use the mobile app to pair a device.' : 'Pair a device in Manage devices.'}</Text>
             </View> : null}
             {activeSet && !sensors.length ? <View style={styles.notice}>
               <Text style={styles.noticeTitle}>No enabled sensor channels</Text>
               <Text style={styles.secondary}>Check sensor visibility and device settings.</Text>
-            </View> : null}
-            {sensors.length > 0 && !current && !firstLoad && !error ? <View style={styles.notice}>
-              <Text style={styles.noticeTitle}>No sensor readings yet</Text>
-              <Text style={styles.secondary}>Connect a device to see readings here.</Text>
             </View> : null}
             {firstLoad && sensors.length > 0 ? <View style={styles.grid} accessibilityState={{ busy: true }}>
               {sensors.map(({ key }) => <View key={key} style={[styles.gridItem, { flexBasis: cardWidth }]}>
@@ -215,6 +234,7 @@ export default function DashboardScreen() {
                   compact={compactCards}
                   thresholds={thresholds}
                   stale={!live}
+                  health={current?.sensorStatus?.[SENSOR_HEALTH_KEYS[key]]?.state}
                   sensorKey={key}
                   value={value}
                   displayValue={formatSensorValue(key, value)}
@@ -293,6 +313,8 @@ function createStyles(theme, desktop, inset, cardGap, safeBottom) {
     deviceDetail: { ...typography.body, color: theme.textSecondary },
     deviceFooter: { borderTopWidth: 1, borderTopColor: theme.border, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
     targetSummary: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexShrink: 1, minHeight: 36 },
+    connectionDetails: { gap: spacing.xs, paddingBottom: spacing.xs },
+    connectionLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
     summaryText: { color: theme.text, fontWeight: '700', fontSize: 15 },
     deviceSwitch: { minHeight: 44, justifyContent: 'center', flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     deviceSwitchText: { color: theme.primary, fontSize: 14, fontWeight: '700' },
@@ -310,7 +332,6 @@ function createStyles(theme, desktop, inset, cardGap, safeBottom) {
     actionLabel: { flex: 1, color: theme.text, fontSize: 16, fontWeight: '700', lineHeight: 20 },
     notice: { ...surface, padding: spacing.md, gap: spacing.sm },
     noticeTitle: { ...typography.h4, color: theme.text },
-    noticeAction: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
     readings: { gap: spacing.sm },
     sectionTitle: { ...typography.h2, color: theme.text },
     grid: { flexDirection: 'row', flexWrap: 'wrap', gap: cardGap },

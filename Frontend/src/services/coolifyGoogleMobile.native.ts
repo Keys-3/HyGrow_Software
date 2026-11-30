@@ -2,7 +2,7 @@ import { CryptoDigestAlgorithm, CryptoEncoding, digestStringAsync, getRandomByte
 import { openAuthSessionAsync } from 'expo-web-browser';
 import { Platform } from 'react-native';
 import { coolifyAccountUrl } from './coolifyAccountPlatform';
-import type { CoolifyGoogleMobileCode, CoolifyGoogleRole } from './coolifyGoogleMobile';
+import type { CoolifyGoogleMobileCode, CoolifyGoogleMobilePurpose, CoolifyGoogleRole } from './coolifyGoogleMobile';
 
 export const coolifyGoogleMobileAvailable = Platform.OS === 'ios' || Platform.OS === 'android';
 
@@ -22,9 +22,10 @@ function returnedCode(url: string, state: string) {
   return codes.length === 1 && codePattern.test(codes[0]) && states.length === 1 && states[0] === state ? codes[0] : null;
 }
 
-export async function openCoolifyGoogleMobile(role?: CoolifyGoogleRole): Promise<CoolifyGoogleMobileCode | null> {
+export async function openCoolifyGoogleMobile(role?: CoolifyGoogleRole, purpose?: CoolifyGoogleMobilePurpose): Promise<CoolifyGoogleMobileCode | null> {
   if (!coolifyGoogleMobileAvailable) throw new Error('Mobile Google sign-in is unavailable on this platform.');
   if (role !== undefined && role !== 'farmer' && role !== 'customer') throw new Error('Choose Farmer or Customer.');
+  if (purpose !== undefined && (purpose !== 'password' || role !== undefined)) throw new Error('This Google verification request is invalid.');
   if (sessionOpen) throw new Error('Google sign-in is already open.');
   sessionOpen = true;
   try {
@@ -38,6 +39,7 @@ export async function openCoolifyGoogleMobile(role?: CoolifyGoogleRole): Promise
     target.searchParams.set('challenge', base64url(proofDigest));
     target.searchParams.set('state', state);
     if (role) target.searchParams.set('role', role);
+    if (purpose) target.searchParams.set('purpose', purpose);
     const result = await openAuthSessionAsync(target.toString(), callbackUrl);
     if (result.type === 'dismiss' || result.type === 'cancel') return null;
     const code = result.type === 'success' && returnedCode(result.url, state);

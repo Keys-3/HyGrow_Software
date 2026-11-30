@@ -1,14 +1,18 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { useRouter } from 'expo-router';
 import { ManagedDevicesPanel } from '../../src/components/ManagedDevicesPanel';
 import { SettingsPage } from '../../src/components/SettingsLayout';
 
 export default function ManageDevicesScreen() {
   const router = useRouter();
+  const scrollRef = useRef(null);
 
   return (
-    <SettingsPage title="Manage devices" onBack={() => router.replace('/settings')} testID="manage-devices-page">
-      <ManagedDevicesPanel onOpenCrop={deviceId => router.push({ pathname: '/plant-log', params: { deviceId } })} />
+    <SettingsPage title="Manage devices" backLabel="Back" onBack={() => router.canGoBack() ? router.back() : router.replace('/settings')}
+      scrollRef={scrollRef} testID="manage-devices-page">
+      <ManagedDevicesPanel onStartSetup={() => scrollRef.current?.scrollTo({ y: 0, animated: true })}
+        onOpenCrop={deviceId => router.push({ pathname: '/plant-log', params: { deviceId } })}
+        onOpenThresholds={deviceId => router.push({ pathname: '/device-thresholds', params: { deviceId } })} />
     </SettingsPage>
   );
 }

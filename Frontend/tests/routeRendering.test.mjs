@@ -19,7 +19,13 @@ const native = new Proxy({
   useWindowDimensions: () => ({ width: 1280, height: 800, fontScale: 1 }),
 }, { get: (object, key) => object[key] ?? key });
 
-function loadRoute(file, mocks) {
+function collect(element, matches) {
+  if (!element || typeof element !== 'object') return [];
+  if (Array.isArray(element)) return element.flatMap(child => collect(child, matches));
+  return [...(matches(element) ? [element] : []), ...collect(element.children, matches)];
+}
+
+function loadRoute(file, mocks, exportName = 'default') {
   const source = readFileSync(new URL(`../app/${file}`, import.meta.url), 'utf8');
   const output = ts.transpileModule(source, { compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX,
@@ -32,7 +38,7 @@ function loadRoute(file, mocks) {
   };
   const exports = {};
   vm.runInNewContext(output, { exports, require: name => modules[name] ?? {} });
-  return exports.default;
+  return exports[exportName];
 }
 
 test('native startup waits for Firebase and sends returning users to their signed-in home', () => {
@@ -98,9 +104,6 @@ test('Settings opens focused sections and no longer exposes manual device assign
     '../../src/utils/plantThresholds': { getPlantTargets },
     '../../src/utils/sensorSets': { SENSOR_METRIC_CONFIG },
   });
-  const collect = (element, matches) => !element || typeof element !== 'object' ? [] :
-    Array.isArray(element) ? element.flatMap(child => collect(child, matches)) :
-      [...(matches(element) ? [element] : []), ...collect(element.children, matches)];
   const overview = Settings();
   collect(overview, node => node.testID === 'open-manage-devices')[0].onPress();
   collect(overview, node => node.title === 'Sign-in and security')[0].onPress();
@@ -136,6 +139,69 @@ test('Manage devices exposes paired boards and opens crop logs by device', () =>
   page.children.onOpenCrop('paired-board');
   assert.equal(navigation[0].pathname, '/plant-log');
   assert.equal(navigation[0].params.deviceId, 'paired-board');
+});
+
+test('native Wi-Fi cards open a separate credential dialog and cancel clears the previous network password', async () => {
+  const slots = [];
+  let cursor = 0;
+  let mounted = false;
+  const configured = [];
+  const nearby = { id: 'ble-fixture', name: 'HyGrow Test' };
+  const state = { uid: 'farmer', devices: [], loading: false, confirmed: true, error: null };
+  const deviceDirectory = () => state;
+  deviceDirectory.getState = () => state;
+  const Panel = loadRoute('../src/components/ManagedDevicesPanel.tsx', {
+    react: {
+      useState(initial) {
+        const i = cursor++;
+        if (!mounted) slots[i] = initial;
+        return [slots[i], value => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; }];
+      },
+      useRef(initial) {
+        const i = cursor++;
+        if (!mounted) slots[i] = { current: initial };
+        return slots[i];
+      },
+      useEffect(callback) { if (!mounted) callback(); },
+    },
+    'react-native': { ...native, Platform: { OS: 'ios' }, Keyboard: { dismiss: noop } },
+    './PressableScale': { PressableScale: 'PressableScale' },
+    '../theme/theme': { useThemeColors: () => theme, borderRadius: scale, spacing: scale, typography: {} },
+    '../services/deviceTransport': {
+      isDeviceTransportAvailable: () => true, isWebDoctorAvailable: () => true,
+      cancelPairing: noop, listPairingDevices: async () => [nearby], identifyPairingDevice: async () => {},
+      getConnectedWifiSsid: async () => 'Home', listWifiNetworks: async () => ['Home', 'Guest'],
+      readPairingInfo: async () => ({ deviceId: 'grow-01', ownershipEpoch: 0 }),
+      configureWifi: async (...args) => configured.push(args),
+    },
+    '../services/ownedDevices': { beginDeviceClaim: async () => ({ pairingKey: 'mock', sealed: {} }) },
+    '../store/deviceDirectory': { useDeviceDirectory: deviceDirectory, refreshOwnedDevices: async () => {}, selectManagedDevice: noop },
+    '../store/useAppStore': { __esModule: true, default: select => select({ connectionMode: 'auto' }) },
+    '../hooks/useOwnedDevicePresence': { useOwnedDevicePresence: () => () => 'checking' },
+  }, 'ManagedDevicesPanel');
+  function render() {
+    cursor = 0;
+    const tree = Panel({});
+    mounted = true;
+    return tree;
+  }
+  const by = (key, value) => collect(render(), node => node[key] === value)[0];
+  await by('type', 'PressableScale').onPress();
+  await by('title', nearby.name).onPress();
+  assert.equal(by('testID', 'device-setup-dialog'), undefined);
+  by('title', 'Home').onPress();
+  assert.ok(by('testID', 'device-setup-dialog'));
+  by('label', 'Wi-Fi password').onChange('fixture-password');
+  by('label', 'Web Doctor password').onChange('board-password');
+  by('label', 'Cancel').onPress();
+  assert.equal(by('testID', 'device-setup-dialog'), undefined);
+  by('title', 'Guest').onPress();
+  assert.equal(by('label', 'Wi-Fi password').value, '');
+  assert.equal(by('label', 'Web Doctor password').value, '');
+  by('label', 'Web Doctor password').onChange('board-password');
+  assert.equal(by('label', 'Pair device').disabled, false);
+  await by('label', 'Pair device').onPress();
+  assert.deepEqual(configured[0].slice(3), ['Guest', '', 'board-password']);
 });
 
 test('Dashboard has no selected crop or sensor cards before a device is paired', () => {

@@ -71,13 +71,18 @@ function createSensorStream(sensorSetId?: string) {
     if (preferredLocal && current === preferredCloud && preferredCloud && preferredCloud.bootId !== preferredLocal.bootId &&
       (preferredCloud.uploadedAt ?? 0) < preferredLocal.receivedAt && !freshness(preferredLocal, now).stale) current = preferredLocal;
     if (current) history = appendHistory(history,current);
-    const localAvailable = !!preferredLocal && freshness(preferredLocal, now).reachable;
-    const cloudAvailable = !!preferredCloud && freshness(preferredCloud, now).reachable;
+    const isFresh = (reading: Telemetry | null) => {
+      if (!reading) return false;
+      const state = freshness(reading, now);
+      return state.reachable && !state.stale;
+    };
+    const localAvailable = isFresh(preferredLocal);
+    const cloudAvailable = isFresh(preferredCloud);
     const reachable = current?.source === 'local' ? localAvailable : current?.source === 'cloud' && cloudAvailable;
-    const stale = !current || !reachable || freshness(current, now).stale;
+    const stale = !reachable;
     const nextState = {...state,current,history,weekly:history,stale,source:current?.source ?? null,
       localAvailable,cloudAvailable,localError,cloudError,trustedHardwareId,
-      error: !deviceId ? 'Assign a Firebase device ID to this sensor set in Settings.' :
+      error: !deviceId ? (enrolledId ? 'Check this board in Manage devices.' : 'Assign a Firebase device ID to this sensor set in Settings.') :
         deviceId.includes('/') ? 'Enter one Firebase device ID in Settings.' :
         stale ? [localError,cloudError].filter(Boolean).join(' · ') || (current ? 'The last sensor sample is stale.' : null) : null };
     if (publishedState && Object.keys(nextState).every((key) => nextState[key as keyof TelemetryState] === publishedState![key as keyof TelemetryState])) return;
@@ -98,6 +103,7 @@ function createSensorStream(sensorSetId?: string) {
     let localGeneration = 0;
     let foreground = AppState.currentState !== 'background' && AppState.currentState !== 'inactive';
     let cloudUnsubscribe: (() => void) | null = null;
+    let cloudController: AbortController | null = null;
     let cloudRetry: ReturnType<typeof setTimeout> | null = null;
     let cloudFailures = 0;
     let pollTimer: ReturnType<typeof setTimeout> | null = null;
@@ -115,7 +121,7 @@ function createSensorStream(sensorSetId?: string) {
     }
 
     let localBinding = settings()?.localDevice;
-    const getMode = () => effectiveConnectionMode(enrolledId ? undefined : settings()?.connectionMode, Platform.OS, globalThis.location?.protocol);
+    const getMode = () => effectiveConnectionMode(settings()?.connectionMode, Platform.OS, globalThis.location?.protocol, Boolean(enrolledId));
     mode = getMode();
     let managed = getManagedDevice(sensorSetId);
 
@@ -128,6 +134,8 @@ function createSensorStream(sensorSetId?: string) {
 
     function pauseCloud() {
       generation++;
+      cloudController?.abort();
+      cloudController = null;
       cloudUnsubscribe?.();
       cloudUnsubscribe = null;
       if (cloudRetry) clearTimeout(cloudRetry);
@@ -217,8 +225,11 @@ function createSensorStream(sensorSetId?: string) {
 
     async function pollBackendTelemetry(subscriptionGeneration: number, deviceId: string) {
       const isCurrent = () => !disposed && subscriptionGeneration === generation && currentDeviceOwner() === identity;
+      if (!isCurrent() || mode === 'local') return;
+      const request = new AbortController();
+      cloudController = request;
       try {
-        const { latest } = await fetchOwnedDeviceLatest(deviceId);
+        const { latest } = await fetchOwnedDeviceLatest(deviceId, request.signal);
         if (!isCurrent()) return;
         if (latest && managed && latest.owner_uid === identity && latest.ownershipEpoch === managed.ownershipEpoch && latest.bootId) {
           const data = normalizeTelemetry(latest, deviceId, 'cloud', Date.now());
@@ -234,6 +245,7 @@ function createSensorStream(sensorSetId?: string) {
         cloudError = message(error);
         cloudFailures++;
       } finally {
+        if (cloudController === request) cloudController = null;
         if (isCurrent()) {
           state = { ...state, loading: false };
           publish();

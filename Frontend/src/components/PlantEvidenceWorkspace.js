@@ -53,15 +53,15 @@ export function PlantLogsHeading({ title = 'Plant logs', description = 'Photos, 
   </View>;
 }
 
-export function PlantLogViewSwitch({ detailed, onChange }) {
+export function PlantLogViewSwitch({ detailed, onChange, fill }) {
   const theme = useThemeColors();
   const styles = useMemo(() => createStyles(theme, false), [theme]);
-  return <View style={styles.viewSwitch} testID="plant-log-view-switch">
+  return <View style={[styles.viewSwitch, fill && styles.viewSwitchFill]} testID="plant-log-view-switch">
     {[{ label: 'Overview', value: false }, { label: 'Detailed', value: true }].map(({ label, value }) => (
       <PressableScale key={label} accessibilityRole="button" accessibilityState={{ selected: detailed === value }}
         onPress={() => { if (detailed !== value) onChange(value); }}
-        style={[styles.viewOption, detailed === value && styles.selected]}>
-        <Text style={styles.controlLabel}>{label}</Text>
+        style={[styles.viewOption, fill && styles.phoneControl, detailed === value && styles.selected]}>
+        <Text style={[styles.controlLabel, styles.centerLabel]}>{label}</Text>
       </PressableScale>
     ))}
   </View>;
@@ -297,7 +297,7 @@ function PlantLogViewBody({ detailed, children }) {
 export default function PlantEvidenceWorkspace({
   plant, sensorSet, logs, allLogs, metrics, period, onPeriod, trendsEnabled, logOptions = [],
   onAdd, onExport, onDetails, onInspectPhoto, onDownload, onBack, exporting, savedDate, controls,
-  canAdd = true, detailed = false, detailedContent, liveEnabled = true, emptyMessage,
+  canAdd = true, detailed = false, detailedContent, liveEnabled = true, emptyMessage, showPhotoEmpty = true,
 }) {
   const theme = useThemeColors();
   const { width } = useWindowDimensions();
@@ -402,8 +402,8 @@ export default function PlantEvidenceWorkspace({
   const canExport = period !== 'live' && logs.length > 0 && !exporting;
   const exportRecords = <PressableScale accessibilityRole="button" accessibilityLabel={'Export ' + selectedPeriod?.label}
     accessibilityHint={period === 'live' ? 'Choose a saved date range to export.' : undefined} disabled={!canExport}
-    onPress={onExport} style={[phone ? styles.textAction : styles.action, !canExport && { opacity: 0.55 }]}>
-    <Download size={17} color={theme.primary} /><Text style={phone ? styles.linkLabel : styles.controlLabel}>{exporting ? 'Preparing…' : 'Export'}</Text>
+    onPress={onExport} style={[styles.action, phone && [styles.phoneControl, styles.centerAction], !canExport && { opacity: 0.55 }]}>
+    <Download size={17} color={theme.primary} /><Text style={[styles.controlLabel, styles.centerLabel]}>{exporting ? 'Preparing…' : 'Export'}</Text>
   </PressableScale>;
   const metricOptions = metric && orderedMetrics.map(item => <PressableScale key={item.key} accessibilityRole="button"
     accessibilityState={{ selected: item.key === metric.key }} style={[styles.option, item.key === metric.key && styles.selected]}
@@ -421,7 +421,7 @@ export default function PlantEvidenceWorkspace({
           resizeMode="cover" style={styles.fillImage} />
       </View>
       <Text style={styles.secondary}>Crop reference</Text>
-    </View> : selectedLog && <View style={styles.photoEmpty}><ImageOff size={20} color={theme.textMuted} />
+    </View> : selectedLog && showPhotoEmpty && <View style={styles.photoEmpty}><ImageOff size={20} color={theme.textMuted} />
       <Text style={styles.secondary}>No photo attached</Text>
     </View>}
     {photos.length > 1 && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.metrics}>
@@ -454,7 +454,7 @@ export default function PlantEvidenceWorkspace({
     const dayPhotos = (log.photos ?? []).filter(item => item.imageUrl);
     const stage = getStageLabel(plant, log.dateString, timeZone, log.stage);
     return <View style={styles.dayDetail} testID="plant-day-detail">
-      <View style={styles.entriesHeader}>
+      <View style={[styles.entriesHeader, width < 360 && styles.narrowDayHeader]}>
         <View style={styles.dayHeading}>
           <Text accessibilityRole="header" style={styles.reading}>{readingDateLabel(log.dateString)}</Text>
           {!!stage && <Text style={styles.secondary}>{stage}</Text>}
@@ -463,11 +463,12 @@ export default function PlantEvidenceWorkspace({
           <Download size={16} color={theme.primary} /><Text style={styles.linkLabel}>Download day</Text>
         </PressableScale>
       </View>
-      {readings.length > 0 ? <View style={styles.dayReadings}>
+      {readings.length > 0 ? <View style={[styles.dayReadings, phone && styles.phoneReadings]}>
         <Text style={styles.reading}>{log.sampleCount > 0
           ? `Daily average · ${log.sampleCount} ${log.sampleCount === 1 ? 'sample' : 'samples'}` : 'Recorded readings'}</Text>
         <View style={styles.dayMetrics}>
-          {readings.map(item => <View key={item.key} style={styles.dayMetric}>
+          {readings.map((item, index) => <View key={item.key} style={[styles.dayMetric, phone && styles.phoneMetric,
+            phone && readings.length % 2 === 1 && index === readings.length - 1 && styles.lastPhoneMetric]}>
             <Text style={styles.secondary}>{item.short}</Text>
             <Text style={styles.reading}>{formatReading(log.readings[item.key], item)}</Text>
           </View>)}
@@ -479,7 +480,7 @@ export default function PlantEvidenceWorkspace({
           accessibilityLabel={'Open photo ' + (index + 1)} onPress={() => onInspectPhoto(item, log)} style={styles.dayPhoto}>
           <SafeImage source={{ uri: item.imageUrl }} useFallback={false} style={StyleSheet.absoluteFill} resizeMode="cover" />
         </PressableScale>)}
-      </ScrollView> : <Text style={styles.secondary}>No photos attached.</Text>}
+      </ScrollView> : showPhotoEmpty && <Text style={styles.secondary}>No photos attached.</Text>}
     </View>;
   }
 
@@ -521,10 +522,10 @@ export default function PlantEvidenceWorkspace({
         </PressableScale>
         {periodSelector}
       </View>
-      <View style={styles.mobileViewSwitch}>
+      <View style={styles.actions}>
         {addLog}{exportRecords}
-        {onDetails && <PlantLogViewSwitch detailed={detailed} onChange={onDetails} />}
       </View>
+      {onDetails && <PlantLogViewSwitch detailed={detailed} onChange={onDetails} fill />}
       {dayOpen && !!recentLogs.length && <View style={styles.periodOptions}>
         {recentLogs.map(log => <PressableScale key={log.id} accessibilityRole="button" accessibilityState={{ selected: log.id === selectedLog?.id }}
           style={[styles.option, log.id === selectedLog?.id && styles.selected]} onPress={() => {
@@ -630,6 +631,7 @@ function createStyles(theme, desktop) {
     action: { ...button, paddingHorizontal: spacing.md },
     phoneControl: { flex: 1, minWidth: 0 },
     centerAction: { justifyContent: 'center' },
+    centerLabel: { textAlign: 'center', includeFontPadding: false },
     hero: { ...edge, borderRadius: borderRadius.xl, overflow: 'hidden' },
     heroImage: { aspectRatio: 1.8, overflow: 'hidden', backgroundColor: theme.surfaceLight },
     fillImage: { ...StyleSheet.absoluteFillObject, width: '100%', height: '100%' },
@@ -650,8 +652,8 @@ function createStyles(theme, desktop) {
     option: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.sm, borderRadius: borderRadius.md },
     selected: { backgroundColor: theme.activeTint },
     viewSwitch: { ...edge, borderRadius: borderRadius.md, flexDirection: 'row', paddingHorizontal: spacing.xs, gap: spacing.xs },
-    viewOption: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.sm, borderRadius: borderRadius.sm },
-    mobileViewSwitch: { alignSelf: 'flex-end', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+    viewOption: { minHeight: 44, justifyContent: 'center', alignItems: 'center', paddingHorizontal: spacing.sm, borderRadius: borderRadius.sm },
+    viewSwitchFill: { width: '100%', paddingVertical: spacing.xs },
     evidence: { gap: spacing.md },
     evidenceWide: { flexDirection: 'row', alignItems: 'stretch' },
     panel: { ...edge, padding: desktop ? spacing.lg : spacing.md, borderRadius: borderRadius.xl, gap: spacing.sm, minWidth: 0 },
@@ -675,8 +677,12 @@ function createStyles(theme, desktop) {
     dayDetail: { padding: spacing.sm, paddingBottom: spacing.md, gap: spacing.sm },
     dayHeading: { flex: 1, gap: spacing.xs },
     dayReadings: { backgroundColor: theme.surfaceLight, borderRadius: borderRadius.md, padding: spacing.sm, gap: spacing.sm },
-    dayMetrics: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
+    phoneReadings: { backgroundColor: 'transparent', padding: 0 },
+    dayMetrics: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
     dayMetric: { ...edge, minWidth: 98, padding: spacing.sm, borderRadius: borderRadius.sm, gap: spacing.xs },
+    phoneMetric: { minWidth: 0, flexBasis: '45%', flexGrow: 1, minHeight: 62 },
+    lastPhoneMetric: { flexBasis: '100%' },
+    narrowDayHeader: { alignItems: 'flex-start', gap: 0 },
     dayPhoto: { width: 100, height: 70, overflow: 'hidden', borderRadius: borderRadius.md },
     stageChip: { alignSelf: 'flex-start', backgroundColor: theme.activeTint, borderRadius: borderRadius.full, overflow: 'hidden', paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
     reading: { ...typography.bodySmall, color: theme.text, fontWeight: '700' },

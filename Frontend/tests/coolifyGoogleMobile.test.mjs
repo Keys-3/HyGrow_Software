@@ -66,6 +66,28 @@ test('cancel is harmless and normal sign-in omits the signup role', async () => 
   assert.notEqual(launches[0].url.searchParams.get('state'), launches[1].url.searchParams.get('state'));
 });
 
+test('password verification sends only the purpose and PKCE metadata to the browser on both native platforms', async () => {
+  for (const platform of ['ios', 'android']) {
+    const { api, launches } = fixture({ platform });
+    await assert.rejects(api.openCoolifyGoogleMobile('farmer', 'password'), /invalid/);
+    const proof = await api.openCoolifyGoogleMobile(undefined, 'password');
+    assert.equal(launches.length, 1);
+    assert.deepEqual([...launches[0].url.searchParams.keys()].sort(), ['challenge', 'purpose', 'state']);
+    assert.equal(launches[0].url.searchParams.get('purpose'), 'password');
+    assert.ok(!launches[0].url.href.includes(proof.verifier));
+  }
+});
+
+test('native browser callbacks leave the current route in place', async () => {
+  const file = await readFile(new URL('../app/+native-intent.tsx', import.meta.url), 'utf8');
+  const compiled = ts.transpileModule(file, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const exports = {};
+  vm.runInNewContext(compiled, { exports });
+  assert.equal(exports.redirectSystemPath({ path: `${redirect}?code=${codeValue}` }), null);
+  assert.equal(exports.redirectSystemPath({ path: redirect }), null);
+  assert.equal(exports.redirectSystemPath({ path: 'farmhelp://settings?section=security' }), 'farmhelp://settings?section=security');
+});
+
 test('callbacks with lookalike URLs, wrong state or duplicate codes cannot redeem', async () => {
   for (const callback of [
     state => `${redirect}-invalid?code=${codeValue}&state=${state}`,

@@ -15,7 +15,7 @@ export function SettingsHeading({ title, onBack, backLabel = 'Settings', actions
   const theme = useThemeColors();
   return (
     <View style={styles.heading}>
-      {onBack && <PressableScale accessibilityRole="button" accessibilityLabel={'Back to ' + backLabel}
+      {onBack && <PressableScale accessibilityRole="button" accessibilityLabel={backLabel === 'Back' ? 'Go back' : 'Back to ' + backLabel}
         onPress={onBack} style={styles.back}>
         <ArrowLeft size={17} color={theme.primary} />
         <Text style={[styles.backLabel, { color: theme.primary }]}>{backLabel}</Text>
@@ -28,9 +28,9 @@ export function SettingsHeading({ title, onBack, backLabel = 'Settings', actions
   );
 }
 
-export function SettingsPage({ title, onBack, backLabel, actions, children, testID }) {
+export function SettingsPage({ title, onBack, backLabel, actions, children, testID, scrollRef }) {
   return (
-    <PageScrollView testID={testID} contentContainerStyle={settingsContentStyle}>
+    <PageScrollView ref={scrollRef} testID={testID} contentContainerStyle={settingsContentStyle}>
       <SettingsHeading title={title} onBack={onBack} backLabel={backLabel} actions={actions} />
       {children}
     </PageScrollView>
@@ -42,17 +42,17 @@ export function SettingsCard({ children, style, testID }) {
   return <View testID={testID} style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }, style]}>{children}</View>;
 }
 
-export function SettingsRow({ title, description, icon: Icon, onPress, first = false, children, testID }) {
+export function SettingsRow({ title, description, icon: Icon, onPress, first = false, stacked = false, children, testID }) {
   const theme = useThemeColors();
   const Row = onPress ? PressableScale : View;
   return (
     <Row testID={testID} accessibilityRole={onPress ? 'button' : undefined} onPress={onPress}
       activeScale={onPress ? 0.995 : undefined}
-      style={[styles.row, !first && { borderTopWidth: 1, borderTopColor: theme.border }]}>
+      style={[styles.row, stacked && styles.stackedRow, !first && { borderTopWidth: 1, borderTopColor: theme.border }]}>
       {Icon && <View style={[styles.iconTile, { backgroundColor: theme.activeTint }]}>
         <Icon size={19} color={theme.primary} strokeWidth={1.8} />
       </View>}
-      <View style={styles.copy}>
+      <View style={[styles.copy, stacked && styles.stackedCopy]}>
         <Text style={[styles.rowTitle, { color: theme.text }]}>{title}</Text>
         {description ? <Text style={[styles.description, { color: theme.textSecondary }]}>{description}</Text> : null}
       </View>
@@ -70,6 +70,8 @@ const styles = StyleSheet.create({
   backLabel: { ...typography.body, fontWeight: '600' },
   card: { borderWidth: 1, borderRadius: borderRadius.xl },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 64, paddingVertical: 12, paddingHorizontal: spacing.md },
+  stackedRow: { flexDirection: 'column', alignItems: 'stretch', gap: spacing.sm },
+  stackedCopy: { flex: 0 },
   iconTile: { width: 36, height: 36, borderRadius: borderRadius.md, alignItems: 'center', justifyContent: 'center' },
   copy: { flex: 1, minWidth: 0, gap: spacing.xs },
   rowTitle: { ...typography.body, fontWeight: '600' },

@@ -14,6 +14,10 @@ const primaryNavigation = [
 
 type PrimaryDestination = (typeof primaryNavigation)[number];
 
+export function isPrimarySectionRoot(pathname: string) {
+  return primaryNavigation.some(destination => destination.href === pathname);
+}
+
 export function getPrimaryNavigation(role: UserRole, features?: Features) {
   return primaryNavigation.filter(({ key }) => {
     if (usesCoolifyAccounts) return role === 'farmer' || (role === 'customer' && (key === 'market' || key === 'settings'));
@@ -27,7 +31,7 @@ export function isPrimaryDestinationActive(destination: PrimaryDestination, path
   const path = pathname.split('/')[1];
   if (destination.key === 'market') return ['market', 'inventory', 'orders'].includes(path);
   if (destination.key === 'plants') return ['plants', 'plant-log', 'plant-start', 'plant-photo', 'analytics'].includes(path);
-  if (destination.key === 'settings') return ['settings', 'manage-devices'].includes(path);
+  if (destination.key === 'settings') return ['settings', 'manage-devices', 'device-thresholds'].includes(path);
   return path === destination.key;
 }
 

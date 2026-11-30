@@ -207,6 +207,7 @@ export function createDeviceTelemetryService(db, { now, verifyBootstrapProof }) 
         transaction.update(ref, {
           hardwareId: newest.status.hardwareId, lastSeenAt: time, lastCapturedAt: newest.timestamp,
           lastBootId: newest.status.bootId, lastSampleSequence: newest.status.sampleSequence,
+          lastReadIntervalMs: newest.status.readIntervalMs, lastUploadIntervalMs: newest.status.uploadIntervalMs ?? null,
         });
         transaction.set(latest, {
           ...newest.status, sampleAgeMs: time - newest.timestamp, owner_uid: device.ownerUid,

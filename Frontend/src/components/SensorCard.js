@@ -43,6 +43,7 @@ export default function SensorCard({
   recentReadings = [],
   provenance,
   stale = false,
+  health,
   thresholds,
   compact = false,
 }) {
@@ -63,7 +64,8 @@ export default function SensorCard({
   ];
   const statusBadge = (
     <StatusBadge
-      label={provenance || (stale ? 'Stale' : !available ? 'Offline' : getStatusLabel(status))}
+      label={provenance || (stale ? 'Stale' : health === 'failing' || health === 'error' ? 'Disconnected'
+        : health === 'waiting' ? 'Starting' : !available ? 'Offline' : getStatusLabel(status))}
       status={status === 'normal' ? 'normal' : status === 'warning' ? 'warning' : status === 'critical' ? 'critical' : 'offline'}
       pulse={status === 'normal' && available}
       customColor={status !== 'normal' ? statusColor : undefined}
@@ -108,7 +110,7 @@ export default function SensorCard({
         <View style={styles.valueRow}>
           <View style={styles.reading}>
             <Text style={styles.value}>{available ? displayValue : '--'}</Text>
-            {unit ? <Text style={styles.unit}>{unit}</Text> : null}
+            {available && unit ? <Text style={styles.unit}>{unit}</Text> : null}
           </View>
           {compact && statusBadge}
         </View>

@@ -59,9 +59,7 @@ export function MobileNavDrawer({ visible, onClose }: MobileNavDrawerProps) {
 
   const handleNavigate = (href: string, label: string) => {
     onClose();
-    setTimeout(() => {
-      navigateWithTransition(href, label, 'section');
-    }, 150);
+    navigateWithTransition(href, label, 'sidebar');
   };
 
   return (

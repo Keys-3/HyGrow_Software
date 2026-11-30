@@ -6,6 +6,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import { AuthBootstrap } from '../src/hooks/useAuth';
+import useAppStore from '../src/store/useAppStore';
 import { useThemeColors } from '../src/theme/theme';
 import { SCREEN_TRANSITION, ScreenTransitionProvider } from '../src/components/transitions/ScreenTransitionProvider';
 import '../src/styles/hygrow-motion.css';
@@ -16,6 +17,7 @@ export default function RootLayout() {
   const themeColors = useThemeColors();
   const { isDarkMode } = themeColors;
   const reduceMotion = useReducedMotion();
+  const isAuthenticated = useAppStore(state => state.isAuthenticated);
 
   useEffect(() => {
     if (Platform.OS !== 'web') {
@@ -57,7 +59,7 @@ export default function RootLayout() {
             <Stack.Screen name="google-mobile" />
             <Stack.Screen name="logout" />
             <Stack.Screen name="(auth)" />
-            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="(tabs)" options={{ gestureEnabled: !isAuthenticated }} />
             <Stack.Screen name="(account)" />
           </Stack>
         </ScreenTransitionProvider>

@@ -10,6 +10,7 @@ import {
   Modal,
   TextInput,
   ActivityIndicator,
+  KeyboardAvoidingView,
   Platform,
   useWindowDimensions,
 } from 'react-native';
@@ -28,7 +29,6 @@ import {
   LogOut,
   Trash2,
   ChevronRight,
-  X,
 } from 'lucide-react-native';
 
 import { useThemeColors, spacing, borderRadius, typography } from '../../src/theme/theme';
@@ -42,7 +42,8 @@ import PressableScale from '../../src/components/PressableScale';
 import { SettingsCard, SettingsPage, SettingsRow } from '../../src/components/SettingsLayout';
 import SensorCustomization from '../../src/components/SensorCustomization';
 import CoolifyGoogleButton from '../../src/components/CoolifyGoogleButton';
-import { coolifyMinimumPasswordLength, saveCoolifyPassword, updateCoolifyGoogle, usesCoolifyAccounts } from '../../src/services/coolifyAccount';
+import { coolifyMinimumPasswordLength, saveCoolifyPassword, saveCoolifyPasswordWithMobileGoogle, updateCoolifyGoogle, usesCoolifyAccounts } from '../../src/services/coolifyAccount';
+import { coolifyGoogleMobileAvailable } from '../../src/services/coolifyGoogleMobile';
 import useAppStore from '../../src/store/useAppStore';
 import { useNavigationTransition } from '../../src/components/transitions/ScreenTransitionProvider';
 
@@ -59,7 +60,7 @@ export default function SettingsScreen() {
   const deviceListFailed = useDeviceDirectory(state => state.uid === user?.id && Boolean(state.error));
   const [permissionFeedback, setPermissionFeedback] = useState('');
   const { width } = useWindowDimensions();
-  const compact = width < 700;
+  const compact = width < 720;
   const styles = useMemo(() => createStyles(themeColors, compact), [themeColors, compact]);
 
   const [showLogoutModal, setShowLogoutModal] = useState(false);
@@ -99,6 +100,8 @@ export default function SettingsScreen() {
   const canVerifyGoogle = usesCoolifyAccounts ? Platform.OS === 'web' : google.configured;
   const minimumPasswordLength = usesCoolifyAccounts ? coolifyMinimumPasswordLength : 6;
   const verifyGoogleForPassword = usesCoolifyAccounts && !hasPassword && googleLinked;
+  const verifyPasswordOnMobile = verifyGoogleForPassword && coolifyGoogleMobileAvailable;
+  const canOpenPassword = hasPassword || canVerifyGoogle || verifyPasswordOnMobile;
 
   const [permissions, setPermissions] = useState({
     camera: false,
@@ -222,7 +225,10 @@ export default function SettingsScreen() {
     setIsChangingPassword(true);
     try {
       if (usesCoolifyAccounts) {
-        const account = await saveCoolifyPassword(newPassword, proof ?? { currentPassword });
+        const account = verifyPasswordOnMobile
+          ? await saveCoolifyPasswordWithMobileGoogle(newPassword)
+          : await saveCoolifyPassword(newPassword, proof ?? { currentPassword });
+        if (!account) return;
         useAppStore.getState().updateUser(account);
       } else {
         await google.changePassword(currentPassword, newPassword);
@@ -286,6 +292,10 @@ export default function SettingsScreen() {
     router.push({ pathname: '/settings', params: { section } });
   };
   const appVersion = (Platform.OS === 'web' ? Constants.expoConfig?.version : nativeApplicationVersion) || 'Unavailable';
+  const deviceSummary = pairedDeviceCount > 0
+    ? `${pairedDeviceCount} paired ${pairedDeviceCount === 1 ? 'device' : 'devices'}`
+    : deviceListFailed ? 'Device list unavailable'
+      : devicesLoading || !devicesConfirmed ? 'Loading devices…' : 'No paired devices';
   const profileInput = (field, label, options = {}) => (
     <TextInput accessibilityLabel={label} value={editForm[field]} style={styles.inlineProfileInput}
       onChangeText={value => setEditForm(form => ({ ...form, [field]: value }))}
@@ -317,9 +327,9 @@ export default function SettingsScreen() {
 
   return (
     <SettingsPage key={section} title={titles[section] || 'Settings'} testID="settings-page" actions={accountActions}
-      onBack={section ? () => router.replace('/settings') : undefined}>
+      onBack={section ? () => router.canGoBack() ? router.back() : router.replace('/settings') : undefined}>
       {!section && (
-        <View style={styles.overview} testID="settings-overview">
+        <View style={styles.settingsOverview} testID="settings-overview">
           <PressableScale activeScale={0.995} onPress={() => openSection('account')} accessibilityRole="button"
             accessibilityLabel="Account" style={styles.overviewAccount}>
             <View style={styles.overviewAvatar}>
@@ -329,51 +339,49 @@ export default function SettingsScreen() {
               <Text style={styles.overviewName}>{user?.name || 'Your account'}</Text>
               <Text style={styles.overviewRole}>{roleLabel}</Text>
             </View>
-            <Text style={styles.overviewAccountLink}>Account</Text>
+            <Text style={styles.overviewAccountLink}>View account</Text>
             <ChevronRight size={17} color={themeColors.primary} />
           </PressableScale>
 
-          {!isCustomer && (
-            <View style={styles.deviceSummary}>
-              <View style={styles.deviceIcon}><Cpu size={23} color={themeColors.primary} strokeWidth={1.8} /></View>
-              <View style={styles.overviewIdentity}>
-                <Text style={styles.overviewName}>Paired devices</Text>
-                <Text style={styles.overviewRole}>{pairedDeviceCount ? pairedDeviceCount + (pairedDeviceCount === 1 ? ' device' : ' devices')
-                  : deviceListFailed ? 'Device list unavailable' : devicesLoading || !devicesConfirmed ? 'Loading devices…' : 'No paired devices'}</Text>
+          <View style={styles.overviewGroups}>
+            {!isCustomer && (
+              <View style={styles.overviewGroup}>
+                <Text role="heading" aria-level={2} style={styles.groupTitle}>Devices and sensors</Text>
+                <SettingsCard>
+                  <SettingsRow first icon={Cpu} title="Manage devices" description={deviceSummary}
+                    testID="open-manage-devices" onPress={() => router.push('/manage-devices')} />
+                  <SettingsRow icon={Sliders} title="Sensor customization" description="Choose which readings you see"
+                    onPress={() => openSection('sensors')} />
+                </SettingsCard>
               </View>
-              <View style={compact && styles.manageButtonRow}>
-                <PressableScale accessibilityRole="button" onPress={() => router.push('/manage-devices')}
-                  style={styles.manageButton} testID="open-manage-devices">
-                  <Text style={styles.manageButtonText}>Manage devices</Text>
-                </PressableScale>
-              </View>
-            </View>
-          )}
+            )}
 
-          <SettingsCard>
-            <SettingsRow first icon={ShieldCheck} title="Sign-in and security" description="Google, password, and account access"
-              onPress={() => openSection('security')} />
-            {!isCustomer && <SettingsRow icon={Sliders} title="Sensor customization" description="Choose which readings you see"
-              onPress={() => openSection('sensors')} />}
-            <SettingsRow icon={Bell} title="Permissions" description="Camera, media, and notifications" onPress={() => openSection('permissions')} />
-            <SettingsRow icon={LifeBuoy} title="App and support" description="App version and help" onPress={() => openSection('support')} />
-          </SettingsCard>
+            <View style={styles.overviewGroup}>
+              <Text role="heading" aria-level={2} style={styles.groupTitle}>Account and app</Text>
+              <SettingsCard>
+                <SettingsRow first icon={ShieldCheck} title="Sign-in and security" description="Google, password, and account access"
+                  onPress={() => openSection('security')} />
+                <SettingsRow icon={Bell} title="Permissions" description="Camera, media, and notifications" onPress={() => openSection('permissions')} />
+                <SettingsRow icon={LifeBuoy} title="App and support" description="App version and help" onPress={() => openSection('support')} />
+              </SettingsCard>
+            </View>
+          </View>
         </View>
       )}
 
       {section === 'account' && (
         <SettingsCard testID="account-details">
           {profileError && <Text accessibilityRole="alert" style={styles.profileError}>{profileError}</Text>}
-          <SettingsRow first title="Full name" description={isEditingProfile ? undefined : user?.name || 'Not set'}>
+          <SettingsRow first title="Full name" stacked={compact && isEditingProfile} description={isEditingProfile ? undefined : user?.name || 'Not set'}>
             {isEditingProfile && profileInput('name', 'Full name', { autoComplete: 'name' })}
           </SettingsRow>
-          <SettingsRow title="Phone" description={isEditingProfile ? undefined : user?.phone || 'Not set'}>
+          <SettingsRow title="Phone" stacked={compact && isEditingProfile} description={isEditingProfile ? undefined : user?.phone || 'Not set'}>
             {isEditingProfile && profileInput('phone', 'Phone', { keyboardType: 'phone-pad', autoComplete: 'tel' })}
           </SettingsRow>
           <SettingsRow title="Email" description={user?.email || 'Unavailable'} />
           <SettingsRow title="Role" description={roleLabel} />
           <SettingsRow title="Member since" description={user?.created_at ? new Date(user.created_at).toLocaleDateString() : 'Unavailable'} />
-          <SettingsRow title="Account ID">
+          <SettingsRow title="Account ID" stacked={compact}>
             <Text selectable style={styles.accountId}>{user?.id || 'Unavailable'}</Text>
           </SettingsRow>
           {isEditingProfile && isFarmer && !usesCoolifyAccounts && <SettingsRow title={showFarmFields ? 'Hide farm details' : 'Edit farm details'}
@@ -382,7 +390,7 @@ export default function SettingsScreen() {
             ['farm_name', 'Farm name'], ['farm_location', 'Farm location'], ['farm_size', 'Size (acres)', 'numeric'],
             ['experience', 'Experience (years)', 'numeric'], ['crops', 'Crops'],
           ].map(([field, label, keyboardType]) => (
-            <SettingsRow key={field} title={label}>
+            <SettingsRow key={field} title={label} stacked={compact}>
               {profileInput(field, label, { keyboardType })}
             </SettingsRow>
           ))}
@@ -409,8 +417,8 @@ export default function SettingsScreen() {
                 onCredential={(credential, nonce) => updateGoogleLink(false, { credential, nonce })} />
             </View>}
             <SettingsRow icon={KeyRound} title={hasPassword ? 'Change password' : 'Set a password'}
-              description={verifyGoogleForPassword && !canVerifyGoogle ? 'Set your password on the HyGrow website' : undefined}
-              onPress={googleBusy || (!hasPassword && !canVerifyGoogle) ? undefined : openPassword} />
+              description={verifyGoogleForPassword ? (canOpenPassword ? 'Confirm your Google account to continue' : 'Set your password on the HyGrow website') : undefined}
+              onPress={googleBusy || !canOpenPassword ? undefined : openPassword} />
           </SettingsCard>
           {accountFeedback && <Text accessibilityLiveRegion="polite" accessibilityRole={accountFeedback.error ? 'alert' : undefined}
             style={[styles.overviewRole, accountFeedback.error && { color: themeColors.danger }]}>{accountFeedback.text}</Text>}
@@ -494,10 +502,10 @@ export default function SettingsScreen() {
         visible={showPasswordModal}
         transparent
         animationType="slide"
-        onRequestClose={closePassword}
+        onRequestClose={() => { if (!isChangingPassword) closePassword(); }}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.modalOverlay}>
+          <View style={styles.modalContent} accessibilityViewIsModal>
             <Text style={styles.modalTitle}>{hasPassword ? 'Change password' : 'Set a password'}</Text>
             {hasPassword ? (
               <TextInput style={styles.modalInput} value={currentPassword} onChangeText={setCurrentPassword}
@@ -515,9 +523,10 @@ export default function SettingsScreen() {
               placeholder="New password"
               placeholderTextColor={themeColors.textMuted}
               maxLength={usesCoolifyAccounts ? 128 : undefined}
+              editable={!isChangingPassword}
             />
             {passwordError ? <Text accessibilityRole="alert" style={{ color: themeColors.danger }}>{passwordError}</Text> : null}
-            {verifyGoogleForPassword && (isChangingPassword
+            {verifyGoogleForPassword && !verifyPasswordOnMobile && (isChangingPassword
               ? <ActivityIndicator color={themeColors.primary} accessibilityLabel="Saving password" />
               : newPassword.length >= minimumPasswordLength && <CoolifyGoogleButton
                 onError={error => setPasswordError(error.message)}
@@ -530,20 +539,21 @@ export default function SettingsScreen() {
               >
                 <Text style={styles.modalBtnCancelText}>Cancel</Text>
               </PressableScale>
-              {!verifyGoogleForPassword && <PressableScale
+              {(!verifyGoogleForPassword || verifyPasswordOnMobile) && <PressableScale
                 style={[styles.modalBtnConfirm, { backgroundColor: themeColors.action }]}
                 onPress={() => handleChangePassword()}
-                disabled={isChangingPassword}
+                accessibilityRole="button"
+                disabled={isChangingPassword || (verifyPasswordOnMobile && newPassword.length < minimumPasswordLength)}
               >
                 {isChangingPassword ? (
                   <ActivityIndicator size="small" color={themeColors.adapt('#FFFFFF', themeColors.text)} />
                 ) : (
-                  <Text style={[styles.modalBtnConfirmText, { color: themeColors.actionText }]}>Save Password</Text>
+                  <Text style={[styles.modalBtnConfirmText, { color: themeColors.actionText }]}>{verifyPasswordOnMobile ? 'Confirm with Google' : 'Save password'}</Text>
                 )}
               </PressableScale>}
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       <CustomAlert
@@ -560,10 +570,14 @@ export default function SettingsScreen() {
 const createStyles = (theme, compact) =>
   StyleSheet.create({
     overview: { gap: spacing.md },
+    settingsOverview: { gap: spacing.lg },
+    overviewGroups: { flexDirection: compact ? 'column' : 'row', alignItems: 'stretch', gap: spacing.lg },
+    overviewGroup: { flex: compact ? undefined : 1, minWidth: 0, gap: spacing.sm },
+    groupTitle: { ...typography.h3, color: theme.text, paddingLeft: spacing.xs },
     googleVerification: { paddingHorizontal: spacing.md, paddingBottom: spacing.md },
     overviewAccount: {
-      flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 80,
-      paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: borderRadius.xl,
+      flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 84,
+      paddingHorizontal: spacing.md, paddingVertical: spacing.md, borderRadius: borderRadius.xl,
       borderWidth: 1, borderColor: theme.border, backgroundColor: theme.surface,
     },
     overviewAvatar: {
@@ -574,21 +588,7 @@ const createStyles = (theme, compact) =>
     overviewIdentity: { flex: 1, minWidth: 0, gap: spacing.xs },
     overviewName: { ...typography.h3, color: theme.text },
     overviewRole: { ...typography.bodySmall, color: theme.textSecondary },
-    overviewAccountLink: { ...typography.bodySmall, color: theme.primary, fontWeight: '600' },
-    deviceSummary: {
-      flexDirection: 'row', alignItems: 'center', flexWrap: compact ? 'wrap' : 'nowrap', gap: spacing.md,
-      padding: spacing.md, borderRadius: borderRadius.xl, backgroundColor: theme.activeTint,
-      borderWidth: 1, borderColor: theme.border,
-    },
-    deviceIcon: {
-      width: 48, height: 48,
-      alignItems: 'center', justifyContent: 'center',
-    },
-    manageButtonRow: { flexBasis: '100%', alignItems: 'center' },
-    manageButton: {
-      minHeight: 44, borderRadius: borderRadius.md, backgroundColor: theme.action,
-      paddingHorizontal: spacing.md, alignItems: 'center', justifyContent: 'center',
-    },
+    overviewAccountLink: { ...typography.bodySmall, color: theme.primary, fontWeight: '600', flexShrink: 1 },
     manageButtonText: { ...typography.bodySmall, color: theme.actionText, fontWeight: '700', textAlign: 'center', includeFontPadding: false },
     profileActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.sm },
     profileSaveButton: {
@@ -598,12 +598,12 @@ const createStyles = (theme, compact) =>
     profileCancelButton: { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border },
     profileCancelText: { ...typography.bodySmall, color: theme.text, fontWeight: '600', textAlign: 'center', includeFontPadding: false },
     inlineProfileInput: {
-      width: '55%', minWidth: 0, minHeight: 44, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm,
+      width: compact ? '100%' : '55%', minWidth: 0, minHeight: 44, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm,
       ...typography.body, color: theme.text, borderWidth: 1, borderColor: theme.border,
       borderRadius: borderRadius.md, backgroundColor: theme.surface,
     },
     profileError: { ...typography.bodySmall, color: theme.danger, paddingHorizontal: spacing.md, paddingBottom: spacing.sm },
-    accountId: { ...typography.bodySmall, color: theme.textSecondary, flexShrink: 1, minWidth: 0 },
+    accountId: { ...typography.bodySmall, color: theme.textSecondary, flexShrink: 1, minWidth: 0, textAlign: compact ? 'left' : 'right' },
     permissionFeedback: {
       ...typography.bodySmall, color: theme.textSecondary,
       paddingHorizontal: spacing.md, paddingBottom: spacing.md,
@@ -616,7 +616,9 @@ const createStyles = (theme, compact) =>
       borderWidth: 1,
       borderColor: theme.border,
       minWidth: 74,
+      minHeight: 44,
       alignItems: 'center',
+      justifyContent: 'center',
     },
     grantBtnSuccess: {
       backgroundColor: theme.success + '15',

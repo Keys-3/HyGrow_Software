@@ -1,8 +1,9 @@
 import { BrandIcon } from '../../src/components/BrandIcon';
-import { Redirect, Tabs, useIsFocused, usePathname, useRouter } from 'expo-router';
+import { Redirect, Stack, Tabs, useIsFocused, usePathname, useRootNavigationState, useRouter } from 'expo-router';
 import { House, Menu, Moon, Sun } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
-import { Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { PanResponder, Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Sidebar } from '../../src/components/Sidebar';
 import { MobileNavDrawer } from '../../src/components/MobileNavDrawer';
@@ -19,6 +20,8 @@ import { useThemeColors, borderRadius } from '../../src/theme/theme';
 import useAppStore from '../../src/store/useAppStore';
 import { DeviceDirectoryBootstrap } from '../../src/store/deviceDirectory';
 import { usesCoolifyAccounts } from '../../src/services/coolifyAccount';
+import { SCREEN_TRANSITION } from '../../src/components/transitions/ScreenTransitionProvider';
+import { isPrimarySectionRoot } from '../../src/utils/appNavigation';
 
 function LiveSensorConnection() {
   const { activeSet, activeSetAlerts, usingManagedDevices } = useMultiSensorSets();
@@ -33,13 +36,16 @@ function LegacyPlantLogger() {
 
 function MobileDashboardIndicators() {
   const router = useRouter();
-  const { activeSet, activeSetAlerts, activeTelemetry, loading, isOffline, stale, isLastKnown } = useMultiSensorSets();
+  const { activeSet, activeSetAlerts, activeTelemetry, loading, isOffline, stale, isLastKnown, usingManagedDevices, localError } = useMultiSensorSets();
   const live = activeTelemetry && !isOffline && !stale && !isLastKnown;
   const source = live ? activeTelemetry.source : isLastKnown ? 'saved' : loading ? 'loading' : 'offline';
   return <>
-    {activeSet && <TelemetrySourceIcon source={source} />}
+    {activeSet && <TelemetrySourceIcon source={source} managedDevice={usingManagedDevices} localError={localError}
+      offline={!live && !loading} />}
     <DashboardAlerts compact alerts={activeSetAlerts} deviceName={activeSet?.name}
-      onAdjust={() => router.push('/settings')} />
+      onAdjust={() => usingManagedDevices && activeSet?.deviceId
+        ? router.push({ pathname: '/device-thresholds', params: { deviceId: activeSet.deviceId } })
+        : router.push('/manage-devices')} />
   </>;
 }
 
@@ -58,11 +64,35 @@ export default function TabLayout() {
   const { width } = useWindowDimensions();
   const router = useRouter();
   const pathname = usePathname();
+  const navigation = useRootNavigationState();
   const { user, isAuthenticated, authInitialized, authRestoreError, retryAuthRestore } = useAuth();
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const reduceMotion = useReducedMotion();
   const toggleTheme = useAppStore((state) => state.toggleTheme);
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors), [themeColors]);
+  const showDesktopNavigation = width >= 768;
+  const shell = navigation?.routes[navigation.index]?.state;
+  const activeScreen = shell?.routes[shell.index];
+  const canSwipeDrawer = Platform.OS === 'ios' && !showDesktopNavigation && isAuthenticated && !mobileDrawerOpen
+    && shell?.index === 0 && isPrimarySectionRoot(pathname) && !activeScreen?.params?.section;
+  const drawerPan = useMemo(() => {
+    if (!canSwipeDrawer) return null;
+    let startsAtEdge = false;
+    return PanResponder.create({
+      onStartShouldSetPanResponderCapture(event) {
+        const { touches } = event.nativeEvent;
+        startsAtEdge = touches.length === 1 && touches[0].pageX <= 24;
+        return false;
+      },
+      onMoveShouldSetPanResponderCapture(_event, { dx, dy, numberActiveTouches }) {
+        return startsAtEdge && numberActiveTouches === 1 && dx > 16 && dx > Math.abs(dy) * 1.4;
+      },
+      onPanResponderRelease(_event, { dx, dy }) {
+        if (dx > 48 && dx > Math.abs(dy) * 1.4) setMobileDrawerOpen(true);
+      },
+    });
+  }, [canSwipeDrawer]);
 
   if (!authInitialized) {
     return <SessionRestoreNotice error={authRestoreError} retry={retryAuthRestore} />;
@@ -73,14 +103,29 @@ export default function TabLayout() {
   if (usesCoolifyAccounts && route === 'plant-photo') {
     return <Redirect href={isAuthenticated ? (canManageFarm ? '/dashboard' : '/settings') : '/login'} />;
   }
-  const farmerRoute = ['dashboard', 'plants', 'plant-log', 'plant-start', 'plant-photo', 'ai', 'inventory', 'analytics', 'manage-devices'].includes(route);
+  const farmerRoute = ['dashboard', 'plants', 'plant-log', 'plant-start', 'plant-photo', 'ai', 'inventory', 'analytics', 'manage-devices', 'device-thresholds'].includes(route);
   const signedInRoute = farmerRoute || route === 'orders' || route === 'settings';
   if (!isAuthenticated && signedInRoute) return <Redirect href="/login" />;
   if (farmerRoute && !canManageFarm) return <Redirect href="/market" />;
-  const showDesktopNavigation = width >= 768;
+  const isWeb = Platform.OS === 'web';
+  const AppNavigator = isWeb ? Tabs : Stack;
+  const navigatorProps = isWeb ? {
+    // Web preserves inactive scenes and includes each visit in browser history.
+    screenLayout: ({ children }) => <WebTabScene>{children}</WebTabScene>,
+    backBehavior: 'fullHistory',
+    screenOptions: { headerShown: false, lazy: true, tabBarStyle: { display: 'none' }, sceneStyle: { backgroundColor: 'transparent' } },
+  } : {
+    screenOptions: {
+      headerShown: false,
+      gestureEnabled: true,
+      contentStyle: { backgroundColor: themeColors.background },
+      animation: reduceMotion ? 'none' : 'slide_from_right',
+      animationDuration: SCREEN_TRANSITION.detailPushMs,
+    },
+  };
 
   return (
-    <View style={[styles.desktopContainer, {
+    <View {...drawerPan?.panHandlers} style={[styles.desktopContainer, {
       paddingTop: showDesktopNavigation ? insets.top : 0,
       paddingBottom: insets.bottom,
       paddingLeft: insets.left,
@@ -119,31 +164,27 @@ export default function TabLayout() {
             </View>
           </View>
         )}
-        <Tabs
-          // The web tabs fallback retains inactive scenes. Hide them while preserving their state.
-          screenLayout={Platform.OS === 'web' ? ({ children }) => <WebTabScene>{children}</WebTabScene> : undefined}
-          backBehavior={Platform.OS === 'web' ? 'fullHistory' : undefined}
-          screenOptions={{ headerShown: false, lazy: true, tabBarStyle: { display: 'none' }, sceneStyle: { backgroundColor: 'transparent' } }}
-        >
-          <Tabs.Protected guard={canManageFarm}>
-            <Tabs.Screen name="dashboard" options={{ title: 'Dashboard' }} />
-            <Tabs.Screen name="ai" options={{ title: 'AI Tools' }} />
-            <Tabs.Screen name="plants" options={{ title: 'Plant Logs' }} />
-            <Tabs.Screen name="plant-log" options={{ title: 'Crop log' }} />
-            <Tabs.Screen name="plant-start" options={{ title: 'Start a crop' }} />
-            <Tabs.Screen name="plant-photo" options={{ title: 'Add plant photo' }} />
-            <Tabs.Screen name="manage-devices" options={{ title: 'Manage devices' }} />
-          </Tabs.Protected>
-          <Tabs.Screen name="market" options={{ title: 'Marketplace' }} />
-          <Tabs.Protected guard={isAuthenticated}>
-            <Tabs.Screen name="settings" options={{ title: 'Settings' }} />
-            <Tabs.Screen name="orders" options={{ title: 'Orders' }} />
-          </Tabs.Protected>
-          <Tabs.Protected guard={canManageFarm}>
-            <Tabs.Screen name="inventory" options={{ title: 'Inventory' }} />
-            <Tabs.Screen name="analytics" />
-          </Tabs.Protected>
-        </Tabs>
+        <AppNavigator {...navigatorProps}>
+          <AppNavigator.Protected guard={canManageFarm}>
+            <AppNavigator.Screen name="dashboard" options={{ title: 'Dashboard' }} />
+            <AppNavigator.Screen name="ai" options={{ title: 'AI Tools' }} />
+            <AppNavigator.Screen name="plants" options={{ title: 'Plant Logs' }} />
+            <AppNavigator.Screen name="plant-log" options={{ title: 'Crop log' }} />
+            <AppNavigator.Screen name="plant-start" options={{ title: 'Start a crop' }} />
+            <AppNavigator.Screen name="plant-photo" options={{ title: 'Add plant photo' }} />
+            <AppNavigator.Screen name="manage-devices" options={{ title: 'Manage devices' }} />
+            <AppNavigator.Screen name="device-thresholds" options={{ title: 'Sensor limits' }} />
+          </AppNavigator.Protected>
+          <AppNavigator.Screen name="market" options={{ title: 'Marketplace' }} />
+          <AppNavigator.Protected guard={isAuthenticated}>
+            <AppNavigator.Screen name="settings" options={{ title: 'Settings' }} />
+            <AppNavigator.Screen name="orders" options={{ title: 'Orders' }} />
+          </AppNavigator.Protected>
+          <AppNavigator.Protected guard={canManageFarm}>
+            <AppNavigator.Screen name="inventory" options={{ title: 'Inventory' }} />
+            <AppNavigator.Screen name="analytics" />
+          </AppNavigator.Protected>
+        </AppNavigator>
         {!showDesktopNavigation && isAuthenticated && (
           <MobileNavDrawer visible={mobileDrawerOpen} onClose={() => setMobileDrawerOpen(false)} />
         )}

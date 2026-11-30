@@ -51,6 +51,12 @@ function assertOwner(device, uid) {
   if (!device || device.ownerUid !== uid) throw new HttpError(404, 'Device was not found in your account.');
 }
 
+function reportTimeRemaining(device, now) {
+  if (!Number.isFinite(device.lastCapturedAt) || !(device.lastSampleSequence > 0)) return 0;
+  const windowMs = Math.max(30_000, 3 * (device.lastReadIntervalMs ?? 0), 3 * (device.lastUploadIntervalMs ?? 0));
+  return Math.min(windowMs, Math.max(0, device.lastCapturedAt + windowMs - now));
+}
+
 function currentClaim(device, claimId) {
   if (!device?.ownerUid || device.completedClaimId !== claimId) throw new HttpError(409, 'This setup attempt is no longer current.');
 }
@@ -178,6 +184,8 @@ export function createDeviceSetupService(db, { now = Date.now, authProvider = ge
           name: device.defaultName || 'HyGrow-' + deviceId.slice(-4).toUpperCase(),
           lastSeenAt: null,
           lastCapturedAt: null,
+          lastReadIntervalMs: null,
+          lastUploadIntervalMs: null,
           lastBootId: null,
           lastSampleSequence: null,
           authLease: null,
@@ -283,6 +291,15 @@ export function createDeviceSetupService(db, { now = Date.now, authProvider = ge
         return device.authReadyEpoch === device.ownershipEpoch ? [ownerDevice(doc.id, device)] : [];
       });
     },
+    async presence(uid) {
+      const snapshot = await db.collection('deviceRegistry').where('ownerUid', '==', uid).limit(100).get();
+      const time = now();
+      return snapshot.docs.flatMap(doc => {
+        const device = doc.data();
+        if (device.authReadyEpoch !== device.ownershipEpoch) return [];
+        return [{ deviceId: doc.id, ownershipEpoch: device.ownershipEpoch, remainingMs: reportTimeRemaining(device, time) }];
+      });
+    },
     async rename(uid, id, input) {
       const ref = registryRef(db, id);
       const name = requiredText(input?.name, 'Device name', 60);
@@ -315,6 +332,7 @@ export function createDeviceSetupService(db, { now = Date.now, authProvider = ge
     listAllCycles: cycles.listAll,
     listCycles: cycles.list,
     startCycle: cycles.start,
+    updateCycleTargets: cycles.updateTargets,
     harvestCycle: cycles.harvest,
     logs: cycles.logs,
     listObservations: cycles.listObservations,

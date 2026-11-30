@@ -12,7 +12,8 @@ const proofKeyVerifierPattern = /^[A-Za-z0-9._~-]{43,128}$/;
 const nonceTtlSeconds = 300;
 const mobileCodeTtlSeconds = 180;
 const nonceKey = nonce => 'hygrow:google:nonce:' + nonce;
-const mobileKey = (code, challenge) => 'hygrow:google:mobile:' + createHash('sha256').update(`${code}\n${challenge}`).digest('hex');
+const mobileKey = (code, challenge, purpose) => 'hygrow:google:mobile:' +
+  createHash('sha256').update(purpose ? `${purpose}\n${code}\n${challenge}` : `${code}\n${challenge}`).digest('hex');
 
 function credentials(body, registerAllowed) {
   const allowed = registerAllowed ? ['credential', 'nonce', 'role'] : ['credential', 'nonce'];
@@ -54,6 +55,19 @@ export function createPostgresGoogleAccounts({ pool, getRedis, accounts, clientI
     const used = await useRedis(redis => redis.getDel(nonceKey(body.nonce)));
     if (used !== 'pending') throw new HttpError(401, 'Your Google sign-in expired. Start again.');
     return { subject: payload.sub, email, name: accountName(payload.name, email) };
+  }
+
+  async function consumeMobileProof(input, purpose) {
+    if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).length !== 2 ||
+        typeof input.code !== 'string' || input.code.length !== 43 || !noncePattern.test(input.code) ||
+        typeof input.verifier !== 'string' || !proofKeyVerifierPattern.test(input.verifier)) {
+      throw new HttpError(400, 'Invalid mobile Google verification request.');
+    }
+    const challenge = createHash('sha256').update(input.verifier).digest('base64url');
+    // The intended action and correct verifier address the only key that can consume this handoff.
+    const stored = await useRedis(redis => redis.getDel(mobileKey(input.code, challenge, purpose)));
+    if (stored === null) throw new HttpError(401, 'This mobile Google verification is invalid or expired. Start again.');
+    return JSON.parse(stored);
   }
 
   async function existingSession(subject) {
@@ -115,15 +129,16 @@ export function createPostgresGoogleAccounts({ pool, getRedis, accounts, clientI
     },
 
     async authorizeMobile(input) {
-      const { challenge, ...fields } = input ?? {};
-      if (typeof challenge !== 'string' || !proofKeyChallengePattern.test(challenge)) {
+      const { challenge, purpose, ...fields } = input ?? {};
+      if (typeof challenge !== 'string' || challenge.length !== 43 || !proofKeyChallengePattern.test(challenge) ||
+          (purpose !== undefined && purpose !== 'password')) {
         throw new HttpError(400, 'Invalid mobile Google sign-in request.');
       }
-      const body = credentials(fields, true);
+      const body = credentials(fields, purpose === undefined);
       const identity = await verify(body);
       const code = randomBytes(32).toString('base64url');
       const payload = JSON.stringify({ identity, role: body.role });
-      const result = await useRedis(redis => redis.set(mobileKey(code, challenge), payload, {
+      const result = await useRedis(redis => redis.set(mobileKey(code, challenge, purpose), payload, {
         expiration: { type: 'EX', value: mobileCodeTtlSeconds }, condition: 'NX',
       }));
       if (result !== 'OK') throw new HttpError(503, 'Google sign-in is temporarily unavailable.');
@@ -131,16 +146,7 @@ export function createPostgresGoogleAccounts({ pool, getRedis, accounts, clientI
     },
 
     async redeemMobile(input) {
-      if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).length !== 2 ||
-          typeof input.code !== 'string' || !noncePattern.test(input.code) ||
-          typeof input.verifier !== 'string' || !proofKeyVerifierPattern.test(input.verifier)) {
-        throw new HttpError(400, 'Invalid mobile Google sign-in request.');
-      }
-      const challenge = createHash('sha256').update(input.verifier).digest('base64url');
-      // An incorrect verifier addresses a different key. A valid request can retrieve and delete the handoff only once.
-      const stored = await useRedis(redis => redis.getDel(mobileKey(input.code, challenge)));
-      if (stored === null) throw new HttpError(401, 'This mobile Google sign-in is invalid or expired. Start again.');
-      const { identity, role } = JSON.parse(stored);
+      const { identity, role } = await consumeMobileProof(input);
       return signInIdentity(identity, role);
     },
 
@@ -187,7 +193,9 @@ export function createPostgresGoogleAccounts({ pool, getRedis, accounts, clientI
       if (typeof password !== 'string' || password.length < 12 || password.length > 128) {
         throw new HttpError(400, 'Use a password between 12 and 128 characters.');
       }
-      const { subject } = await verify(credentials(proof, false));
+      const { subject } = Object.hasOwn(proof, 'code') || Object.hasOwn(proof, 'verifier')
+        ? (await consumeMobileProof(proof, 'password')).identity
+        : await verify(credentials(proof, false));
       return accounts.changePassword(token, { password }, subject);
     },
   };

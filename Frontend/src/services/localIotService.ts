@@ -43,8 +43,8 @@ export function getLocalTransportError(platform: string, protocol?: string) {
   return null;
 }
 
-export function effectiveConnectionMode(mode: ConnectionMode | undefined, platform: string, protocol?: string): ConnectionMode {
-  return platform === 'web' && protocol !== 'http:' ? 'cloud' : mode ?? 'auto';
+export function effectiveConnectionMode(mode: ConnectionMode | undefined, platform: string, protocol?: string, managed = false): ConnectionMode {
+  return platform === 'web' && (managed || protocol !== 'http:') ? 'cloud' : mode ?? 'auto';
 }
 
 export function resolveLocalEndpoint(address: string, platform: string, protocol?: string) {

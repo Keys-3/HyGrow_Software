@@ -22,7 +22,8 @@ const user = {
 };
 const cachedUser = { id: user.uid, email: user.email, role: user.role, name: user.name, created_at: user.createdAt };
 
-function client(nextResponse, values = new Map(), { native = false, origin = coolifyOrigin, resolvedOrigin = origin, beforeWrite = async () => {}, beforeRead = async () => {} } = {}) {
+function client(nextResponse, values = new Map(), { native = false, origin = coolifyOrigin, resolvedOrigin = origin,
+  beforeWrite = async () => {}, beforeRead = async () => {}, openGoogle = async () => null } = {}) {
   const calls = [];
   const writes = [];
   const sessionStorage = { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) };
@@ -35,6 +36,7 @@ function client(nextResponse, values = new Map(), { native = false, origin = coo
   const modules = {
     '../utils/sensorPreferences': { SENSOR_CHANNELS: { ph: 'pH' } },
     './coolifyAccountPlatform': platform,
+    './coolifyGoogleMobile': { openCoolifyGoogleMobile: openGoogle },
     '../utils/apiConfig': { PRODUCTION_BACKEND_URL: legacyOrigin, getBackendUrl: () => resolvedOrigin },
     '../utils/securityPolicy': { requireBackendUrl: value => {
       if (!value || new URL(value).protocol !== 'https:') throw new Error('The backend must use HTTPS.');
@@ -83,6 +85,47 @@ test('Coolify uses only its same-origin account API and exposes a verified accou
   assert.equal((await second.api.restoreCoolifyAccount()).id, user.uid);
   assert.equal(second.calls[0].url, '/api/account');
   assert.equal(second.calls[0].options.headers.Authorization, `Bearer ${token}`);
+});
+
+test('native Google password setup preserves the current account session and sends the password only to its authenticated API', async () => {
+  const password = 'fixture-initial-password';
+  const proof = { code: 'C'.repeat(43), verifier: 'V'.repeat(64) };
+  let browserResult = null;
+  const { api, calls } = client(async (url, options) => {
+    if (url.endsWith('/google/password')) {
+      assert.equal(options.headers.Authorization, `Bearer ${token}`);
+      assert.deepEqual(JSON.parse(options.body), { password, ...proof });
+      return { body: { user: { ...user, googleLinked: true, hasPassword: true } } };
+    }
+    return { body: { token, expiresAt, user } };
+  }, new Map(), { native: true, openGoogle: async (...args) => {
+    assert.deepEqual(args, [undefined, 'password']);
+    return browserResult;
+  } });
+  await assert.rejects(api.saveCoolifyPasswordWithMobileGoogle(password), /Sign in/);
+  await api.redeemCoolifyGoogleMobile(proof);
+  assert.equal(await api.saveCoolifyPasswordWithMobileGoogle(password), null);
+  assert.equal(calls.length, 1);
+  browserResult = proof;
+  const account = await api.saveCoolifyPasswordWithMobileGoogle(password);
+  assert.equal(account.id, user.uid);
+  assert.equal(account.hasPassword, true);
+  assert.equal(account.googleLinked, true);
+  assert.equal(api.getCoolifyToken(), token);
+  assert.equal(calls.length, 2);
+});
+
+test('native Google verification cannot set a password after the initiating session signs out', async () => {
+  let finishBrowser;
+  const browser = new Promise(resolve => { finishBrowser = resolve; });
+  const { api, calls } = client(async (url) => ({ body: url.endsWith('/logout') ? {} : { token, expiresAt, user } }),
+    new Map(), { native: true, openGoogle: () => browser });
+  await api.loginCoolifyAccount(user.email, 'fixture-initial-password');
+  const setup = api.saveCoolifyPasswordWithMobileGoogle('fixture-replacement-password');
+  await api.logoutCoolifyAccount();
+  finishBrowser({ code: 'C'.repeat(43), verifier: 'V'.repeat(64) });
+  await assert.rejects(setup, /session changed/);
+  assert.ok(calls.every(call => !call.url.endsWith('/google/password')));
 });
 
 test('temporary errors preserve stored credentials and a rejected session removes them', async () => {

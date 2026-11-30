@@ -13,9 +13,14 @@ const states = {
   offline: { label: 'No data', Icon: CloudOff },
 };
 
-export function TelemetrySourceIcon({ source }: { source: keyof typeof states }) {
+export function TelemetrySourceIcon({ source, managedDevice, localError, offline }: {
+  source: keyof typeof states;
+  managedDevice: boolean;
+  localError?: string | null;
+  offline?: boolean;
+}) {
   const theme = useThemeColors();
-  const { label, Icon } = states[source];
+  const { label, Icon } = offline ? { label: 'Device offline', Icon: CloudOff } : states[source];
   const live = source === 'cloud' || source === 'local';
   const [open, setOpen] = useState(false);
   return (
@@ -24,14 +29,14 @@ export function TelemetrySourceIcon({ source }: { source: keyof typeof states })
         accessibilityHint="Open connection mode options" accessibilityState={{ expanded: open }}
         onPress={() => setOpen(true)} testID="dashboard-reading-source"
         style={[styles.badge, { borderColor: theme.border, backgroundColor: theme.surface }]}>
-        <Icon size={18} color={live ? theme.primary : theme.textSecondary} />
+        <Icon size={18} color={offline ? theme.danger : live ? theme.primary : theme.textSecondary} />
       </PressableScale>
       {open && <IotConnectionModal visible activeSource={source === 'cloud' || source === 'local' ? source : null}
-        modesOnly onClose={() => setOpen(false)} />}
+        managedDevice={managedDevice} localError={localError} modesOnly onClose={() => setOpen(false)} />}
     </>
   );
 }
 
 const styles = StyleSheet.create({
-  badge: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: borderRadius.md },
+  badge: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: borderRadius.md },
 });

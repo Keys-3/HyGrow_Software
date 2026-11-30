@@ -141,6 +141,10 @@ test('PostgreSQL preserves concurrent writes, dedupe expiry, and the enrolled de
     const { claimId } = await service.claim(owner, { deviceId, resetCounter: 0, challenge, proof: sign(`pair-v1\n${deviceId}\n0\n${challenge}`) });
     const { firebaseUid, ownershipEpoch } = await service.complete({ deviceId, claimId, proof: sign(`complete-v1\n${deviceId}\n${claimId}`) });
     const cycle = await service.startCycle(owner, deviceId, { crop: 'Methi', plantingDate: '2026-11-30' });
+    const targets = { temperature: { min: 20, max: 27 } };
+    await service.updateCycleTargets(owner, deviceId, cycle.id, { ownershipEpoch, targets });
+    assert.deepEqual((await service.devices(owner))[0].activeTargets, targets);
+    assert.deepEqual((await service.listCycles(owner, deviceId))[0].targets, targets);
     const sensorStatus = Object.fromEntries(['dht', 'ph', 'tds', 'water_temp', 'water_level', 'light']
       .map(key => [key, { enabled: true, simulated: false, state: 'healthy' }]));
     const payload = JSON.stringify({
@@ -157,6 +161,7 @@ test('PostgreSQL preserves concurrent writes, dedupe expiry, and the enrolled de
     assert.equal(day.readings.temperature, 22);
     assert.deepEqual((await db.collection('devices').doc(deviceId).get()).data().lastUpdated, now);
     assert.equal((await service.harvestCycle(owner, deviceId, cycle.id)).status, 'harvested');
+    await assert.rejects(service.updateCycleTargets(owner, deviceId, cycle.id, { ownershipEpoch, targets }), { status: 409 });
   } finally {
     await pool.end();
     try {

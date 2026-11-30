@@ -38,7 +38,7 @@ export default function useEffectiveSensorData(): EffectiveSensorState {
   const uid = useAppStore(state => state.user?.id);
   const activeDeviceId = useDeviceDirectory(state => state.activeDeviceId);
   const ownershipEpoch = useDeviceDirectory(state => state.devices.find(device => device.deviceId === state.activeDeviceId)?.ownershipEpoch);
-  const mode = useAppStore(state => effectiveConnectionMode(activeDeviceId ? undefined : state.connectionMode, Platform.OS, globalThis.location?.protocol));
+  const mode = useAppStore(state => effectiveConnectionMode(state.connectionMode, Platform.OS, globalThis.location?.protocol, Boolean(activeDeviceId)));
   const {
     deviceId,
     cloudAvailable,
@@ -87,7 +87,7 @@ export default function useEffectiveSensorData(): EffectiveSensorState {
     }
   }, [cacheOwner, stale, rawCurrent, rawHistory]);
 
-  const live = !stale && rawCurrent && hasMeasuredTelemetry(rawCurrent) ? rawCurrent : null;
+  const live = !stale ? rawCurrent : null;
 
   const scopedCache = cachedData?.key === cacheKey ? cachedData : null;
   const lastKnown = rawCurrent && hasMeasuredTelemetry(rawCurrent) ? rawCurrent : scopedCache?.telemetry;
@@ -96,6 +96,7 @@ export default function useEffectiveSensorData(): EffectiveSensorState {
   const cachedHistory = useMemo(() => scopedCache?.history
     .filter(point => mode === 'auto' || point.source === mode)
     .map(realMeasuredTelemetry) || [], [mode, scopedCache]);
+  const available = (mode !== 'local' && cloudAvailable) || (mode !== 'cloud' && localAvailable);
 
   return {
     deviceId,
@@ -111,7 +112,7 @@ export default function useEffectiveSensorData(): EffectiveSensorState {
     loading,
     error,
     stale,
-    isOffline: !cloudAvailable && !localAvailable,
+    isOffline: !available,
     isFallback: !live,
     isLastKnown: !live && Boolean(cached),
     source: live ? rawSource || live.source : cached ? 'last_known' : 'unavailable',

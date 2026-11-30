@@ -43,7 +43,7 @@ export function useMultiSensorSets() {
 
   const sensorPreferences = useAppStore((state) => state.farmerFeatures?.sensors);
   const effectiveSensorData = useEffectiveSensorData();
-  const { deviceId, trustedHardwareId, localError, current, source, history: rawHistory, loading, error, refresh, stale, isOffline, isLastKnown } = effectiveSensorData;
+  const { deviceId, trustedHardwareId, localError, cloudError, current, source, history: rawHistory, loading, error, refresh, stale, isOffline, isLastKnown } = effectiveSensorData;
   const baseCurrent = source === 'unavailable' ? null : current;
 
   // Active sensor set
@@ -96,6 +96,7 @@ export function useMultiSensorSets() {
     deviceId,
     trustedHardwareId,
     localError,
+    cloudError,
     visibleSensorKeys,
     history,
     activeSetAlerts,

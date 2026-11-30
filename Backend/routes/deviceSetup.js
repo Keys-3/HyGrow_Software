@@ -34,6 +34,7 @@ export function createDeviceSetupRouter({ database = getDatabase, authenticate =
   }
   router.post('/claim', route(async (devices, req, res) => res.json(await devices.claim(req.user.uid, req.body))));
   router.get('/devices', route(async (devices, req, res) => res.json({ devices: await devices.devices(req.user.uid) })));
+  router.get('/devices/presence', route(async (devices, req, res) => res.json({ devices: await devices.presence(req.user.uid) })));
   if (directCredentials) {
     router.get('/devices/:deviceId/latest', route(async (devices, req, res) =>
       res.json({ latest: await devices.latest(req.user.uid, req.params.deviceId) })));
@@ -49,6 +50,15 @@ export function createDeviceSetupRouter({ database = getDatabase, authenticate =
     res.json({ cycles: await devices.listCycles(req.user.uid, req.params.deviceId) })));
   router.post('/devices/:deviceId/cycles', route(async (devices, req, res) =>
     res.status(201).json({ cycle: await devices.startCycle(req.user.uid, req.params.deviceId, req.body) })));
+  router.patch('/devices/:deviceId/cycles/:cycleId/targets', async (req, res) => {
+    const db = await database();
+    if (!directCredentials) {
+      const profile = await db.collection('users').doc(req.user.uid).get();
+      if (profile.data()?.role !== 'farmer') throw new HttpError(403, 'A farmer account is required to manage devices.');
+    }
+    const cycle = await service(db).updateCycleTargets(req.user.uid, req.params.deviceId, req.params.cycleId, req.body);
+    res.json({ cycle });
+  });
   router.post('/devices/:deviceId/cycles/:cycleId/harvest', route(async (devices, req, res) =>
     res.json({ cycle: await devices.harvestCycle(req.user.uid, req.params.deviceId, req.params.cycleId) })));
   router.get('/devices/:deviceId/cycles/:cycleId/logs', route(async (devices, req, res) =>

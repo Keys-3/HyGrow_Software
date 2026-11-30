@@ -6,7 +6,7 @@ import { OAuth2Client } from 'google-auth-library';
 import { createPostgresGoogleAccountsRouter } from '../routes/postgresGoogleAccounts.js';
 import { createPostgresAccounts, postgresAccountsSchema } from '../services/postgresAccounts.js';
 import { createPostgresGoogleAccounts } from '../services/postgresGoogleAccounts.js';
-import { errorHandler } from '../utils/errors.js';
+import { errorHandler, HttpError } from '../utils/errors.js';
 import { request } from './helpers.js';
 
 const clientId = '123456789-fixture.apps.googleusercontent.com';
@@ -124,6 +124,35 @@ test('mobile Google router returns only an authorization code before redemption'
   assert.deepEqual(redemption, { status: 200, body: session });
 });
 
+test('mobile password proof requires a session, accepts only its verifier and cannot start a login', async () => {
+  const password = 'fixture-initial-password';
+  const token = 'a'.repeat(43);
+  const verifier = 'c'.repeat(43);
+  const challenge = codeChallenge(verifier);
+  const google = service({ async query() { assert.fail('Password verification must not issue a session'); } }, {
+    async verifyToken(currentToken) {
+      if (currentToken !== token) throw new HttpError(401, 'Sign in to continue.');
+    },
+    async changePassword(currentToken, input, subject) {
+      assert.equal(currentToken, token);
+      assert.deepEqual(input, { password });
+      assert.equal(subject, '123secure');
+      return { uid: 'existing-account', hasPassword: true };
+    },
+  });
+  const request = { ...await proof(google), challenge, purpose: 'password' };
+  await assert.rejects(google.authorizeMobile({ ...request, role: 'farmer' }), { status: 400 });
+  const { code } = await google.authorizeMobile(request);
+  await assert.rejects(google.redeemMobile({ code, verifier }), { status: 401 });
+  await assert.rejects(google.setPassword(undefined, { code, verifier, password }), { status: 401 });
+  await assert.rejects(google.setPassword(token, { code, verifier: 'd'.repeat(43), password }), { status: 401 });
+  await assert.rejects(google.setPassword(token, { code, verifier, password: 'short' }), { status: 400 });
+  const signInProof = await google.authorizeMobile({ ...await proof(google), challenge });
+  await assert.rejects(google.setPassword(token, { ...signInProof, verifier, password }), { status: 401 });
+  assert.deepEqual(await google.setPassword(token, { code, verifier, password }), { uid: 'existing-account', hasPassword: true });
+  await assert.rejects(google.setPassword(token, { code, verifier, password }), { status: 401 });
+});
+
 test('Google signup and explicit linking share PostgreSQL sessions and prevent removing the last credential', {
   skip: !process.env.HYGROW_TEST_POSTGRES_URL,
 }, async () => {
@@ -218,7 +247,22 @@ test('Google signup and explicit linking share PostgreSQL sessions and prevent r
     assert.equal((await accounts.verifyToken(mobileSession.token)).uid, mobileSession.user.uid);
     await assert.rejects(google.redeemMobile({ ...mobileSignup, verifier }), { status: 401 });
     const mobileLogin = await google.authorizeMobile({ ...await proof(google, mobile), challenge: codeChallenge(verifier) });
-    assert.equal((await google.redeemMobile({ ...mobileLogin, verifier })).user.uid, mobileSession.user.uid);
+    const secondMobileSession = await google.redeemMobile({ ...mobileLogin, verifier });
+    assert.equal(secondMobileSession.user.uid, mobileSession.user.uid);
+    const authorizePassword = async (fields = mobile) => google.authorizeMobile({
+      ...await proof(google, fields), challenge: codeChallenge(verifier), purpose: 'password',
+    });
+    const wrongGoogle = await authorizePassword({ ...mobile, sub: 'other-google-subject' });
+    await assert.rejects(google.setPassword(mobileSession.token, { ...wrongGoogle, verifier, password }), { status: 403 });
+    await assert.rejects(accounts.login({ email: mobile.email, password }), { status: 401 });
+    const passwordProof = await authorizePassword();
+    const updatedMobile = await google.setPassword(mobileSession.token, { ...passwordProof, verifier, password });
+    assert.equal(updatedMobile.uid, mobileSession.user.uid);
+    assert.equal(updatedMobile.hasPassword, true);
+    assert.equal(updatedMobile.googleLinked, true);
+    await assert.rejects(accounts.verifyToken(secondMobileSession.token), { status: 401 });
+    assert.equal((await accounts.verifyToken(mobileSession.token)).uid, mobileSession.user.uid);
+    assert.equal((await accounts.login({ email: mobile.email, password })).user.uid, mobileSession.user.uid);
   } finally {
     await pool.end();
     try {

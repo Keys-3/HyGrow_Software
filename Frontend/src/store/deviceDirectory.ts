@@ -4,7 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { auth } from '../../firebase';
 import { getCoolifySessionUid, usesCoolifyAccounts } from '../services/coolifyAccount';
-import { fetchOwnedDevices, type OwnedDevice } from '../services/ownedDevices';
+import { fetchOwnedDevices, updateDeviceCycleTargets, type OwnedDevice } from '../services/ownedDevices';
 import { storeDeviceKey } from '../services/deviceTransport';
 import { flushCycleDrafts } from '../services/deviceCycleDrafts';
 import useAppStore from './useAppStore';
@@ -97,4 +97,22 @@ export function selectManagedDevice(deviceId: string) {
   if (!uid || uid !== currentDeviceOwner() || !devices.some(device => device.deviceId === deviceId)) return;
   useDeviceDirectory.setState({ activeDeviceId: deviceId });
   void AsyncStorage.setItem(key(uid), JSON.stringify({ devices, activeDeviceId: deviceId })).catch(() => {});
+}
+
+export async function saveOwnedDeviceTargets(deviceId: string, cycleId: string, ownershipEpoch: number, targets: NonNullable<OwnedDevice['activeTargets']>) {
+  const owner = currentDeviceOwner();
+  const { cycle } = await updateDeviceCycleTargets(deviceId, cycleId, ownershipEpoch, targets);
+  const inFlight = pending;
+  if (inFlight && inFlight.uid === owner) await inFlight.promise;
+  const { uid, devices, activeDeviceId } = useDeviceDirectory.getState();
+  if (uid && uid === owner && uid === currentDeviceOwner()) {
+    const belongsToCycle = (device: OwnedDevice) => device.deviceId === cycle.deviceId &&
+      device.ownershipEpoch === cycle.ownershipEpoch && device.activeCycleId === cycle.id;
+    if (devices.some(belongsToCycle)) {
+      const updated = devices.map(device => belongsToCycle(device) ? { ...device, activeTargets: cycle.targets ?? {} } : device);
+      useDeviceDirectory.setState({ devices: updated });
+      await AsyncStorage.setItem(key(uid), JSON.stringify({ devices: updated, activeDeviceId })).catch(() => {});
+    }
+  }
+  return cycle;
 }
