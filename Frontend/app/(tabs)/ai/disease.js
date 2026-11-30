@@ -257,7 +257,7 @@ function createStyles(theme, wide) {
     imageFrame: { aspectRatio: wide ? 2.1 : 1.8, width: '100%', position: 'relative', borderRadius: borderRadius.lg,
       overflow: 'hidden', backgroundColor: theme.surfaceLight },
     cameraFrame: { backgroundColor: theme.surfaceMuted },
-    desktopFrame: { backgroundColor: theme.adapt('#000000', '#FFFFFF') },
+    desktopFrame: { backgroundColor: theme.adapt(theme.surfaceLight, theme.surface) },
     image: { width: '100%', height: '100%' },
     actions: { flexDirection: 'row', gap: spacing.sm },
     actionsStacked: { flexDirection: 'column' },
