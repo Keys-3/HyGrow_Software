@@ -4,15 +4,14 @@ import { View, Text, StyleSheet, Platform } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MapPin, User, Package } from 'lucide-react-native';
 import { useThemeColors, spacing, borderRadius, typography, shadows } from '../theme/theme';
-import { getDefaultImage } from '../utils/helpers';
+import { getProduceImageSource } from '../utils/produceImages';
 import PressableScale from './PressableScale';
 
 export default function MarketListingCard({ listing, onPress }) {
   const theme = useThemeColors();
   const styles = createStyles(theme);
 
-  const imageUrl =
-    listing.imageUrl || listing.image_url || getDefaultImage(listing.category, listing.title);
+  const imageSource = getProduceImageSource(listing.title, listing.category, listing.imageUrl || listing.image_url);
 
   return (
     <View style={styles.cardContainer}>
@@ -20,7 +19,7 @@ export default function MarketListingCard({ listing, onPress }) {
         <View style={styles.card}>
           {/* Product Image with Gradient Overlay */}
           <View style={styles.imageContainer}>
-            <SafeImage source={{ uri: imageUrl }} style={styles.image} resizeMode="cover" />
+            <SafeImage source={imageSource} style={styles.image} resizeMode="cover" />
             <LinearGradient
               colors={['transparent', 'rgba(0, 0, 0, 0.45)']}
               style={styles.imageGradient}

@@ -30,8 +30,10 @@ board's Wi-Fi and pairing and restore the Web Doctor password to
 | Direct | The Android or iOS app discovers the enrolled board on the same Wi-Fi using `_hygrow._tcp`. It reads authenticated, encrypted status using the key saved for this account and ownership epoch. No fixed IP is required. |
 | Cloud | The signed-in app reads `devices/{deviceId}` from Firestore. Enrolled device documents are scoped to the owner and the current ownership epoch. The hosted web app uses this source. |
 
-The native app uses fresh Direct readings when available and can fall back to
-Cloud. Foreground entry restarts local polling. Failed local requests retry with
+Tap the reading source symbol to choose **Auto**, **Direct**, or **Cloud** in
+the native app. Auto highlights the live source and falls back to Cloud when
+Direct is unavailable. The browser stays on Auto with Cloud highlighted.
+Foreground entry restarts local polling. Failed local requests retry with
 a capped backoff. Account or device changes reset the current reading and
 observation window. After an initial successful login and key sync, the mobile
 app can read from an enrolled board on the same Wi-Fi with the router's
@@ -48,6 +50,21 @@ hardware ID, boot ID and sample sequence.
 ## Crop history
 
 Open **Plant Logs** for a device's daily measured summaries, notes and photos.
+Choose the device, then start a crop with a preset or a custom name, planting
+date, and editable sensor ranges. A device has one active crop cycle. The
+record shows an estimated stage based on the planting date unless the grower
+has recorded a stage. **Add log** opens a separate screen for today's photo.
+Measurements are recorded automatically. Choose a date under **Recent entries**
+to review the day's measurements, observations, and saved photos. Crop reference
+images stay out of exported logs.
+Inventory uses the same preset names and reference photos. Sellers can enter a
+custom crop name or provide a public product photo. A crop cycle and its private
+log photos stay with the grower when they list produce.
+
+The seven-day chart uses averages from up to six measured four-hour windows
+per farm day. Older records still use their saved daily averages. Longer views
+keep daily averages, and gaps remain visible when samples are missing.
+
 Starting and harvesting a crop requires cloud access. Offline notes and photos
 queue against their original device cycle and sync after reconnection. Releasing
 a device ends the active crop and removes access to that device's cloud
@@ -83,4 +100,4 @@ npm --prefix FrontEnd run build:web
 On signed iOS and Android builds, verify first pairing, Wi-Fi recovery after
 an IP change, Direct after disconnecting the router's internet, and Cloud
 fallback. Use real hardware to validate permissions, readings and reboot
-behavior. See the [firmware telemetry layout](https://github.com/Vaibhavsh0120/HyGrow_IoT/blob/main/README.md#firestore-telemetry-layout).
+behavior. See the [firmware telemetry layout](https://github.com/Vaibhavsh0120/HyGrow_IoT/blob/main/README.md#telemetry-layout).

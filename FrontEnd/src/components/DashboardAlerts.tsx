@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { ArrowRight, Bell, Thermometer, TriangleAlert, Waves, X, Zap } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,8 +21,8 @@ export function DashboardAlerts({ alerts, zone, onAdjust, compact = false }: {
 }) {
   const theme = useThemeColors();
   const styles = createStyles(theme);
-  const anchor = useRef<View>(null);
-  const closeButton = useRef<View>(null);
+  const anchor = useRef<ComponentRef<typeof View>>(null);
+  const closeButton = useRef<ComponentRef<typeof Pressable>>(null);
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [position, setPosition] = useState<{ top: number; right: number } | null>(null);

@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
-import { cycleCollection, dayInZone, identifier, registryRef, sensorBounds } from './deviceCycles.js';
+import { cycleCollection, dateTimeInZone, identifier, registryRef, sensorBounds } from './deviceCycles.js';
 import { HttpError } from '../utils/errors.js';
 
 const retentionMs = 7 * 24 * 60 * 60 * 1000;
 const clockToleranceMs = 60_000;
 const maxBackfill = 16;
+const trendWindowHours = 4;
 const healthStates = ['disabled', 'waiting', 'healthy', 'error', 'failing'];
 const groups = {
   dht: 'dht', ph: 'ph', tds: 'tds', water_temp: 'waterTemperature', water_level: 'waterLevel', light: 'light',
@@ -86,7 +87,26 @@ function isNewer(sample, device) {
       sample.status.sampleSequence > device.lastSampleSequence);
 }
 
-function appendReading(day, sample, cycle, id) {
+function addTrendSample(day, sample) {
+  const previous = day?.trendBuckets?.[sample.trendSlot];
+  const totals = { ...previous?.totals };
+  for (const [key, value] of Object.entries(sample.readings)) {
+    totals[key] = {
+      sum: (totals[key]?.sum ?? 0) + value,
+      count: (totals[key]?.count ?? 0) + 1,
+    };
+  }
+  return {
+    ...day?.trendBuckets,
+    [sample.trendSlot]: {
+      lastTimestamp: Math.max(previous?.lastTimestamp ?? 0, sample.timestamp),
+      sampleCount: (previous?.sampleCount ?? 0) + 1,
+      totals,
+    },
+  };
+}
+
+function appendReading(day, sample, cycle, id, dateString) {
   const totals = { ...day?.totals };
   for (const [key, value] of Object.entries(sample.readings)) {
     const previous = totals[key];
@@ -101,9 +121,10 @@ function appendReading(day, sample, cycle, id) {
     maxReadings[key] = value.max;
   }
   return {
-    dateString: dayInZone(sample.timestamp, cycle.timeZone), deviceId: id, cycleId: cycle.id,
+    dateString, deviceId: id, cycleId: cycle.id,
     ownershipEpoch: cycle.ownershipEpoch, sampleCount: (day?.sampleCount || 0) + 1,
     readings, minReadings, maxReadings, totals,
+    trendBuckets: addTrendSample(day, sample),
   };
 }
 
@@ -165,15 +186,16 @@ export function createDeviceTelemetryService(db, { now, verifyBootstrapProof }) 
         const found = cycles.docs[0];
         const cycle = found?.data();
         if (!cycle || (cycle.endedAt !== null && cycle.endedAt <= sample.timestamp)) return;
-        const day = dayInZone(sample.timestamp, cycle.timeZone);
-        const dayRef = found.ref.collection('days').doc(day);
+        const { date, hour } = dateTimeInZone(sample.timestamp, cycle.timeZone);
+        const dayRef = found.ref.collection('days').doc(date);
+        const trendSample = { ...sample, trendSlot: Math.floor(hour / trendWindowHours) };
         const group = logsByDay.get(dayRef.path);
-        if (group) group.samples.push(sample);
-        else logsByDay.set(dayRef.path, { ref: dayRef, cycle, samples: [sample] });
+        if (group) group.samples.push(trendSample);
+        else logsByDay.set(dayRef.path, { ref: dayRef, cycle, samples: [trendSample] });
       }));
       const dailyUpdates = await Promise.all([...logsByDay.values()].map(async group => {
         const previous = (await transaction.get(group.ref)).data();
-        const next = group.samples.reduce((day, sample) => appendReading(day, sample, group.cycle, deviceId), previous);
+        const next = group.samples.reduce((day, sample) => appendReading(day, sample, group.cycle, deviceId, group.ref.id), previous);
         return { ref: group.ref, data: next };
       }));
 

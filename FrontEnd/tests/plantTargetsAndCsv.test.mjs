@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getPlantTargets, getFarmDateString, validateThresholdPolicy } from '../src/utils/plantThresholds.ts';
+import { cropPresetOptions, getCropPresetKey, getPlantTargets, getFarmDateString, validateThresholdPolicy } from '../src/utils/plantThresholds.ts';
+
+test('crop choices use the same keys as target presets and accept established crop aliases', () => {
+  for (const { key, name } of cropPresetOptions) assert.equal(getCropPresetKey(name), key);
+  assert.equal(getCropPresetKey('Hydro Strawberries'), 'strawberry');
+  assert.equal(getCropPresetKey('Butterhead Lettuce'), 'lettuce');
+  assert.equal(getCropPresetKey('Methi'), 'fenugreek');
+  assert.equal(getCropPresetKey('Custom amaranth'), undefined);
+  assert.equal(getCropPresetKey('Peppermint'), undefined);
+});
 import { applySensorSetThresholds } from '../src/utils/sensorSets.ts';
 
 test('manual sensor-set edits apply to the selected set in both periods', () => {

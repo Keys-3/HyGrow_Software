@@ -19,7 +19,7 @@ import { auth, db } from '../../firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import useAppStore from '../store/useAppStore';
 import { isInventoryMarketListing } from '../utils/marketListings';
-import { getProduceImageUrl } from '../utils/produceImages';
+import { getPublicProducePhotoUrl } from '../utils/produceImages';
 
 interface InventoryItem {
   id: string;
@@ -264,7 +264,7 @@ function useInventory() {
     if (!user) throw new Error('Not authenticated');
 
     const targetFarmerId = (user.role === 'admin' && adminSelectedFarmerId) ? adminSelectedFarmerId : user.id;
-    const finalImageUrl = itemData.image_url || getProduceImageUrl(itemData.name, itemData.category);
+    const finalImageUrl = getPublicProducePhotoUrl(itemData.image_url);
 
     const docRef = await addDoc(collection(db, INVENTORY_COLLECTION), {
       farmer_id: targetFarmerId,
@@ -306,9 +306,11 @@ function useInventory() {
     if (!user) throw new Error('Not authenticated');
 
     const targetFarmerId = (user.role === 'admin' && adminSelectedFarmerId) ? adminSelectedFarmerId : user.id;
+    const imageUrl = updates.image_url === undefined ? undefined : getPublicProducePhotoUrl(updates.image_url);
 
     await updateDoc(doc(db, INVENTORY_COLLECTION, itemId), {
       ...updates,
+      ...(imageUrl !== undefined && { image_url: imageUrl }),
       updated_at: serverTimestamp(),
     });
 
@@ -335,7 +337,7 @@ function useInventory() {
         if (updates.category !== undefined) marketUpdates.category = updates.category;
         if (updates.unit !== undefined) marketUpdates.unit = `per ${updates.unit}`;
         if (updates.description !== undefined) marketUpdates.description = updates.description;
-        if (updates.image_url !== undefined) marketUpdates.image_url = updates.image_url;
+        if (imageUrl !== undefined) marketUpdates.image_url = imageUrl;
 
         if (Object.keys(marketUpdates).length > 0) {
           const updatePromises = activeListings.map((listingDoc) =>
@@ -377,7 +379,7 @@ function useInventory() {
     // but for now we fallback to 'Unknown Farm' if it's admin, or their profile if it's the farmer.
     const farmerName = user.role === 'admin' ? 'Unknown Farm' : (user.farm_name || user.name || 'Unknown Farm');
     const farmerLocation = user.role === 'admin' ? 'Unknown' : (user.farm_location || 'Unknown');
-    const listingImageUrl = inventoryItem.image_url || getProduceImageUrl(inventoryItem.name, inventoryItem.category);
+    const listingImageUrl = getPublicProducePhotoUrl(inventoryItem.image_url);
 
     // Create market listing
     const listingRef = doc(collection(db, MARKET_LISTINGS_COLLECTION));

@@ -51,6 +51,7 @@ import useAppStore from '../../src/store/useAppStore';
 import useAuth from '../../src/hooks/useAuth';
 import { googleAccountError, useGoogleAccount } from '../../src/hooks/useGoogleAccount';
 import { ManagedDevicesPanel } from '../../src/components/ManagedDevicesPanel';
+import IotConnectionModal from '../../src/components/IotConnectionModal';
 import { useDeviceDirectory } from '../../src/store/deviceDirectory';
 import CustomAlert from '../../src/components/CustomAlert';
 import { formatDate, formatTime } from '../../src/utils/helpers';
@@ -83,6 +84,7 @@ export default function SettingsScreen() {
   const deviceConnection = useSensorData(deviceSetId);
   const [deviceDraft, setDeviceDraft] = useState(savedDeviceId);
   const [deviceFeedback, setDeviceFeedback] = useState('');
+  const [showDeviceConnection, setShowDeviceConnection] = useState(false);
 
   useEffect(() => {
     setDeviceDraft(savedDeviceId);
@@ -611,6 +613,19 @@ export default function SettingsScreen() {
                 {deviceConnection.cloudAvailable ? 'Firebase receiving device updates.' : deviceConnection.localAvailable ? 'Receiving locally. Waiting for Firebase updates.' : deviceConnection.error || 'Waiting for the first device update.'}
               </Text>
             ) : sensorSets.length > 0 ? <Text style={styles.cardExplainer}>No device assigned to this sensor set.</Text> : null}
+            {Platform.OS !== 'web' && <>
+              <View style={styles.thresholdChipsRow}>
+                <PressableScale accessibilityRole="button" style={styles.editSetBtn}
+                  onPress={() => setShowDeviceConnection(true)}>
+                  <Radio size={16} color={themeColors.primary} />
+                  <Text style={styles.editSetBtnText}>Direct connection</Text>
+                </PressableScale>
+              </View>
+              <IotConnectionModal visible={showDeviceConnection} onClose={() => setShowDeviceConnection(false)}
+                activeSource={deviceConnection.stale ? null : deviceConnection.source}
+                deviceId={deviceConnection.deviceId} trustedHardwareId={deviceConnection.trustedHardwareId}
+                localError={deviceConnection.localError} />
+            </>}
             {Boolean(deviceFeedback) && (
               <View
                 style={[

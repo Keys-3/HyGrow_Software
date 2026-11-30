@@ -1,5 +1,7 @@
 import { HttpError } from '../utils/errors.js';
 
+const detailedTrendDays = 7;
+
 export const sensorBounds = Object.freeze({
   temperature: [-80, 150],
   humidity: [0, 100],
@@ -25,17 +27,21 @@ export function requiredText(value, label, max = 100) {
   return value.trim();
 }
 
-export function dayInZone(time, timeZone) {
+export function dateTimeInZone(time, timeZone) {
   const values = {};
   for (const part of new Intl.DateTimeFormat('en-CA', {
-    timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23',
   }).formatToParts(time)) values[part.type] = part.value;
-  return values.year + '-' + values.month + '-' + values.day;
+  return { date: values.year + '-' + values.month + '-' + values.day, hour: Number(values.hour) };
 }
 
 function cropConfig(input, now) {
   const crop = requiredText(input?.crop, 'Crop name');
   const plantingDate = input?.plantingDate;
+  const expectedDays = input?.expectedDays;
+  if (expectedDays !== undefined && (!Number.isSafeInteger(expectedDays) || expectedDays < 1)) {
+    throw new HttpError(400, 'Enter a positive whole number for the expected days to harvest.');
+  }
   if (typeof plantingDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(plantingDate)) {
     throw new HttpError(400, 'Enter the planting date as YYYY-MM-DD.');
   }
@@ -47,7 +53,7 @@ function cropConfig(input, now) {
   const timeZone = input.timeZone ?? 'Asia/Kolkata';
   if (typeof timeZone !== 'string' || !timeZone || timeZone.length > 80) throw new HttpError(400, 'The farm time zone is invalid.');
   try {
-    if (plantingDate > dayInZone(now, timeZone)) throw new HttpError(400, 'The planting date cannot be in the future.');
+    if (plantingDate > dateTimeInZone(now, timeZone).date) throw new HttpError(400, 'The planting date cannot be in the future.');
   } catch (error) {
     if (error instanceof HttpError) throw error;
     throw new HttpError(400, 'The farm time zone is invalid.');
@@ -66,7 +72,7 @@ function cropConfig(input, now) {
     }
     targets[key] = { min: range.min, max: range.max };
   }
-  return { crop, plantingDate, timeZone, targets };
+  return { crop, plantingDate, timeZone, targets, ...(expectedDays !== undefined && { expectedDays }) };
 }
 
 export function registryRef(db, id) {
@@ -164,9 +170,14 @@ export function createCycleService(db, { now = Date.now } = {}) {
       const cycle = (await ref.get()).data();
       if (!cycle || cycle.deviceId !== deviceId) throw new HttpError(404, 'Crop cycle was not found for this device.');
       const snapshot = await ref.collection('days').orderBy('dateString', 'desc').limit(365).get();
-      return snapshot.docs.map(doc => {
-        const { totals, ...log } = doc.data();
-        return log;
+      return snapshot.docs.map((doc, index) => {
+        const { totals, trendBuckets, ...log } = doc.data();
+        const buckets = index < detailedTrendDays ? Object.values(trendBuckets ?? {}) : [];
+        const trend = buckets.map(bucket => ({
+          timestamp: bucket.lastTimestamp,
+          readings: Object.fromEntries(Object.entries(bucket.totals).map(([key, value]) => [key, value.sum / value.count])),
+        })).sort((left, right) => left.timestamp - right.timestamp);
+        return { ...log, trend };
       });
     },
   };

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeTelemetry, freshness, appendHistory, selectTelemetry, sensorNote, chartPoints, alertEligible } from '../src/utils/telemetry.ts';
+import { normalizeTelemetry, freshness, appendHistory, selectTelemetry, sensorNote, chartPoints, alertEligible, formatSampleAge, shouldBreakTelemetryTrend } from '../src/utils/telemetry.ts';
 
 const sample = (extra = {}) => ({ schemaVersion: 1, deviceId: 'grow-01', hardwareId: 'esp32-aabbccddeeff', bootId: 'boot-a', sampleSequence: 1, sampledUptimeMs: 2000, sampleAgeMs: 20, readIntervalMs: 2000,
   temp_c: 0, humidity: null, ph_val: 6, tds_ppm: 950, wl_percent: 0, lux: null, vpd_kpa: null, water_temp_c: 22,
@@ -27,6 +27,23 @@ test('cloud age includes elapsed server timestamp time and stale changes without
   assert.equal(freshness(cloud,126000).stale,true);
   assert.equal(freshness(read({lastUpdated:null},'cloud'),100000).stale,true);
   assert.equal(freshness(read({lastUpdated:{toMillis:()=>200000}},'cloud'),100000).stale,true);
+});
+test('relative age uses sample time and ages without another delivery', () => {
+  const cloud = read({ lastUpdated: { toMillis: () => 95000 }, sampleAgeMs: 5000 }, 'cloud');
+  const sampledAt = Date.parse(cloud.lastSensorTimestamp);
+  assert.equal(sampledAt, 90000);
+  assert.equal(formatSampleAge(sampledAt, sampledAt + 59000), 'Just now');
+  assert.equal(formatSampleAge(sampledAt, sampledAt + 60000), '1 min ago');
+  assert.equal(formatSampleAge(sampledAt, sampledAt + 3600000), '1 hr ago');
+});
+test('trend gaps are distinct from accepted cloud cadence and do not connect across a reboot', () => {
+  const local = read();
+  assert.equal(shouldBreakTelemetryTrend(local, read({ sampledUptimeMs: 6000 })), false);
+  assert.equal(shouldBreakTelemetryTrend(local, read({ sampledUptimeMs: 20000 })), true);
+  const cloud = { ...local, source: 'cloud', uploadIntervalMs: 30000 };
+  assert.equal(shouldBreakTelemetryTrend(cloud, { ...cloud, sampledUptimeMs: 32000 }), false);
+  assert.equal(shouldBreakTelemetryTrend(cloud, { ...cloud, sampledUptimeMs: 95000 }), true);
+  assert.equal(shouldBreakTelemetryTrend(cloud, { ...cloud, bootId: 'boot-b' }), true);
 });
 test('startup and sensor failure are separate from reachable transport', () => {
   const f = freshness(read({sampleSequence:0,sampledUptimeMs:0,sampleAgeMs:null}),100000);

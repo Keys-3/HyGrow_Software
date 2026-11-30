@@ -15,25 +15,28 @@ import type { ConnectionMode } from '../store/slices/sensorSlice';
 interface IotConnectionModalProps {
   visible: boolean;
   activeSource: 'local' | 'cloud' | null;
-  deviceId: string;
-  trustedHardwareId: string;
-  localError: string | null;
+  deviceId?: string;
+  trustedHardwareId?: string;
+  localError?: string | null;
+  modesOnly?: boolean;
   onClose: () => void;
 }
 
 const modes = [
-  { value: 'auto', label: 'Auto', description: 'Use fresh Wi-Fi readings when available, with Firebase as backup.', Icon: Radio },
-  { value: 'local', label: 'Local', description: 'Read from the device on this Wi-Fi network.', Icon: HardDrive },
-  { value: 'cloud', label: 'Cloud', description: 'Read from Firebase wherever you have internet.', Icon: Cloud },
+  { value: 'auto', label: 'Auto', description: 'Use Direct when available, with Cloud as a backup.', Icon: Radio },
+  { value: 'local', label: 'Direct', description: 'Read from the device on the same Wi-Fi.', Icon: HardDrive },
+  { value: 'cloud', label: 'Cloud', description: 'Read from the cloud over the internet.', Icon: Cloud },
 ] as const;
 
 export default function IotConnectionModal({
-  visible, activeSource, deviceId, trustedHardwareId, localError, onClose,
+  visible, activeSource, deviceId = '', trustedHardwareId = '', localError, modesOnly = false, onClose,
 }: IotConnectionModalProps) {
   const themeColors = useThemeColors();
   const insets = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(themeColors), [themeColors]);
   const connectionMode = useAppStore(state => state.connectionMode);
+  const web = Platform.OS === 'web';
+  const selectedMode = web ? 'auto' : connectionMode;
   const setConnectionMode = useAppStore(state => state.setConnectionMode);
   const accountId = useAppStore(state => state.user?.id);
   const setLocalDevice = useAppStore(state => state.setLocalDevice);
@@ -45,7 +48,7 @@ export default function IotConnectionModal({
   const pending = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || modesOnly) return;
     const binding = useAppStore.getState().localDevice;
     const address = binding && resolveMigratedDeviceId(binding.deviceId) === deviceId && binding.hardwareId
       ? binding.ip
@@ -55,7 +58,7 @@ export default function IotConnectionModal({
     } catch {
       setInputIp('');
     }
-  }, [accountId, deviceId, visible]);
+  }, [accountId, deviceId, modesOnly, visible]);
 
   useEffect(() => {
     setIsTesting(false);
@@ -67,7 +70,7 @@ export default function IotConnectionModal({
   }, [accountId, deviceId, trustedHardwareId, visible, connectionMode]);
 
   const restricted = platformError || (connectionMode === 'cloud'
-    ? 'Choose Auto or Local to test a Wi-Fi address.'
+    ? 'Choose Auto or Direct to test a Wi-Fi address.'
     : !deviceId
       ? 'Select a device in Settings before connecting over Wi-Fi.'
       : !trustedHardwareId
@@ -80,7 +83,7 @@ export default function IotConnectionModal({
   }
 
   function selectMode(mode: ConnectionMode) {
-    if (mode !== connectionMode) setConnectionMode(mode);
+    if (!web && mode !== connectionMode) setConnectionMode(mode);
   }
 
   async function testAddress() {
@@ -129,7 +132,7 @@ export default function IotConnectionModal({
               <View style={styles.headerIconWrap}>
                 <Radio color={themeColors.primary} size={22} />
               </View>
-              <Text accessibilityRole="header" style={styles.modalTitle}>Device connection</Text>
+              <Text accessibilityRole="header" style={styles.modalTitle}>{modesOnly ? 'Reading source' : 'Device connection'}</Text>
             </View>
             <TouchableOpacity onPress={close} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel="Close device connection">
               <X color={themeColors.textSecondary} size={20} />
@@ -140,39 +143,44 @@ export default function IotConnectionModal({
             <View style={styles.statusCard}>
               <View style={styles.statusIndicatorRow}>
                 <View style={[styles.statusDot, { backgroundColor: activeSource ? themeColors.primary : themeColors.textMuted }]} />
-                <Text style={styles.statusTitle}>{activeSource === 'local' ? 'Direct Wi-Fi' : activeSource === 'cloud' ? 'Firebase' : 'No live readings'}</Text>
+                <Text style={styles.statusTitle}>{activeSource === 'local' ? 'Receiving via Direct' : activeSource === 'cloud' ? 'Receiving via Cloud' : 'No live readings'}</Text>
               </View>
             </View>
 
             <Text style={styles.sectionTitle}>Connection mode</Text>
             <View style={styles.modesContainer}>
               {modes.map(({ value, label, description, Icon }) => {
-                const selected = connectionMode === value;
-                const disabled = value === 'local' && !!platformError;
+                const selected = selectedMode === value;
+                const active = selectedMode === 'auto' && value === (web ? 'cloud' : activeSource);
+                const unavailable = value === 'local' && (web || !!platformError);
                 return (
                   <TouchableOpacity
                     key={value}
                     accessibilityRole="radio"
-                    accessibilityState={{ selected, disabled }}
-                    style={[styles.modeOption, selected && styles.modeOptionSelected, disabled && styles.btnDisabled]}
+                    accessibilityState={{ checked: selected, selected, disabled: unavailable || (web && active) }}
+                    aria-checked={selected}
+                    aria-disabled={unavailable || (web && active)}
+                    style={[styles.modeOption, (selected || active) && styles.modeOptionSelected, unavailable && styles.btnDisabled]}
                     onPress={() => selectMode(value)}
-                    disabled={disabled}
+                    disabled={unavailable || (web && active)}
                     activeOpacity={0.7}
                   >
                     <View style={styles.modeIconWrap}>
-                      <Icon color={selected ? themeColors.primary : themeColors.textMuted} size={20} />
+                      <Icon color={selected || active ? themeColors.primary : themeColors.textMuted} size={20} />
                     </View>
                     <View style={styles.modeCopy}>
-                      <Text style={[styles.modeOptionTitle, selected && styles.modeOptionTitleSelected]}>{label}</Text>
+                      <Text style={[styles.modeOptionTitle, (selected || active) && styles.modeOptionTitleSelected]}>{label}</Text>
                       <Text style={styles.modeOptionDesc}>{description}</Text>
                     </View>
-                    {selected && <Check color={themeColors.primary} size={18} />}
+                    {active ? <Text style={styles.modeOptionTitleSelected}>{activeSource === value ? 'In use' : 'Available'}</Text>
+                      : selected && <Check color={themeColors.primary} size={18} />}
                   </TouchableOpacity>
                 );
               })}
             </View>
 
-            <Text style={styles.sectionTitle}>Device address</Text>
+            {modesOnly && web && <Text style={styles.inputLabel}>Auto uses Cloud in the browser. Direct is available in the Android and iPhone app.</Text>}
+            {!modesOnly && <><Text style={styles.sectionTitle}>Device address</Text>
             <View style={styles.manualInputCard}>
               {restricted ? <Text style={styles.inputLabel}>{restricted}</Text> : (
                 <>
@@ -215,7 +223,7 @@ export default function IotConnectionModal({
               </View>
             ) : !restricted && localError ? (
               <Text accessibilityLiveRegion="polite" style={styles.inputLabel}>{localError}</Text>
-            ) : null}
+            ) : null}</>}
           </ScrollView>
         </View>
       </View>

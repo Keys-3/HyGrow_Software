@@ -71,12 +71,11 @@ export default function TabLayout() {
 
   const canManageFarm = isAuthenticated && (user?.role === 'farmer' || user?.role === 'admin');
   const route = pathname.split('/')[1];
-  const farmerRoute = ['dashboard', 'plants', 'ai', 'inventory', 'analytics'].includes(route);
+  const farmerRoute = ['dashboard', 'plants', 'plant-photo', 'ai', 'inventory', 'analytics'].includes(route);
   const signedInRoute = farmerRoute || route === 'orders' || route === 'settings';
   if (!isAuthenticated && signedInRoute) return <Redirect href="/login" />;
   if (farmerRoute && !canManageFarm) return <Redirect href="/market" />;
   const showDesktopNavigation = width >= 768;
-  const dashboardHeader = canManageFarm && /^\/dashboard\/?$/.test(pathname);
 
   return (
     <View style={[styles.desktopContainer, {
@@ -106,7 +105,7 @@ export default function TabLayout() {
               <Text numberOfLines={1} style={styles.mobileBrandText}>HYGROW</Text>
             </View>
             <View style={styles.mobileHeaderActions}>
-              {dashboardHeader ? <MobileDashboardIndicators /> : <PressableScale
+              {canManageFarm ? <MobileDashboardIndicators /> : <PressableScale
                 style={styles.mobileThemeBtn}
                 onPress={toggleTheme}
                 activeScale={0.92}
@@ -126,15 +125,18 @@ export default function TabLayout() {
         >
           <Tabs.Protected guard={canManageFarm}>
             <Tabs.Screen name="dashboard" options={{ title: 'Dashboard' }} />
-            <Tabs.Screen name="plants" options={{ title: 'Plant Logs' }} />
             <Tabs.Screen name="ai" options={{ title: 'AI Tools' }} />
-            <Tabs.Screen name="inventory" options={{ title: 'Inventory' }} />
-            <Tabs.Screen name="analytics" options={{ href: null }} />
+            <Tabs.Screen name="plants" options={{ title: 'Plant Logs' }} />
+            <Tabs.Screen name="plant-photo" options={{ title: 'Add plant photo' }} />
           </Tabs.Protected>
-          <Tabs.Screen name="market" options={{ title: 'Market' }} />
+          <Tabs.Screen name="market" options={{ title: 'Marketplace' }} />
           <Tabs.Protected guard={isAuthenticated}>
-            <Tabs.Screen name="orders" options={{ title: 'Orders' }} />
             <Tabs.Screen name="settings" options={{ title: 'Settings' }} />
+            <Tabs.Screen name="orders" options={{ title: 'Orders' }} />
+          </Tabs.Protected>
+          <Tabs.Protected guard={canManageFarm}>
+            <Tabs.Screen name="inventory" options={{ title: 'Inventory' }} />
+            <Tabs.Screen name="analytics" />
           </Tabs.Protected>
         </Tabs>
         {!showDesktopNavigation && isAuthenticated && (

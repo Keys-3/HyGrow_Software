@@ -87,9 +87,14 @@ Use the same ID for `HYGROW_SETUP_DEVICE_ID`. Set `HYGROW_SETUP_API_URL` to the 
 | GET `/devices` | Current owner’s devices and ownership credentials. Responses use `Cache-Control: no-store`. |
 | PATCH, DELETE `/devices/:deviceId` | Set the current display name or release the device. Release ends its active cycle and preserves the account’s history. |
 | GET `/cycles`, GET `/devices/:deviceId/cycles` | Private cycle summaries, including completed cycles for released boards. |
-| POST `/devices/:deviceId/cycles` | Start one cycle with crop, planting date, optional farm time zone, and optional named sensor target ranges. |
+| POST `/devices/:deviceId/cycles` | Start one cycle with crop, planting date, optional expected days to harvest, optional farm time zone, and optional named sensor target ranges. |
 | POST `/devices/:deviceId/cycles/:cycleId/harvest` | Mark the active cycle harvested. |
-| GET `/devices/:deviceId/cycles/:cycleId/logs` | Daily measured averages, minimums, maximums and sample counts for that cycle. |
+| GET `/devices/:deviceId/cycles/:cycleId/logs` | Daily measured averages, minimums, maximums, sample counts, and up to six intraday trend points per day. |
+
+Each `trend` entry contains `timestamp` (the latest actual sample in the
+four-hour farm-local window, in Unix milliseconds) and `readings` (an average
+per measured channel). Empty windows are omitted. Existing daily summaries
+remain available when the day predates intraday recording.
 
 Roll out the Express API with the matching
 [Firestore rules](firebase/firestore.rules) and

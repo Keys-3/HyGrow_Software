@@ -106,6 +106,28 @@ export function freshness(data: Telemetry, now = Date.now()) {
   return { sampleAgeMs, stale:data.sampleSequence === 0 || sampleAgeMs > threshold, reachable:elapsed <= (data.source === 'cloud' ? Math.max(90_000, threshold) : threshold) };
 }
 
+export function formatSampleAge(sampledAt: number, now = Date.now()) {
+  const seconds = Math.max(0, (now - sampledAt) / 1000);
+  if (seconds < 60) return 'Just now';
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)} hr ago`;
+  return `${Math.floor(seconds / 86400)}d ago`;
+}
+
+export function shouldBreakTelemetryTrend(previous: Telemetry, current: Telemetry) {
+  if (previous.deviceId !== current.deviceId || previous.bootId !== current.bootId || previous.hardwareId !== current.hardwareId) return true;
+  const gap = current.sampledUptimeMs - previous.sampledUptimeMs;
+  if (gap <= 0) return true;
+  const cadence = Math.max(
+    previous.readIntervalMs,
+    current.readIntervalMs,
+    previous.uploadIntervalMs ?? 0,
+    // Ignore an inferred interval on the sample immediately after an outage.
+    previous.source === 'cloud' || current.source === 'cloud' ? 15_000 : 2_000,
+  );
+  return gap > cadence * 3;
+}
+
 const signature = (data: Telemetry) => Object.entries(data.sensorStatus).map(([key,value]) => `${key}:${value.simulated}`).sort().join('|');
 export function appendHistory(history: HistoryPoint[], data: Telemetry): HistoryPoint[] {
   const last = history.at(-1);

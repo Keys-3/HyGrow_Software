@@ -14,7 +14,7 @@ import {
   Alert,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { ArrowLeft, Sparkles, Image as ImageIcon } from 'lucide-react-native';
+import { ArrowLeft, Sparkles } from 'lucide-react-native';
 import {
   collection,
   query,
@@ -25,7 +25,8 @@ import { db } from '../../../firebase';
 import useInventory from '../../../src/hooks/useInventory';
 import useAppStore from '../../../src/store/useAppStore';
 import { useThemeColors, spacing, borderRadius, typography } from '../../../src/theme/theme';
-import { getProduceImageUrl, PRODUCE_PRESETS } from '../../../src/utils/produceImages';
+import { getProduceImageSource, getPublicProducePhotoUrl, PRODUCE_PRESETS } from '../../../src/utils/produceImages';
+import { getCropPresetKey } from '../../../src/utils/plantThresholds';
 import { PressableScale } from '../../../src/components/PressableScale';
 
 const CATEGORIES = ['Vegetables', 'Fruits', 'Herbs', 'Microgreens', 'Supplies'];
@@ -62,6 +63,7 @@ export default function EditInventoryScreen() {
 
   const isEditing = !!inventoryId;
   const editingItem = inventory.find((item) => item.id === inventoryId);
+  const cropKey = getCropPresetKey(name);
 
   useEffect(() => {
     if (user?.role === 'farmer' || user?.role === 'admin') {
@@ -97,6 +99,10 @@ export default function EditInventoryScreen() {
       setError('Price must be greater than 0');
       return false;
     }
+    if (imageUrl.trim() && !getPublicProducePhotoUrl(imageUrl)) {
+      setError('Enter a public HTTP or HTTPS photo link, or leave it blank to use the crop image.');
+      return false;
+    }
     return true;
   };
 
@@ -107,8 +113,6 @@ export default function EditInventoryScreen() {
       setLoading(true);
       setError('');
 
-      const resolvedImageUrl = imageUrl.trim() || getProduceImageUrl(name, category);
-
       const itemData = {
         name: name.trim(),
         description: description.trim() || null,
@@ -116,7 +120,7 @@ export default function EditInventoryScreen() {
         quantity: parseFloat(quantity),
         unit,
         price_per_unit: parseFloat(price),
-        image_url: resolvedImageUrl,
+        image_url: getPublicProducePhotoUrl(imageUrl),
       };
 
       if (isEditing) {
@@ -241,17 +245,17 @@ export default function EditInventoryScreen() {
         <View style={styles.imagePreviewSection}>
           <View style={styles.imagePreviewWrap}>
             <SafeImage
-              source={{ uri: getProduceImageUrl(name, category, imageUrl) }}
+              source={getProduceImageSource(name, category, imageUrl)}
               style={styles.imagePreview}
               resizeMode="cover"
             />
             <View style={styles.imagePreviewBadge}>
               <Sparkles size={11} color={themeColors.primaryLight} />
-              <Text style={styles.imagePreviewBadgeText}>LIVE HARVEST PREVIEW</Text>
+              <Text style={styles.imagePreviewBadgeText}>Photo preview</Text>
             </View>
           </View>
 
-          <Text style={styles.presetHeading}>Tap to Apply Curated Produce Photo:</Text>
+          <Text style={styles.presetHeading}>Choose a crop from the Plant Logs catalog</Text>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -259,18 +263,22 @@ export default function EditInventoryScreen() {
             contentContainerStyle={styles.presetsContent}
           >
             {PRODUCE_PRESETS.map((preset) => {
-              const isSelected = imageUrl === preset.imageUrl;
+              const isSelected = cropKey === preset.key;
               return (
                 <Pressable
-                  key={preset.name}
+                  key={preset.key}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isSelected }}
+                  disabled={loading}
                   style={[styles.presetCard, isSelected && styles.presetCardActive]}
                   onPress={() => {
-                    setImageUrl(preset.imageUrl);
-                    if (!name) setName(preset.name);
-                    if (preset.category) setCategory(preset.category);
+                    if (!isSelected) {
+                      setName(preset.name);
+                      setCategory(preset.category);
+                    }
                   }}
                 >
-                  <SafeImage source={{ uri: preset.imageUrl }} style={styles.presetThumb} />
+                  <SafeImage source={getProduceImageSource(preset.name, preset.category)} style={styles.presetThumb} />
                   <Text style={[styles.presetText, isSelected && styles.presetTextActive]} numberOfLines={1}>
                     {preset.name}
                   </Text>
@@ -282,10 +290,11 @@ export default function EditInventoryScreen() {
 
         {/* Custom Image URL (Optional) */}
         <View style={styles.inputGroup}>
-          <Text style={styles.label}>Custom Produce Photo URL (Optional)</Text>
+          <Text style={styles.label}>Custom photo link (optional)</Text>
           <TextInput
+            accessibilityLabel="Custom photo link"
             style={styles.input}
-            placeholder="https://images.unsplash.com/..."
+            placeholder="Leave blank to use the crop image"
             placeholderTextColor={themeColors.textMuted}
             value={imageUrl}
             onChangeText={setImageUrl}
@@ -549,14 +558,15 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
     gap: 8,
   },
   presetCard: {
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    backgroundColor: colors.surface,
     borderRadius: 8,
     paddingRight: 10,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
+    borderColor: colors.border,
     overflow: 'hidden',
   },
   presetCardActive: {
@@ -564,8 +574,8 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
     backgroundColor: colors.adapt('rgba(16, 185, 129, 0.2)', colors.primaryGlow),
   },
   presetThumb: {
-    width: 32,
-    height: 32,
+    width: 42,
+    height: 42,
   },
   presetText: {
     fontSize: 13,

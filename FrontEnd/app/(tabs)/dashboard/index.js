@@ -1,15 +1,14 @@
-import { useMemo, useState } from 'react';
-import { Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { Activity, ArrowRight, ChevronDown, CircleCheck, Settings2 } from 'lucide-react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Activity, ArrowRight, ChevronDown, CircleCheck, ClipboardList, Settings2, X } from 'lucide-react-native';
 import { BrandIcon } from '../../../src/components/BrandIcon';
-import { useRouter } from 'expo-router';
+import { useIsFocused, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useShallow } from 'zustand/react/shallow';
 
 import { DashboardAlerts } from '../../../src/components/DashboardAlerts';
 import { TelemetrySourceIcon } from '../../../src/components/TelemetrySourceIcon';
 import DashboardZoneIllustration from '../../../src/components/DashboardZoneIllustration';
-import IotConnectionModal from '../../../src/components/IotConnectionModal';
 import { PressableScale } from '../../../src/components/PressableScale';
 import SensorCard from '../../../src/components/SensorCard';
 import SkeletonLoader from '../../../src/components/SkeletonLoader';
@@ -23,12 +22,28 @@ import { resolveSensorDeviceId } from '../../../src/utils/deviceAssignment';
 import { formatSensorValue } from '../../../src/utils/helpers';
 import { targetStatus } from '../../../src/utils/plantThresholds';
 import { SENSOR_CHANNELS } from '../../../src/utils/sensorPreferences';
-import { alertEligible } from '../../../src/utils/telemetry';
+import { alertEligible, formatSampleAge, shouldBreakTelemetryTrend } from '../../../src/utils/telemetry';
 
 const MAX_CONTENT_WIDTH = 1460;
+const TREND_SAMPLE_LIMIT = 50;
+const sampleTimeFormat = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+
+function ReadingTimestamp({ timestamp, style }) {
+  const sampledAt = timestamp ? Date.parse(timestamp) : NaN;
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!Number.isFinite(sampledAt)) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 5_000);
+    return () => clearInterval(timer);
+  }, [sampledAt]);
+  if (!Number.isFinite(sampledAt)) return null;
+  return <Text style={style} testID="dashboard-reading-time">Updated {sampleTimeFormat.format(sampledAt)} · {formatSampleAge(sampledAt, now)}</Text>;
+}
 
 export default function DashboardScreen() {
   const router = useRouter();
+  const focused = useIsFocused();
   const navigateWithTransition = useNavigationTransition();
   const theme = useThemeColors();
   const { width: windowWidth, height: windowHeight, fontScale } = useWindowDimensions();
@@ -36,14 +51,14 @@ export default function DashboardScreen() {
   const desktop = windowWidth >= 768;
   const inset = desktop ? spacing.lg : spacing.md;
   const [contentWidth, setContentWidth] = useState(null);
-  const [showConnection, setShowConnection] = useState(false);
   const [showZones, setShowZones] = useState(false);
+  const closeChooser = useRef(null);
+  useEffect(() => { if (!focused) setShowZones(false); }, [focused]);
   const {
     sensorSets, usingManagedDevices, activeSensorSetId, activeSet, targetContext, activeTelemetry: current,
-    deviceId, trustedHardwareId, localError, activeSetAlerts, history, visibleSensorKeys,
+    deviceId, activeSetAlerts, history, visibleSensorKeys,
     loading, error, isOffline, stale, isLastKnown, setActiveSensorSetId,
   } = useMultiSensorSets();
-  const canConfigureConnection = Platform.OS !== 'web' && !usingManagedDevices;
 
   const assignedSetIds = useAppStore(useShallow(state => sensorSets
     .filter(set => usingManagedDevices ? set.deviceId : resolveSensorDeviceId(state, state.user?.id, set.id))
@@ -63,17 +78,21 @@ export default function DashboardScreen() {
   const adjust = () => navigateWithTransition('/settings', 'Settings', 'tab');
   const sourceStatus = activeSource ?? (isLastKnown ? 'saved' : loading ? 'loading' : 'offline');
   const status = live ? 'Live readings' : isLastKnown ? 'Saved readings' : firstLoad ? 'Loading readings' : 'Device offline';
-  const updated = current?.receivedAt ? new Date(current.receivedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null;
 
   const sensors = useMemo(() => {
-    const recent = history.slice(-12);
+    const stream = history.slice(-TREND_SAMPLE_LIMIT);
+    const recent = stream.map((point, index) => ({
+      point,
+      breakBefore: index > 0 && shouldBreakTelemetryTrend(stream[index - 1], point),
+    }));
     return visibleSensorKeys.filter(key => SENSOR_CONFIG[key]).map(key => {
       const config = SENSOR_CONFIG[key];
       const value = current?.[key] ?? null;
       return {
         key, config, value,
-        points: recent.map(point => ({
+        points: recent.map(({ point, breakBefore }) => ({
           timeMs: point.sampledUptimeMs,
+          breakBefore,
           value: alertEligible(point, key, point.observedAt) ? point[key] : null,
         })),
       };
@@ -90,7 +109,7 @@ export default function DashboardScreen() {
         <View style={styles.toolbarContext}>
           {desktop && <View style={styles.brand}><BrandIcon size={23} /><Text style={styles.brandName}>HyGrow</Text></View>}
           <StatusBadge label={status} status={live ? 'online' : 'offline'} />
-          {desktop && updated && <Text style={styles.secondary}>Updated {updated}</Text>}
+          <ReadingTimestamp timestamp={current?.lastSensorTimestamp} style={styles.toolbarTime} />
         </View>
         <View style={styles.toolbarActions}>
           {desktop && <TelemetrySourceIcon source={sourceStatus} />}
@@ -128,45 +147,32 @@ export default function DashboardScreen() {
                 <PressableScale
                   accessibilityRole="button"
                   accessibilityState={{ expanded: showZones }}
-                  onPress={() => sensorSets.length ? setShowZones(open => !open) : adjust()}
+                  onPress={() => sensorSets.length ? setShowZones(true) : adjust()}
                   style={styles.zoneSwitch}
                 >
                     <Text style={styles.zoneSwitchText}>{sensorSets.length ? 'Switch device' : 'Manage devices'}</Text>
                   {sensorSets.length > 0 && <ChevronDown size={16} color={theme.primary} />}
                 </PressableScale>
               </View>
-              {showZones && <View style={styles.zoneList}>
-                {sensorSets.map(set => {
-                  const selected = set.id === activeSensorSetId;
-                  return <PressableScale
-                    key={set.id}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    onPress={() => { setActiveSensorSetId(set.id); setShowZones(false); }}
-                    style={[styles.zoneOption, selected && styles.zoneOptionSelected]}
-                  >
-                    <View style={styles.zoneCopy}>
-                      <Text style={styles.buttonText}>{set.name}</Text>
-                        <Text style={styles.secondary}>{usingManagedDevices ? set.crop : set.zone}{assignedSetIds.includes(set.id) ? '' : ' · Unassigned'}</Text>
-                    </View>
-                    {selected && <CircleCheck size={18} color={theme.primary} />}
-                  </PressableScale>;
-                })}
-              </View>}
             </View>
 
-            <View style={[styles.quickActions, wideOverview && styles.wideActions, wideOverview && (showZones || !canConfigureConnection) && styles.actionsAtTop]}>
+            {wideOverview && <View style={styles.quickActions}>
               <PressableScale accessibilityRole="button" onPress={() => navigateWithTransition('/plants?view=trends', 'Plant logs', 'tab')} style={styles.actionCard} testID="dashboard-trends">
                 <Activity size={21} color={theme.primary} />
                 <Text style={styles.actionLabel}>Sensor trends</Text>
                 <ArrowRight size={17} color={theme.textSecondary} />
               </PressableScale>
-              {canConfigureConnection && <PressableScale accessibilityRole="button" onPress={() => setShowConnection(true)} style={styles.actionCard} testID="dashboard-connection">
-                <Settings2 size={21} color={theme.primary} />
-                <Text style={styles.actionLabel}>Device connection</Text>
+              <PressableScale accessibilityRole="button" onPress={() => navigateWithTransition('/plants', 'Plant logs', 'tab')} style={styles.actionCard} testID="dashboard-plant-logs">
+                <ClipboardList size={21} color={theme.primary} />
+                <Text style={styles.actionLabel}>Plant logs</Text>
                 <ArrowRight size={17} color={theme.textSecondary} />
-              </PressableScale>}
-            </View>
+              </PressableScale>
+              <PressableScale accessibilityRole="button" onPress={adjust} style={styles.actionCard} testID="dashboard-device-settings">
+                <Settings2 size={21} color={theme.primary} />
+                <Text style={styles.actionLabel}>Device settings</Text>
+                <ArrowRight size={17} color={theme.textSecondary} />
+              </PressableScale>
+            </View>}
           </View>
 
           {error && !firstLoad ? <View style={styles.notice}>
@@ -218,8 +224,36 @@ export default function DashboardScreen() {
         </View>
       </ScrollView>
 
-      {canConfigureConnection && <IotConnectionModal visible={showConnection} activeSource={activeSource} onClose={() => setShowConnection(false)}
-        deviceId={deviceId} trustedHardwareId={trustedHardwareId} localError={localError} />}
+      <Modal visible={showZones && focused} transparent statusBarTranslucent navigationBarTranslucent animationType="fade"
+        onShow={() => closeChooser.current?.focus?.()} onRequestClose={() => setShowZones(false)}>
+        <View style={styles.chooserOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} accessible={false} accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants" tabIndex={-1} onPress={() => setShowZones(false)} />
+          <View accessibilityViewIsModal style={styles.chooser} testID="dashboard-device-chooser">
+            <View style={styles.chooserHeader}>
+              <Text accessibilityRole="header" style={styles.chooserTitle}>Switch device</Text>
+              <Pressable ref={closeChooser} accessibilityRole="button" accessibilityLabel="Close device chooser"
+                onPress={() => setShowZones(false)} style={styles.chooserClose}>
+                <X size={20} color={theme.textSecondary} />
+              </Pressable>
+            </View>
+            <ScrollView style={styles.zoneList} keyboardShouldPersistTaps="handled">
+              {sensorSets.map(set => {
+                const selected = set.id === activeSensorSetId;
+                return <PressableScale key={set.id} accessibilityRole="button" accessibilityState={{ selected }}
+                  onPress={() => { setActiveSensorSetId(set.id); setShowZones(false); }}
+                  style={[styles.zoneOption, selected && styles.zoneOptionSelected]}>
+                  <View style={styles.zoneCopy}>
+                    <Text style={styles.buttonText}>{set.name}</Text>
+                    <Text style={styles.secondary}>{usingManagedDevices ? set.crop : set.zone}{assignedSetIds.includes(set.id) ? '' : ' · Unassigned'}</Text>
+                  </View>
+                  {selected && <CircleCheck size={18} color={theme.primary} />}
+                </PressableScale>;
+              })}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -247,6 +281,7 @@ function createStyles(theme, desktop, inset, cardGap, safeBottom) {
     zoneBody: { flexDirection: 'row', gap: spacing.md, alignItems: 'center' },
     zoneCopy: { flex: 1, minWidth: 0, gap: 4 },
     secondary: { ...typography.bodySmall, color: theme.textSecondary },
+    toolbarTime: { ...typography.bodySmall, color: theme.textSecondary, fontSize: desktop ? 13 : 12, flexShrink: 1 },
     zoneName: { fontFamily: serif, color: theme.text, fontWeight: '700', fontSize: desktop ? 32 : 26, lineHeight: desktop ? 39 : 33, letterSpacing: -0.4 },
     zoneDetail: { ...typography.body, color: theme.textSecondary },
     zoneFooter: { borderTopWidth: 1, borderTopColor: theme.border, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
@@ -254,15 +289,18 @@ function createStyles(theme, desktop, inset, cardGap, safeBottom) {
     summaryText: { color: theme.text, fontWeight: '700', fontSize: 15 },
     zoneSwitch: { minHeight: 44, justifyContent: 'center', flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     zoneSwitchText: { color: theme.primary, fontSize: 14, fontWeight: '700' },
-    zoneList: { gap: spacing.xs },
+    chooserOverlay: { flex: 1, justifyContent: desktop ? 'center' : 'flex-end', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.44)', paddingHorizontal: desktop ? inset : 0 },
+    chooser: { ...surface, width: '100%', maxWidth: desktop ? 430 : undefined, maxHeight: '78%', paddingHorizontal: spacing.md, paddingTop: spacing.sm, paddingBottom: desktop ? spacing.md : Math.max(spacing.md, safeBottom), borderBottomLeftRadius: desktop ? borderRadius.xl : 0, borderBottomRightRadius: desktop ? borderRadius.xl : 0 },
+    chooserHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, marginBottom: spacing.xs },
+    chooserTitle: { ...typography.h3, color: theme.text },
+    chooserClose: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: borderRadius.md },
+    zoneList: { flexGrow: 0, flexShrink: 1 },
     zoneOption: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.sm, paddingVertical: 9, borderRadius: borderRadius.md, minHeight: 48 },
     zoneOptionSelected: { backgroundColor: theme.surfaceLight },
     buttonText: { fontSize: 14, color: theme.text, fontWeight: '700' },
-    quickActions: { flexDirection: 'row', gap: spacing.sm },
-    wideActions: { flex: 1, gap: spacing.md, flexDirection: 'column' },
-    actionsAtTop: { alignSelf: 'flex-start' },
-    actionCard: { ...surface, minHeight: desktop ? 58 : 48, flexBasis: 0, flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: desktop ? spacing.md : spacing.sm, paddingHorizontal: desktop ? spacing.lg : 12, paddingVertical: spacing.xs },
-    actionLabel: { flex: 1, color: theme.text, fontSize: desktop ? 17 : 14, fontWeight: '700', lineHeight: desktop ? 22 : 18 },
+    quickActions: { flex: 1, gap: spacing.sm },
+    actionCard: { ...surface, minHeight: 44, flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.md, paddingVertical: spacing.xs },
+    actionLabel: { flex: 1, color: theme.text, fontSize: 16, fontWeight: '700', lineHeight: 20 },
     notice: { ...surface, padding: spacing.md, gap: spacing.sm },
     noticeTitle: { ...typography.h4, color: theme.text },
     noticeAction: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },

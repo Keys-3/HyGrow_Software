@@ -6,7 +6,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import useOrders from '../../../src/hooks/useOrders';
 import useAppStore from '../../../src/store/useAppStore';
 import { useThemeColors, spacing, borderRadius, typography } from '../../../src/theme/theme';
-import { formatDate, formatTime, getDefaultImage } from '../../../src/utils/helpers';
+import { formatDate, formatTime } from '../../../src/utils/helpers';
+import { getProduceImageSource } from '../../../src/utils/produceImages';
 import CustomAlert from '../../../src/components/CustomAlert';
 
 type OrderStatus = 'pending' | 'confirmed' | 'processing' | 'out_for_delivery' | 'delivered' | 'cancelled' | 'returned';
@@ -263,10 +264,10 @@ export default function OrderDetailScreen() {
         <View style={styles.itemsCard}>
           <Text style={styles.sectionTitle}>Items ({order.items?.length || 0})</Text>
           {order.items?.map((item: any, i: number) => {
-            const itemImg = item.image_url || getDefaultImage(item.category || '', item.product_name);
+            const itemImg = getProduceImageSource(item.product_name, item.category, item.image_url);
             return (
               <View key={i} style={styles.itemRow}>
-                <SafeImage source={{ uri: itemImg }} style={styles.itemThumb} resizeMode="cover" />
+                <SafeImage source={itemImg} style={styles.itemThumb} resizeMode="cover" />
                 <View style={styles.itemInfo}>
                   <Text style={styles.itemName}>{item.product_name}</Text>
                   <Text style={styles.itemQty}>Quantity: {item.quantity} {item.unit?.replace('per ', '') || 'unit'}</Text>

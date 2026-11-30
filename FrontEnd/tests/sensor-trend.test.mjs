@@ -1,6 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSensorTrend } from '../src/utils/sensorTrend.ts';
+import { plantTrendPoints } from '../src/utils/plantTrendPoints.ts';
+
+test('Plant Logs uses measured within-day buckets and keeps older daily averages', () => {
+  const early = Date.parse('2026-11-28T03:00:00Z');
+  const later = Date.parse('2026-11-28T07:00:00Z');
+  const afterGap = Date.parse('2026-11-28T16:00:00Z');
+  const logs = [
+    { id: 'today', dateString: '2026-11-28', readings: { ph: 6.2, temperature: 20 },
+      trend: [{ timestamp: early, readings: { ph: 5.8 } }, { timestamp: later, readings: { ph: 6.4 } },
+        { timestamp: afterGap, readings: { ph: 6.1 } }] },
+    { id: 'old', dateString: '2026-11-27', readings: { ph: 6.1 } },
+  ];
+  const points = plantTrendPoints(logs, 'ph', true);
+  assert.deepEqual(points.map(point => point.value), [6.1, 5.8, 6.4, 6.1]);
+  assert.deepEqual(points.map(point => point.breakBefore), [false, false, false, true]);
+  assert.deepEqual(plantTrendPoints(logs, 'ph', false).map(point => point.value), [6.1, 6.2]);
+  assert.equal(plantTrendPoints(logs, 'temperature', true).at(-1).value, 20);
+});
+import { buildSensorTrend, sensorTrendPath } from '../src/utils/sensorTrend.ts';
 
 test('sensor trends preserve zero, position samples by time, and break at missing readings', () => {
   const trend = buildSensorTrend([
@@ -20,4 +38,21 @@ test('steady recent readings are centered and missing readings produce no points
   const trend = buildSensorTrend([{ timeMs: 0, value: 0 }, { timeMs: 2000, value: 0 }]);
   assert.deepEqual(trend.segments[0].map(point => point.y), [0.5, 0.5]);
   assert.equal(buildSensorTrend([{ timeMs: 0, value: null }]), null);
+});
+
+test('more than twelve real readings remain visible without crossing an observation gap', () => {
+  const input = Array.from({ length: 24 }, (_, index) => ({
+    timeMs: index * 1000, value: index, breakBefore: index === 20,
+  }));
+
+  const trend = buildSensorTrend(input);
+  assert.equal(trend.count, 24);
+  assert.deepEqual(trend.segments.map(points => points.length), [20, 4]);
+  assert.equal(trend.segments[1][0].x, 20 / 23);
+});
+
+test('the curve passes through each actual point and cannot generate a new peak', () => {
+  const points = [{ x: 0, y: 0.5 }, { x: 0.25, y: 0 }, { x: 1, y: 1 }];
+  assert.equal(sensorTrendPath(points, 110, 30, 5), 'M5,15 C17.5,15 17.5,5 30,5 C67.5,5 67.5,25 105,25');
+  assert.equal(sensorTrendPath(points.slice(0, 2), 110, 30, 5), 'M5,15 L30,5');
 });

@@ -6,15 +6,26 @@ export interface ThresholdPolicy {
 // Nutrient presets: OKState HLA-6722. Fenugreek solution: Agriculture 13(10), 2009 (2023).
 // Air, humidity, water and light bands are editable operating presets, not universal crop optima.
 const presets = [
-  { key: 'fenugreek', label: 'Fenugreek (Methi)', match: /methi|fenugreek|trigonella/i, ph: [5.8,6.4], tds: [900,1000], day: [20,26], night: [16,22] },
-  { key: 'lettuce', label: 'Lettuce', match: /lettuce/i, ph: [6,7], tds: [600,900], day: [20,25], night: [16,20] },
-  { key: 'basil', label: 'Basil', match: /basil/i, ph: [5.5,6], tds: [500,800], day: [22,28], night: [18,23] },
-  { key: 'spinach', label: 'Spinach', match: /spinach|palak/i, ph: [6,7], tds: [900,1150], day: [18,24], night: [14,20] },
-  { key: 'tomato', label: 'Tomato', match: /tomato/i, ph: [6,6.5], tds: [1000,2000], day: [22,28], night: [17,22] },
-  { key: 'pepper', label: 'Pepper', match: /pepper|capsicum|chilli/i, ph: [5.5,6], tds: [400,900], day: [22,28], night: [18,23] },
-  { key: 'strawberry', label: 'Strawberry', match: /strawberr/i, ph: [5.8,6.2], tds: [900,1100], day: [18,25], night: [12,18] },
-];
-const range = (values: number[]) => ({ min: values[0], max: values[1] });
+  { key: 'fenugreek', label: 'Fenugreek (Methi)', match: /\b(?:methi|fenugreek|trigonella)\b/i, ph: [5.8,6.4], tds: [900,1000], day: [20,26], night: [16,22] },
+  { key: 'lettuce', label: 'Lettuce', match: /\b(?:lettuces?|romaine)\b/i, ph: [6,7], tds: [600,900], day: [20,25], night: [16,20] },
+  { key: 'basil', label: 'Basil', match: /\bbasil\b/i, ph: [5.5,6], tds: [500,800], day: [22,28], night: [18,23] },
+  { key: 'spinach', label: 'Spinach', match: /\b(?:spinach|palak)\b/i, ph: [6,7], tds: [900,1150], day: [18,24], night: [14,20] },
+  { key: 'tomato', label: 'Tomato', match: /\btomato(?:es)?\b/i, ph: [6,6.5], tds: [1000,2000], day: [22,28], night: [17,22] },
+  { key: 'pepper', label: 'Pepper', match: /\b(?:peppers?|capsicums?|chill?(?:is?|ies))\b/i, ph: [5.5,6], tds: [400,900], day: [22,28], night: [18,23] },
+  { key: 'strawberry', label: 'Strawberry', match: /\bstrawberr(?:y|ies)\b/i, ph: [5.8,6.2], tds: [900,1100], day: [18,25], night: [12,18] },
+] as const;
+
+export const cropPresetOptions = presets.map(({ key, label }) => ({ key, name: label }));
+
+function findCropPreset(name: string) {
+  return presets.find(preset => preset.match.test(name));
+}
+
+export function getCropPresetKey(name: string) {
+  return findCropPreset(name)?.key;
+}
+
+const range = (values: readonly number[]) => ({ min: values[0], max: values[1] });
 const withoutRetiredTargets = (ranges?: TargetRanges): TargetRanges => Object.fromEntries(Object.entries(ranges ?? {}).filter(([key]) => key !== 'ec'));
 export function validateThresholdPolicy(policy: ThresholdPolicy) {
   if (![policy.dayStartHour, policy.nightStartHour].every((hour) => Number.isInteger(hour) && hour >= 0 && hour < 24) || policy.dayStartHour === policy.nightStartHour) throw new Error('Day and night must start at different hours between 0 and 23.');
@@ -31,7 +42,7 @@ export function getPlantTargets(plant: any, date = new Date()) {
   const isDay = dayStartHour < nightStartHour ? hour >= dayStartHour && hour < nightStartHour : hour >= dayStartHour || hour < nightStartHour;
   const primaryName = String(plant?.crop || plant?.name || '');
   const category = String(plant?.category || plant?.plantCategory || '').toLowerCase();
-  const known = presets.find((preset) => preset.match.test(primaryName)) || presets.find((preset) => preset.match.test(String(plant?.variety || '')));
+  const known = findCropPreset(primaryName) || findCropPreset(String(plant?.variety || ''));
   const fallback = /fruit|vegetable/.test(category) && !/leaf/.test(category) ? presets[4] : /herb/.test(category) ? presets[2] : presets[1];
   const preset = known || fallback;
   const tdsFactor = (policy?.tdsScale || 500) / 500;

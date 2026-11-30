@@ -22,6 +22,7 @@ export interface DeviceCycle {
   crop: string;
   deviceName?: string;
   plantingDate: string;
+  expectedDays?: number;
   timeZone: string;
   status: 'active' | 'harvested' | 'ended';
   startedAt: string | number;
@@ -61,7 +62,7 @@ async function request<T>(path: string, method = 'GET', payload?: unknown): Prom
     });
     const data = await response.json().catch(() => null);
     if (auth.currentUser?.uid !== session.uid) throw new Error('Your sign-in session changed.');
-    if (!response.ok || !data) throw new Error(data?.message || data?.error || 'Connect to the internet and try again.');
+    if (!response.ok || !data) throw Object.assign(new Error(data?.message || data?.error || 'Connect to the internet and try again.'), { status: response.status });
     return data as T;
   } finally {
     clearTimeout(timeout);
@@ -76,11 +77,17 @@ export const renameOwnedDevice = (id: string, name: string) => request<{ device:
 export const releaseOwnedDevice = (id: string) => request<{ released: boolean }>(devicePath(id), 'DELETE');
 export const listDeviceCycles = (id: string) => request<{ cycles: DeviceCycle[] }>(devicePath(id) + '/cycles');
 export const listAllDeviceCycles = () => request<{ cycles: DeviceCycle[] }>('/cycles');
-export const startDeviceCycle = (id: string, payload: Pick<DeviceCycle, 'crop' | 'plantingDate' | 'timeZone' | 'targets'>) =>
+export const startDeviceCycle = (id: string, payload: Pick<DeviceCycle, 'crop' | 'plantingDate' | 'expectedDays' | 'timeZone' | 'targets'>) =>
   request<{ cycle: DeviceCycle }>(devicePath(id) + '/cycles', 'POST', payload);
 export const harvestDeviceCycle = (id: string, cycleId: string) =>
   request<{ cycle: DeviceCycle }>(devicePath(id) + '/cycles/' + encodeURIComponent(cycleId) + '/harvest', 'POST');
 export const listDeviceCycleLogs = (id: string, cycleId: string) =>
-  request<{ logs: Array<{ id: string; dateString: string; readings: Record<string, number>; sampleCount: number }> }>(
+  request<{ logs: Array<{
+    id: string;
+    dateString: string;
+    readings: Record<string, number>;
+    sampleCount: number;
+    trend?: Array<{ timestamp: number; readings: Record<string, number> }>;
+  }> }>(
     devicePath(id) + '/cycles/' + encodeURIComponent(cycleId) + '/logs',
   );

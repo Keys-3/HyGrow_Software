@@ -37,12 +37,12 @@ import { useThemeColors, spacing, borderRadius, typography } from '../../../src/
 import { formatDate } from '../../../src/utils/helpers';
 import PressableScale from '../../../src/components/PressableScale';
 import StatusBadge from '../../../src/components/StatusBadge';
-import { getProduceImageUrl } from '../../../src/utils/produceImages';
+import { getProduceImageSource } from '../../../src/utils/produceImages';
 import { useNavigationTransition } from '../../../src/components/transitions/ScreenTransitionProvider';
 
 function InventoryCard({ item, onPress, themeColors, styles }) {
   const isListed = Boolean(item.is_listed);
-  const imageUrl = getProduceImageUrl(item.name || item.title, item.category, item.image_url);
+  const imageSource = getProduceImageSource(item.name || item.title, item.category, item.image_url);
 
   return (
     <PressableScale style={styles.cardWrap} onPress={onPress}>
@@ -50,7 +50,7 @@ function InventoryCard({ item, onPress, themeColors, styles }) {
         <View style={styles.cardMainRow}>
           {/* Produce Visual Thumbnail */}
           <View style={styles.cardThumbWrap}>
-            <SafeImage source={{ uri: imageUrl }} style={styles.cardThumb} resizeMode="cover" />
+            <SafeImage source={imageSource} style={styles.cardThumb} resizeMode="cover" />
             <View style={styles.thumbBadgeWrap}>
               <StatusBadge
                 label={isListed ? 'Listed' : 'Unlisted'}

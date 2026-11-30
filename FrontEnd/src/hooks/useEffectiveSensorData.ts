@@ -60,7 +60,7 @@ export default function useEffectiveSensorData(): EffectiveSensorState {
   const cacheKey = cacheOwner && deviceId ? lastKnownTelemetryKey(cacheOwner, deviceId) : '';
   const rawCurrent = useMemo(() => uid && sensorCurrent?.deviceId === deviceId && (mode === 'auto' || sensorCurrent.source === mode)
     ? realMeasuredTelemetry(sensorCurrent) : null, [uid, sensorCurrent, deviceId, mode]);
-  const rawHistory = useMemo(() => uid ? sensorHistory.filter(point => point.deviceId === deviceId && (mode === 'auto' || point.source === mode) && hasMeasuredTelemetry(point)).map(realMeasuredTelemetry) : [], [uid, sensorHistory, deviceId, mode]);
+  const rawHistory = useMemo(() => uid ? sensorHistory.filter(point => point.deviceId === deviceId && (mode === 'auto' || point.source === mode)).map(realMeasuredTelemetry) : [], [uid, sensorHistory, deviceId, mode]);
   const rawWeekly = useMemo(() => uid ? sensorWeekly.filter(point => point.deviceId === deviceId && (mode === 'auto' || point.source === mode) && hasMeasuredTelemetry(point)).map(realMeasuredTelemetry) : [], [uid, sensorWeekly, deviceId, mode]);
   const [cachedData, setCachedData] = useState<{
     key: string;
@@ -94,7 +94,7 @@ export default function useEffectiveSensorData(): EffectiveSensorState {
   const cached = lastKnown && (mode === 'auto' || lastKnown.source === mode) && hasMeasuredTelemetry(lastKnown)
     ? realMeasuredTelemetry(lastKnown) : null;
   const cachedHistory = useMemo(() => scopedCache?.history
-    .filter(point => (mode === 'auto' || point.source === mode) && hasMeasuredTelemetry(point))
+    .filter(point => mode === 'auto' || point.source === mode)
     .map(realMeasuredTelemetry) || [], [mode, scopedCache]);
 
   return {
@@ -103,7 +103,7 @@ export default function useEffectiveSensorData(): EffectiveSensorState {
     localError,
     cloudError,
     current: live || cached || EMPTY_TELEMETRY,
-    history: rawHistory.length ? rawHistory : cachedHistory,
+    history: rawHistory.some(hasMeasuredTelemetry) ? rawHistory : cachedHistory,
     weekly: rawWeekly,
     rawCurrent,
     rawHistory,

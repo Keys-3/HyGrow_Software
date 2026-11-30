@@ -5,10 +5,10 @@ import { getPlantTargets, validateThresholdPolicy, getFarmDateString } from '../
 import { exportLogPhotoDataUri } from '../../src/services/plantLogPhotos';
 import CustomAlert from '../../src/components/CustomAlert';
 import SafeImage from '../../src/components/SafeImage';
-import PlantEvidenceWorkspace from '../../src/components/PlantEvidenceWorkspace';
+import PlantEvidenceWorkspace, { PlantLogsHeading } from '../../src/components/PlantEvidenceWorkspace';
 import { DeviceCropWorkspace } from '../../src/components/DeviceCropWorkspace';
 import React, { useEffect, useState, useMemo } from 'react';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -65,7 +65,8 @@ import { getSeasonForDate } from '../../src/utils/season';
 import { filterPlantDailyLogs } from '../../src/utils/plantProfileData';
 import { DEFAULT_SENSOR_SETS, getAssignedSensorSetForPlant } from '../../src/utils/sensorSets';
 import { getLocalDateString } from '../../src/utils/dailySensorAveraging';
-import { isSensorEnabled } from '../../src/utils/sensorPreferences';
+import { getVisibleSensorKeys } from '../../src/utils/telemetry';
+import useSensorData from '../../src/hooks/useSensorData';
 import useAppStore from '../../src/store/useAppStore';
 
 const loadPlantLogExport = () => import('../../src/utils/plantLogExport');
@@ -80,8 +81,6 @@ const LOG_METRICS = [
   { key: 'lightIntensity', label: 'Light Intensity', short: 'Light', icon: Sun, color: '#FBBF24', unit: 'lx', decimals: 0, scale: 0.002, offset: 0 },
   { key: 'vpd', label: 'Vapor Pressure Deficit', short: 'VPD', icon: Activity, color: '#EC4899', unit: 'kPa', decimals: 2, scale: 22, offset: 0 },
 ];
-const getVisibleLogMetrics = (preferences) => LOG_METRICS.filter(({ key }) => isSensorEnabled(key, preferences));
-const getExportKeys = () => getVisibleLogMetrics(useAppStore.getState().farmerFeatures.sensors).map(({ key }) => key);
 const isMeasured = (value) => typeof value === 'number' && Number.isFinite(value);
 const formatLogReading = (value, metric) => isMeasured(value)
   ? value.toFixed(metric.decimals) + (metric.unit ? ' ' + metric.unit : '')
@@ -105,6 +104,7 @@ export default function PlantLogsRoute() {
 
 function PlantPhotosScreen() {
   const { width } = useWindowDimensions();
+  const router = useRouter();
   const insets = useSafeAreaInsets();
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors, width), [themeColors, width]);
@@ -112,9 +112,6 @@ function PlantPhotosScreen() {
 
   const sensorPreferences = useAppStore(state => state.farmerFeatures.sensors);
   const trendsEnabled = useAppStore(state => state.user?.role === 'admin' || state.farmerFeatures.analytics.enabled);
-  const visibleMetrics = useMemo(() => getVisibleLogMetrics(sensorPreferences), [sensorPreferences]);
-  const visibleSensorKeys = useMemo(() => visibleMetrics.map(({ key }) => key), [visibleMetrics]);
-  const showCompliance = visibleMetrics.length === LOG_METRICS.length;
 
   const [appAlert, setAppAlert] = useState({ visible: false, title: '', message: '', buttons: [] });
   const dismissAlert = () => setAppAlert((previous) => ({ ...previous, visible: false }));
@@ -128,6 +125,7 @@ function PlantPhotosScreen() {
 
   const [selectedPlantId, setSelectedPlantId] = useState(null);
   const [showCropList, setShowCropList] = useState(false);
+  const [cropPickerOpen, setCropPickerOpen] = useState(false);
   const [showDetailedRecords, setShowDetailedRecords] = useState(false);
   const [evidencePeriod, setEvidencePeriod] = useState(view === 'trends' ? 'live' : '7d');
   const [savedEvidenceDate, setSavedEvidenceDate] = useState(null);
@@ -140,7 +138,6 @@ function PlantPhotosScreen() {
     profiles,
     activePlantId,
     setActivePlantId,
-    activeProfile,
     activePlantDailyLogs,
     activePlantGrowthPhotos,
     activePlantStats,
@@ -163,10 +160,12 @@ function PlantPhotosScreen() {
   }, [view, trendsEnabled]);
 
   useEffect(() => {
-    if (showCropList || selectedPlantId || !activeProfile?.id || activeProfile.id !== activePlantId ||
-      !profiles.some(profile => profile.id === activeProfile.id)) return;
-    setSelectedPlantId(activeProfile.id);
-  }, [activePlantId, activeProfile, profiles, selectedPlantId, showCropList]);
+    if (showCropList || profiles.some(profile => profile.id === selectedPlantId)) return;
+    const initial = profiles.find(profile => profile.id === activePlantId) || profiles[0];
+    if (!initial) return;
+    if (activePlantId !== initial.id) setActivePlantId(initial.id);
+    setSelectedPlantId(initial.id);
+  }, [activePlantId, profiles, selectedPlantId, setActivePlantId, showCropList]);
 
   // Search query for the main list of plant items
   const [plantListSearch, setPlantListSearch] = useState('');
@@ -216,6 +215,13 @@ function PlantPhotosScreen() {
     if (!openedPlant) return sensorSets[0] || DEFAULT_SENSOR_SETS[0];
     return getAssignedSensorSetForPlant(openedPlant.id, openedPlant.sensorSetId, sensorSets);
   }, [openedPlant, sensorSets]);
+  const plantTelemetry = useSensorData(assignedSensorSet?.id);
+  const hardware = plantTelemetry.deviceId && plantTelemetry.current?.deviceId === plantTelemetry.deviceId
+    ? plantTelemetry.current : null;
+  const visibleSensorKeys = getVisibleSensorKeys(hardware, sensorPreferences);
+  const visibleMetrics = LOG_METRICS.filter(({ key }) => visibleSensorKeys.includes(key));
+  const showCompliance = visibleMetrics.length === LOG_METRICS.length;
+  const getExportKeys = () => getVisibleSensorKeys(hardware, useAppStore.getState().farmerFeatures.sensors);
 
   const recent7Days = useMemo(() => {
     return activePlantDailyLogs.slice(0, 7).reverse();
@@ -268,6 +274,7 @@ function PlantPhotosScreen() {
   // Open the dedicated day-wise log record page for a specific plant item
   const handleOpenPlantRecord = (plantId) => {
     setShowCropList(false);
+    setCropPickerOpen(false);
     setShowDetailedRecords(false);
     setSavedEvidenceDate(null);
     setActivePlantId(plantId);
@@ -832,12 +839,25 @@ function PlantPhotosScreen() {
             plant={openedPlant} sensorSet={assignedSensorSet} logs={evidenceLogs} allLogs={activePlantDailyLogs}
             metrics={visibleMetrics} period={activeEvidencePeriod} onPeriod={setEvidencePeriod} savedDate={savedEvidenceDate}
             trendsEnabled={trendsEnabled} exporting={exportingCsv}
-            onCrops={handleBackToPlantsList}
+            onCrops={() => setCropPickerOpen(open => !open)}
             onZone={() => { setSelectedSetToAssign(assignedSensorSet?.id || ''); setReassignModalVisible(true); }}
-            onAdd={() => handleOpenUploadModal(openedPlant.id, null, openedPlant.currentStage)}
+            onAdd={() => router.push({ pathname: '/plant-photo', params: { plantId: openedPlant.id } })}
             onExport={handleOpenExportCsv} onDetails={() => setShowDetailedRecords(true)}
             onInspectPhoto={(photo, log) => setInspectItem({ type: 'photo', title: openedPlant.name + ' · ' + log.formattedDate, data: photo })}
             onDownload={handleDownloadDay}
+            controls={cropPickerOpen && <View style={styles.headerActions}>
+              {profiles.map(profile => <PressableScale key={profile.id} accessibilityRole="button"
+                accessibilityState={{ selected: profile.id === openedPlant.id }} style={styles.restoreBtn}
+                onPress={() => handleOpenPlantRecord(profile.id)}>
+                <Text style={styles.restoreBtnText}>{profile.name}</Text>
+              </PressableScale>)}
+              <PressableScale accessibilityRole="button" style={styles.restoreBtn} onPress={() => {
+                setCropPickerOpen(false);
+                handleBackToPlantsList();
+              }}>
+                <Text style={styles.restoreBtnText}>Manage crops</Text>
+              </PressableScale>
+            </View>}
           />
         </ScrollView>
         {renderModalHost()}
@@ -867,7 +887,7 @@ function PlantPhotosScreen() {
             <View style={styles.topRightActions}>
               <PressableScale
                 style={styles.addBtn}
-                onPress={() => handleOpenUploadModal(openedPlant.id, null, openedPlant.currentStage)}
+                onPress={() => router.push({ pathname: '/plant-photo', params: { plantId: openedPlant.id } })}
                 activeScale={0.96}
               >
                 <Camera size={15} color="#FFFFFF" strokeWidth={2.4} />
@@ -1403,8 +1423,36 @@ function PlantPhotosScreen() {
   }
 
   // =========================================================================
-  // VIEW 2: MAIN PLANT ITEMS CATALOG (EACH ITEM LISTED IN LOGS)
+  // VIEW 2: EMPTY OR LOADING WORKSPACE
   // =========================================================================
+  if (!showCropList && !profiles.length) {
+    return (
+      <AtmosphericBackground style={styles.container} decorations={false}>
+        <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          <PlantEvidenceWorkspace
+            plant={null} sensorSet={null} logs={[]} allLogs={[]} metrics={visibleMetrics}
+            period={activeEvidencePeriod === 'live' ? '7d' : activeEvidencePeriod} onPeriod={setEvidencePeriod}
+            trendsEnabled={trendsEnabled} liveEnabled={false} canAdd={false}
+            emptyMessage={loading ? 'Loading plant records…' : 'Add a plant to start recording readings and photos.'}
+            controls={<View style={styles.headerActions}>
+              <PressableScale accessibilityRole="button" style={styles.newCropBtn} onPress={handleOpenAddPlantModal}>
+                <Plus size={15} color={themeColors.adapt('#111914', '#FFFFFF')} />
+                <Text style={{ color: themeColors.adapt('#111914', '#FFFFFF'), fontWeight: '700' }}>Add plant</Text>
+              </PressableScale>
+              <PressableScale accessibilityRole="button" style={styles.restoreBtn}
+                onPress={handleRestoreLogsFromDatabase} disabled={isRestoringDatabase}>
+                <Download size={15} color={themeColors.primary} />
+                <Text style={styles.restoreBtnText}>{isRestoringDatabase ? 'Restoring…' : 'Restore records'}</Text>
+              </PressableScale>
+            </View>}
+          />
+        </ScrollView>
+        {renderModalHost()}
+      </AtmosphericBackground>
+    );
+  }
+
+  // VIEW 3: MANAGE LEGACY CROPS
   return (
     <AtmosphericBackground style={styles.container}>
       <ScrollView
@@ -1415,16 +1463,7 @@ function PlantPhotosScreen() {
         {/* Top Header Banner */}
         <View style={styles.header}>
           <View style={styles.headerTextWrap}>
-            <View style={styles.badgeRow}>
-              <View style={styles.badgePill}>
-                <Sprout size={13} color={themeColors.primary} />
-                <Text style={styles.badgeText}>CROPS ARCHIVE</Text>
-              </View>
-            </View>
-            <Text style={styles.title}>Plant Logs & Crop Records</Text>
-            <Text style={styles.subtitle}>
-Select a plant to view its logs and photos.
-            </Text>
+            <PlantLogsHeading />
           </View>
 
           <View style={styles.headerActions}>
@@ -1437,14 +1476,14 @@ Select a plant to view its logs and photos.
               <Text style={styles.newCropBtnText}>+ Add Plant</Text>
             </PressableScale>
 
-            <PressableScale
+            {profiles.length > 0 && <PressableScale
               style={styles.addBtn}
-              onPress={() => profiles.length ? handleOpenUploadModal(activePlantId, null, 'Vegetative') : handleOpenAddPlantModal()}
+              onPress={() => router.push({ pathname: '/plant-photo', params: { plantId: activePlantId || profiles[0].id } })}
               activeScale={0.96}
             >
               <Camera size={15} color="#FFFFFF" strokeWidth={2.4} />
-              <Text style={styles.addBtnText}>{profiles.length ? 'Record plant log' : 'Add plant'}</Text>
-            </PressableScale>
+              <Text style={styles.addBtnText}>Record plant log</Text>
+            </PressableScale>}
 
             <PressableScale
               style={[styles.restoreBtn, isRestoringDatabase && styles.syncBtnDisabled]}
@@ -3555,55 +3594,6 @@ const createStyles = (colors, windowWidth) =>
 
       minWidth: 0,
       maxWidth: '100%'
-    },
-    badgeRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-      marginBottom: 8,
-
-      minWidth: 0,
-      maxWidth: '100%',
-      flexWrap: 'wrap'
-    },
-    badgePill: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 5,
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: borderRadius.sm,
-      backgroundColor: colors.primary + '18',
-    },
-    badgeText: {
-      fontSize: 12,
-      fontWeight: '800',
-      color: colors.primary,
-      letterSpacing: 0.8,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    title: {
-      fontSize: 26,
-      fontWeight: '800',
-      color: colors.text,
-      letterSpacing: -0.5,
-      marginBottom: 6,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    subtitle: {
-      fontSize: 15,
-      color: colors.textSecondary,
-      lineHeight: 20,
-      maxWidth: 640,
-
-      flexShrink: 1,
-      minWidth: 0
     },
     headerActions: {
       flexDirection: 'row',

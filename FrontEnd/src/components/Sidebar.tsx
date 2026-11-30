@@ -4,12 +4,10 @@ import { Platform } from 'react-native';
 import {
   Bot,
   House,
-  Package,
   Settings,
   ShoppingCart,
   Sun,
   Moon,
-  ClipboardList,
   Camera,
 } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -17,86 +15,10 @@ import { useEffect, useMemo, useState } from 'react';
 
 import useAppStore from '../store/useAppStore';
 import { useThemeColors } from '../theme/theme';
+import { getPrimaryNavigation, isPrimaryDestinationActive } from '../utils/appNavigation';
 import { useNavigationTransition } from './transitions/ScreenTransitionProvider';
 
-interface NavItemDef {
-  name: string;
-  icon: any;
-  href: string;
-  roles: string[];
-  featureKey?: string;
-  description: string;
-}
-
-const getNavItems = (role: string, features: any): NavItemDef[] => {
-  const items: NavItemDef[] = [
-    {
-      name: 'Dashboard',
-      icon: House,
-      href: '/dashboard',
-      roles: ['farmer', 'admin'],
-      description: 'Live telemetry & system controls',
-    },
-    {
-      name: 'Plant Logs',
-      icon: Camera,
-      href: '/plants',
-      roles: ['farmer', 'admin'],
-      description: 'Crop photos, observations and sensor trends',
-    },
-    {
-      name: 'AI Tools',
-      icon: Bot,
-      href: '/ai',
-      roles: ['farmer', 'admin'],
-      featureKey: 'aiTools',
-      description: 'Yield prediction & disease doctor',
-    },
-    {
-      name: 'Inventory',
-      icon: ClipboardList,
-      href: '/inventory',
-      roles: ['farmer', 'admin'],
-      featureKey: 'inventory',
-      description: 'Batches, crops & hardware stock',
-    },
-    {
-      name: 'Market',
-      icon: ShoppingCart,
-      href: '/market',
-      roles: ['customer', 'admin'],
-      description: 'Produce catalog & purchasing',
-    },
-    {
-      name: 'Orders',
-      icon: Package,
-      href: '/orders',
-      roles: ['customer', 'admin'],
-      description: 'Track orders & order history',
-    },
-    {
-      name: 'Settings',
-      icon: Settings,
-      href: '/settings',
-      roles: ['farmer', 'customer', 'admin'],
-      description: 'Preferences & device setup',
-    },
-  ];
-
-  if (role === 'admin') {
-    return items;
-  }
-
-  return items.filter((item) => {
-    if (!item.roles.includes(role)) return false;
-    if (item.featureKey && role === 'farmer') {
-      if (!features || !features[item.featureKey]?.enabled) {
-        return false;
-      }
-    }
-    return true;
-  });
-};
+const navIcons = { dashboard: House, ai: Bot, plants: Camera, market: ShoppingCart, settings: Settings };
 
 interface SidebarProps {
   isCollapsed?: boolean;
@@ -177,7 +99,7 @@ export function Sidebar({ isCollapsed: _unused }: SidebarProps) {
     return null;
   }
 
-  const navItems = getNavItems(user.role, farmerFeatures);
+  const navItems = getPrimaryNavigation(user.role, farmerFeatures);
   const userInitial = (user.name || user.email || 'H').charAt(0).toUpperCase();
   const magnifierLabel = keyboardFocusLabel ?? touchFocusLabel ?? hoveredKey;
 
@@ -211,11 +133,12 @@ export function Sidebar({ isCollapsed: _unused }: SidebarProps) {
       <View style={styles.navContainer}>
         <View
           style={styles.navGroup}
+          testID="desktop-primary-navigation"
           {...({ className: 'hg-magnify-dock' } as any)}
         >
           {navItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = pathname === item.href || pathname.startsWith(`${item.href}/`);
+            const Icon = navIcons[item.key];
+            const isActive = isPrimaryDestinationActive(item, pathname);
             const isTop = magnifierLabel === item.name;
             const itemClassName = [
               'hg-magnify-item',

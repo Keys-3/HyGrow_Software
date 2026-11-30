@@ -33,7 +33,8 @@ import { useNavigationTransition } from '../../../src/components/transitions/Scr
 import useAdminUsers from '../../../src/hooks/useAdminUsers';
 import useAppStore from '../../../src/store/useAppStore';
 import { useThemeColors, spacing, borderRadius, typography } from '../../../src/theme/theme';
-import { formatDate, formatTime, getDefaultImage } from '../../../src/utils/helpers';
+import { formatDate, formatTime } from '../../../src/utils/helpers';
+import { getProduceImageSource } from '../../../src/utils/produceImages';
 import PressableScale from '../../../src/components/PressableScale';
 import StatusBadge from '../../../src/components/StatusBadge';
 import { SagePageHero } from '../../../src/components/SagePageHero';
@@ -146,10 +147,10 @@ function OrderCard({ order, onPress, styles: propStyles }) {
           </View>
 
           {order.items?.slice(0, 3).map((item, i) => {
-            const itemImg = item.image_url || getDefaultImage(item.category || '', item.product_name);
+            const itemImg = getProduceImageSource(item.product_name, item.category, item.image_url);
             return (
               <View key={i} style={styles.itemRow}>
-                <SafeImage source={{ uri: itemImg }} style={styles.itemThumb} resizeMode="cover" />
+                <SafeImage source={itemImg} style={styles.itemThumb} resizeMode="cover" />
                 <View style={styles.itemInfoWrap}>
                   <Text style={styles.itemName} numberOfLines={1}>
                     {item.product_name}

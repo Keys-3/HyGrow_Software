@@ -21,11 +21,12 @@ function harness() {
       writeBatch: () => { const changes = []; return { set: (...args) => changes.push(['set', ...args]), update: (...args) => changes.push(['update', ...args]), delete: (...args) => changes.push(['delete', ...args]), commit: async () => writes.push(changes) }; } },
     '../../firebase': { db: {}, auth: { currentUser: { uid: 'farmer' } } },
     '../store/useAppStore': { __esModule: true, default: (selector) => selector({ user: farmer, isAuthenticated: true }) },
-    '../utils/marketListings': { isInventoryMarketListing }, '../utils/produceImages': { getProduceImageUrl: () => 'image' },
+    '../utils/marketListings': { isInventoryMarketListing },
+    '../utils/produceImages': { getPublicProducePhotoUrl: value => value?.startsWith('https://') ? value : null },
   };
   const module = { exports: {} }; vm.runInNewContext(code, { module, exports: module.exports, require: (name) => { if (!modules[name]) throw new Error(name); return modules[name]; }, console });
   const hook = module.exports.default();
-  return { hook, values, writes, records: (records) => { docs = records; }, emit: async () => listener.success(snapshot()), fail: () => listener.error(new Error('Unavailable')), missing: () => { missingInventory = true; } };
+  return { hook, values, writes, records: (records) => { docs = records; }, emit: async () => listener.success(snapshot()), fail: () => listener.error(new Error('Unavailable')), missing: () => { missingInventory = true; }, setPhoto: value => { canonical.image_url = value; } };
 }
 test('market stays empty without published inventory and excludes plant records', async () => {
   const h = harness(); h.hook.subscribeToMarketListings(); await h.emit(); assert.equal(h.values[1].length, 0);
@@ -38,10 +39,21 @@ test('publishing uses actual saved inventory and commits its listed flag with th
   const h = harness(); await h.hook.listItemToMarket({ id: 'stock', name: 'Plant-log title' });
   assert.equal(h.writes.length, 1); assert.equal(h.writes[0].length, 2);
   assert.equal(h.writes[0][0][2].title, 'Real harvest'); assert.equal(h.writes[0][0][2].farmer_rating, 0); assert.equal(h.writes[0][1][2].is_listed, true);
+  assert.equal(h.writes[0][0][2].image_url, null);
   await h.hook.unlistItemFromMarket('listing', 'stock'); assert.equal(h.writes[1].length, 2);
   h.missing(); await assert.rejects(h.hook.listItemToMarket({ id: 'plant-methi' }), /inventory item/);
 });
 
+test('publishing keeps a public seller photo and omits private photo references', async () => {
+  const h = harness();
+  const custom = 'https://grower.example/harvest.jpg';
+  h.setPhoto(custom);
+  assert.equal((await h.hook.listItemToMarket({ id: 'stock' })).image_url, custom);
+  assert.equal(h.writes[0][0][2].image_url, custom);
+  h.setPhoto('hygrow-photo:private/photo');
+  assert.equal((await h.hook.listItemToMarket({ id: 'stock' })).image_url, null);
+  assert.equal(h.writes[1][0][2].image_url, null);
+});
 
 test('deleting inventory deactivates its market listings in the same commit', async () => {
   const h = harness(); h.records([{ inventory_id: 'stock', farmer_id: 'farmer', is_active: true }]);

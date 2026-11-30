@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useIsFocused, useLocalSearchParams } from 'expo-router';
+import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
@@ -8,12 +8,16 @@ import { auth, db } from '../../firebase';
 import useAppStore from '../store/useAppStore';
 import { managedSetId, refreshOwnedDevices, selectManagedDevice, useDeviceDirectory } from '../store/deviceDirectory';
 import { harvestDeviceCycle, listAllDeviceCycles, listDeviceCycleLogs, startDeviceCycle } from '../services/ownedDevices';
-import { flushCycleDrafts, listCycleDrafts, onCycleDraftsUpdated, queueCycleObservation } from '../services/deviceCycleDrafts';
+import { flushCycleDrafts, listCycleDrafts, onCycleDraftsUpdated } from '../services/deviceCycleDrafts';
 import { updateLogPhoto } from '../services/updateLogPhoto';
 import { exportLogPhotoDataUri } from '../services/plantLogPhotos';
 import { downloadLogArchive } from '../services/logCsvDownload';
 import { getFarmDateString, getPlantTargets } from '../utils/plantThresholds';
-import { SENSOR_CHANNELS, isSensorEnabled } from '../utils/sensorPreferences';
+import { CROP_OPTIONS } from '../utils/cropImages';
+import { estimateCropStage } from '../utils/cropStages';
+import { SENSOR_CHANNELS } from '../utils/sensorPreferences';
+import { getVisibleSensorKeys } from '../utils/telemetry';
+import useSensorData from '../hooks/useSensorData';
 import { borderRadius, spacing, typography, useThemeColors } from '../theme/theme';
 import PlantEvidenceWorkspace from './PlantEvidenceWorkspace';
 import { PressableScale } from './PressableScale';
@@ -24,10 +28,14 @@ const metrics = [
   ['vpd', 'kPa', 2], ['waterLevel', '%', 1], ['lightIntensity', 'lux', 0], ['waterTemp', '°C', 1],
 ].map(([key, unit, decimals]) => ({ key, unit, decimals, short: key === 'ph' ? 'pH' : key === 'temperature' ? 'Temperature' : SENSOR_CHANNELS[key] }));
 const stages = ['Seedling', 'Vegetative', 'Flowering', 'Fruiting', 'Harvest Ready'];
-const bound = (days, zone) => getFarmDateString(new Date(Date.now() - (days - 1) * 86400000), zone);
+const bound = (days, zone, reference) => {
+  const today = getFarmDateString(reference, zone);
+  return new Date(Date.parse(today) - (days - 1) * 86400000).toISOString().slice(0, 10);
+};
 
 export function DeviceCropWorkspace({ fallback }) {
   const { view } = useLocalSearchParams();
+  const router = useRouter();
   const focused = useIsFocused();
   const uid = useAppStore(state => state.user?.id);
   const visibility = useAppStore(state => state.farmerFeatures.sensors);
@@ -35,6 +43,7 @@ export function DeviceCropWorkspace({ fallback }) {
   const { devices, activeDeviceId } = useDeviceDirectory();
   const theme = useThemeColors();
   const styles = useMemo(() => createStyles(theme), [theme]);
+  const scrollRef = useRef(null);
   const [catalog, setCatalog] = useState({ uid: null, items: [] });
   const [records, setRecords] = useState({ cycleId: null, days: [], notes: [] });
   const [deviceChoice, setDeviceChoice] = useState(null);
@@ -46,9 +55,10 @@ export function DeviceCropWorkspace({ fallback }) {
   const [allEntries, setAllEntries] = useState(false);
   const [crop, setCrop] = useState('');
   const [date, setDate] = useState('');
+  const [duration, setDuration] = useState('');
   const [targetEdits, setTargetEdits] = useState({});
   const [notes, setNotes] = useState('');
-  const [stage, setStage] = useState(stages[0]);
+  const [stage, setStage] = useState('');
   const [photo, setPhoto] = useState(null);
   const [pending, setPending] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -65,8 +75,17 @@ export function DeviceCropWorkspace({ fallback }) {
   const cycle = deviceCycles.find(cycle => cycle.id === cycleChoice) ??
     deviceCycles.find(cycle => cycle.id === device?.activeCycleId) ?? deviceCycles[0];
   const isCurrent = cycle?.status === 'active' && device?.activeCycleId === cycle.id;
-  const zone = cycle?.timeZone || 'Asia/Kolkata';
-  const visibleMetrics = metrics.filter(metric => isSensorEnabled(metric.key, visibility));
+  const zone = cycle?.timeZone || device?.timeZone || 'Asia/Kolkata';
+  const reference = cycle?.endedAt ? new Date(cycle.endedAt) : new Date();
+  const autoStage = cycle && estimateCropStage({
+    crop: cycle.crop, plantingDate: cycle.plantingDate,
+    date: editing?.dateString || getFarmDateString(new Date(), zone),
+    expectedDays: cycle.expectedDays,
+  });
+  const { current } = useSensorData(device ? managedSetId(device.deviceId) : undefined);
+  const hardware = device && current?.deviceId === device.deviceId ? current : null;
+  const visibleKeys = getVisibleSensorKeys(hardware, visibility);
+  const visibleMetrics = metrics.filter(metric => visibleKeys.includes(metric.key));
   const defaults = useMemo(() => {
     const { day, night } = getPlantTargets({ crop });
     return Object.fromEntries(Object.entries(day).map(([key, limits]) => [key, {
@@ -146,9 +165,10 @@ export function DeviceCropWorkspace({ fallback }) {
         photos: [], isOptimal, formattedDate: day.dateString,
       }];
     }));
-    for (const observation of [...records.notes].sort((a, b) => a.timestamp.localeCompare(b.timestamp))) {
-      const dateString = observation.dateString || observation.timestamp.slice(0, 10);
-      if (typeof dateString !== 'string') continue;
+    const timestamp = observation => typeof observation.timestamp === 'string' ? observation.timestamp : '';
+    for (const observation of [...records.notes].sort((a, b) => timestamp(a).localeCompare(timestamp(b)))) {
+      const dateString = observation.dateString || timestamp(observation).slice(0, 10);
+      if (typeof dateString !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateString)) continue;
       const day = days.get(dateString) ?? {
         id: cycle.id + '-' + dateString, sensorSetId: managedSetId(cycle.deviceId), dateString, formattedDate: dateString,
         readings: {}, photos: [],
@@ -164,6 +184,7 @@ export function DeviceCropWorkspace({ fallback }) {
   function changePanel(value) {
     setError('');
     setAction(previous => previous === value ? null : value);
+    if (value === 'start' || value === 'harvest') scrollRef.current?.scrollTo({ y: 0, animated: false });
   }
 
   async function work(task) {
@@ -185,10 +206,10 @@ export function DeviceCropWorkspace({ fallback }) {
     });
   }
 
-  function openLog(existing = null) {
+  function openLog(existing) {
     setEditing(existing);
     setNotes(existing?.notes ?? '');
-    setStage(existing?.stage ?? allLogs[0]?.stage ?? stages[0]);
+    setStage(existing?.stage ?? '');
     setPhoto(null);
     setError('');
     setAction('log');
@@ -196,10 +217,9 @@ export function DeviceCropWorkspace({ fallback }) {
 
   function saveLog() {
     return work(async () => {
-      if (editing) await updateLogPhoto(uid, editing.id, {
+      await updateLogPhoto(uid, editing.id, {
         notes, stage, ...(photo && { imageUrl: photo.uri, imageBase64: photo.base64 }),
       });
-      else await queueCycleObservation(uid, cycle, { notes, stage, photo: photo ?? undefined });
       setAction(null);
       setPhoto(null);
     });
@@ -218,22 +238,29 @@ export function DeviceCropWorkspace({ fallback }) {
   }
 
   const actualPeriod = period === 'live' && !isCurrent ? '7d' : period;
-  const since = actualPeriod === '365d' || allEntries ? '' : bound(actualPeriod === 'live' ? 7 : Number.parseInt(actualPeriod, 10), zone);
+  const since = actualPeriod === '365d' || allEntries ? '' : bound(actualPeriod === 'live' ? 7 : Number.parseInt(actualPeriod, 10), zone, reference);
   const filtered = allLogs.filter(log => log.dateString >= since);
   const input = (label, value, onChangeText, options = {}) => <TextInput accessibilityLabel={label} placeholder={label}
     placeholderTextColor={theme.textMuted} value={value} onChangeText={onChangeText} style={styles.input} {...options} />;
-  const Button = ({ label, onPress, disabled = false }) => <PressableScale accessibilityRole="button" onPress={onPress}
-    disabled={disabled} style={[styles.button, disabled && { opacity: 0.55 }]}><Text style={styles.buttonText}>{label}</Text></PressableScale>;
+  const Button = ({ label, onPress, disabled = false, selected }) => <PressableScale accessibilityRole="button"
+    accessibilityState={selected === undefined ? undefined : { selected }} onPress={onPress} disabled={disabled}
+    style={[styles.button, selected && styles.selectedButton, disabled && { opacity: 0.55 }]}><Text style={styles.buttonText}>{label}</Text></PressableScale>;
   if (showLegacy || !selected) return selected ? <View style={{ flex: 1 }}>
     <View style={styles.switchBack}><Button label="Device crop cycles" onPress={() => setShowLegacy(false)} /></View>{fallback}
   </View> : fallback;
-  return <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" testID="device-crop-logs">
-    <View style={styles.actions}>
-      {!cycle && <Button label={selected.name + ' · Switch device'} onPress={() => changePanel('device')} />}
-      {device && !device.activeCycleId && <Button label="Start crop" onPress={() => { setCrop(''); setDate(getFarmDateString()); setTargetEdits({}); changePanel('start'); }} disabled={busy} />}
-      {isCurrent && <Button label="Mark harvested" onPress={() => changePanel('harvest')} disabled={busy} />}
-      <Button label="Earlier plant records" onPress={() => setShowLegacy(true)} />
-    </View>
+  const management = <View style={styles.actions}>
+    {device && !device.activeCycleId && <Button label="Start crop" onPress={() => {
+      setCrop('');
+      setDate(getFarmDateString(new Date(), zone));
+      setDuration('');
+      setTargetEdits({});
+      changePanel('start');
+    }} disabled={busy} />}
+    {isCurrent && <Button label="Mark harvested" onPress={() => changePanel('harvest')} disabled={busy} />}
+    <Button label="Earlier plant records" onPress={() => setShowLegacy(true)} />
+  </View>;
+  const controls = <>
+    {!cycle && management}
     {action === 'device' && <View style={styles.card}>{deviceOptions.map(candidate => <Button key={candidate.deviceId}
       label={candidate.name} onPress={() => { setDeviceChoice(candidate.deviceId); setCycleChoice(null); setAction(null); setAllEntries(false);
         if (devices.some(item => item.deviceId === candidate.deviceId)) selectManagedDevice(candidate.deviceId);
@@ -242,8 +269,14 @@ export function DeviceCropWorkspace({ fallback }) {
       label={item.crop + ' · ' + item.plantingDate + ' · ' + item.status} onPress={() => { setCycleChoice(item.id); setAction(null); setAllEntries(false); }} />)}</View>}
     {action === 'start' && <View style={styles.card}>
       <Text accessibilityRole="header" style={styles.heading}>Start crop on {selected.name}</Text>
-      {input('Crop name', crop, setCrop, { autoCapitalize: 'words', maxLength: 100 })}
+      <View style={styles.actions}>{CROP_OPTIONS.map(option => <Button key={option.key}
+        label={option.name} selected={crop === option.name} onPress={() => {
+          setCrop(option.name);
+          setTargetEdits({});
+        }} />)}</View>
+      {input('Crop name', crop, setCrop, { placeholder: 'Crop name or custom crop', autoCapitalize: 'words', maxLength: 100 })}
       {input('Planting date (YYYY-MM-DD)', date, setDate, { maxLength: 10 })}
+      {input('Expected days to harvest (optional)', duration, setDuration, { keyboardType: 'number-pad' })}
       <Text style={styles.secondary}>Set ranges for this cycle. The dashboard uses these ranges for this device.</Text>
       {visibleMetrics.map(metric => <View key={metric.key} style={styles.range}>
         <Text style={styles.secondary}>{metric.short}</Text>
@@ -253,12 +286,20 @@ export function DeviceCropWorkspace({ fallback }) {
         </View>)}
       </View>)}
       <Button label="Start cycle" disabled={busy || !crop.trim() || !date} onPress={() => work(async () => {
+        const enteredDuration = duration.trim();
+        const expectedDays = enteredDuration ? Number(enteredDuration) : undefined;
+        if (expectedDays !== undefined && (!/^\d+$/.test(enteredDuration) || !Number.isSafeInteger(expectedDays) || expectedDays < 1)) {
+          throw new Error('Enter a positive whole number for the expected days to harvest.');
+        }
         const targets = Object.fromEntries(visibleMetrics.map(({ key }) => {
           const pair = Object.fromEntries(['min', 'max'].map(limit => [limit, Number(targetEdits[key]?.[limit] || defaults[key][limit])]));
           if (!Number.isFinite(pair.min) || !Number.isFinite(pair.max) || pair.min >= pair.max) throw new Error('Fix the target range for ' + SENSOR_CHANNELS[key] + '.');
           return [key, pair];
         }));
-        const result = await startDeviceCycle(selected.deviceId, { crop: crop.trim(), plantingDate: date, timeZone: zone, targets });
+        const result = await startDeviceCycle(selected.deviceId, {
+          crop: crop.trim(), plantingDate: date, timeZone: zone, targets,
+          ...(expectedDays !== undefined && { expectedDays }),
+        });
         await Promise.all([refreshCycles(), refreshOwnedDevices()]);
         setCycleChoice(result.cycle.id);
         setPeriod('7d');
@@ -276,7 +317,11 @@ export function DeviceCropWorkspace({ fallback }) {
     {action === 'log' && <View style={styles.card}>
       <Text accessibilityRole="header" style={styles.heading}>{editing ? 'Edit crop log' : 'Add crop log'}</Text>
       {input('Notes', notes, setNotes, { multiline: true, maxLength: 2000 })}
-      <View style={styles.actions}>{stages.map(value => <Button key={value} label={value === stage ? '✓ ' + value : value} onPress={() => setStage(value)} />)}</View>
+      <Text style={styles.secondary}>{autoStage ? 'Day ' + autoStage.day + ' · Estimated ' + autoStage.stage : 'Set the stage for this observation.'}</Text>
+      <View style={styles.actions}>
+        <Button label="Automatic" selected={!stage} onPress={() => setStage('')} />
+        {stages.map(value => <Button key={value} label={value} selected={value === stage} onPress={() => setStage(value)} />)}
+      </View>
       {(photo?.uri || editing?.imageUrl) && <SafeImage useFallback={false} source={{ uri: photo?.uri || editing.imageUrl }} style={styles.photo} resizeMode="cover" />}
       <View style={styles.actions}>
         <Button label="Choose photo" onPress={() => choosePhoto(false)} disabled={busy} />
@@ -291,19 +336,23 @@ export function DeviceCropWorkspace({ fallback }) {
       <Text style={styles.secondary}>Crop logs saved on this device are waiting to sync.</Text>
       <Button label="Sync pending" onPress={() => work(() => flushCycleDrafts(uid))} disabled={busy} />
     </View>}
-    {cycle ? <PlantEvidenceWorkspace
-      key={cycle.id} plant={{ name: cycle.crop }}
-      sensorSet={{ id: managedSetId(cycle.deviceId), name: selected.name,
-        thresholdPolicy: { mode: 'manual', timeZone: zone, day: cycle.targets, night: cycle.targets } }}
+  </>;
+  return <ScrollView ref={scrollRef} style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" testID="device-crop-logs">
+    <PlantEvidenceWorkspace
+      key={cycle?.id ?? selected.deviceId}
+      plant={cycle ? { name: cycle.crop, plantingDate: cycle.plantingDate, expectedDays: cycle.expectedDays,
+        timeZone: zone, status: cycle.status, endedAt: cycle.endedAt } : null}
+      sensorSet={{ id: managedSetId(selected.deviceId), name: selected.name,
+        ...(cycle && { thresholdPolicy: { mode: 'manual', timeZone: zone, day: cycle.targets, night: cycle.targets } }) }}
       logs={filtered} allLogs={allLogs} metrics={visibleMetrics} period={actualPeriod} onPeriod={value => { setPeriod(value); setAllEntries(false); }}
-      liveEnabled={isCurrent} trendsEnabled={trendsEnabled} canAdd={isCurrent}
-      onCrops={() => changePanel('cycle')} onZone={() => changePanel('device')} onAdd={() => openLog()}
+      liveEnabled={isCurrent} trendsEnabled={trendsEnabled} canAdd={isCurrent} deviceLabel="Device"
+      onCrops={deviceCycles.length > 0 ? () => changePanel('cycle') : undefined}
+      onZone={() => changePanel('device')} onAdd={() => router.push({ pathname: '/plant-photo', params: { deviceId: cycle.deviceId, cycleId: cycle.id } })}
       onExport={() => exportDays(allLogs)} onDetails={() => setAllEntries(value => !value)} showAllEntries={allEntries}
       onInspectPhoto={openLog} onDownload={day => exportDays([day])} exporting={busy}
-    /> : <View style={styles.card}>
-      <Text accessibilityRole="header" style={styles.heading}>Plant logs</Text>
-      <Text style={styles.secondary}>Start a crop cycle to keep readings and photos for this device.</Text>
-    </View>}
+      controls={controls} emptyMessage={!cycle ? 'Start a crop cycle to keep readings and photos for this device.' : undefined}
+    />
+    {cycle && management}
   </ScrollView>;
 }
 
@@ -319,6 +368,7 @@ function createStyles(theme) {
     actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
     range: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     button: { minHeight: 44, alignSelf: 'flex-start', justifyContent: 'center', paddingHorizontal: spacing.sm, backgroundColor: theme.surface, borderRadius: borderRadius.md, borderWidth: 1, borderColor: theme.border },
+    selectedButton: { backgroundColor: theme.activeTint, borderColor: theme.primary },
     buttonText: { ...typography.bodySmall, color: theme.primary, fontWeight: '700' },
     input: { minHeight: 44, paddingHorizontal: spacing.sm, borderRadius: borderRadius.md, borderWidth: 1, borderColor: theme.border, color: theme.text },
     photo: { width: '100%', height: 180, borderRadius: borderRadius.md, backgroundColor: theme.surfaceLight },

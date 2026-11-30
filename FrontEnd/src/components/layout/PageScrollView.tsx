@@ -1,9 +1,9 @@
-import { forwardRef } from 'react';
+import { forwardRef, type ComponentRef } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, type ScrollViewProps } from 'react-native';
 import { spacing } from '../../theme/theme';
 
 /** Shared page gutters and readable desktop width. The tab shell owns safe areas. */
-export const PageScrollView = forwardRef<ScrollView, ScrollViewProps>(
+export const PageScrollView = forwardRef<ComponentRef<typeof ScrollView>, ScrollViewProps>(
   function PageScrollView({ contentContainerStyle, style, ...props }, ref) {
     const { width } = useWindowDimensions();
 

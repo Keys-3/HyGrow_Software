@@ -15,9 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   House,
   Bot,
-  ClipboardList,
   ShoppingCart,
-  Package,
   Settings,
   Sun,
   Moon,
@@ -30,34 +28,11 @@ import {
 
 import useAppStore from '../store/useAppStore';
 import { useThemeColors, borderRadius, spacing, typography } from '../theme/theme';
+import { getPrimaryNavigation, isPrimaryDestinationActive } from '../utils/appNavigation';
 import { PressableScale } from './PressableScale';
 import { useNavigationTransition } from './transitions/ScreenTransitionProvider';
 
-const getNavItems = (role: string, features: any) => {
-  const items = [
-    { name: 'Dashboard', icon: House, href: '/dashboard', roles: ['farmer', 'admin'] },
-    { name: 'Plant Logs', icon: Camera, href: '/plants', roles: ['farmer', 'admin'] },
-    { name: 'AI Tools', icon: Bot, href: '/ai', roles: ['farmer', 'admin'], featureKey: 'aiTools' },
-    { name: 'Inventory', icon: ClipboardList, href: '/inventory', roles: ['farmer', 'admin'], featureKey: 'inventory' },
-    { name: 'Market', icon: ShoppingCart, href: '/market', roles: ['customer', 'admin'] },
-    { name: 'Orders', icon: Package, href: '/orders', roles: ['customer', 'admin'] },
-    { name: 'Settings', icon: Settings, href: '/settings', roles: ['farmer', 'customer', 'admin'] },
-  ];
-
-  if (role === 'admin') {
-    return items;
-  }
-
-  return items.filter((item) => {
-    if (!item.roles.includes(role)) return false;
-    if (item.featureKey && role === 'farmer') {
-      if (!features || !features[item.featureKey]?.enabled) {
-        return false;
-      }
-    }
-    return true;
-  });
-};
+const navIcons = { dashboard: House, ai: Bot, plants: Camera, market: ShoppingCart, settings: Settings };
 
 interface MobileNavDrawerProps {
   visible: boolean;
@@ -79,7 +54,7 @@ export function MobileNavDrawer({ visible, onClose }: MobileNavDrawerProps) {
 
   if (!user) return null;
 
-  const navItems = getNavItems(user.role, farmerFeatures);
+  const navItems = getPrimaryNavigation(user.role, farmerFeatures);
   const userInitial = (user.name || user.email || 'H').charAt(0).toUpperCase();
 
   const handleNavigate = (href: string, label: string) => {
@@ -139,15 +114,16 @@ export function MobileNavDrawer({ visible, onClose }: MobileNavDrawerProps) {
           >
             <Text style={styles.sectionLabel}>NAVIGATION</Text>
 
-            <View style={styles.navGroup}>
+            <View style={styles.navGroup} testID="mobile-primary-navigation">
               {navItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = pathname === item.href || pathname.startsWith(`${item.href}/`);
+                const Icon = navIcons[item.key];
+                const isActive = isPrimaryDestinationActive(item, pathname);
                 const isHovered = hoveredItem === item.name;
 
                 return (
                   <PressableScale
                     key={item.name}
+                    accessibilityRole="button"
                     onPress={() => handleNavigate(item.href, item.name)}
                     onHoverIn={() => setHoveredItem(item.name)}
                     onHoverOut={() => setHoveredItem(null)}

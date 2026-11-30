@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { View, Text, StyleSheet, FlatList, TextInput, RefreshControl, Pressable, ScrollView, Platform, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Search, AlertCircle, RefreshCw, ArrowRight, PackageOpen } from 'lucide-react-native';
+import { Search, AlertCircle, RefreshCw, ClipboardList, PackageOpen } from 'lucide-react-native';
 import { useThemeColors, spacing, borderRadius, typography } from '../../../src/theme/theme';
 import MarketListingCard from '../../../src/components/MarketListingCard';
 import SkeletonLoader from '../../../src/components/SkeletonLoader';
@@ -14,6 +14,7 @@ import { db } from '../../../firebase';
 import { SagePageHero } from '../../../src/components/SagePageHero';
 import { SageFeatureCards } from '../../../src/components/SageFeatureCards';
 import { useNavigationTransition } from '../../../src/components/transitions/ScreenTransitionProvider';
+import { canOpenMarketInventory, canOpenMarketOrders } from '../../../src/utils/appNavigation';
 
 export default function MarketScreen() {
   const router = useRouter();
@@ -27,6 +28,9 @@ export default function MarketScreen() {
   const { users: adminUsers } = useAdminUsers();
   const user = useAppStore((state) => state.user);
   const isAuthenticated = useAppStore((state) => state.isAuthenticated);
+  const farmerFeatures = useAppStore((state) => state.farmerFeatures);
+  const showInventory = isAuthenticated && canOpenMarketInventory(user?.role, farmerFeatures);
+  const showOrders = isAuthenticated && canOpenMarketOrders(user?.role);
   const [search, setSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState('All');
   const adminSelectedFarmerId = useAppStore((state) => state.adminSelectedFarmerId);
@@ -110,6 +114,19 @@ export default function MarketScreen() {
                 </View>
               ) : null}
             />
+
+            {(showInventory || showOrders) && <View style={styles.marketTools}>
+              {showInventory && <PressableScale accessibilityRole="button" style={styles.marketTool}
+                onPress={() => navigateWithTransition('/inventory', 'Inventory', 'section')}>
+                <ClipboardList size={17} color={themeColors.primary} />
+                <Text style={styles.authBtnText}>Inventory</Text>
+              </PressableScale>}
+              {showOrders && <PressableScale accessibilityRole="button" style={styles.marketTool}
+                onPress={() => navigateWithTransition('/orders', 'Orders', 'section')}>
+                <PackageOpen size={17} color={themeColors.primary} />
+                <Text style={styles.authBtnText}>Orders</Text>
+              </PressableScale>}
+            </View>}
 
             {isAuthenticated && <SageFeatureCards variant="market" cards={[
               { tag: 'Fresh produce', title: 'Browse harvests', description: 'Find seasonal hydroponic produce from nearby growers.', graphic: 'market', onPress: () => setActiveCategory('All') },
@@ -239,6 +256,23 @@ const createStyles = (colors, isMobile = false) => StyleSheet.create({
   authActions: {
     flexDirection: 'row',
     alignItems: 'center',
+  },
+  marketTools: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  marketTool: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: borderRadius.md,
   },
   authBtn: {
     backgroundColor: colors.primary + '15',

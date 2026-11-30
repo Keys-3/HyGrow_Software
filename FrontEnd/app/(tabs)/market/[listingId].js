@@ -33,7 +33,8 @@ if (Platform.OS !== 'web') {
 import { doc, onSnapshot, getDoc } from 'firebase/firestore';
 import { db } from '../../../firebase';
 import { useThemeColors, spacing, borderRadius, typography } from '../../../src/theme/theme';
-import { formatDate, getDefaultImage } from '../../../src/utils/helpers';
+import { formatDate } from '../../../src/utils/helpers';
+import { getProduceImageSource, getProduceImageUrl } from '../../../src/utils/produceImages';
 import useOrders from '../../../src/hooks/useOrders';
 import useAppStore from '../../../src/store/useAppStore';
 import CustomAlert from '../../../src/components/CustomAlert';
@@ -109,6 +110,7 @@ export default function ListingDetailScreen() {
           currency: listingData.currency || '₹',
           unit: listingData.unit,
           category: listingData.category,
+          image_url: listingData.image_url || listingData.imageUrl,
           stock: listingData.stock,
           createdAt: listingData.created_at?.toDate?.()?.toISOString?.() || new Date().toISOString(),
           seller: {
@@ -199,7 +201,7 @@ export default function ListingDetailScreen() {
         const razorpayKey = process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID || 'rzp_test_TOnbUVLiX5gQi8';
         const options = {
           description: `Payment for ${listing.title}`,
-          image: imageUrl || 'https://via.placeholder.com/150',
+          image: getProduceImageUrl(listing.title, listing.category, listing.image_url),
           currency: 'INR',
           key: razorpayKey,
           amount: orderData.order.amount,
@@ -402,7 +404,7 @@ export default function ListingDetailScreen() {
     }
   };
 
-  const imageUrl = listing.imageUrl || listing.image_url || getDefaultImage(listing.category, listing.title);
+  const imageSource = getProduceImageSource(listing.title, listing.category, listing.image_url);
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
@@ -411,7 +413,7 @@ export default function ListingDetailScreen() {
         <Text style={styles.backText}>Marketplace</Text>
       </Pressable>
 
-      <SafeImage source={{ uri: imageUrl }} style={styles.image} resizeMode="cover" />
+      <SafeImage source={imageSource} style={styles.image} resizeMode="cover" />
 
       <View style={styles.header}>
         <View style={styles.badge}>

@@ -6,9 +6,15 @@ For complete setup, device/network caveats and mobile release instructions, see
 [the software guide](../README.md). Security rules and provisioning are described
 in [SECURITY.md](SECURITY.md).
 
-Checks: `npm run typecheck`, `npm test`, `npm run build:web`, and
-`npx expo install --check`. Native builds must use dependencies aligned to Expo
-SDK 56. Firmware sensor status reflects measured readings. Unsupported controls stay disabled.
+Checks include `npm run typecheck`, `npm test`, `npm run build:web`, and
+`npx expo install --check`. Expo SDK 58 uses React Native 0.88. Android
+compilation requires API 37 and iOS compilation requires Xcode 26.4 or newer.
+Release workflows regenerate the native projects from Expo config before building.
+
+The npm override for `@expo/fingerprint` uses the patched `minimatch` release
+for that tool only. Android and iOS fingerprint outputs were compared against
+Expo's original dependency. Remove the override once Expo ships a patched
+matcher by default.
 
 Farmers and admins manage enrolled boards under **Settings > Devices**. Pairing
 an enrolled board requires the Android or iOS app and assigns one owner. A board

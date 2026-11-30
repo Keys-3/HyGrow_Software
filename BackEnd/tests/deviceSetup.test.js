@@ -57,8 +57,8 @@ function store(initial) {
   return { data, collection, runTransaction };
 }
 
-function fixture() {
-  let time = startTime;
+function fixture(initialTime = startTime) {
+  let time = initialTime;
   const db = store({ [registry]: { deviceId: boardId, hardwareId: 'esp32-01', bootstrapKey, ownerUid: null, ownershipEpoch: 0, resetCounter: -1 } });
   const users = new Map(), revocations = [];
   const auth = {
@@ -176,6 +176,7 @@ test('a second crop cannot start before harvest and historical log records remai
   assert.equal(results[1].reason.status, 409);
   const harvestAt = advance(1000);
   const crop = results[0].value;
+  assert.equal(Object.hasOwn(crop, 'expectedDays'), false);
   await assert.rejects(service.harvestCycle('bob', boardId, crop.id), rejected(404));
   const harvested = await service.harvestCycle('alice', boardId, crop.id);
   assert.equal(harvested.status, 'harvested');
@@ -184,6 +185,19 @@ test('a second crop cannot start before harvest and historical log records remai
   advance(500);
   await service.startCycle('alice', boardId, { ...cycleInput, crop: 'Lettuce' });
   assert.deepEqual((await service.listAllCycles('alice')).map(item => item.crop), ['Lettuce', 'Methi']);
+});
+
+test('a crop cycle stores and returns an optional expected growing duration', async () => {
+  const { service, advance } = fixture();
+  await pair(service, 'alice');
+  for (const expectedDays of [null, 0, -1, 12.5, '40', Infinity]) {
+    await assert.rejects(service.startCycle('alice', boardId, { ...cycleInput, expectedDays }), rejected(400));
+  }
+  const cycle = await service.startCycle('alice', boardId, { ...cycleInput, crop: 'Arugula', expectedDays: 40 });
+  assert.equal(cycle.expectedDays, 40);
+  assert.equal((await service.listCycles('alice', boardId))[0].expectedDays, 40);
+  advance(1000);
+  assert.equal((await service.harvestCycle('alice', boardId, cycle.id)).expectedDays, 40);
 });
 
 function sensorStatus(sequence, reading, simulated = false) {
@@ -228,8 +242,14 @@ test('signed telemetry de-duplicates and routes late readings to the original cy
   assert.equal(firstLog.readings.temperature, 21);
   assert.equal(firstLog.readings.lightIntensity, 0);
   assert.equal(firstLog.readings.tds, undefined);
+  assert.deepEqual(firstLog.trend, [{
+    timestamp: firstCapture + 250, readings: { temperature: 21, humidity: 70, lightIntensity: 0 },
+  }]);
   assert.equal(secondLog.sampleCount, 1);
   assert.equal(secondLog.readings.temperature, undefined);
+  assert.deepEqual(secondLog.trend, [{
+    timestamp: secondCapture, readings: { lightIntensity: 0 },
+  }]);
   assert.equal(secondLog.cycleId, second.id);
   await assert.rejects(service.logs('bob', boardId, first.id), rejected(404));
   await assert.rejects(service.telemetry({ uid: 'alice' }, input), rejected(403));
@@ -238,4 +258,74 @@ test('signed telemetry de-duplicates and routes late readings to the original cy
   await assert.rejects(service.telemetry(token, input), rejected(403));
   assert.equal(db.data.get(latest).owner_uid, 'bob');
   assert.equal(db.data.get(latest).sampleSequence, undefined);
+});
+
+test('intraday trends use six bounded farm-local windows and append measurements without changing daily statistics', async () => {
+  const { service, db, advance } = fixture();
+  const token = deviceUser(await pair(service, 'alice'));
+  const cycle = await service.startCycle('alice', boardId, cycleInput);
+  const beforeMidnight = Date.parse('2026-11-29T18:29:59Z');
+  const midnight = Date.parse('2026-11-29T18:30:00Z');
+  const hour = 60 * 60 * 1000;
+  const windowTimes = Array.from({ length: 6 }, (_, index) => midnight + index * 4 * hour);
+  const earlyWindowReading = midnight + hour;
+  advance(windowTimes.at(-1) + 1000 - startTime);
+  const backfill = [
+    { capturedAt: windowTimes[4], status: sensorStatus(7, 25) },
+    { capturedAt: earlyWindowReading, status: sensorStatus(3, 24) },
+    { capturedAt: beforeMidnight, status: sensorStatus(1, 18) },
+    ...windowTimes.slice(0, 4).map((time, index) => ({
+      capturedAt: time,
+      status: sensorStatus(index === 0 ? 2 : index + 3, 20 + index),
+    })),
+  ];
+  const input = upload(1, windowTimes.at(-1), sensorStatus(8, 26), backfill);
+  await service.telemetry(token, input);
+  await service.telemetry(token, input);
+
+  const [day, previousDay] = await service.logs('alice', boardId, cycle.id);
+  assert.equal(day.dateString, '2026-11-30');
+  assert.equal(previousDay.dateString, '2026-11-29');
+  assert.deepEqual(day.trend.map(point => point.timestamp), [earlyWindowReading, ...windowTimes.slice(1)]);
+  assert.deepEqual(day.trend.map(point => point.readings.temperature), [22, 21, 22, 23, 25, 26]);
+  assert.equal(day.trend[0].readings.lightIntensity, 0);
+  assert.equal(day.trend[0].readings.tds, undefined);
+  assert.equal(day.sampleCount, 7);
+  assert.equal(day.readings.temperature, (20 + 24 + 21 + 22 + 23 + 25 + 26) / 7);
+  assert.equal(day.minReadings.temperature, 20);
+  assert.equal(day.maxReadings.temperature, 26);
+  assert.equal(day.trendBuckets, undefined);
+  assert.equal(day.totals, undefined);
+
+  const ref = 'users/alice/deviceCycles/' + cycle.id + '/days/' + day.dateString;
+  const saved = db.data.get(ref);
+  assert.equal(Object.keys(saved.trendBuckets).length, 6);
+  assert.equal(saved.trendBuckets[0].sampleCount, 2);
+  assert.deepEqual(saved.trendBuckets[0].totals.temperature, { sum: 44, count: 2 });
+  delete saved.trendBuckets;
+  assert.deepEqual((await service.logs('alice', boardId, cycle.id))[0].trend, []);
+  assert.equal((await service.logs('alice', boardId, cycle.id))[0].sampleCount, 7);
+});
+
+test('repeated daylight-saving hours merge into one window ordered by real capture timestamps', async () => {
+  const origin = Date.parse('2026-11-01T04:00:00Z');
+  const { service, advance } = fixture(origin);
+  const token = deviceUser(await pair(service, 'alice'));
+  const cycle = await service.startCycle('alice', boardId, {
+    ...cycleInput, plantingDate: '2026-11-01', timeZone: 'America/New_York',
+  });
+  const firstOneThirty = Date.parse('2026-11-01T05:30:00Z');
+  const secondOneThirty = Date.parse('2026-11-01T06:30:00Z');
+  const four = Date.parse('2026-11-01T09:00:00Z');
+  advance(four - origin);
+  await service.telemetry(token, upload(1, four, sensorStatus(3, 26), [
+    { capturedAt: secondOneThirty, status: sensorStatus(2, 22) },
+    { capturedAt: firstOneThirty, status: sensorStatus(1, 20) },
+  ]));
+
+  const [log] = await service.logs('alice', boardId, cycle.id);
+  assert.equal(log.dateString, '2026-11-01');
+  assert.deepEqual(log.trend.map(({ timestamp, readings }) => [timestamp, readings.temperature]), [
+    [secondOneThirty, 21], [four, 26],
+  ]);
 });

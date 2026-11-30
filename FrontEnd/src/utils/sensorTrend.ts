@@ -1,4 +1,4 @@
-type Reading = { timeMs: number; value: number | null };
+type Reading = { timeMs: number; value: number | null; breakBefore?: boolean };
 type Point = { x: number; y: number };
 
 export function buildSensorTrend(readings: readonly Reading[]) {
@@ -13,7 +13,8 @@ export function buildSensorTrend(readings: readonly Reading[]) {
   const durationMs = readings[readings.length - 1].timeMs - start;
   const segments: Point[][] = [];
   let segment: Point[] | undefined;
-  for (const { timeMs, value } of readings) {
+  for (const { timeMs, value, breakBefore } of readings) {
+    if (breakBefore) segment = undefined;
     if (typeof value !== 'number' || !Number.isFinite(value)) {
       segment = undefined;
       continue;
@@ -29,4 +30,29 @@ export function buildSensorTrend(readings: readonly Reading[]) {
   }
 
   return { segments, durationMs, min, max, count: values.length };
+}
+
+export function sensorTrendPath(points: readonly Point[], width: number, height: number, inset: number) {
+  return smoothTrendPath(points.map(point => ({
+    x: inset + point.x * (width - 2 * inset),
+    y: inset + point.y * (height - 2 * inset),
+  })));
+}
+
+export function smoothTrendPath(points: readonly Point[]) {
+  if (!points.length) return '';
+  let path = `M${points[0].x},${points[0].y}`;
+  for (let index = 1; index < points.length; index++) {
+    const previous = points[index - 1];
+    const current = points[index];
+    const distance = current.x - previous.x;
+    if (points.length === 2 || distance <= 2) {
+      path += ` L${current.x},${current.y}`;
+    } else {
+      // Both handles stay between their measured endpoints, so the curve cannot overshoot.
+      const middle = previous.x + distance / 2;
+      path += ` C${middle},${previous.y} ${middle},${current.y} ${current.x},${current.y}`;
+    }
+  }
+  return path;
 }
