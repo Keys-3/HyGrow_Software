@@ -351,9 +351,11 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
                 }</Text>
                 <Text style={styles.secondary}>{actionsView === 'actions' ? actionDevice.activeCrop || 'No active crop' : actionDevice.name}</Text>
               </View>
-              {actionsView === 'actions' && !direct && <DeviceStatus status={reportStatus(actionDevice.deviceId, actionDevice.ownershipEpoch)} styles={styles} theme={theme} />}
-              <PressableScale accessibilityRole="button" accessibilityLabel="Close device actions" onPress={closeDeviceActions}
-                disabled={busy} style={[styles.iconButton, styles.sheetClose]}><X size={21} color={theme.textSecondary} /></PressableScale>
+              <View style={styles.sheetHeaderActions}>
+                <PressableScale accessibilityRole="button" accessibilityLabel="Close device actions" onPress={closeDeviceActions}
+                  disabled={busy} style={[styles.iconButton, styles.sheetClose]}><X size={21} color={theme.textSecondary} /></PressableScale>
+                {actionsView === 'actions' && !direct && <DeviceStatus status={reportStatus(actionDevice.deviceId, actionDevice.ownershipEpoch)} styles={styles} theme={theme} />}
+              </View>
             </View>
             <ScrollView key={actionsView} keyboardShouldPersistTaps="handled" bounces={false} style={styles.dialogScroll}>
               {actionsView === 'actions' && <>
@@ -562,7 +564,8 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>) => StyleSheet.cr
   sheet: { width: '100%', maxWidth: 460, maxHeight: '90%', paddingTop: spacing.sm, paddingBottom: spacing.sm, backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.xxl },
   bottomSheet: { maxWidth: '100%', borderBottomLeftRadius: 0, borderBottomRightRadius: 0, borderBottomWidth: 0 },
   sheetHeading: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  sheetClose: { alignSelf: 'flex-start', justifyContent: 'flex-start', paddingTop: spacing.xs },
+  sheetHeaderActions: { alignSelf: 'flex-start', alignItems: 'flex-end' },
+  sheetClose: { marginRight: -spacing.sm },
   sheetAction: { minHeight: 48, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, marginHorizontal: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderTopWidth: 1, borderTopColor: theme.border },
   sheetActionText: { ...typography.body, color: theme.text, fontWeight: '600', flex: 1 },
   sheetForm: { padding: spacing.md, gap: spacing.md },
