@@ -107,6 +107,7 @@ test('Settings opens focused sections and no longer exposes manual device assign
     '../../src/utils/sensorSets': { SENSOR_METRIC_CONFIG },
   });
   const overview = Settings();
+  assert.equal(collect(overview, node => node.testID === 'settings-sign-out').length, 1);
   collect(overview, node => node.testID === 'open-manage-devices')[0].onPress();
   collect(overview, node => node.title === 'Sign-in and security')[0].onPress();
   assert.equal(navigation[0], '/manage-devices');
@@ -130,6 +131,7 @@ test('Settings opens focused sections and no longer exposes manual device assign
   width = 1440;
   section = undefined;
   const desktop = Settings();
+  assert.equal(collect(desktop, node => node.testID === 'settings-sign-out').length, 1);
   const desktopOverview = collect(desktop, node => node.testID === 'settings-desktop-overview')[0];
   assert.ok(desktopOverview);
   assert.equal(collect(desktop, node => node.testID === 'account-details').length, 0);
@@ -152,6 +154,7 @@ test('Settings opens focused sections and no longer exposes manual device assign
   const security = Settings();
   const securityRail = collect(security, node => node.testID === 'settings-section-nav')[0];
   const securityPanel = collect(security, node => node.testID === 'settings-section-panel')[0];
+  assert.equal(collect(security, node => node.testID === 'settings-sign-out' || node.title === 'Sign out').length, 0);
   assert.equal(collect(securityRail, node => node.accessibilityLabel === 'Sign-in and security')[0].accessibilityState.selected, true);
   assert.match(JSON.stringify(securityPanel), /Change password/);
   assert.equal(collect(securityPanel, node => node.testID === 'account-details').length, 0);

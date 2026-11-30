@@ -496,8 +496,7 @@ export default function SettingsScreen() {
           {accountFeedback && <Text accessibilityLiveRegion="polite" accessibilityRole={accountFeedback.error ? 'alert' : undefined}
             style={[styles.overviewRole, accountFeedback.error && { color: themeColors.danger }]}>{accountFeedback.text}</Text>}
           <SettingsCard>
-            <SettingsRow first icon={LogOut} title="Sign out" onPress={() => { setLogoutError(false); setShowLogoutModal(true); }} />
-            <SettingsRow icon={Trash2} title="Request account deletion" description="Contact support to delete your data"
+            <SettingsRow first icon={Trash2} title="Request account deletion" description="Contact support to delete your data"
               onPress={() => router.push('/contact-team')} />
           </SettingsCard>
         </View>
@@ -580,6 +579,11 @@ export default function SettingsScreen() {
         </View>
       </View>}
       {!desktop && <>{mobileOverview}{details}</>}
+      {!section && <PressableScale testID="settings-sign-out" accessibilityRole="button" style={styles.signOutFooter}
+        onPress={() => { setLogoutError(false); setShowLogoutModal(true); }}>
+        <LogOut size={17} color={themeColors.textSecondary} />
+        <Text style={styles.signOutLabel}>Sign out</Text>
+      </PressableScale>}
 
       {/* Logout Confirmation Modal */}
       <Modal
@@ -601,6 +605,7 @@ export default function SettingsScreen() {
             )}
             <View style={styles.modalActions}>
               <PressableScale
+                accessibilityRole="button"
                 style={styles.modalBtnCancel}
                 onPress={() => setShowLogoutModal(false)}
                 disabled={isLoggingOut}
@@ -608,6 +613,7 @@ export default function SettingsScreen() {
                 <Text style={styles.modalBtnCancelText}>Cancel</Text>
               </PressableScale>
               <PressableScale
+                accessibilityRole="button"
                 style={styles.modalBtnConfirm}
                 onPress={handleConfirmLogout}
                 disabled={isLoggingOut}
@@ -715,6 +721,12 @@ const createStyles = (theme, compact, desktop) =>
     desktopGroupCard: { marginLeft: spacing.lg },
     desktopOverviewRow: { minHeight: 76, paddingHorizontal: spacing.lg },
     desktopRowValue: { ...typography.bodySmall, color: theme.textSecondary, textAlign: 'right', maxWidth: 152 },
+    signOutFooter: {
+      alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm,
+      minHeight: 44, marginTop: spacing.lg, paddingHorizontal: spacing.md, borderRadius: borderRadius.md,
+      borderWidth: 1, borderColor: theme.border, backgroundColor: theme.surface,
+    },
+    signOutLabel: { ...typography.bodySmall, ...buttonLabelAlignment, color: theme.text, fontWeight: '600' },
     desktopWorkspace: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.lg },
     desktopNav: {
       width: 288, gap: spacing.md, padding: 12, backgroundColor: theme.surface,

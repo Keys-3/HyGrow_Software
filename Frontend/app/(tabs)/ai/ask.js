@@ -246,7 +246,17 @@ export default function AskAIScreen() {
   );
 }
 
-// Markdown Styles specifically generated for react-native-markdown-display
+const markdownCodeBlock = (theme) => ({
+  fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+  backgroundColor: theme.surfaceLight,
+  borderColor: theme.border,
+  borderWidth: 1,
+  padding: spacing.md,
+  borderRadius: 8,
+  marginBottom: spacing.sm,
+  color: theme.text,
+});
+
 const markdownStyles = (theme) => ({
   body: {
     ...typography.body,
@@ -296,22 +306,8 @@ const markdownStyles = (theme) => ({
     borderRadius: 4,
     color: theme.primary,
   },
-  code_block: {
-    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
-    backgroundColor: theme.background,
-    padding: spacing.md,
-    borderRadius: 8,
-    marginBottom: spacing.sm,
-    color: theme.text,
-  },
-  fence: {
-    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
-    backgroundColor: theme.adapt('#1E1E1E', theme.surfaceMuted),
-    padding: spacing.md,
-    borderRadius: 8,
-    marginBottom: spacing.sm,
-    color: '#D4D4D4',
-  },
+  code_block: markdownCodeBlock(theme),
+  fence: markdownCodeBlock(theme),
   list_item: {
     flexDirection: 'row',
     alignItems: 'flex-start',
