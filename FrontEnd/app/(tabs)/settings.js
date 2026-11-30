@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import Constants from 'expo-constants';
+import { nativeApplicationVersion } from 'expo-application';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   View,
-  Pressable,
   Text,
   StyleSheet,
   ScrollView,
-  Switch,
   Modal,
   TextInput,
   ActivityIndicator,
@@ -15,250 +16,57 @@ import {
 import {
   Sliders,
   Cpu,
-  User,
   Edit3,
   KeyRound,
-  Tractor,
-  ShoppingBag,
   ShieldCheck,
   Bell,
-  BellRing,
+  Info,
   Camera,
   HardDrive,
   ExternalLink,
   LifeBuoy,
   LogOut,
   Trash2,
-  Check,
-  Sparkles,
   ChevronRight,
-  Filter,
-  AlertTriangle,
   X,
-  CheckCircle2,
-  Calendar,
-  Radio,
-  Plus,
 } from 'lucide-react-native';
-import { applySensorSetThresholds, DEFAULT_SENSOR_SETS, SENSOR_METRIC_CONFIG } from '../../src/utils/sensorSets';
-import { getPlantTargets } from '../../src/utils/plantThresholds';
-import useSensorData from '../../src/hooks/useSensorData';
-import { isRetiredDemoDeviceId, resolveSensorDeviceId } from '../../src/utils/deviceAssignment';
-import { isSensorEnabled, SENSOR_CHANNELS } from '../../src/utils/sensorPreferences';
 
 import { useThemeColors, spacing, borderRadius, typography } from '../../src/theme/theme';
-import useAppStore from '../../src/store/useAppStore';
 import useAuth from '../../src/hooks/useAuth';
 import { googleAccountError, useGoogleAccount } from '../../src/hooks/useGoogleAccount';
-import { ManagedDevicesPanel } from '../../src/components/ManagedDevicesPanel';
-import IotConnectionModal from '../../src/components/IotConnectionModal';
 import { useDeviceDirectory } from '../../src/store/deviceDirectory';
 import CustomAlert from '../../src/components/CustomAlert';
-import { formatDate, formatTime } from '../../src/utils/helpers';
 import permissionManager from '../../src/services/permissionManager';
-import { PageScrollView } from '../../src/components/layout/PageScrollView';
-import { SagePageHero } from '../../src/components/SagePageHero';
-import useAdminUsers from '../../src/hooks/useAdminUsers';
+
 import PressableScale from '../../src/components/PressableScale';
+import { SettingsCard, SettingsPage, SettingsRow } from '../../src/components/SettingsLayout';
+import SensorCustomization from '../../src/components/SensorCustomization';
 import { useNavigationTransition } from '../../src/components/transitions/ScreenTransitionProvider';
 
 export default function SettingsScreen() {
+  const router = useRouter();
+  const { section: requestedSection } = useLocalSearchParams();
   const navigateWithTransition = useNavigationTransition();
-  const setDeviceId = useAppStore((state) => state.setDeviceId);
   const { user, logout, updateProfile } = useAuth();
   const google = useGoogleAccount();
   const themeColors = useThemeColors();
-  const hasPairedDevices = useDeviceDirectory(state => state.devices.length > 0);
+  const pairedDeviceCount = useDeviceDirectory(state => state.uid === user?.id ? state.devices.length : 0);
+  const devicesLoading = useDeviceDirectory(state => state.uid === user?.id && state.loading);
+  const devicesConfirmed = useDeviceDirectory(state => state.uid === user?.id && state.confirmed);
+  const deviceListFailed = useDeviceDirectory(state => state.uid === user?.id && Boolean(state.error));
+  const [permissionFeedback, setPermissionFeedback] = useState('');
   const { width } = useWindowDimensions();
   const compact = width < 700;
   const styles = useMemo(() => createStyles(themeColors, compact), [themeColors, compact]);
-
-  const sensorSets = useAppStore((state) => state.sensorSets) || DEFAULT_SENSOR_SETS;
-  const sensorPreferences = useAppStore((state) => state.farmerFeatures?.sensors);
-  const rangeKeys = Object.keys(SENSOR_CHANNELS).filter(key => isSensorEnabled(key, sensorPreferences));
-  const activeSensorSetId = useAppStore((state) => state.activeSensorSetId) || 'set-main';
-  const setActiveSensorSetId = useAppStore((state) => state.setActiveSensorSetId);
-  const [deviceSetSelection, setDeviceSetSelection] = useState('');
-  const deviceSetId = sensorSets.some((set) => set.id === deviceSetSelection) ? deviceSetSelection : activeSensorSetId;
-  const savedDeviceId = useAppStore((state) => resolveSensorDeviceId(state, user?.id, deviceSetId));
-  const deviceConnection = useSensorData(deviceSetId);
-  const [deviceDraft, setDeviceDraft] = useState(savedDeviceId);
-  const [deviceFeedback, setDeviceFeedback] = useState('');
-  const [showDeviceConnection, setShowDeviceConnection] = useState(false);
-
-  useEffect(() => {
-    setDeviceDraft(savedDeviceId);
-  }, [savedDeviceId, deviceSetId, user?.id]);
-
-  const saveSensorSet = useAppStore((state) => state.saveSensorSet);
-  const deleteSensorSet = useAppStore((state) => state.deleteSensorSet);
-
-  const [setModalVisible, setSetModalVisible] = useState(false);
-  const [editingSet, setEditingSet] = useState(null);
-  const [originalRanges, setOriginalRanges] = useState({});
-  const [sensorError, setSensorError] = useState('');
-  const [savingSensorSet, setSavingSensorSet] = useState(false);
-  const [sensorSetToDelete, setSensorSetToDelete] = useState(null);
-  const [setNameDraft, setSetNameDraft] = useState('');
-  const [setCropDraft, setSetCropDraft] = useState('');
-  const [setDeviceDraftVal, setSetDeviceDraftVal] = useState('');
-  const [rangeDraft, setRangeDraft] = useState({});
-  const rangeInputs = (ranges = {}) => Object.fromEntries(Object.keys(SENSOR_CHANNELS).map(key => [key, {
-    min: String(ranges[key]?.min ?? SENSOR_METRIC_CONFIG[key].min),
-    max: String(ranges[key]?.max ?? SENSOR_METRIC_CONFIG[key].max),
-  }]));
-
-  const handleOpenAddSet = () => {
-    setSensorError('');
-    setEditingSet(null);
-    setOriginalRanges({});
-    setRangeDraft(rangeInputs());
-    setSetNameDraft('');
-    setSetCropDraft('Leafy Greens');
-    setSetDeviceDraftVal('');
-    setSetModalVisible(true);
-  };
-
-  const handleOpenEditSet = (sSet) => {
-    setSensorError('');
-    setEditingSet(sSet);
-    const displayed = getPlantTargets(sSet).thresholds;
-    setOriginalRanges(displayed);
-    setRangeDraft(rangeInputs(displayed));
-    setSetNameDraft(sSet.name || '');
-    setSetCropDraft(sSet.crop || '');
-    setSetDeviceDraftVal(resolveSensorDeviceId(useAppStore.getState(), user?.id, sSet.id));
-    setSetModalVisible(true);
-  };
-
-  const handleSaveSensorSetModal = async () => {
-    if (savingSensorSet) return;
-    setSensorError('');
-    if (!setNameDraft.trim()) {
-      setSensorError('Enter a name for the device.');
-      return;
-    }
-
-    const values = rangeKeys.flatMap(key => [rangeDraft[key]?.min, rangeDraft[key]?.max]);
-    if (values.some((value) => !String(value).trim() || !Number.isFinite(Number(value)))) {
-      setSensorError('Enter a number in every threshold field.');
-      return;
-    }
-    const setId = editingSet ? editingSet.id : `set-${Date.now()}`;
-    const deviceId = setDeviceDraftVal.trim();
-    if (deviceId && (deviceId.includes('/') || deviceId === '.' || deviceId === '..' || isRetiredDemoDeviceId(deviceId))) {
-      setSensorError('Enter the exact Firebase device ID.');
-      return;
-    }
-    const newSet = {
-      ...editingSet,
-      id: setId,
-      name: setNameDraft.trim(),
-      crop: setCropDraft.trim() || 'Crops',
-      deviceId,
-      isPrimary: editingSet ? editingSet.isPrimary : false,
-      thresholds: {
-        ...(editingSet?.thresholds || {}),
-        ...Object.fromEntries(rangeKeys.map(key => [key, { min: Number(rangeDraft[key].min), max: Number(rangeDraft[key].max) }])),
-      },
-      calibrationOffsets: editingSet?.calibrationOffsets || {},
-    };
-
-    if (rangeKeys.some(key => newSet.thresholds[key].min >= newSet.thresholds[key].max)) {
-      setSensorError('Enter a minimum below its maximum for each range.');
-      return;
-    }
-    setSavingSensorSet(true);
-    try {
-      const overrides = Object.fromEntries(rangeKeys.map(key => [key, newSet.thresholds[key]]).filter(([key, range]) => {
-        const original = originalRanges[key];
-        return !original || range.min !== original.min || range.max !== original.max;
-      }));
-      await saveSensorSet(applySensorSetThresholds(newSet, overrides));
-      if (deviceId) setDeviceId(setId, deviceId);
-      setSetModalVisible(false);
-    } catch (error) {
-      setSensorError(error.message || 'The device settings could not be saved.');
-    } finally {
-      setSavingSensorSet(false);
-    }
-  };
-
-  const handleDeleteSetConfirm = (set) => {
-    setSensorError('');
-    setSensorSetToDelete(set);
-  };
-
-  const handleDeleteSensorSet = async () => {
-    const target = sensorSetToDelete;
-    setSensorSetToDelete(null);
-    if (!target) return;
-    try {
-      await deleteSensorSet(target.id);
-    } catch (error) {
-      setSensorError(error.message || 'The device could not be removed.');
-    }
-  };
-
-  const adminSelectedFarmerId = useAppStore((state) => state.adminSelectedFarmerId);
-  const setAdminSelectedFarmerId = useAppStore((state) => state.setAdminSelectedFarmerId);
-  const adminSelectedCustomerId = useAppStore((state) => state.adminSelectedCustomerId);
-  const setAdminSelectedCustomerId = useAppStore((state) => state.setAdminSelectedCustomerId);
-
-  const { users: allUsers, error: adminUsersError } = useAdminUsers();
-  const farmersList = useMemo(() => {
-    const raw = allUsers.filter((u) => u.role === 'farmer');
-    const unique = [];
-    const seen = new Set();
-    for (const u of raw) {
-      const key = u.email || u.id;
-      if (!seen.has(key)) {
-        seen.add(key);
-        unique.push(u);
-      }
-    }
-    return unique;
-  }, [allUsers]);
-
-  const customersList = useMemo(() => {
-    const raw = allUsers.filter((u) => u.role === 'customer');
-    const unique = [];
-    const seen = new Set();
-    for (const u of raw) {
-      const key = u.email || u.id;
-      if (!seen.has(key)) {
-        seen.add(key);
-        unique.push(u);
-      }
-    }
-    return unique;
-  }, [allUsers]);
-
-  const [showAdminFarmerModal, setShowAdminFarmerModal] = useState(false);
-  const [showAdminCustomerModal, setShowAdminCustomerModal] = useState(false);
 
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState(false);
 
-  const [showDeleteAccountModal, setShowDeleteAccountModal] = useState(false);
-  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
-
-  const [userToDelete, setUserToDelete] = useState(null);
-  const [isDeletingOther, setIsDeletingOther] = useState(false);
-
-  const handleDeleteAccount = async () => {
-    alert('Account deletion requires support to reconcile orders and remove the account securely.');
-    setShowDeleteAccountModal(false);
-  };
-
-  const handleDeleteOtherUser = async () => {
-    alert('Account deletion requires the authenticated account administration service.');
-    setUserToDelete(null);
-  };
-
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [profileError, setProfileError] = useState('');
+  const [showFarmFields, setShowFarmFields] = useState(false);
   const [editForm, setEditForm] = useState({
     name: user?.name || '',
     phone: user?.phone || '',
@@ -318,10 +126,20 @@ export default function SettingsScreen() {
     setPermissions((prev) => ({ ...prev, notifications: success }));
   };
 
-  const requestAllPermissions = async () => {
-    const status = await permissionManager.requestAll();
-    setPermissions(status);
-  };
+  const permissionAction = (key, request) => (
+    <PressableScale accessibilityRole="button" disabled={permissions[key]}
+      style={[styles.grantBtn, permissions[key] && styles.grantBtnSuccess]}
+      onPress={async () => {
+        await request();
+        const status = await permissionManager.checkPermissions();
+        setPermissions(status);
+        setPermissionFeedback(status[key] ? 'Permission granted.' : 'You can change this permission in your device or browser settings.');
+      }}>
+      <Text style={[styles.grantBtnText, permissions[key] && styles.grantBtnTextSuccess]}>
+        {permissions[key] ? 'Granted' : 'Allow'}
+      </Text>
+    </PressableScale>
+  );
 
   const handleConfirmLogout = async () => {
     setIsLoggingOut(true);
@@ -338,20 +156,27 @@ export default function SettingsScreen() {
   };
 
   const handleSaveProfile = async () => {
-    if (!user) return;
+    if (!user || isSavingProfile) return;
+    const name = editForm.name.trim();
+    if (!name) {
+      setProfileError('Enter your full name.');
+      return;
+    }
+    setProfileError('');
     setIsSavingProfile(true);
     try {
-      await updateProfile(editForm);
+      await updateProfile({ ...editForm, name, phone: editForm.phone.trim() });
       setIsEditingProfile(false);
     } catch (error) {
-      console.error('Error saving profile:', error);
-      alert('Failed to update profile. Please try again.');
+      setProfileError('Could not save your profile. Try again.');
     } finally {
       setIsSavingProfile(false);
     }
   };
 
   const handleEditProfileOpen = () => {
+    setProfileError('');
+    setShowFarmFields(false);
     setEditForm({
       name: user?.name || '',
       phone: user?.phone || '',
@@ -429,591 +254,171 @@ export default function SettingsScreen() {
 
   const isCustomer = user?.role === 'customer';
   const isFarmer = user?.role === 'farmer';
-  const isAdmin = user?.role === 'admin';
+  const roleLabel = user?.role === 'admin' ? 'Administrator' : isFarmer ? 'Farmer' : 'Market Customer';
+  const titles = {
+    account: 'Account',
+    security: 'Sign-in and security',
+    permissions: 'Permissions',
+    support: 'App and support',
+    ...(!isCustomer && { sensors: 'Sensor customization' }),
+  };
+  const section = typeof requestedSection === 'string' && Object.hasOwn(titles, requestedSection) ? requestedSection : '';
+  const openSection = section => {
+    setPermissionFeedback('');
+    router.push({ pathname: '/settings', params: { section } });
+  };
+  const appVersion = (Platform.OS === 'web' ? Constants.expoConfig?.version : nativeApplicationVersion) || 'Unavailable';
+  const profileInput = (field, label, options = {}) => (
+    <TextInput accessibilityLabel={label} value={editForm[field]} style={styles.inlineProfileInput}
+      onChangeText={value => setEditForm(form => ({ ...form, [field]: value }))}
+      editable={!isSavingProfile} placeholderTextColor={themeColors.textMuted} {...options} />
+  );
 
-  const roleLabel = isAdmin ? 'Administrator' : isFarmer ? 'Farmer' : 'Market Customer';
-  const RoleIcon = isAdmin ? ShieldCheck : isFarmer ? Tractor : ShoppingBag;
+  const accountActions = section === 'account' && (
+    <View style={styles.profileActions}>
+      {isEditingProfile ? (
+        <>
+          <PressableScale accessibilityRole="button" style={[styles.profileSaveButton, styles.profileCancelButton]} disabled={isSavingProfile}
+            onPress={() => { setIsEditingProfile(false); setProfileError(''); }}>
+            <Text style={styles.profileCancelText}>Cancel</Text>
+          </PressableScale>
+          <PressableScale accessibilityRole="button" style={styles.profileSaveButton} disabled={isSavingProfile}
+            onPress={handleSaveProfile}>
+            <Text style={styles.manageButtonText}>{isSavingProfile ? 'Saving…' : 'Save changes'}</Text>
+          </PressableScale>
+        </>
+      ) : (
+        <PressableScale accessibilityRole="button" style={styles.profileSaveButton} onPress={handleEditProfileOpen}>
+          <Edit3 size={15} color={themeColors.actionText} />
+          <Text style={styles.manageButtonText}>Edit profile</Text>
+        </PressableScale>
+      )}
+    </View>
+
+  );
 
   return (
-    <PageScrollView
-      style={styles.container}
-      contentContainerStyle={styles.contentContainer}
-      showsVerticalScrollIndicator={false}
-    >
-      <SagePageHero
-        title="Settings"
-        subtitle="Manage device connections, account details, security, and your HyGrow experience."
-        actionLabel="Edit profile"
-        actionIcon={<User color="#0E4F3B" size={21} />}
-        onAction={handleEditProfileOpen}
-        scene="settings"
-        chips={[roleLabel, themeColors.isDarkMode ? 'Dark appearance' : 'Light appearance']}
-      />
-
-
-      {/* Account Profile Section */}
-      <View style={styles.section}>
-        <View style={styles.sectionHeaderRow}>
-          <View style={styles.sectionTitleBlock}>
-            <User size={16} color={themeColors.primary} />
-            <Text style={styles.sectionTitle}>Account Profile</Text>
-          </View>
-          <PressableScale style={styles.editActionPill} onPress={handleEditProfileOpen}>
-            <Edit3 size={13} color={themeColors.primary} />
-            <Text style={styles.editActionText}>Edit</Text>
-          </PressableScale>
-        </View>
-
-        <View style={styles.card}>
-          <View style={styles.profileRow}>
-            <View style={styles.avatar}>
-              <Text style={styles.avatarText}>
-                {user?.name?.charAt(0).toUpperCase() || '?'}
-              </Text>
+    <SettingsPage key={section} title={titles[section] || 'Settings'} testID="settings-page" actions={accountActions}
+      onBack={section ? () => router.replace('/settings') : undefined}>
+      {!section && (
+        <View style={styles.overview} testID="settings-overview">
+          <PressableScale activeScale={0.995} onPress={() => openSection('account')} accessibilityRole="button"
+            accessibilityLabel="Account" style={styles.overviewAccount}>
+            <View style={styles.overviewAvatar}>
+              <Text style={styles.overviewAvatarText}>{user?.name?.trim().split(/\s+/).slice(0, 2).map(part => part.charAt(0).toUpperCase()).join('') || '?'}</Text>
             </View>
-            <View style={styles.profileInfo}>
-              <Text style={styles.userName}>{user?.name || 'Verified User'}</Text>
-              <Text style={styles.userEmail}>{user?.email}</Text>
-              <View style={styles.roleBadge}>
-                <RoleIcon size={12} color={themeColors.primary} />
-                <Text style={styles.roleBadgeText}>{roleLabel}</Text>
+            <View style={styles.overviewIdentity}>
+              <Text style={styles.overviewName}>{user?.name || 'Your account'}</Text>
+              <Text style={styles.overviewRole}>{roleLabel}</Text>
+            </View>
+            <Text style={styles.overviewAccountLink}>Account</Text>
+            <ChevronRight size={17} color={themeColors.primary} />
+          </PressableScale>
+
+          {!isCustomer && (
+            <View style={styles.deviceSummary}>
+              <View style={styles.deviceIcon}><Cpu size={23} color={themeColors.primary} strokeWidth={1.8} /></View>
+              <View style={styles.overviewIdentity}>
+                <Text style={styles.overviewName}>Paired devices</Text>
+                <Text style={styles.overviewRole}>{pairedDeviceCount ? pairedDeviceCount + (pairedDeviceCount === 1 ? ' device' : ' devices')
+                  : deviceListFailed ? 'Device list unavailable' : devicesLoading || !devicesConfirmed ? 'Loading devices…' : 'No paired devices'}</Text>
               </View>
-            </View>
-          </View>
-
-          <View style={styles.divider} />
-
-          <View style={styles.metaRow}>
-            <View style={styles.metaCol}>
-              <Text style={styles.metaLabel}>Account ID</Text>
-              <Text style={styles.metaValue}>
-                #{user?.id ? user.id.substring(0, 8).toUpperCase() : 'ANON'}
-              </Text>
-            </View>
-            <View style={styles.metaCol}>
-              <Text style={styles.metaLabel}>Member Since</Text>
-              <Text style={styles.metaValue}>
-                {user?.created_at ? new Date(user.created_at).toLocaleDateString() : 'Active'}
-              </Text>
-            </View>
-          </View>
-
-        </View>
-      </View>
-
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Sign-in and security</Text>
-        <View style={styles.card}>
-          <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Google</Text>
-            <Text style={styles.infoValue}>{google.linked ? 'Linked' : google.configured ? 'Unlinked' : 'Unavailable in this build'}</Text>
-          </View>
-          <PressableScale
-            style={styles.changePasswordRow}
-            accessibilityRole="button"
-            disabled={googleBusy || (google.linked ? !google.hasPassword : !google.configured)}
-            onPress={() => google.linked ? setConfirmUnlinkGoogle(true) : updateGoogleLink(false)}
-          >
-            <Text style={styles.changePasswordText}>{googleBusy ? 'Please wait…' : google.linked ? 'Unlink Google' : 'Link Google'}</Text>
-            <ChevronRight size={15} color={themeColors.textMuted} />
-          </PressableScale>
-          {google.linked && !google.hasPassword && (
-            <Text style={styles.modalMessage}>Set a password before unlinking Google.</Text>
-          )}
-          <View style={styles.divider} />
-          <PressableScale
-            style={styles.changePasswordRow}
-            accessibilityRole="button"
-            disabled={googleBusy || (!google.hasPassword && !google.configured)}
-            onPress={openPassword}
-          >
-            <View style={styles.changePasswordLeft}>
-              <KeyRound size={15} color={themeColors.textSecondary} />
-              <Text style={styles.changePasswordText}>{google.hasPassword ? 'Change password' : 'Set a password'}</Text>
-            </View>
-            <ChevronRight size={15} color={themeColors.textMuted} />
-          </PressableScale>
-          {accountFeedback && (
-            <Text accessibilityLiveRegion="polite" accessibilityRole={accountFeedback.error ? 'alert' : undefined}
-              style={[styles.modalMessage, accountFeedback.error && { color: themeColors.danger }]}>
-              {accountFeedback.text}
-            </Text>
-          )}
-        </View>
-      </View>
-
-
-      {!isCustomer && <View style={styles.section}><ManagedDevicesPanel /></View>}
-      {!isCustomer && !hasPairedDevices && (
-        <View style={styles.section}>
-          <View style={styles.sectionHeaderRow}>
-            <View style={styles.sectionTitleBlock}>
-              <Cpu size={16} color={themeColors.primary} />
-              <Text style={styles.sectionTitle}>Previous device assignments</Text>
-            </View>
-          </View>
-          <View style={styles.card}>
-            <Text style={styles.cardExplainer}>
-              Check the device ID of an existing installation.
-            </Text>
-
-            <View style={styles.thresholdChipsRow}>
-              {sensorSets.map((set) => (
-                <PressableScale
-                  key={set.id}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: set.id === deviceSetId }}
-                  style={set.id === deviceSetId ? styles.makeActiveBtn : styles.editSetBtn}
-                  onPress={() => {
-                    setDeviceSetSelection(set.id);
-                    setDeviceFeedback('');
-                  }}
-                >
-                  <Text style={set.id === deviceSetId ? styles.makeActiveBtnText : styles.editSetBtnText}>{set.name}</Text>
-                </PressableScale>
-              ))}
-            </View>
-            <View style={styles.deviceInputRow}>
-              <TextInput
-                accessibilityLabel="Device ID"
-                style={styles.deviceIdInput}
-                value={deviceDraft}
-                onChangeText={(val) => {
-                  setDeviceDraft(val);
-                  setDeviceFeedback('');
-                }}
-                autoCapitalize="none"
-                autoCorrect={false}
-                placeholder="Enter the Firebase device ID"
-                placeholderTextColor={themeColors.textMuted}
-              />
-              <PressableScale
-                style={styles.saveDeviceBtn}
-                onPress={() => {
-                  try {
-                    setDeviceId(deviceSetId, deviceDraft);
-                    setDeviceFeedback('Device assignment saved on this device.');
-                  } catch (error) {
-                    setDeviceFeedback(`Save error: ${error.message}`);
-                  }
-                }}
-              >
-                <Text style={styles.saveDeviceBtnText}>Save</Text>
-              </PressableScale>
-            </View>
-
-            {savedDeviceId ? (
-              <Text style={styles.cardExplainer}>
-                {deviceConnection.cloudAvailable ? 'Firebase receiving device updates.' : deviceConnection.localAvailable ? 'Receiving locally. Waiting for Firebase updates.' : deviceConnection.error || 'Waiting for the first device update.'}
-              </Text>
-            ) : sensorSets.length > 0 ? <Text style={styles.cardExplainer}>No device ID assigned yet.</Text> : null}
-            {Platform.OS !== 'web' && <>
-              <View style={styles.thresholdChipsRow}>
-                <PressableScale accessibilityRole="button" style={styles.editSetBtn}
-                  onPress={() => setShowDeviceConnection(true)}>
-                  <Radio size={16} color={themeColors.primary} />
-                  <Text style={styles.editSetBtnText}>Direct connection</Text>
+              <View style={compact && styles.manageButtonRow}>
+                <PressableScale accessibilityRole="button" onPress={() => router.push('/manage-devices')}
+                  style={styles.manageButton} testID="open-manage-devices">
+                  <Text style={styles.manageButtonText}>Manage devices</Text>
                 </PressableScale>
               </View>
-              <IotConnectionModal visible={showDeviceConnection} onClose={() => setShowDeviceConnection(false)}
-                activeSource={deviceConnection.stale ? null : deviceConnection.source}
-                deviceId={deviceConnection.deviceId} trustedHardwareId={deviceConnection.trustedHardwareId}
-                localError={deviceConnection.localError} />
-            </>}
-            {Boolean(deviceFeedback) && (
-              <View
-                style={[
-                  styles.feedbackBanner,
-                  deviceFeedback.includes('error') ? styles.feedbackError : styles.feedbackSuccess,
-                ]}
-              >
-                <CheckCircle2
-                  size={14}
-                  color={deviceFeedback.includes('error') ? themeColors.danger : themeColors.success}
-                />
-                <Text
-                  style={[
-                    styles.feedbackText,
-                    {
-                      color: deviceFeedback.includes('error')
-                        ? themeColors.danger
-                        : themeColors.success,
-                    },
-                  ]}
-                >
-                  {deviceFeedback}
-                </Text>
-              </View>
-            )}
-          </View>
-        </View>
-      )}
-
-      {!isCustomer && !hasPairedDevices && (
-        <View style={styles.section}>
-          {sensorError && !setModalVisible ? <Text accessibilityRole="alert" style={{ color: themeColors.danger }}>{sensorError}</Text> : null}
-          <View style={styles.sectionHeaderRow}>
-            <View style={styles.sectionTitleBlock}>
-              <Radio size={16} color={themeColors.primary} />
-              <Text style={styles.sectionTitle}>Previous device settings</Text>
             </View>
-            <PressableScale
-              style={styles.addSetActionPill}
-              onPress={handleOpenAddSet}
-            >
-              <Plus size={13} color={themeColors.primary} />
-              <Text style={styles.addSetActionText}>Add existing device</Text>
-            </PressableScale>
-          </View>
-
-          <View style={styles.card}>
-            <Text style={styles.cardExplainer}>
-              Choose a device for the Dashboard and set the sensor ranges that trigger alerts.
-            </Text>
-
-            <View style={styles.sensorSetsList}>
-              {sensorSets.map((sSet) => {
-                const isActive = sSet.id === activeSensorSetId;
-                const displayed = getPlantTargets(sSet).thresholds;
-                return (
-                  <View
-                    key={sSet.id}
-                    style={[
-                      styles.setRowCard,
-                      isActive && styles.setRowCardActive,
-                    ]}
-                  >
-                    <View style={styles.setRowLeft}>
-                      <View style={styles.setRowHeader}>
-                        <Text style={styles.setRowTitle}>{sSet.name}</Text>
-                        {isActive ? (
-                          <View style={styles.activeSetBadge}>
-                            <Text style={styles.activeSetBadgeText}>ACTIVE ON DASH</Text>
-                          </View>
-                        ) : null}
-                      </View>
-                      <Text style={styles.setRowSub}>
-                        {sSet.crop} · Device ID {resolveSensorDeviceId(useAppStore.getState(), user?.id, sSet.id) || 'unassigned'}
-                      </Text>
-
-                      <View style={styles.thresholdChipsRow}>
-                        {['temperature', 'humidity', 'ph', 'tds'].filter(key => rangeKeys.includes(key) && displayed[key]).map(key => (
-                          <Text key={key} style={styles.thresholdChip}>
-                            {SENSOR_CHANNELS[key]} {displayed[key].min}–{displayed[key].max} {SENSOR_METRIC_CONFIG[key].unit}
-                          </Text>
-                        ))}
-                      </View>
-                    </View>
-
-                    <View style={styles.setRowActions}>
-                      {!isActive ? (
-                        <PressableScale
-                          style={styles.makeActiveBtn}
-                          onPress={() => setActiveSensorSetId(sSet.id)}
-                        >
-                          <Text style={styles.makeActiveBtnText}>Set Active</Text>
-                        </PressableScale>
-                      ) : null}
-
-                      <PressableScale
-                        style={styles.editSetBtn}
-                        onPress={() => handleOpenEditSet(sSet)}
-                      >
-                        <Edit3 size={13} color={themeColors.primary} />
-                        <Text style={styles.editSetBtnText}>Edit</Text>
-                      </PressableScale>
-
-                      {sensorSets.length > 0 ? (
-                        <PressableScale
-                          style={styles.deleteSetBtn}
-                          onPress={() => handleDeleteSetConfirm(sSet)}
-                        >
-                          <Trash2 size={13} color="#EF4444" />
-                        </PressableScale>
-                      ) : null}
-                    </View>
-                  </View>
-                );
-              })}
-            </View>
-          </View>
-        </View>
-      )}
-
-      {/* Farm Details (Farmer Only) */}
-      {isFarmer && (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Agricultural Facility</Text>
-          <View style={styles.card}>
-            {user?.farm_name ? (
-              <View style={styles.infoRow}>
-                <Text style={styles.infoLabel}>Facility Name</Text>
-                <Text style={styles.infoValue}>{user.farm_name}</Text>
-              </View>
-            ) : null}
-            {user?.farm_location ? (
-              <>
-                <View style={styles.divider} />
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Location</Text>
-                  <Text style={styles.infoValue}>{user.farm_location}</Text>
-                </View>
-              </>
-            ) : null}
-            {user?.farm_size ? (
-              <>
-                <View style={styles.divider} />
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Cultivation Area</Text>
-                  <Text style={styles.infoValue}>{user.farm_size} Acres</Text>
-                </View>
-              </>
-            ) : null}
-            {user?.crops ? (
-              <>
-                <View style={styles.divider} />
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Primary Yield</Text>
-                  <Text style={styles.infoValue}>{user.crops}</Text>
-                </View>
-              </>
-            ) : null}
-            {user?.phone ? (
-              <>
-                <View style={styles.divider} />
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Contact Line</Text>
-                  <Text style={styles.infoValue}>{user.phone}</Text>
-                </View>
-              </>
-            ) : null}
-          </View>
-        </View>
-      )}
-
-      {/* App Preferences */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Preferences & Navigation</Text>
-        <View style={styles.card}>
-          <View style={styles.settingRow}>
-            <View style={styles.settingLabelGroup}>
-              <Bell size={16} color={themeColors.primary} />
-              <Text style={styles.settingLabel}>Telemetry Notifications</Text>
-            </View>
-            <Switch
-              value={permissions.notifications}
-              onValueChange={requestNotificationPermission}
-              trackColor={{ false: themeColors.surfaceLight, true: themeColors.primary + '60' }}
-              thumbColor={permissions.notifications ? themeColors.primary : themeColors.textMuted}
-            />
-          </View>
-
-          <View style={styles.divider} />
-
-          {(isFarmer || isAdmin) && (
-            <>
-              <PressableScale
-                style={styles.navRow}
-                onPress={() => navigateWithTransition('/customization', 'Customization', 'section')}
-              >
-                <View style={styles.settingLabelGroup}>
-                  <Sparkles size={16} color={themeColors.primary} />
-                  <Text style={styles.settingLabel}>Feature Customization</Text>
-                </View>
-                <ChevronRight size={16} color={themeColors.textMuted} />
-              </PressableScale>
-              <View style={styles.divider} />
-            </>
           )}
 
-          <PressableScale style={styles.navRow} onPress={() => navigateWithTransition('/home', 'Home', 'section')}>
-            <View style={styles.settingLabelGroup}>
-              <ExternalLink size={16} color={themeColors.textSecondary} />
-              <Text style={styles.settingLabel}>HyGrow Landing Portal</Text>
-            </View>
-            <ChevronRight size={16} color={themeColors.textMuted} />
-          </PressableScale>
-
-          <View style={styles.divider} />
-
-          <PressableScale
-            style={styles.navRow}
-            onPress={() => navigateWithTransition('/contact-team', 'Contact team', 'section')}
-          >
-            <View style={styles.settingLabelGroup}>
-              <LifeBuoy size={16} color={themeColors.textSecondary} />
-              <Text style={styles.settingLabel}>Agronomist Support & Contact</Text>
-            </View>
-            <ChevronRight size={16} color={themeColors.textMuted} />
-          </PressableScale>
-        </View>
-      </View>
-
-      {/* Farmer Permissions */}
-      {isFarmer && (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Mobile Hardware Permissions</Text>
-          <View style={styles.card}>
-            <View style={styles.permissionRow}>
-              <View style={styles.permissionInfo}>
-                <View style={styles.permissionTitleRow}>
-                  <Camera size={14} color={themeColors.text} />
-                  <Text style={styles.permissionTitle}>Camera Diagnostic Access</Text>
-                </View>
-                <Text style={styles.permissionDesc}>
-                  Used for leaf disease identification via Vision AI.
-                </Text>
-              </View>
-              <PressableScale
-                style={[
-                  styles.grantBtn,
-                  permissions.camera && styles.grantBtnSuccess,
-                ]}
-                onPress={requestCameraPermission}
-                disabled={permissions.camera}
-              >
-                <Text
-                  style={[
-                    styles.grantBtnText,
-                    permissions.camera && styles.grantBtnTextSuccess,
-                  ]}
-                >
-                  {permissions.camera ? 'Granted ✓' : 'Grant'}
-                </Text>
-              </PressableScale>
-            </View>
-
-            <View style={styles.divider} />
-
-            <View style={styles.permissionRow}>
-              <View style={styles.permissionInfo}>
-                <View style={styles.permissionTitleRow}>
-                  <HardDrive size={14} color={themeColors.text} />
-                  <Text style={styles.permissionTitle}>Device Storage</Text>
-                </View>
-                <Text style={styles.permissionDesc}>
-                  Used to cache observation logs and export PDF yield reports.
-                </Text>
-              </View>
-              <PressableScale
-                style={[
-                  styles.grantBtn,
-                  permissions.storage && styles.grantBtnSuccess,
-                ]}
-                onPress={requestStoragePermission}
-                disabled={permissions.storage}
-              >
-                <Text
-                  style={[
-                    styles.grantBtnText,
-                    permissions.storage && styles.grantBtnTextSuccess,
-                  ]}
-                >
-                  {permissions.storage ? 'Granted ✓' : 'Grant'}
-                </Text>
-              </PressableScale>
-            </View>
-
-            <View style={styles.divider} />
-
-            <View style={styles.permissionRow}>
-              <View style={styles.permissionInfo}>
-                <View style={styles.permissionTitleRow}>
-                  <BellRing size={14} color={themeColors.text} />
-                  <Text style={styles.permissionTitle}>Critical Sensor Alerts</Text>
-                </View>
-                <Text style={styles.permissionDesc}>
-                  Push notifications when water pH or temperature breaks envelope.
-                </Text>
-              </View>
-              <PressableScale
-                style={[
-                  styles.grantBtn,
-                  permissions.notifications && styles.grantBtnSuccess,
-                ]}
-                onPress={requestNotificationPermission}
-                disabled={permissions.notifications}
-              >
-                <Text
-                  style={[
-                    styles.grantBtnText,
-                    permissions.notifications && styles.grantBtnTextSuccess,
-                  ]}
-                >
-                  {permissions.notifications ? 'Granted ✓' : 'Grant'}
-                </Text>
-              </PressableScale>
-            </View>
-          </View>
+          <SettingsCard>
+            <SettingsRow first icon={ShieldCheck} title="Sign-in and security" description="Google, password, and account access"
+              onPress={() => openSection('security')} />
+            {!isCustomer && <SettingsRow icon={Sliders} title="Sensor customization" description="Choose which readings you see"
+              onPress={() => openSection('sensors')} />}
+            <SettingsRow icon={Bell} title="Permissions" description="Camera, media, and notifications" onPress={() => openSection('permissions')} />
+            <SettingsRow icon={LifeBuoy} title="App and support" description="App version and help" onPress={() => openSection('support')} />
+          </SettingsCard>
         </View>
       )}
 
-      {/* Admin Global Filters */}
-      {isAdmin && (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Global Data Partitioning (Admin)</Text>
-          {adminUsersError ? <Text style={styles.cardExplainer}>{adminUsersError}</Text> : null}
-          <View style={styles.card}>
-            <View style={styles.adminFilterRow}>
-              <Text style={styles.infoLabel}>Farmer Filter</Text>
-              <PressableScale
-                style={styles.adminFilterBtn}
-                onPress={() => setShowAdminFarmerModal(true)}
-              >
-                <Filter size={12} color={themeColors.textSecondary} />
-                <Text style={styles.adminFilterBtnText} numberOfLines={1}>
-                  {adminSelectedFarmerId
-                    ? farmersList.find((f) => f.id === adminSelectedFarmerId)?.farm_name ||
-                      farmersList.find((f) => f.id === adminSelectedFarmerId)?.name ||
-                      'Selected Farmer'
-                    : 'All Farmers'}
-                </Text>
-                <ChevronRight size={12} color={themeColors.textMuted} />
-              </PressableScale>
-            </View>
+      {section === 'account' && (
+        <SettingsCard testID="account-details">
+          {profileError && <Text accessibilityRole="alert" style={styles.profileError}>{profileError}</Text>}
+          <SettingsRow first title="Full name" description={isEditingProfile ? undefined : user?.name || 'Not set'}>
+            {isEditingProfile && profileInput('name', 'Full name', { autoComplete: 'name' })}
+          </SettingsRow>
+          <SettingsRow title="Phone" description={isEditingProfile ? undefined : user?.phone || 'Not set'}>
+            {isEditingProfile && profileInput('phone', 'Phone', { keyboardType: 'phone-pad', autoComplete: 'tel' })}
+          </SettingsRow>
+          <SettingsRow title="Email" description={user?.email || 'Unavailable'} />
+          <SettingsRow title="Role" description={roleLabel} />
+          <SettingsRow title="Member since" description={user?.created_at ? new Date(user.created_at).toLocaleDateString() : 'Unavailable'} />
+          <SettingsRow title="Account ID">
+            <Text selectable style={styles.accountId}>{user?.id || 'Unavailable'}</Text>
+          </SettingsRow>
+          {isEditingProfile && isFarmer && <SettingsRow title={showFarmFields ? 'Hide farm details' : 'Edit farm details'}
+            onPress={() => setShowFarmFields(visible => !visible)} />}
+          {isEditingProfile && isFarmer && showFarmFields && [
+            ['farm_name', 'Farm name'], ['farm_location', 'Farm location'], ['farm_size', 'Size (acres)', 'numeric'],
+            ['experience', 'Experience (years)', 'numeric'], ['crops', 'Crops'],
+          ].map(([field, label, keyboardType]) => (
+            <SettingsRow key={field} title={label}>
+              {profileInput(field, label, { keyboardType })}
+            </SettingsRow>
+          ))}
+        </SettingsCard>
+      )}
 
-            <View style={styles.divider} />
-
-            <View style={styles.adminFilterRow}>
-              <Text style={styles.infoLabel}>Customer Filter</Text>
-              <PressableScale
-                style={styles.adminFilterBtn}
-                onPress={() => setShowAdminCustomerModal(true)}
-              >
-                <Filter size={12} color={themeColors.textSecondary} />
-                <Text style={styles.adminFilterBtnText} numberOfLines={1}>
-                  {adminSelectedCustomerId
-                    ? customersList.find((c) => c.id === adminSelectedCustomerId)?.name ||
-                      'Selected Customer'
-                    : 'All Customers'}
-                </Text>
-                <ChevronRight size={12} color={themeColors.textMuted} />
+      {section === 'security' && (
+        <View style={styles.overview}>
+          <SettingsCard>
+            <SettingsRow first icon={ShieldCheck} title="Google"
+              description={google.linked ? (google.hasPassword ? 'Linked' : 'Linked · Set a password to unlink') : google.configured ? 'Unlinked' : 'Unavailable in this build'}>
+              <PressableScale accessibilityRole="button" style={styles.grantBtn}
+                disabled={googleBusy || (google.linked ? !google.hasPassword : !google.configured)}
+                onPress={() => google.linked ? setConfirmUnlinkGoogle(true) : updateGoogleLink(false)}>
+                <Text style={styles.grantBtnText}>{googleBusy ? 'Please wait…' : google.linked ? 'Unlink Google' : 'Link Google'}</Text>
               </PressableScale>
-            </View>
-          </View>
+            </SettingsRow>
+            <SettingsRow icon={KeyRound} title={google.hasPassword ? 'Change password' : 'Set a password'}
+              onPress={googleBusy || (!google.hasPassword && !google.configured) ? undefined : openPassword} />
+          </SettingsCard>
+          {accountFeedback && <Text accessibilityLiveRegion="polite" accessibilityRole={accountFeedback.error ? 'alert' : undefined}
+            style={[styles.overviewRole, accountFeedback.error && { color: themeColors.danger }]}>{accountFeedback.text}</Text>}
+          <SettingsCard>
+            <SettingsRow first icon={LogOut} title="Sign out" onPress={() => { setLogoutError(false); setShowLogoutModal(true); }} />
+            <SettingsRow icon={Trash2} title="Request account deletion" description="Contact support to delete your data"
+              onPress={() => router.push('/contact-team')} />
+          </SettingsCard>
         </View>
       )}
 
-      {/* Session Actions */}
-      <View style={styles.actionsSection}>
-        <PressableScale
-          style={styles.signOutBtn}
-          onPress={() => { setLogoutError(false); setShowLogoutModal(true); }}
-        >
-          <LogOut size={16} color={themeColors.danger} />
-          <Text style={styles.signOutText}>Sign Out of Session</Text>
-        </PressableScale>
+      {section === 'permissions' && (
+        <SettingsCard>
+          <SettingsRow first icon={Camera} title="Camera" description={Platform.OS === 'web' ? 'Granted by your browser when used' : 'Capture crop photos'}>
+            {Platform.OS !== 'web' && permissionAction('camera', requestCameraPermission)}
+          </SettingsRow>
+          <SettingsRow icon={HardDrive} title="Media storage" description={Platform.OS === 'web' ? 'Choose a file when you upload' : 'Select photos from your library'}>
+            {Platform.OS !== 'web' && permissionAction('storage', requestStoragePermission)}
+          </SettingsRow>
+          <SettingsRow icon={Bell} title="Notifications" description="Telemetry notifications and critical sensor alerts">
+            {permissionAction('notifications', requestNotificationPermission)}
+          </SettingsRow>
+          {permissionFeedback && <Text role="status" style={styles.permissionFeedback}>{permissionFeedback}</Text>}
+        </SettingsCard>
+      )}
 
-        <PressableScale
-          style={styles.deleteAccountBtn}
-          onPress={() => setShowDeleteAccountModal(true)}
-        >
-          <Trash2 size={14} color={themeColors.textMuted} />
-          <Text style={styles.deleteAccountText}>Delete Account Data</Text>
-        </PressableScale>
-      </View>
+      {section === 'support' && (
+        <SettingsCard>
+          <SettingsRow first icon={Info} title="App version" description={appVersion} />
+          <SettingsRow icon={LifeBuoy} title="Contact support" onPress={() => router.push('/contact-team')} />
+          <SettingsRow icon={ExternalLink} title="HyGrow website" onPress={() => router.push('/home')} />
+        </SettingsCard>
+      )}
 
-      <Text style={styles.versionText}>HyGrow Enterprise SaaS · v2.1.0-release</Text>
+      {section === 'sensors' && <SensorCustomization />}
 
       {/* Logout Confirmation Modal */}
       <Modal
@@ -1051,37 +456,6 @@ export default function SettingsScreen() {
                 ) : (
                   <Text style={styles.modalBtnConfirmText}>Sign Out</Text>
                 )}
-              </PressableScale>
-            </View>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Delete Account Modal */}
-      <Modal
-        visible={showDeleteAccountModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowDeleteAccountModal(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={[styles.modalTitle, { color: themeColors.danger }]}>Delete Account</Text>
-            <Text style={styles.modalMessage}>
-              This will permanently delete your account, saved devices, and all historical data. This action is irreversible.
-            </Text>
-            <View style={styles.modalActions}>
-              <PressableScale
-                style={styles.modalBtnCancel}
-                onPress={() => setShowDeleteAccountModal(false)}
-              >
-                <Text style={styles.modalBtnCancelText}>Cancel</Text>
-              </PressableScale>
-              <PressableScale
-                style={[styles.modalBtnConfirm, { backgroundColor: themeColors.danger }]}
-                onPress={handleDeleteAccount}
-              >
-                <Text style={styles.modalBtnConfirmText}>Confirm Deletion</Text>
               </PressableScale>
             </View>
           </View>
@@ -1137,362 +511,6 @@ export default function SettingsScreen() {
         </View>
       </Modal>
 
-      {/* Edit Profile Modal */}
-      <Modal
-        visible={isEditingProfile}
-        transparent
-        animationType="fade"
-        onRequestClose={() => !isSavingProfile && setIsEditingProfile(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, styles.editProfileModal]}>
-            <View style={styles.modalHeaderRow}>
-              <Text style={styles.modalTitle}>Edit Profile Information</Text>
-              <PressableScale
-                onPress={() => !isSavingProfile && setIsEditingProfile(false)}
-                style={styles.closeBtn}
-              >
-                <X size={16} color={themeColors.textSecondary} />
-              </PressableScale>
-            </View>
-
-            <ScrollView style={styles.editFormScroll} showsVerticalScrollIndicator={false}>
-              <Text style={styles.formSectionTitle}>Personal Details</Text>
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Full Name</Text>
-                <TextInput
-                  style={styles.modalInput}
-                  value={editForm.name}
-                  onChangeText={(text) => setEditForm({ ...editForm, name: text })}
-                  placeholderTextColor={themeColors.textMuted}
-                />
-              </View>
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Contact Phone</Text>
-                <TextInput
-                  style={styles.modalInput}
-                  value={editForm.phone}
-                  onChangeText={(text) => setEditForm({ ...editForm, phone: text })}
-                  keyboardType="phone-pad"
-                  placeholderTextColor={themeColors.textMuted}
-                />
-              </View>
-
-              {isFarmer && (
-                <>
-                  <Text style={[styles.formSectionTitle, { marginTop: spacing.md }]}>
-                    Agricultural Details
-                  </Text>
-                  <View style={styles.inputGroup}>
-                    <Text style={styles.inputLabel}>Facility / Farm Name</Text>
-                    <TextInput
-                      style={styles.modalInput}
-                      value={editForm.farm_name}
-                      onChangeText={(text) => setEditForm({ ...editForm, farm_name: text })}
-                      placeholderTextColor={themeColors.textMuted}
-                    />
-                  </View>
-                  <View style={styles.inputGroup}>
-                    <Text style={styles.inputLabel}>Location</Text>
-                    <TextInput
-                      style={styles.modalInput}
-                      value={editForm.farm_location}
-                      onChangeText={(text) => setEditForm({ ...editForm, farm_location: text })}
-                      placeholderTextColor={themeColors.textMuted}
-                    />
-                  </View>
-                  <View style={styles.rowInputs}>
-                    <View style={[styles.inputGroup, { flex: 1, marginRight: spacing.sm }]}>
-                      <Text style={styles.inputLabel}>Size (Acres)</Text>
-                      <TextInput
-                        style={styles.modalInput}
-                        value={editForm.farm_size}
-                        onChangeText={(text) => setEditForm({ ...editForm, farm_size: text })}
-                        keyboardType="numeric"
-                        placeholderTextColor={themeColors.textMuted}
-                      />
-                    </View>
-                    <View style={[styles.inputGroup, { flex: 1 }]}>
-                      <Text style={styles.inputLabel}>Experience (Yrs)</Text>
-                      <TextInput
-                        style={styles.modalInput}
-                        value={editForm.experience}
-                        onChangeText={(text) => setEditForm({ ...editForm, experience: text })}
-                        keyboardType="numeric"
-                        placeholderTextColor={themeColors.textMuted}
-                      />
-                    </View>
-                  </View>
-                  <View style={styles.inputGroup}>
-                    <Text style={styles.inputLabel}>Specialized Crops</Text>
-                    <TextInput
-                      style={styles.modalInput}
-                      value={editForm.crops}
-                      onChangeText={(text) => setEditForm({ ...editForm, crops: text })}
-                      placeholder="e.g. Tomatoes, Lettuce, Basil"
-                      placeholderTextColor={themeColors.textMuted}
-                    />
-                  </View>
-                </>
-              )}
-            </ScrollView>
-
-            <View style={styles.modalActions}>
-              <PressableScale
-                style={styles.modalBtnCancel}
-                onPress={() => setIsEditingProfile(false)}
-                disabled={isSavingProfile}
-              >
-                <Text style={styles.modalBtnCancelText}>Cancel</Text>
-              </PressableScale>
-              <PressableScale
-                style={[styles.modalBtnConfirm, { backgroundColor: themeColors.action }]}
-                onPress={handleSaveProfile}
-                disabled={isSavingProfile}
-              >
-                {isSavingProfile ? (
-                  <ActivityIndicator color={themeColors.adapt('#FFFFFF', themeColors.text)} size="small" />
-                ) : (
-                  <Text style={[styles.modalBtnConfirmText, { color: themeColors.actionText }]}>Save Changes</Text>
-                )}
-              </PressableScale>
-            </View>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Admin Farmer Modal */}
-      <Modal
-        visible={showAdminFarmerModal}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setShowAdminFarmerModal(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeaderRow}>
-              <Text style={styles.modalTitle}>Select Farmer Scope</Text>
-              <PressableScale onPress={() => setShowAdminFarmerModal(false)}>
-                <Text style={styles.modalCloseText}>Done</Text>
-              </PressableScale>
-            </View>
-            <ScrollView style={styles.modalScroll}>
-              <PressableScale
-                style={[styles.modalItem, !adminSelectedFarmerId && styles.modalItemActive]}
-                onPress={() => {
-                  setAdminSelectedFarmerId(null);
-                  setShowAdminFarmerModal(false);
-                }}
-              >
-                <Text
-                  style={[
-                    styles.modalItemText,
-                    !adminSelectedFarmerId && styles.modalItemTextActive,
-                  ]}
-                >
-                  All Farmers (Global)
-                </Text>
-              </PressableScale>
-              {farmersList.map((farmer) => (
-                <PressableScale
-                  key={farmer.id}
-                  style={[
-                    styles.modalItem,
-                    adminSelectedFarmerId === farmer.id && styles.modalItemActive,
-                  ]}
-                  onPress={() => {
-                    setAdminSelectedFarmerId(farmer.id);
-                    setShowAdminFarmerModal(false);
-                  }}
-                >
-                  <Text
-                    style={[
-                      styles.modalItemText,
-                      adminSelectedFarmerId === farmer.id && styles.modalItemTextActive,
-                    ]}
-                  >
-                    {farmer.farm_name || farmer.name} ({farmer.email || 'No email'})
-                  </Text>
-                </PressableScale>
-              ))}
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Admin Customer Modal */}
-      <Modal
-        visible={showAdminCustomerModal}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setShowAdminCustomerModal(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeaderRow}>
-              <Text style={styles.modalTitle}>Select Customer Scope</Text>
-              <PressableScale onPress={() => setShowAdminCustomerModal(false)}>
-                <Text style={styles.modalCloseText}>Done</Text>
-              </PressableScale>
-            </View>
-            <ScrollView style={styles.modalScroll}>
-              <PressableScale
-                style={[styles.modalItem, !adminSelectedCustomerId && styles.modalItemActive]}
-                onPress={() => {
-                  setAdminSelectedCustomerId(null);
-                  setShowAdminCustomerModal(false);
-                }}
-              >
-                <Text
-                  style={[
-                    styles.modalItemText,
-                    !adminSelectedCustomerId && styles.modalItemTextActive,
-                  ]}
-                >
-                  All Customers (Global)
-                </Text>
-              </PressableScale>
-              {customersList.map((customer) => (
-                <PressableScale
-                  key={customer.id}
-                  style={[
-                    styles.modalItem,
-                    adminSelectedCustomerId === customer.id && styles.modalItemActive,
-                  ]}
-                  onPress={() => {
-                    setAdminSelectedCustomerId(customer.id);
-                    setShowAdminCustomerModal(false);
-                  }}
-                >
-                  <Text
-                    style={[
-                      styles.modalItemText,
-                      adminSelectedCustomerId === customer.id && styles.modalItemTextActive,
-                    ]}
-                  >
-                    {customer.name} ({customer.email || 'No email'})
-                  </Text>
-                </PressableScale>
-              ))}
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Existing device settings */}
-      <Modal
-        visible={setModalVisible}
-        animationType="fade"
-        transparent={true}
-        onRequestClose={() => setSetModalVisible(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, styles.editProfileModal, { maxWidth: 500, maxHeight: '90%' }]}>
-            <View style={styles.modalHeaderRow}>
-              <Text style={styles.modalTitle}>
-                {editingSet ? 'Edit device settings' : 'Add existing device'}
-              </Text>
-              <PressableScale
-                onPress={() => setSetModalVisible(false)}
-                style={styles.closeBtn}
-              >
-                <X size={16} color={themeColors.textSecondary} />
-              </PressableScale>
-            </View>
-
-            <ScrollView style={styles.editFormScroll} showsVerticalScrollIndicator={false}>
-              <Text style={styles.formSectionTitle}>Device details</Text>
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Device name *</Text>
-                <TextInput
-                  style={styles.modalInput}
-                  placeholder="e.g. NFT Bay 2 or Vertical Tower"
-                  placeholderTextColor={themeColors.textMuted}
-                  value={setNameDraft}
-                  onChangeText={setSetNameDraft}
-                />
-              </View>
-
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Target Crop *</Text>
-                <TextInput
-                  style={styles.modalInput}
-                  placeholder="e.g. Genovese Basil or Strawberries"
-                  placeholderTextColor={themeColors.textMuted}
-                  value={setCropDraft}
-                  onChangeText={setSetCropDraft}
-                />
-              </View>
-
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Firebase Device ID (Optional)</Text>
-                <TextInput
-                  style={styles.modalInput}
-                  placeholder="Enter the Firebase device ID"
-                  placeholderTextColor={themeColors.textMuted}
-                  value={setDeviceDraftVal}
-                  onChangeText={setSetDeviceDraftVal}
-                  autoCapitalize="none"
-                />
-              </View>
-
-              <Text style={[styles.formSectionTitle, { marginTop: spacing.md }]}>
-                Optimal ranges
-              </Text>
-              <Text style={styles.thresholdDesc}>
-                Alerts are triggered on your Dashboard when readings deviate outside these ranges.
-              </Text>
-
-              <View style={styles.thresholdMatrix}>
-                {rangeKeys.map((key) => {
-                  const metric = SENSOR_METRIC_CONFIG[key];
-                  return (
-                    <View key={key} style={styles.thresholdMatrixCard}>
-                      <Text style={styles.thresholdMatrixLabel}>{metric.label}{metric.unit ? ` (${metric.unit})` : ''}</Text>
-                      <View style={styles.matrixInputRow}>
-                        <TextInput style={styles.matrixInput} accessibilityLabel={`${metric.label} minimum`}
-                          value={rangeDraft[key]?.min ?? ''} keyboardType="decimal-pad"
-                          onChangeText={min => setRangeDraft(previous => ({ ...previous, [key]: { ...previous[key], min } }))} />
-                        <Text style={styles.matrixDash}>to</Text>
-                        <TextInput style={styles.matrixInput} accessibilityLabel={`${metric.label} maximum`}
-                          value={rangeDraft[key]?.max ?? ''} keyboardType="decimal-pad"
-                          onChangeText={max => setRangeDraft(previous => ({ ...previous, [key]: { ...previous[key], max } }))} />
-                      </View>
-                    </View>
-                  );
-                })}
-                {rangeKeys.length === 0 && <Text style={styles.thresholdDesc}>Enable sensors in Feature Customization to edit their ranges.</Text>}
-              </View>
-            </ScrollView>
-
-            {sensorError ? <Text accessibilityRole="alert" style={{ color: themeColors.danger }}>{sensorError}</Text> : null}
-            <View style={styles.modalActions}>
-              <PressableScale
-                style={styles.modalBtnCancel}
-                onPress={() => setSetModalVisible(false)}
-              >
-                <Text style={styles.modalBtnCancelText}>Cancel</Text>
-              </PressableScale>
-              <PressableScale
-                style={[styles.modalBtnConfirm, { backgroundColor: themeColors.action }]}
-                disabled={savingSensorSet}
-                onPress={handleSaveSensorSetModal}
-              >
-                <Text style={[styles.modalBtnConfirmText, { color: themeColors.actionText }]}>
-                  {savingSensorSet ? 'Saving…' : 'Save device'}
-                </Text>
-              </PressableScale>
-            </View>
-          </View>
-        </View>
-      </Modal>
-      <CustomAlert
-        visible={Boolean(sensorSetToDelete)}
-        title="Remove device?"
-        message={sensorSetToDelete?.name || ''}
-        onDismiss={() => setSensorSetToDelete(null)}
-        buttons={[{ text: 'Cancel', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: handleDeleteSensorSet }]}
-      />
       <CustomAlert
         visible={confirmUnlinkGoogle}
         title="Unlink Google?"
@@ -1500,626 +518,59 @@ export default function SettingsScreen() {
         onDismiss={() => setConfirmUnlinkGoogle(false)}
         buttons={[{ text: 'Cancel', style: 'cancel' }, { text: 'Unlink', style: 'destructive', onPress: () => updateGoogleLink(true) }]}
       />
-    </PageScrollView>
+    </SettingsPage>
   );
 }
 
 const createStyles = (theme, compact) =>
   StyleSheet.create({
-    container: {
-      flex: 1,
-      backgroundColor: 'transparent',
-    },
-    contentContainer: {
-      padding: compact ? spacing.md : spacing.lg,
-      paddingTop: compact ? spacing.lg : spacing.xl,
-      paddingBottom: 56,
-      width: '100%',
-      maxWidth: 1200,
-      alignSelf: 'center',
-    },
-    header: {
-      marginBottom: spacing.xl,
-    },
-    headerBadge: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      backgroundColor: theme.adapt('rgba(16, 185, 129, 0.12)', theme.primaryGlow),
-      paddingHorizontal: 10,
-      paddingVertical: 4,
-      borderRadius: 9999,
-      borderWidth: 1,
-      borderColor: theme.adapt('rgba(16, 185, 129, 0.25)', theme.border),
-      alignSelf: 'flex-start',
-      marginBottom: 8,
-    },
-    headerBadgeText: {
-      fontSize: 12,
-      fontWeight: '800',
-      letterSpacing: 0.8,
-      color: theme.adapt('#34D399', theme.primaryLight),
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    title: {
-      fontSize: 28,
-      fontWeight: '800',
-      color: theme.adapt('#F8FAF8', theme.text),
-      letterSpacing: -0.8,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    subtitle: {
-      fontSize: 15,
-      color: theme.adapt('#9CB0A2', theme.textSecondary),
-      marginTop: 4,
-      lineHeight: 20,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    section: {
-      marginBottom: spacing.xl,
-    },
-    sectionHeaderRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      marginBottom: spacing.sm,
-    },
-    sectionTitleBlock: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-    },
-    sectionTitle: {
-      fontSize: 14,
-      fontWeight: '700',
-      textTransform: 'uppercase',
-      letterSpacing: 0.6,
-      color: theme.textSecondary,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    editActionPill: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      backgroundColor: theme.adapt('rgba(16, 185, 129, 0.12)', theme.primaryGlow),
-      paddingHorizontal: 10,
-      paddingVertical: 4,
-      borderRadius: borderRadius.full,
-      borderWidth: 1,
-      borderColor: theme.adapt('rgba(16, 185, 129, 0.25)', theme.border),
-    },
-    editActionText: {
-      fontSize: 12,
-      fontWeight: '700',
-      color: theme.primary,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    addSetActionPill: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      backgroundColor: theme.adapt('rgba(16, 185, 129, 0.12)', 'rgba(14, 79, 59, 0.1)'),
-      paddingHorizontal: 12,
-      paddingVertical: 5,
-      borderRadius: borderRadius.full,
-      borderWidth: 1,
-      borderColor: theme.adapt('rgba(16, 185, 129, 0.25)', theme.border),
-    },
-    addSetActionText: {
-      fontSize: 13,
-      fontWeight: '700',
-      color: theme.primary,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    sensorSetsList: {
-      gap: 12,
-      marginTop: 10,
-    },
-    setRowCard: {
-      padding: 14,
-      borderRadius: borderRadius.lg,
-      backgroundColor: theme.surfaceLight,
-      borderWidth: 1.5,
-      borderColor: theme.border,
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      flexWrap: 'wrap',
-      gap: 12,
-    },
-    setRowCardActive: {
-      borderColor: theme.primary,
-      backgroundColor: theme.adapt('rgba(16, 185, 129, 0.08)', 'rgba(14, 79, 59, 0.04)'),
-    },
-    setRowLeft: {
-      flex: 1,
-      minWidth: 0,
-      gap: 4,
-
-      maxWidth: '100%',
-      flexBasis: 180
-    },
-    setRowHeader: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-
-      minWidth: 0,
-      maxWidth: '100%',
-      flexWrap: 'wrap'
-    },
-    setRowTitle: {
-      fontSize: 16,
-      fontWeight: '700',
-      color: theme.text,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    activeSetBadge: {
-      paddingHorizontal: 7,
-      paddingVertical: 2,
-      borderRadius: borderRadius.sm,
-      backgroundColor: theme.primary,
-    },
-    activeSetBadgeText: {
-      fontSize: 12,
-      fontWeight: '800',
-      color: '#FFFFFF',
-      letterSpacing: 0.5,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    setRowSub: {
-      fontSize: 13,
-      color: theme.textSecondary,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    thresholdChipsRow: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: 6,
-      marginTop: 4,
-    },
-    thresholdChip: {
-      fontSize: 12,
-      color: theme.textSecondary,
-      backgroundColor: theme.surface,
-      paddingHorizontal: 7,
-      paddingVertical: 3,
-      borderRadius: borderRadius.sm,
-      borderWidth: 1,
-      borderColor: theme.border,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    setRowActions: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-    },
-    makeActiveBtn: {
-      paddingHorizontal: 12,
-      paddingVertical: 7,
-      borderRadius: borderRadius.md,
-      backgroundColor: theme.adapt('rgba(16, 185, 129, 0.15)', 'rgba(14, 79, 59, 0.1)'),
-      borderWidth: 1,
-      borderColor: theme.adapt('rgba(16, 185, 129, 0.3)', theme.border),
-    },
-    makeActiveBtnText: {
-      fontSize: 13,
-      fontWeight: '700',
-      color: theme.primary,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    editSetBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      paddingHorizontal: 10,
-      paddingVertical: 7,
-      borderRadius: borderRadius.md,
-      backgroundColor: theme.surface,
-      borderWidth: 1,
-      borderColor: theme.border,
-    },
-    editSetBtnText: {
-      fontSize: 13,
-      fontWeight: '600',
-      color: theme.text,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    deleteSetBtn: {
-      padding: 7,
-      borderRadius: borderRadius.md,
-      backgroundColor: theme.surface,
-      borderWidth: 1,
-      borderColor: theme.border,
-    },
-    thresholdDesc: {
-      fontSize: 13,
-      color: theme.textSecondary,
-      marginBottom: 12,
-      lineHeight: 17,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    thresholdMatrix: {
-      gap: 10,
-    },
-    thresholdMatrixCard: {
-      backgroundColor: theme.surfaceLight,
-      borderWidth: 1,
-      borderColor: theme.border,
-      borderRadius: borderRadius.md,
-      padding: spacing.md,
-      gap: 6,
-    },
-    thresholdMatrixLabel: {
-      fontSize: 14,
-      fontWeight: '600',
-      color: theme.text,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    matrixInputRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 10,
-    },
-    matrixInput: {
-      flex: 1,
-      backgroundColor: theme.surface,
-      borderWidth: 1,
-      borderColor: theme.border,
-      borderRadius: borderRadius.sm,
-      paddingHorizontal: spacing.sm,
-      paddingVertical: 8,
-      color: theme.text,
-      fontSize: 14,
-      textAlign: 'center',
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    matrixDash: {
-      fontSize: 13,
-      fontWeight: '600',
-      color: theme.textMuted,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    card: {
-      backgroundColor: theme.adapt('#191C1E', theme.surface),
-      borderRadius: borderRadius.xl,
-      padding: spacing.lg,
-      borderWidth: 1,
-      borderColor: theme.adapt('rgba(52, 211, 153, 0.22)', theme.border),
-      ...Platform.select({
-        web: {
-          boxShadow: '0 4px 16px rgba(0, 0, 0, 0.25)',
-        },
-      }),
-    },
-    cardExplainer: {
-      ...typography.bodySmall,
-      color: theme.textSecondary,
-      lineHeight: 18,
-      marginBottom: spacing.md,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    deviceInputRow: {
-      flexDirection: 'row',
-      gap: spacing.sm,
-    },
-    deviceIdInput: {
-      flex: 1,
-      backgroundColor: theme.surfaceLight,
-      borderWidth: 1,
-      borderColor: theme.border,
-      borderRadius: borderRadius.md,
-      paddingHorizontal: spacing.md,
-      paddingVertical: 12,
-      fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }),
-      fontSize: 15,
-      fontWeight: '600',
-      color: theme.text,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    saveDeviceBtn: {
-      backgroundColor: theme.action,
-      paddingHorizontal: spacing.lg,
-      borderRadius: borderRadius.md,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    saveDeviceBtnText: {
-      color: theme.actionText,
-      fontWeight: '700',
-      fontSize: 15,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    feedbackBanner: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      marginTop: spacing.sm,
-      padding: spacing.sm,
-      borderRadius: borderRadius.sm,
-    },
-    feedbackSuccess: {
-      backgroundColor: theme.success + '15',
-    },
-    feedbackError: {
-      backgroundColor: theme.danger + '15',
-    },
-    feedbackText: {
-      fontSize: 13,
-      fontWeight: '600',
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    profileRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.md,
-    },
-    avatar: {
-      width: 56,
-      height: 56,
-      borderRadius: 28,
-      backgroundColor: theme.primary + '15',
-      alignItems: 'center',
-      justifyContent: 'center',
-      borderWidth: 2,
-      borderColor: theme.primary + '30',
-    },
-    avatarText: {
-      fontSize: 22,
-      fontWeight: '800',
-      color: theme.primary,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    profileInfo: {
-      flex: 1,
-    },
-    userName: {
-      ...typography.h3,
-      color: theme.text,
-      fontWeight: '700',
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    userEmail: {
-      ...typography.caption,
-      color: theme.textSecondary,
-      marginTop: 1,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    roleBadge: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      backgroundColor: theme.primary + '12',
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: borderRadius.full,
-      alignSelf: 'flex-start',
-      marginTop: 6,
-    },
-    roleBadgeText: {
-      fontSize: 12,
-      fontWeight: '700',
-      color: theme.primary,
-      textTransform: 'uppercase',
-      letterSpacing: 0.5,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    metaRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-    },
-    metaCol: {
-      flex: 1,
-    },
-    metaLabel: {
-      ...typography.caption,
-      color: theme.textMuted,
-      marginBottom: 2,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    metaValue: {
-      ...typography.bodySmall,
-      color: theme.text,
-      fontWeight: '600',
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    divider: {
-      height: 1,
-      backgroundColor: theme.borderLight,
-      marginVertical: spacing.md,
-    },
-    changePasswordRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-    },
-    changePasswordLeft: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.sm,
-    },
-    changePasswordText: {
-      ...typography.bodySmall,
-      color: theme.text,
-      fontWeight: '600',
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    infoRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-    },
-    infoLabel: {
-      ...typography.bodySmall,
-      color: theme.textSecondary,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    infoValue: {
-      ...typography.bodySmall,
-      fontWeight: '600',
-      color: theme.text,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    settingRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-
-      minWidth: 0,
-      maxWidth: '100%',
-      gap: 12
-    },
-    settingLabelGroup: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.sm,
-
-      minWidth: 0,
-      maxWidth: '100%',
-      flex: 1
-    },
-    settingLabel: {
-      ...typography.bodySmall,
-      color: theme.text,
-      fontWeight: '600',
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    navRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-    },
-    permissionRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      gap: spacing.md,
-
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    permissionInfo: {
-      flex: 1,
-
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    permissionTitleRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      marginBottom: 2,
-
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    permissionTitle: {
-      ...typography.bodySmall,
-      fontWeight: '700',
-      color: theme.text,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    permissionDesc: {
-      ...typography.caption,
-      color: theme.textSecondary,
-      lineHeight: 15,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
+    overview: { gap: spacing.md },
+    overviewAccount: {
+      flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 80,
+      paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: borderRadius.xl,
+      borderWidth: 1, borderColor: theme.border, backgroundColor: theme.surface,
+    },
+    overviewAvatar: {
+      width: 48, height: 48, borderRadius: borderRadius.full, backgroundColor: theme.activeTint,
+      alignItems: 'center', justifyContent: 'center',
+    },
+    overviewAvatarText: { ...typography.h3, color: theme.primary },
+    overviewIdentity: { flex: 1, minWidth: 0, gap: spacing.xs },
+    overviewName: { ...typography.h3, color: theme.text },
+    overviewRole: { ...typography.bodySmall, color: theme.textSecondary },
+    overviewAccountLink: { ...typography.bodySmall, color: theme.primary, fontWeight: '600' },
+    deviceSummary: {
+      flexDirection: 'row', alignItems: 'center', flexWrap: compact ? 'wrap' : 'nowrap', gap: spacing.md,
+      padding: spacing.md, borderRadius: borderRadius.xl, backgroundColor: theme.activeTint,
+      borderWidth: 1, borderColor: theme.border,
+    },
+    deviceIcon: {
+      width: 48, height: 48,
+      alignItems: 'center', justifyContent: 'center',
+    },
+    manageButtonRow: { flexBasis: '100%', alignItems: 'center' },
+    manageButton: {
+      minHeight: 44, borderRadius: borderRadius.md, backgroundColor: theme.action,
+      paddingHorizontal: spacing.md, alignItems: 'center', justifyContent: 'center',
+    },
+    manageButtonText: { ...typography.bodySmall, color: theme.actionText, fontWeight: '700', textAlign: 'center', includeFontPadding: false },
+    profileActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.sm },
+    profileSaveButton: {
+      flexDirection: 'row', gap: spacing.sm, minHeight: 44, borderRadius: borderRadius.md, backgroundColor: theme.action,
+      paddingHorizontal: spacing.md, alignItems: 'center', justifyContent: 'center',
+    },
+    profileCancelButton: { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border },
+    profileCancelText: { ...typography.bodySmall, color: theme.text, fontWeight: '600', textAlign: 'center', includeFontPadding: false },
+    inlineProfileInput: {
+      width: '55%', minWidth: 0, minHeight: 44, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm,
+      ...typography.body, color: theme.text, borderWidth: 1, borderColor: theme.border,
+      borderRadius: borderRadius.md, backgroundColor: theme.surface,
+    },
+    profileError: { ...typography.bodySmall, color: theme.danger, paddingHorizontal: spacing.md, paddingBottom: spacing.sm },
+    accountId: { ...typography.bodySmall, color: theme.textSecondary, flexShrink: 1, minWidth: 0 },
+    permissionFeedback: {
+      ...typography.bodySmall, color: theme.textSecondary,
+      paddingHorizontal: spacing.md, paddingBottom: spacing.md,
     },
     grantBtn: {
       backgroundColor: theme.surfaceLight,
@@ -2147,82 +598,6 @@ const createStyles = (theme, compact) =>
     grantBtnTextSuccess: {
       color: theme.success,
     },
-    adminFilterRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-    },
-    adminFilterBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      backgroundColor: theme.surfaceLight,
-      paddingHorizontal: 10,
-      paddingVertical: 6,
-      borderRadius: borderRadius.md,
-      borderWidth: 1,
-      borderColor: theme.border,
-      maxWidth: 200,
-    },
-    adminFilterBtnText: {
-      fontSize: 12,
-      color: theme.text,
-      fontWeight: '600',
-      flex: 1,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    actionsSection: {
-      gap: spacing.md,
-      marginBottom: spacing.xl,
-    },
-    signOutBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 8,
-      backgroundColor: theme.danger + '12',
-      borderWidth: 1,
-      borderColor: theme.danger + '30',
-      paddingVertical: 14,
-      borderRadius: borderRadius.lg,
-    },
-    signOutText: {
-      fontSize: 15,
-      fontWeight: '700',
-      color: theme.danger,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    deleteAccountBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 6,
-      paddingVertical: 10,
-    },
-    deleteAccountText: {
-      fontSize: 13,
-      color: theme.textMuted,
-      fontWeight: '500',
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    versionText: {
-      ...typography.caption,
-      textAlign: 'center',
-      color: theme.textMuted,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
     modalOverlay: {
       flex: 1,
       backgroundColor: 'rgba(0, 0, 0, 0.5)',
@@ -2244,15 +619,6 @@ const createStyles = (theme, compact) =>
         },
       }),
     },
-    editProfileModal: {
-      maxHeight: '85%',
-    },
-    modalHeaderRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      marginBottom: spacing.lg,
-    },
     modalTitle: {
       ...typography.h3,
       color: theme.text,
@@ -2261,14 +627,6 @@ const createStyles = (theme, compact) =>
       flexShrink: 1,
       minWidth: 0,
       maxWidth: '100%'
-    },
-    closeBtn: {
-      width: 28,
-      height: 28,
-      borderRadius: 14,
-      backgroundColor: theme.surfaceLight,
-      alignItems: 'center',
-      justifyContent: 'center',
     },
     modalMessage: {
       ...typography.bodySmall,
@@ -2332,69 +690,5 @@ const createStyles = (theme, compact) =>
       flexShrink: 1,
       minWidth: 0,
       maxWidth: '100%'
-    },
-    editFormScroll: {
-      marginBottom: spacing.lg,
-    },
-    formSectionTitle: {
-      fontSize: 12,
-      fontWeight: '700',
-      textTransform: 'uppercase',
-      letterSpacing: 0.6,
-      color: theme.primary,
-      marginBottom: spacing.sm,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    inputGroup: {
-      marginBottom: spacing.md,
-    },
-    inputLabel: {
-      fontSize: 13,
-      fontWeight: '600',
-      color: theme.textSecondary,
-      marginBottom: 4,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    rowInputs: {
-      flexDirection: 'row',
-    },
-    modalCloseText: {
-      color: theme.primary,
-      fontWeight: '700',
-      fontSize: 15,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    modalScroll: {
-      maxHeight: 280,
-    },
-    modalItem: {
-      paddingVertical: 12,
-      paddingHorizontal: spacing.md,
-      borderRadius: borderRadius.md,
-      marginBottom: 4,
-    },
-    modalItemActive: {
-      backgroundColor: theme.primary + '15',
-    },
-    modalItemText: {
-      fontSize: 14,
-      color: theme.text,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    modalItemTextActive: {
-      color: theme.primary,
-      fontWeight: '700',
     },
   });

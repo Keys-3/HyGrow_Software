@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import vm from 'node:vm';
-import { DEFAULT_SENSOR_SETS, SENSOR_METRIC_CONFIG } from '../src/utils/sensorSets.ts';
+import { SENSOR_METRIC_CONFIG } from '../src/utils/sensorSets.ts';
 import { getPlantTargets } from '../src/utils/plantThresholds.ts';
 import * as sensorPreferences from '../src/utils/sensorPreferences.ts';
 
@@ -16,7 +16,7 @@ const scale = new Proxy({}, { get: () => 16 });
 const native = new Proxy({
   StyleSheet: { create: styles => styles },
   Platform: { OS: 'web', select: platforms => platforms.web ?? platforms.default },
-  useWindowDimensions: () => ({ width: 1280, height: 800 }),
+  useWindowDimensions: () => ({ width: 1280, height: 800, fontScale: 1 }),
 }, { get: (object, key) => object[key] ?? key });
 
 function loadRoute(file, mocks) {
@@ -73,32 +73,88 @@ test('web startup keeps the landing page available before and after session rest
   assert.deepEqual(Index(), { type: 'HomeScreen' });
 });
 
-test('signed-in Settings renders a sensor set and its effective range', () => {
+test('Settings opens focused sections and no longer exposes manual device assignments', () => {
   const user = { id: 'local-test-farmer', role: 'farmer', name: 'Test farmer' };
-  const set = { ...DEFAULT_SENSOR_SETS[0], name: 'Verified test sensor set', deviceId: 'test-board' };
+  const set = { id: 'saved-set', name: 'Verified test sensor set', crop: 'Lettuce', deviceId: 'test-board' };
   const state = { user, sensorSets: [set], activeSensorSetId: set.id };
   const store = Object.assign(selector => selector(state), { getState: () => state });
+  let section;
+  const navigation = [];
   const Settings = loadRoute('(tabs)/settings.js', {
+    'expo-router': { useRouter: () => ({ push: path => navigation.push(path) }), useLocalSearchParams: () => ({ section }) },
+    'expo-constants': { __esModule: true, default: { expoConfig: { version: '1.2.3' } } },
+    'expo-application': { nativeApplicationVersion: '2.3.4' },
     '../../src/store/useAppStore': { __esModule: true, default: store },
-    '../../src/store/deviceDirectory': { useDeviceDirectory: select => select({ devices: [] }) },
-    '../../src/components/ManagedDevicesPanel': { ManagedDevicesPanel: 'ManagedDevicesPanel' },
+    '../../src/store/deviceDirectory': { useDeviceDirectory: select => select({ uid: user.id, devices: [], confirmed: true }) },
+    '../../src/components/SettingsLayout': { SettingsPage: 'SettingsPage', SettingsRow: 'SettingsRow', SettingsCard: 'SettingsCard' },
+    '../../src/components/PressableScale': { default: 'PressableScale', __esModule: true },
     '../../src/theme/theme': { useThemeColors: () => theme, borderRadius: scale, spacing: scale, typography: {} },
     '../../src/hooks/useAuth': { __esModule: true, default: () => ({ user }) },
     '../../src/hooks/useGoogleAccount': { useGoogleAccount: () => ({ hasPassword: true }) },
-    '../../src/hooks/useAdminUsers': { __esModule: true, default: () => ({ users: [] }) },
     '../../src/hooks/useSensorData': { __esModule: true, default: () => ({}) },
     '../../src/utils/deviceAssignment': { resolveSensorDeviceId: () => set.deviceId },
     '../../src/utils/sensorPreferences': sensorPreferences,
     '../../src/components/transitions/ScreenTransitionProvider': { useNavigationTransition: () => noop },
     '../../src/utils/plantThresholds': { getPlantTargets },
-    '../../src/utils/sensorSets': { DEFAULT_SENSOR_SETS, SENSOR_METRIC_CONFIG },
+    '../../src/utils/sensorSets': { SENSOR_METRIC_CONFIG },
   });
-  assert.match(JSON.stringify(Settings()), /Verified test sensor set/);
-  assert.match(JSON.stringify(Settings()), /"pH"/);
-  state.farmerFeatures = { sensors: { ph: false } };
-  const hidden = JSON.stringify(Settings());
-  assert.doesNotMatch(hidden, /"pH"/);
-  assert.match(hidden, /"TDS"/);
+  const collect = (element, matches) => !element || typeof element !== 'object' ? [] :
+    Array.isArray(element) ? element.flatMap(child => collect(child, matches)) :
+      [...(matches(element) ? [element] : []), ...collect(element.children, matches)];
+  const overview = Settings();
+  collect(overview, node => node.testID === 'open-manage-devices')[0].onPress();
+  collect(overview, node => node.title === 'Sign-in and security')[0].onPress();
+  assert.equal(navigation[0], '/manage-devices');
+  assert.equal(navigation[1].pathname, '/settings');
+  assert.equal(navigation[1].params.section, 'security');
+  assert.doesNotMatch(JSON.stringify(overview), /Verified test sensor set|Enter the Firebase device ID|Request account deletion/);
+
+  section = 'account';
+  assert.match(JSON.stringify(Settings()), /local-test-farmer/);
+  assert.deepEqual(collect(Settings(), node => node.title === 'Change password' || node.testID === 'open-manage-devices'), []);
+  assert.doesNotMatch(JSON.stringify(Settings()), /Edit Profile Information/);
+
+  section = 'support';
+  assert.match(JSON.stringify(Settings()), /1\.2\.3/);
+
+  section = 'legacy-devices';
+  const empty = JSON.stringify(Settings());
+  assert.match(empty, /No paired devices/);
+  assert.doesNotMatch(empty, /Previous device assignments|Previous device settings|Verified test sensor set|Enter the Firebase device ID/);
+});
+
+test('Manage devices exposes paired boards and opens crop logs by device', () => {
+  const navigation = [];
+  const Manage = loadRoute('(tabs)/manage-devices.js', {
+    'expo-router': { useRouter: () => ({ push: href => navigation.push(href) }) },
+    '../../src/components/SettingsLayout': { SettingsPage: 'SettingsPage' },
+    '../../src/components/ManagedDevicesPanel': { ManagedDevicesPanel: 'ManagedDevicesPanel' },
+  });
+  const page = Manage();
+  assert.equal(page.testID, 'manage-devices-page');
+  assert.equal(page.children.type, 'ManagedDevicesPanel');
+  page.children.onOpenCrop('paired-board');
+  assert.equal(navigation[0].pathname, '/plant-log');
+  assert.equal(navigation[0].params.deviceId, 'paired-board');
+});
+
+test('Dashboard has no selected crop or sensor cards before a device is paired', () => {
+  const Dashboard = loadRoute('(tabs)/dashboard/index.js', {
+    'expo-router': { useRouter: () => ({}), useIsFocused: () => true },
+    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) },
+    'zustand/react/shallow': { useShallow: select => select },
+    '../../../src/store/useAppStore': { __esModule: true, default: select => select({}) },
+    '../../../src/hooks/useMultiSensorSets': { useMultiSensorSets: () => ({
+      sensorSets: [], activeSetAlerts: [], visibleSensorKeys: [], history: [],
+    }) },
+    '../../../src/theme/theme': { useThemeColors: () => theme, borderRadius: scale, spacing: scale, typography: {} },
+    '../../../src/components/transitions/ScreenTransitionProvider': { useNavigationTransition: () => noop },
+  });
+
+  const empty = JSON.stringify(Dashboard());
+  assert.match(empty, /No device paired/);
+  assert.match(empty, /Use the mobile app to pair a device/);
+  assert.doesNotMatch(empty, /dashboard-sensor-grid|No enabled sensor channels|Methi|Genovese Basil|Baby Spinach/);
 });
 
 test('a direct logout waits for Firebase and signs out before leaving the route', async () => {

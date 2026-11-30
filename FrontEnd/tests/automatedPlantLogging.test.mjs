@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  DEFAULT_SENSOR_SETS,
+  LEGACY_SENSOR_SET_PRESETS,
   getAssignedSensorSetForPlant,
 } from '../src/utils/sensorSets.ts';
 
@@ -52,11 +52,11 @@ test('Scenario A: Sensor-to-Plant Mapping routes all crops to their assigned sen
   assert.equal(Object.hasOwn(strawberry, 'zoneId'), false);
 
   // Helper getAssignedSensorSetForPlant correctly retrieves set definition
-  const assignedLettuceSet = getAssignedSensorSetForPlant(lettuce.id, lettuce.sensorSetId);
+  const assignedLettuceSet = getAssignedSensorSetForPlant(lettuce.id, lettuce.sensorSetId, LEGACY_SENSOR_SET_PRESETS);
   assert.equal(assignedLettuceSet.id, 'set-main');
   assert.equal(assignedLettuceSet.growingSystem, 'NFT (Nutrient Film Technique)');
 
-  const assignedBasilSet = getAssignedSensorSetForPlant(basil.id, basil.sensorSetId);
+  const assignedBasilSet = getAssignedSensorSetForPlant(basil.id, basil.sensorSetId, LEGACY_SENSOR_SET_PRESETS);
   assert.equal(assignedBasilSet.id, 'set-dwc');
   assert.equal(assignedBasilSet.growingSystem, 'DWC (Deep Water Culture)');
 });

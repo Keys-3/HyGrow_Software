@@ -6,19 +6,18 @@ import { getVisibleSensorKeys, alertEligible } from '../utils/telemetry';
 import { isSensorEnabled } from '../utils/sensorPreferences';
 import useEffectiveSensorData from './useEffectiveSensorData';
 import {
-  DEFAULT_SENSOR_SETS,
   SensorSet,
-  SensorSetThresholds,
   SetAlert,
   getEffectiveSetTelemetry,
   evaluateSetAlerts,
 } from '../utils/sensorSets';
 
 export function useMultiSensorSets() {
-  const legacySets = useAppStore((state) => state.sensorSets) || DEFAULT_SENSOR_SETS;
-  const legacyActiveId = useAppStore((state) => state.activeSensorSetId) || 'set-main';
+  const legacySets = useAppStore((state) => state.sensorSets);
+  const legacyActiveId = useAppStore((state) => state.activeSensorSetId);
   const selectLegacySet = useAppStore((state) => state.setActiveSensorSetId);
   const ownedDevices = useDeviceDirectory(state => state.devices);
+  const directoryLoading = useDeviceDirectory(state => state.loading);
   const activeDeviceId = useDeviceDirectory(state => state.activeDeviceId);
   const activeDeviceTargets = ownedDevices.find(device => device.deviceId === activeDeviceId)?.activeTargets;
   const activeSensorSetId = activeDeviceId ? managedSetId(activeDeviceId) : legacyActiveId;
@@ -48,37 +47,35 @@ export function useMultiSensorSets() {
   const baseCurrent = source === 'unavailable' ? null : current;
 
   // Active sensor set
-  const configuredSet = useMemo(() => {
-    return sensorSets.find((s) => s.id === activeSensorSetId) || sensorSets[0] || DEFAULT_SENSOR_SETS[0];
-  }, [sensorSets, activeSensorSetId]);
+  const configuredSet = sensorSets.find((set) => set.id === activeSensorSetId) ?? sensorSets[0];
 
   const plantTargets = usePlantTargets(configuredSet);
-  const targetContext = useMemo(() => ownedDevices.length > 0
+  const targetContext = useMemo(() => !configuredSet || ownedDevices.length > 0
     ? { ...plantTargets, thresholds: activeDeviceTargets ?? {} }
-    : plantTargets, [ownedDevices.length, plantTargets, activeDeviceTargets]);
-  const activeSet = useMemo(() => ({ ...configuredSet, thresholds: targetContext.thresholds }), [configuredSet, targetContext]);
+    : plantTargets, [configuredSet, ownedDevices.length, plantTargets, activeDeviceTargets]);
+  const activeSet = useMemo(() => configuredSet && { ...configuredSet, thresholds: targetContext.thresholds }, [configuredSet, targetContext]);
 
   // Calibrated/routed telemetry for the active set
   const activeTelemetry = useMemo(() => {
-    return getEffectiveSetTelemetry(baseCurrent, activeSet);
+    return activeSet ? getEffectiveSetTelemetry(baseCurrent, activeSet) : null;
   }, [baseCurrent, activeSet]);
 
-  const history = useMemo(() => rawHistory.map((point) => ({
+  const history = useMemo(() => activeSet ? rawHistory.map((point) => ({
     ...point, ...getEffectiveSetTelemetry(point, activeSet),
-  })), [rawHistory, activeSet]);
-  const visibleSensorKeys = useMemo(() => getVisibleSensorKeys(activeTelemetry, sensorPreferences), [activeTelemetry, sensorPreferences]);
+  })) : [], [rawHistory, activeSet]);
+  const visibleSensorKeys = useMemo(() => activeSet ? getVisibleSensorKeys(activeTelemetry, sensorPreferences) : [], [activeSet, activeTelemetry, sensorPreferences]);
 
   // Set-specific alerts for the active set
   const activeSetAlerts = useMemo(() => {
-    return isOffline || stale || (ownedDevices.length > 0 && !Object.keys(activeSet.thresholds).length) ? [] : evaluateSetAlerts(activeTelemetry, activeSet, undefined, targetContext).filter(alert =>
+    return !activeSet || isOffline || stale || !Object.keys(activeSet.thresholds).length ? [] : evaluateSetAlerts(activeTelemetry, activeSet, undefined, targetContext).filter(alert =>
       isSensorEnabled(alert.sensorKey, sensorPreferences) && alertEligible(activeTelemetry, alert.sensorKey));
-  }, [activeTelemetry, activeSet, isOffline, stale, sensorPreferences, targetContext, ownedDevices.length]);
+  }, [activeTelemetry, activeSet, isOffline, stale, sensorPreferences, targetContext]);
 
   // Alert summary across all sets (to show alert status dots on inactive set pills)
   const allSetAlertSummaries = useMemo(() => {
     const map: Record<string, { count: number; hasCritical: boolean; alerts: SetAlert[] }> = {};
     sensorSets.forEach((set) => {
-      const setTel = set.id === activeSet.id && !isOffline && !stale ? activeTelemetry : null;
+      const setTel = set.id === activeSet?.id && !isOffline && !stale ? activeTelemetry : null;
       const alerts = setTel ? activeSetAlerts : [];
       map[set.id] = {
         count: alerts.length,
@@ -87,12 +84,12 @@ export function useMultiSensorSets() {
       };
     });
     return map;
-  }, [sensorSets, activeSet.id, activeTelemetry, isOffline, stale, activeSetAlerts]);
+  }, [sensorSets, activeSet?.id, activeTelemetry, isOffline, stale, activeSetAlerts]);
 
   return {
     sensorSets,
     usingManagedDevices: ownedDevices.length > 0,
-    activeSensorSetId: activeSet.id,
+    activeSensorSetId: activeSet?.id ?? '',
     activeSet,
     targetContext,
     activeTelemetry,
@@ -104,12 +101,12 @@ export function useMultiSensorSets() {
     activeSetAlerts,
     allSetAlertSummaries,
     rawHistory,
-    loading,
-    error,
+    loading: activeSet ? loading : directoryLoading,
+    error: activeSet ? error : null,
     refresh,
     isOffline,
     stale,
-    isLastKnown,
+    isLastKnown: Boolean(activeSet && isLastKnown),
     setActiveSensorSetId,
     saveSensorSet,
     deleteSensorSet,

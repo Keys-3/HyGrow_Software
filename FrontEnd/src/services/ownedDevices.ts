@@ -46,13 +46,13 @@ export interface SealedDeviceData {
 async function request<T>(path: string, method = 'GET', payload?: unknown): Promise<T> {
   const session = auth.currentUser;
   if (!session || session.isAnonymous) throw new Error('Sign in to manage your devices.');
-  const token = await session.getIdToken();
-  if (auth.currentUser?.uid !== session.uid) throw new Error('Your sign-in session changed.');
   const origin = requireBackendUrl(getBackendUrl(), __DEV__).replace(/\/$/, '');
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12000);
-  try {
-    const response = await fetch(origin + '/api/device-setup' + path, {
+  const send = async (forceRefresh = false) => {
+    const token = await session.getIdToken(forceRefresh);
+    if (auth.currentUser?.uid !== session.uid) throw new Error('Your sign-in session changed.');
+    return fetch(origin + '/api/device-setup' + path, {
       method,
       headers: { Authorization: 'Bearer ' + token, ...(payload !== undefined ? { 'Content-Type': 'application/json' } : {}) },
       ...(payload !== undefined ? { body: JSON.stringify(payload) } : {}),
@@ -60,8 +60,15 @@ async function request<T>(path: string, method = 'GET', payload?: unknown): Prom
       redirect: 'error',
       signal: controller.signal,
     });
+  };
+  try {
+    let response = await send();
+    if (response.status === 401 && method === 'GET') response = await send(true);
     const data = await response.json().catch(() => null);
     if (auth.currentUser?.uid !== session.uid) throw new Error('Your sign-in session changed.');
+    if (response.status === 401) throw Object.assign(
+      new Error('The device service could not verify your sign-in. Try signing out and back in.'), { status: 401 },
+    );
     if (!response.ok || !data) throw Object.assign(new Error(data?.message || data?.error || 'Connect to the internet and try again.'), { status: response.status });
     return data as T;
   } finally {

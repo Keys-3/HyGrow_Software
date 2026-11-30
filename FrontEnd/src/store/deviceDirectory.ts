@@ -30,6 +30,7 @@ export function refreshOwnedDevices(uid = auth.currentUser?.uid): Promise<void> 
   if (!uid || auth.currentUser?.uid !== uid) return Promise.resolve();
   if (pending?.uid === uid) return pending.promise;
   const current = () => auth.currentUser?.uid === uid && useDeviceDirectory.getState().uid === uid;
+  if (current()) useDeviceDirectory.setState({ loading: true, error: null });
   const promise = (async () => {
     try {
       const { devices } = await fetchOwnedDevices();

@@ -1,4 +1,3 @@
-import { DEFAULT_SENSOR_SETS } from '../utils/sensorSets';
 import { create } from 'zustand';
 import { createAuthSlice, rememberAccountSettings, AuthSlice } from './slices/authSlice';
 import { createSettingsSlice, SettingsSlice } from './slices/settingsSlice';
@@ -30,25 +29,10 @@ const useAppStore = create<StoreState>()(
       onRehydrateStorage: () => state => { void state?.syncPendingSensorFlags(); },
       merge: (persisted, current) => {
         const saved = persisted as Partial<StoreState> | undefined;
-        const legacyNames: Record<string, string> = {
-          'set-main': 'Main NFT Bay',
-          'set-dwc': 'DWC Raft System',
-          'set-nursery': 'Germination Nursery',
-        };
-        const accountSettingsByUid = Object.fromEntries(
-          Object.entries(saved?.accountSettingsByUid ?? {}).map(([uid, account]) => [uid, {
-            ...account,
-            sensorSets: account.sensorSets?.map(sensorSet => {
-              const defaults = DEFAULT_SENSOR_SETS.find(item => item.id === sensorSet.id);
-              return defaults && sensorSet.name === legacyNames[sensorSet.id]
-                ? { ...sensorSet, name: defaults.name, crop: defaults.crop, associatedPlantIds: defaults.associatedPlantIds }
-                : sensorSet;
-            }) ?? DEFAULT_SENSOR_SETS,
-          }]),
-        );
         // The old global selection and LAN endpoint carry no account identifier.
         return {
-          ...current, accountSettingsByUid,
+          ...current,
+          accountSettingsByUid: saved?.accountSettingsByUid ?? current.accountSettingsByUid,
           pendingSensorFlagsByUid: saved?.pendingSensorFlagsByUid ?? current.pendingSensorFlagsByUid,
           ...(current.user && saved?.pendingSensorFlagsByUid?.[current.user.id] && { farmerFeatures: {
             ...current.farmerFeatures,

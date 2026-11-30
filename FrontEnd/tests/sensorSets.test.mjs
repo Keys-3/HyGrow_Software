@@ -1,18 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_SENSOR_SETS,
+  LEGACY_SENSOR_SET_PRESETS,
+  getAssignedSensorSetForPlant,
   getEffectiveSetTelemetry,
   evaluateSetAlerts as evaluateAlerts,
 } from '../src/utils/sensorSets.ts';
+
+test('plants with no available device profiles have no assigned sensor set', () => {
+  assert.equal(getAssignedSensorSetForPlant('plant-methi', 'set-main', []), undefined);
+});
 
 // Explicit manual set limits; automatic crop schedules have separate coverage.
 const evaluateSetAlerts = (reading, set) => evaluateAlerts(reading, { ...set, thresholdPolicy: { mode: 'manual', dayStartHour: 6, nightStartHour: 18, timeZone: 'UTC', day: set.thresholds, night: set.thresholds } }, new Date('2026-11-25T12:00:00Z'));
 
 test('default sensor sets have valid device configuration and threshold ranges', () => {
-  assert.equal(DEFAULT_SENSOR_SETS.length >= 3, true);
+  assert.equal(LEGACY_SENSOR_SET_PRESETS.length >= 3, true);
 
-  for (const set of DEFAULT_SENSOR_SETS) {
+  for (const set of LEGACY_SENSOR_SET_PRESETS) {
     assert.equal(typeof set.id, 'string');
     assert.equal(typeof set.name, 'string');
     assert.equal(Object.hasOwn(set, 'zone'), false);
@@ -59,7 +64,7 @@ test('getEffectiveSetTelemetry applies calibration while preserving the actual h
     tdsCompensationFallback: false,
   };
 
-  const nurserySet = DEFAULT_SENSOR_SETS.find((s) => s.id === 'set-nursery');
+  const nurserySet = LEGACY_SENSOR_SET_PRESETS.find((s) => s.id === 'set-nursery');
   assert.ok(nurserySet);
 
   const calibrated = getEffectiveSetTelemetry(baseTelemetry, nurserySet);
@@ -127,9 +132,9 @@ test('switching sets triggers distinct alerts for differing crop requirements', 
   };
 
   // Nursery requires acidic pH 5.5 - 6.2 (so 6.5 is HIGH!)
-  const nurserySet = DEFAULT_SENSOR_SETS.find((s) => s.id === 'set-nursery');
+  const nurserySet = LEGACY_SENSOR_SET_PRESETS.find((s) => s.id === 'set-nursery');
   // DWC Raft allows pH up to 6.6 (so 6.5 is IN SPEC!)
-  const dwcSet = DEFAULT_SENSOR_SETS.find((s) => s.id === 'set-dwc');
+  const dwcSet = LEGACY_SENSOR_SET_PRESETS.find((s) => s.id === 'set-dwc');
 
   assert.ok(nurserySet);
   assert.ok(dwcSet);

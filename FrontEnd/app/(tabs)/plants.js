@@ -65,7 +65,7 @@ import AtmosphericBackground from '../../src/components/AtmosphericBackground';
 import { PressableScale } from '../../src/components/PressableScale';
 import { getSeasonForDate } from '../../src/utils/season';
 import { plantLogsInWindow } from '../../src/utils/plantLogWindow';
-import { DEFAULT_SENSOR_SETS, getAssignedSensorSetForPlant } from '../../src/utils/sensorSets';
+import { getAssignedSensorSetForPlant } from '../../src/utils/sensorSets';
 import { getLocalDateString } from '../../src/utils/dailySensorAveraging';
 import { getVisibleSensorKeys } from '../../src/utils/telemetry';
 import useSensorData from '../../src/hooks/useSensorData';
@@ -203,11 +203,11 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
   }, [profiles, selectedPlantId]);
 
   const assignedSensorSet = useMemo(() => {
-    if (!openedPlant) return sensorSets[0] || DEFAULT_SENSOR_SETS[0];
+    if (!openedPlant) return sensorSets[0];
     return getAssignedSensorSetForPlant(openedPlant.id, openedPlant.sensorSetId, sensorSets);
   }, [openedPlant, sensorSets]);
   const plantTelemetry = useSensorData(assignedSensorSet?.id);
-  const hardware = plantTelemetry.deviceId && plantTelemetry.current?.deviceId === plantTelemetry.deviceId
+  const hardware = assignedSensorSet && plantTelemetry.deviceId && plantTelemetry.current?.deviceId === plantTelemetry.deviceId
     ? plantTelemetry.current : null;
   const visibleSensorKeys = getVisibleSensorKeys(hardware, sensorPreferences);
   const visibleMetrics = LOG_METRICS.filter(({ key }) => visibleSensorKeys.includes(key));
@@ -773,7 +773,7 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
       onOpen={crop => {
         if (crop.plantId) handleOpenPlantRecord(crop.plantId);
         else managedCatalog.onOpen(crop);
-      }} emptyMessage="No plant records yet." />;
+      }} emptyMessage={managedCatalog?.emptyMessage ?? 'No plant records yet.'} />;
   }
 
   // =========================================================================
@@ -864,7 +864,7 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
 
           <AssignedDeviceCard
             deviceName={sensorSets.find(set => set.id === openedPlant.sensorSetId)?.name}
-            growingSystem={openedPlant.growingSystem || assignedSensorSet.growingSystem}
+            growingSystem={openedPlant.growingSystem || assignedSensorSet?.growingSystem}
             groups={[
               { title: 'Crop', actions: [
                 { label: 'Edit crop', Icon: Edit3, onPress: () => handleOpenEditPlantModal(openedPlant) },

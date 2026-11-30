@@ -1,5 +1,13 @@
 import { getAuth } from '../services/firebase.js';
 
+const unavailableVerifierCodes = new Set([
+  'app/invalid-credential',
+  'auth/invalid-credential',
+  'auth/insufficient-permission',
+  'auth/internal-error',
+  'auth/project-not-found',
+]);
+
 export function createRequireAuth(verify = async token => (await getAuth()).verifyIdToken(token, true)) {
   return async function requireAuth(req, res, next) {
     if (req.user?.uid) return next();
@@ -10,7 +18,11 @@ export function createRequireAuth(verify = async token => (await getAuth()).veri
       if (!user?.uid) throw new Error('Invalid identity');
       req.user = user;
       next();
-    } catch {
+    } catch (error) {
+      if (unavailableVerifierCodes.has(error?.code)) {
+        console.warn('[auth] Firebase verification unavailable:', error.code);
+        return res.status(503).json({ success: false, message: 'The service could not verify sign-in. Try again shortly.' });
+      }
       res.status(401).json({ success: false, message: 'Invalid or expired authentication token.' });
     }
   };

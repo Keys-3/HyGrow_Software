@@ -95,5 +95,5 @@ test('shared visible channels follow device enablement and user preferences', as
  assert.equal(keys.includes('temperature'), true);
  assert.equal(keys.includes('co2'), false);
  assert.equal(keys.includes('ec'), false);
- assert.deepEqual(getVisibleSensorKeys(data, { enabled: false, tds: true }), []);
+ assert.deepEqual(getVisibleSensorKeys(data, { enabled: false, tds: true }), getVisibleSensorKeys(data, { tds: true }));
 });

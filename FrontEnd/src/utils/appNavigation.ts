@@ -25,6 +25,7 @@ export function isPrimaryDestinationActive(destination: PrimaryDestination, path
   const path = pathname.split('/')[1];
   if (destination.key === 'market') return ['market', 'inventory', 'orders'].includes(path);
   if (destination.key === 'plants') return ['plants', 'plant-log', 'plant-start', 'plant-photo', 'analytics'].includes(path);
+  if (destination.key === 'settings') return ['settings', 'manage-devices'].includes(path);
   return path === destination.key;
 }
 

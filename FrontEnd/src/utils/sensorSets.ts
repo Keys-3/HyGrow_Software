@@ -122,7 +122,8 @@ export const SENSOR_METRIC_CONFIG: Record<
   co2: { label: 'Carbon Dioxide', unit: 'ppm', min: 400, max: 1200 },
 };
 
-export const DEFAULT_SENSOR_SETS: SensorSet[] = [
+// Restore these definitions only for accounts with an existing legacy assignment.
+export const LEGACY_SENSOR_SET_PRESETS: SensorSet[] = [
   {
     id: 'set-main',
     name: 'Methi',
@@ -232,9 +233,9 @@ export const DEFAULT_SENSOR_SETS: SensorSet[] = [
  */
 export function getAssignedSensorSetForPlant(
   plantId: string,
-  preferredSetId?: string,
-  availableSets: SensorSet[] = DEFAULT_SENSOR_SETS
-): SensorSet {
+  preferredSetId: string | undefined,
+  availableSets: SensorSet[]
+): SensorSet | undefined {
   if (preferredSetId) {
     const directMatch = availableSets.find((s) => s.id === preferredSetId);
     if (directMatch) return directMatch;
@@ -245,7 +246,7 @@ export function getAssignedSensorSetForPlant(
   if (mappedSet) return mappedSet;
 
   // Fallback to primary or first available
-  return availableSets.find((s) => s.isPrimary) || availableSets[0] || DEFAULT_SENSOR_SETS[0];
+  return availableSets.find((s) => s.isPrimary) ?? availableSets[0];
 }
 
 /**

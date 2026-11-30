@@ -3,6 +3,22 @@ import assert from 'node:assert/strict';
 import { request } from './helpers.js';
 let module;
 try { module = await import('../app.js'); } catch (error) { if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error; }
+test('auth distinguishes a rejected token from an unavailable Firebase verifier', async () => {
+  const { createRequireAuth } = await import('../middleware/auth.js');
+  const authenticate = async code => {
+    const result = {};
+    const middleware = createRequireAuth(async () => { throw Object.assign(new Error('Internal details'), { code }); });
+    await middleware({ headers: { authorization: 'Bearer synthetic-token' } }, {
+      status(status) { result.status = status; return this; },
+      json(body) { result.body = body; },
+    }, () => assert.fail('The rejected request must never be authorized'));
+    return result;
+  };
+  assert.equal((await authenticate('auth/id-token-expired')).status, 401);
+  const unavailable = await authenticate('app/invalid-credential');
+  assert.equal(unavailable.status, 503);
+  assert.doesNotMatch(unavailable.body.message, /internal details/i);
+});
 test('application exposes health and requires authentication on every sensitive API', async () => {
   assert.equal(typeof module?.createApp, 'function');
   const app = module.createApp();

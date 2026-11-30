@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import vm from 'node:vm';
+import ts from 'typescript';
+
+const source = readFileSync(new URL('../src/components/DeviceCropWorkspace.js', import.meta.url), 'utf8');
+const { outputText } = ts.transpileModule(source, { compilerOptions: {
+  module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX,
+} });
+const uid = 'farmer';
+const inactiveDevice = { deviceId: 'board-a', name: 'Nursery', ownershipEpoch: 3 };
+const activeDevice = { deviceId: 'board-b', name: 'Greenhouse', ownershipEpoch: 2, activeCycleId: 'active', activeCrop: 'Kale' };
+const earlier = { id: 'earlier', deviceId: 'board-a', deviceName: 'Former nursery', ownershipEpoch: 1, crop: 'Basil', status: 'harvested' };
+const active = { id: 'active', deviceId: 'board-b', deviceName: 'Former greenhouse', ownershipEpoch: 2, crop: 'Kale', status: 'active' };
+
+function mount({ params = {}, isDetail = false, devices = [inactiveDevice, activeDevice], cycles = [earlier, active] } = {}) {
+  let stateIndex = 0;
+  const jsx = (type, props) => ({ type, props });
+  const exports = {};
+  const navigations = [];
+  const state = { user: { id: uid, role: 'farmer' }, farmerFeatures: { sensors: {}, analytics: { enabled: true } } };
+  const modules = {
+    react: {
+      useCallback: callback => callback, useEffect() {}, useMemo: callback => callback(), useRef: current => ({ current }),
+      useState: initial => [stateIndex++ === 0 ? { uid, settled: true, items: cycles } : initial, () => {}],
+    },
+    'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' },
+    'react-native': { Platform: { OS: 'web' }, StyleSheet: { create: styles => styles }, ScrollView: 'ScrollView' },
+    'expo-router': { useIsFocused: () => true, useLocalSearchParams: () => params,
+      useRouter: () => ({ push: href => navigations.push(href) }) },
+    '../store/useAppStore': { __esModule: true, default: select => select(state) },
+    '../store/deviceDirectory': { useDeviceDirectory: () => ({ uid, devices, activeDeviceId: 'board-b' }), managedSetId: id => 'device:' + id },
+    '../utils/plantLogWindow': { plantLogsInWindow: records => records },
+    '../utils/plantThresholds': { getFarmDateString: () => '2026-11-30' },
+    '../utils/cropStages': { estimateCropStage: () => ({ stage: 'Vegetative' }) },
+    '../utils/sensorPreferences': { SENSOR_CHANNELS: {} },
+    '../utils/telemetry': { getVisibleSensorKeys: () => [] },
+    '../hooks/useSensorData': { __esModule: true, default: () => ({}) },
+    '../theme/theme': { useThemeColors: () => ({}), spacing: {}, borderRadius: {}, typography: {} },
+    './PlantEvidenceWorkspace': { __esModule: true, default: 'PlantEvidenceWorkspace' },
+  };
+  vm.runInNewContext(outputText, { exports, require: key => modules[key] ?? {} });
+  const output = exports.DeviceCropWorkspace({ isDetail, renderLegacy: props => props });
+  return { output, navigations };
+}
+
+function find(element, predicate) {
+  if (Array.isArray(element)) return element.map(child => find(child, predicate)).find(Boolean);
+  if (!element || typeof element !== 'object') return undefined;
+  return predicate(element) ? element : find(element.props?.children, predicate);
+}
+
+test('Plant Logs lists each owned board once and keeps earlier crop records accessible', () => {
+  const { output, navigations } = mount();
+  const { crops, onOpen } = output.managedCatalog;
+  assert.deepEqual(Array.from(crops, item => item.name), ['Nursery', 'Greenhouse', 'Basil']);
+  assert.equal(crops[0].status, 'No crop assigned');
+  assert.equal(crops[1].cropName, 'Kale');
+  onOpen(crops[0]);
+  onOpen(crops[2]);
+  assert.match(JSON.stringify(navigations[0]), /"deviceId":"board-a"/);
+  assert.equal(navigations[0].params.cycleId, undefined);
+  assert.equal(navigations[1].params.cycleId, 'earlier');
+});
+
+test('opening an idle board with earlier records offers to start a crop on that board', () => {
+  const { output, navigations } = mount({ isDetail: true, params: { mode: 'paired', deviceId: 'board-a' } });
+  const workspace = find(output, element => element.type === 'PlantEvidenceWorkspace');
+  assert.equal(workspace.props.plant, null);
+  assert.equal(workspace.props.sensorSet.name, 'Nursery');
+  const start = find(workspace.props.controls, element => element.props?.label === 'Choose a crop');
+  assert.ok(start);
+  start.props.onPress();
+  assert.equal(navigations[0].pathname, '/plant-start');
+  assert.equal(navigations[0].params.deviceId, 'board-a');
+});
+
+test('opening an owned board with an active crop shows that cycle without offering another', () => {
+  const { output } = mount({ isDetail: true, params: { mode: 'paired', deviceId: 'board-b' } });
+  const workspace = find(output, element => element.type === 'PlantEvidenceWorkspace');
+  assert.equal(workspace.props.plant.name, 'Kale');
+  assert.equal(workspace.props.canAdd, true);
+  assert.equal(find(output, element => element.props?.label === 'Choose a crop'), undefined);
+});
+
+test('a board-specific crop form does not switch to another board when the requested one is occupied', () => {
+  const route = readFileSync(new URL('../app/(tabs)/plant-start.tsx', import.meta.url), 'utf8');
+  const compiled = ts.transpileModule(route, { compilerOptions: {
+    module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022,
+  } });
+  const jsx = (type, props) => ({ type, props });
+  const exports = {};
+  const deviceDirectory = { uid, activeDeviceId: inactiveDevice.deviceId, devices: [inactiveDevice, activeDevice] };
+  const modules = {
+    react: { useMemo: callback => callback(), useRef: current => ({ current }), useState: initial => [initial, () => {}] },
+    'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' },
+    'react-native': { Platform: { select: options => options.web }, StyleSheet: { create: styles => styles } },
+    'expo-router': { useIsFocused: () => true, useLocalSearchParams: () => ({ deviceId: activeDevice.deviceId }),
+      useNavigation: () => ({}), useRouter: () => ({}) },
+    '../../src/store/deviceDirectory': { useDeviceDirectory: () => deviceDirectory },
+    '../../src/store/useAppStore': { __esModule: true, default: select => select({ user: { id: uid } }) },
+    '../../src/utils/plantThresholds': { getFarmDateString: () => '2026-11-30' },
+    '../../src/theme/theme': { useThemeColors: () => ({ adapt: (_, light) => light }), spacing: {}, borderRadius: {}, typography: {} },
+  };
+  vm.runInNewContext(compiled.outputText, { exports, require: key => modules[key] ?? {} });
+  const routeElement = exports.default();
+  const screen = routeElement.type(routeElement.props);
+  const rendered = JSON.stringify(screen.type(screen.props));
+  assert.match(rendered, /"accessibilityLabel":"Device, Greenhouse"/);
+  assert.match(rendered, /Harvest this device’s active crop before starting another/);
+  assert.doesNotMatch(rendered, /Nursery/);
+});

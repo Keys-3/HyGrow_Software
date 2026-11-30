@@ -4,7 +4,7 @@ export const SENSOR_CHANNELS = {
 } as const;
 
 export type SensorChannel = keyof typeof SENSOR_CHANNELS;
-export type SensorPreferences = Record<SensorChannel | 'enabled', boolean>;
+export type SensorPreferences = Record<SensorChannel, boolean>;
 
 const aliases: Record<string, SensorChannel> = {
   light: 'lightIntensity', lux: 'lightIntensity', water_temperature: 'waterTemp', waterTemperature: 'waterTemp',
@@ -20,7 +20,6 @@ export function normalizeSensorPreferences(preferences?: Record<string, unknown>
   // The old combined toggle controlled TDS when no separate TDS preference was saved.
   const tds = preferences?.tds ?? preferences?.ec;
   return {
-    enabled: preferences?.enabled !== false,
     temperature: preferences?.temperature !== false,
     humidity: preferences?.humidity !== false,
     ph: preferences?.ph !== false,
@@ -34,7 +33,7 @@ export function normalizeSensorPreferences(preferences?: Record<string, unknown>
 
 export function isSensorEnabled(key: string, preferences?: Record<string, unknown>): boolean {
   const channel = canonicalSensorChannel(key);
-  if (!channel || preferences?.enabled === false) return false;
+  if (!channel) return false;
   const preference = channel === 'tds' ? preferences?.tds ?? preferences?.ec : preferences?.[channel];
   return preference !== false;
 }

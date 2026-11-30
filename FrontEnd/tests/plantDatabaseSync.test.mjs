@@ -28,7 +28,7 @@ test('sync saves all real plant histories in bounded batches with no undefined o
     'firebase/auth': { onAuthStateChanged() {} },
     'firebase/firestore': { doc: (_, ...path) => path.join('/'), serverTimestamp: () => new Stamp(), writeBatch: () => { const writes = []; return { set: (ref, data) => { validate(data); writes.push({ ref, data }); }, commit: async () => { assert.ok(writes.length <= 400); batches.push(writes); } }; } },
     '../../firebase': { auth: { currentUser: { uid: user.id } }, db: {} },
-    '../store/useAppStore': { __esModule: true, default: Object.assign((selector) => selector({ user, sensorSets: sets.DEFAULT_SENSOR_SETS }), { getState: () => ({ user, sensorSets: sets.DEFAULT_SENSOR_SETS }) }) },
+    '../store/useAppStore': { __esModule: true, default: Object.assign((selector) => selector({ user, sensorSets: sets.LEGACY_SENSOR_SET_PRESETS }), { getState: () => ({ user, sensorSets: sets.LEGACY_SENSOR_SET_PRESETS }) }) },
     '../utils/plantProfileData': profiles, '../utils/sensorSets': sets, '../utils/dailySensorAveraging': averages,
     '../utils/restoreLogPhotos': restoredPhotos,
     '../utils/plantThresholds': targets, '../utils/firestorePayload': payload,

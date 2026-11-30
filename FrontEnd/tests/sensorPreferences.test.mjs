@@ -10,11 +10,11 @@ test('each measured channel can be turned off independently and re-enabled', () 
   }
 });
 
-test('the master switch hides every channel without losing individual choices', () => {
+test('old master flags are ignored and individual choices are preserved', () => {
   const preferences = normalizeSensorPreferences({ enabled: false, ph: false });
-  assert.equal(Object.keys(SENSOR_CHANNELS).some(key => isSensorEnabled(key, preferences)), false);
-  assert.equal(isSensorEnabled('ph', { ...preferences, enabled: true }), false);
-  assert.equal(isSensorEnabled('temperature', { ...preferences, enabled: true }), true);
+  assert.equal(Object.hasOwn(preferences, 'enabled'), false);
+  assert.equal(isSensorEnabled('ph', preferences), false);
+  assert.equal(isSensorEnabled('temperature', { enabled: false }), true);
 });
 
 test('legacy combined settings keep the TDS choice without exposing EC as a sensor', () => {

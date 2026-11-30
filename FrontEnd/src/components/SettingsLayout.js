@@ -1,0 +1,77 @@
+import React from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { ArrowLeft, ChevronRight } from 'lucide-react-native';
+import PressableScale from './PressableScale';
+import { PageScrollView } from './layout/PageScrollView';
+import { borderRadius, spacing, typography, useThemeColors } from '../theme/theme';
+
+export const settingsContentStyle = {
+  maxWidth: 860,
+  paddingTop: spacing.xl,
+  paddingBottom: spacing.xxl,
+};
+
+export function SettingsHeading({ title, onBack, backLabel = 'Settings', actions }) {
+  const theme = useThemeColors();
+  return (
+    <View style={styles.heading}>
+      {onBack && <PressableScale accessibilityRole="button" accessibilityLabel={'Back to ' + backLabel}
+        onPress={onBack} style={styles.back}>
+        <ArrowLeft size={17} color={theme.primary} />
+        <Text style={[styles.backLabel, { color: theme.primary }]}>{backLabel}</Text>
+      </PressableScale>}
+      <View style={styles.titleRow}>
+        <Text role="heading" aria-level={1} style={[styles.title, { color: theme.text }]}>{title}</Text>
+        {actions}
+      </View>
+    </View>
+  );
+}
+
+export function SettingsPage({ title, onBack, backLabel, actions, children, testID }) {
+  return (
+    <PageScrollView testID={testID} contentContainerStyle={settingsContentStyle}>
+      <SettingsHeading title={title} onBack={onBack} backLabel={backLabel} actions={actions} />
+      {children}
+    </PageScrollView>
+  );
+}
+
+export function SettingsCard({ children, style, testID }) {
+  const theme = useThemeColors();
+  return <View testID={testID} style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }, style]}>{children}</View>;
+}
+
+export function SettingsRow({ title, description, icon: Icon, onPress, first = false, children, testID }) {
+  const theme = useThemeColors();
+  const Row = onPress ? PressableScale : View;
+  return (
+    <Row testID={testID} accessibilityRole={onPress ? 'button' : undefined} onPress={onPress}
+      activeScale={onPress ? 0.995 : undefined}
+      style={[styles.row, !first && { borderTopWidth: 1, borderTopColor: theme.border }]}>
+      {Icon && <View style={[styles.iconTile, { backgroundColor: theme.activeTint }]}>
+        <Icon size={19} color={theme.primary} strokeWidth={1.8} />
+      </View>}
+      <View style={styles.copy}>
+        <Text style={[styles.rowTitle, { color: theme.text }]}>{title}</Text>
+        {description ? <Text style={[styles.description, { color: theme.textSecondary }]}>{description}</Text> : null}
+      </View>
+      {children}
+      {onPress && <ChevronRight size={17} color={theme.textSecondary} />}
+    </Row>
+  );
+}
+
+const styles = StyleSheet.create({
+  heading: { gap: spacing.sm, marginBottom: spacing.lg },
+  titleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  title: { ...typography.display, fontSize: 36, lineHeight: 44, flexShrink: 1 },
+  back: { alignSelf: 'flex-start', minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  backLabel: { ...typography.body, fontWeight: '600' },
+  card: { borderWidth: 1, borderRadius: borderRadius.xl },
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 64, paddingVertical: 12, paddingHorizontal: spacing.md },
+  iconTile: { width: 36, height: 36, borderRadius: borderRadius.md, alignItems: 'center', justifyContent: 'center' },
+  copy: { flex: 1, minWidth: 0, gap: spacing.xs },
+  rowTitle: { ...typography.body, fontWeight: '600' },
+  description: { ...typography.bodySmall },
+});

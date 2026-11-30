@@ -35,7 +35,7 @@ function PairedCropStart({ uid, requestedDevice }: { uid: string; requestedDevic
   const devices = directory.uid === uid ? directory.devices.map(device => ({
     id: device.deviceId, name: device.name, timeZone: device.timeZone, occupied: Boolean(device.activeCycleId),
   })) : [];
-  return <CropStartScreen devices={devices} initialDevice={requestedDevice ?? directory.activeDeviceId}
+  return <CropStartScreen devices={devices} initialDevice={directory.activeDeviceId} fixedDeviceId={requestedDevice}
     loading={directory.uid !== uid || directory.loading} onStart={async (device, draft) => {
       const state = useDeviceDirectory.getState();
       const owned = state.uid === uid && state.devices.find(item => item.deviceId === device.id);
@@ -94,9 +94,10 @@ function LegacyCropStart({ uid }: { uid: string }) {
     }} />;
 }
 
-function CropStartScreen({ devices, initialDevice, loading = false, onStart }: {
+function CropStartScreen({ devices, initialDevice, fixedDeviceId, loading = false, onStart }: {
   devices: SetupDevice[];
   initialDevice?: string | null;
+  fixedDeviceId?: string;
   loading?: boolean;
   onStart: (device: SetupDevice, values: CropStart) => Promise<void>;
 }) {
@@ -114,8 +115,10 @@ function CropStartScreen({ devices, initialDevice, loading = false, onStart }: {
   const [error, setError] = useState('');
   const saving = useRef(false);
   const eligible = devices.filter(item => !item.occupied);
-  const device = selectedId ? eligible.find(item => item.id === selectedId)
-    : eligible.find(item => item.id === initialDevice) ?? eligible[0];
+  const fixedDevice = fixedDeviceId ? devices.find(item => item.id === fixedDeviceId) : undefined;
+  const device = fixedDeviceId ? eligible.find(item => item.id === fixedDeviceId)
+    : eligible.find(item => item.id === (selectedId ?? initialDevice)) ?? (selectedId ? undefined : eligible[0]);
+  const deviceName = fixedDevice?.name || device?.name || (loading ? 'Loading devices…' : 'Choose a device');
   const timeZone = device?.timeZone || defaultTimeZone;
   const today = getFarmDateString(new Date(), timeZone);
   const plantingDate = date ?? today;
@@ -158,14 +161,15 @@ function CropStartScreen({ devices, initialDevice, loading = false, onStart }: {
       }} />
       <View style={styles.field}>
         <Text style={styles.label}>Device</Text>
-        <PressableScale accessibilityRole="button" accessibilityLabel={'Device, ' + (device?.name || 'Choose a device')}
-          accessibilityState={{ expanded: devicePickerOpen }} disabled={busy || loading || !devices.length}
+        <PressableScale accessibilityRole="button" accessibilityLabel={'Device, ' + deviceName}
+          accessibilityState={{ expanded: devicePickerOpen }} disabled={Boolean(fixedDeviceId) || busy || loading || !devices.length}
           onPress={() => setDevicePickerOpen(value => !value)} style={[styles.control, styles.deviceControl]}>
           <Cpu size={18} color={theme.primary} />
-          <Text style={styles.deviceName} numberOfLines={1}>{device?.name || (loading ? 'Loading devices…' : 'Choose a device')}</Text>
-          {loading ? <ActivityIndicator size="small" color={theme.primary} /> : <ChevronDown size={17} color={theme.textSecondary} />}
+          <Text style={styles.deviceName} numberOfLines={1}>{deviceName}</Text>
+          {loading ? <ActivityIndicator size="small" color={theme.primary} />
+            : !fixedDeviceId && <ChevronDown size={17} color={theme.textSecondary} />}
         </PressableScale>
-        {devicePickerOpen && <View style={styles.options}>
+        {!fixedDeviceId && devicePickerOpen && <View style={styles.options}>
           {devices.map(item => <PressableScale key={item.id} accessibilityRole="button" accessibilityLabel={item.name}
             accessibilityState={{ selected: item.id === device?.id }} disabled={busy || item.occupied}
             onPress={() => { selectDevice(item.id); setDevicePickerOpen(false); }}
@@ -177,7 +181,9 @@ function CropStartScreen({ devices, initialDevice, loading = false, onStart }: {
         {!loading && !devices.length && <PressableScale accessibilityRole="button" onPress={() => router.navigate('/settings')} style={styles.back}>
           <Text style={styles.backText}>Set up a device in Settings</Text>
         </PressableScale>}
-        {!loading && devices.length > 0 && !eligible.length && <Text style={styles.support}>Harvest an active crop before starting another on that device.</Text>}
+        {!loading && fixedDeviceId && !fixedDevice && <Text style={styles.support}>This device is unavailable for your account.</Text>}
+        {!loading && fixedDevice?.occupied && <Text style={styles.support}>Harvest this device’s active crop before starting another.</Text>}
+        {!loading && !fixedDeviceId && devices.length > 0 && !eligible.length && <Text style={styles.support}>Harvest an active crop before starting another on that device.</Text>}
       </View>
       <View style={styles.field}>
         <Text style={styles.label}>Planting date</Text>

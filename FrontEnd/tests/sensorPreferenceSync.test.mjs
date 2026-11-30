@@ -63,7 +63,7 @@ test('an earlier write acknowledgment never clears a newer choice', async () => 
 test('editing an existing sensor set does not write retired sensor metadata back', async () => {
   const writes = [];
   const settings = store(async (_ref, payload) => writes.push(payload));
-  const legacy = { ...sensorSets.DEFAULT_SENSOR_SETS[0], thresholds: { tds: { min: 600, max: 900 }, ec: { min: 1, max: 2 } },
+  const legacy = { ...sensorSets.LEGACY_SENSOR_SET_PRESETS[0], thresholds: { tds: { min: 600, max: 900 }, ec: { min: 1, max: 2 } },
     sensorIds: ['ec-a-01', 'tds-a-01'], sensorTypes: ['Toroidal EC Probe', 'TDS probe'], calibrationOffsets: { ec: 0.2, tds: 12 } };
   await settings.saveSensorSet(legacy);
   const current = JSON.parse(JSON.stringify(writes[0]['preferences.sensorSets'][0]));

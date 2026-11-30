@@ -77,7 +77,9 @@ export default function DashboardScreen() {
   const showIllustration = availableWidth >= (desktop ? 520 : 305) * Math.max(1, fontScale);
   const adjust = () => navigateWithTransition('/settings', 'Settings', 'tab');
   const sourceStatus = activeSource ?? (isLastKnown ? 'saved' : loading ? 'loading' : 'offline');
-  const status = live ? 'Live readings' : isLastKnown ? 'Saved readings' : firstLoad ? 'Loading readings' : 'Device offline';
+  const status = activeSet
+    ? live ? 'Live readings' : isLastKnown ? 'Saved readings' : firstLoad ? 'Loading readings' : 'Device offline'
+    : loading ? 'Loading devices' : 'No device paired';
 
   const sensors = useMemo(() => {
     const stream = history.slice(-TREND_SAMPLE_LIMIT);
@@ -99,8 +101,9 @@ export default function DashboardScreen() {
     });
   }, [history, visibleSensorKeys, current]);
 
-  const targets = live ? sensors.filter(({ key }) => activeSet.thresholds[key] && alertEligible(current, key)) : [];
-  const inRange = targets.filter(({ key, value }) => targetStatus(value, activeSet.thresholds[key]) === 'normal').length;
+  const thresholds = activeSet?.thresholds;
+  const targets = live ? sensors.filter(({ key }) => thresholds?.[key] && alertEligible(current, key)) : [];
+  const inRange = targets.filter(({ key, value }) => targetStatus(value, thresholds?.[key]) === 'normal').length;
   const targetSummary = targets.length ? inRange + ' of ' + targets.length + ' in range' : sensors.length ? 'Waiting for live readings' : 'Sensors hidden';
 
   return (
@@ -112,8 +115,8 @@ export default function DashboardScreen() {
           <ReadingTimestamp timestamp={current?.lastSensorTimestamp} style={styles.toolbarTime} />
         </View>
         <View style={styles.toolbarActions}>
-          {desktop && <TelemetrySourceIcon source={sourceStatus} />}
-          {desktop && <DashboardAlerts alerts={activeSetAlerts} deviceName={sensorSets.length ? activeSet.name : undefined} onAdjust={adjust} />}
+          {desktop && activeSet && <TelemetrySourceIcon source={sourceStatus} />}
+          {desktop && <DashboardAlerts alerts={activeSetAlerts} deviceName={activeSet?.name} onAdjust={adjust} />}
         </View>
       </View>
 
@@ -134,16 +137,16 @@ export default function DashboardScreen() {
               <View style={styles.deviceBody}>
                 <View style={styles.deviceCopy}>
                   <Text style={styles.secondary}>Selected device</Text>
-                  <Text accessibilityRole="header" style={styles.deviceName}>{sensorSets.length ? activeSet.name : 'No device'}</Text>
-                  {sensorSets.length > 0 && <Text style={styles.deviceDetail}>{activeSet.crop}{!usingManagedDevices ? ' · ' + (targetContext.period === 'day' ? 'Day' : 'Night') + ' targets' : ''}</Text>}
+                  <Text accessibilityRole="header" style={styles.deviceName}>{activeSet?.name ?? (loading ? 'Loading devices' : 'No device')}</Text>
+                  {activeSet && <Text style={styles.deviceDetail}>{activeSet.crop}{!usingManagedDevices ? ' · ' + (targetContext.period === 'day' ? 'Day' : 'Night') + ' targets' : ''}</Text>}
                 </View>
                 {showIllustration && <DashboardDeviceIllustration theme={theme} width={desktop ? 156 : 96} deviceKey={activeSensorSetId} />}
               </View>
               <View style={styles.deviceFooter}>
-                <View style={styles.targetSummary}>
+                {activeSet && <View style={styles.targetSummary}>
                   <CircleCheck size={16} color={theme.primary} />
                   <Text style={styles.summaryText}>{targetSummary}</Text>
-                </View>
+                </View>}
                 <PressableScale
                   accessibilityRole="button"
                   accessibilityState={{ expanded: showDeviceChooser }}
@@ -189,7 +192,11 @@ export default function DashboardScreen() {
 
           <View style={styles.readings}>
             <Text accessibilityRole="header" style={styles.sectionTitle}>Sensor readings</Text>
-            {!sensors.length ? <View style={styles.notice}>
+            {!activeSet && !loading ? <View style={styles.notice}>
+              <Text style={styles.noticeTitle}>No sensor readings yet</Text>
+              <Text style={styles.secondary}>{Platform.OS === 'web' ? 'Use the mobile app to pair a device.' : 'Pair a device in Settings.'}</Text>
+            </View> : null}
+            {activeSet && !sensors.length ? <View style={styles.notice}>
               <Text style={styles.noticeTitle}>No enabled sensor channels</Text>
               <Text style={styles.secondary}>Check sensor visibility and device settings.</Text>
             </View> : null}
@@ -206,7 +213,7 @@ export default function DashboardScreen() {
               {sensors.map(({ key, config, value, points }) => <View key={key} style={[styles.gridItem, { flexBasis: cardWidth }]}>
                 <SensorCard
                   compact={compactCards}
-                  thresholds={activeSet.thresholds}
+                  thresholds={thresholds}
                   stale={!live}
                   sensorKey={key}
                   value={value}

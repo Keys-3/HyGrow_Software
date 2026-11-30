@@ -12,19 +12,17 @@ import { SessionRestoreNotice } from '../../src/components/SessionRestoreNotice'
 import { DashboardAlerts } from '../../src/components/DashboardAlerts';
 import { TelemetrySourceIcon } from '../../src/components/TelemetrySourceIcon';
 import useAuth from '../../src/hooks/useAuth';
-import useSensorData from '../../src/hooks/useSensorData';
 import useAlerts from '../../src/hooks/useAlerts';
 import { usePlantProfiles } from '../../src/hooks/usePlantProfiles';
 import { useMultiSensorSets } from '../../src/hooks/useMultiSensorSets';
 import { useThemeColors, borderRadius } from '../../src/theme/theme';
 import useAppStore from '../../src/store/useAppStore';
-import { DeviceDirectoryBootstrap, managedSetId, useDeviceDirectory } from '../../src/store/deviceDirectory';
+import { DeviceDirectoryBootstrap } from '../../src/store/deviceDirectory';
 
 function LiveSensorConnection() {
-  const activeDeviceId = useDeviceDirectory(state => state.activeDeviceId);
-  const { current, stale } = useSensorData(activeDeviceId ? managedSetId(activeDeviceId) : undefined);
-  useAlerts(current, stale);
-  return activeDeviceId ? null : <LegacyPlantLogger />;
+  const { activeSet, activeSetAlerts, usingManagedDevices } = useMultiSensorSets();
+  useAlerts(activeSetAlerts);
+  return activeSet && !usingManagedDevices ? <LegacyPlantLogger /> : null;
 }
 
 function LegacyPlantLogger() {
@@ -34,12 +32,12 @@ function LegacyPlantLogger() {
 
 function MobileDashboardIndicators() {
   const router = useRouter();
-  const { activeSet, activeSetAlerts, activeTelemetry, sensorSets, loading, isOffline, stale, isLastKnown } = useMultiSensorSets();
+  const { activeSet, activeSetAlerts, activeTelemetry, loading, isOffline, stale, isLastKnown } = useMultiSensorSets();
   const live = activeTelemetry && !isOffline && !stale && !isLastKnown;
   const source = live ? activeTelemetry.source : isLastKnown ? 'saved' : loading ? 'loading' : 'offline';
   return <>
-    <TelemetrySourceIcon source={source} />
-    <DashboardAlerts compact alerts={activeSetAlerts} deviceName={sensorSets.length ? activeSet.name : undefined}
+    {activeSet && <TelemetrySourceIcon source={source} />}
+    <DashboardAlerts compact alerts={activeSetAlerts} deviceName={activeSet?.name}
       onAdjust={() => router.push('/settings')} />
   </>;
 }
@@ -71,7 +69,7 @@ export default function TabLayout() {
 
   const canManageFarm = isAuthenticated && (user?.role === 'farmer' || user?.role === 'admin');
   const route = pathname.split('/')[1];
-  const farmerRoute = ['dashboard', 'plants', 'plant-log', 'plant-start', 'plant-photo', 'ai', 'inventory', 'analytics'].includes(route);
+  const farmerRoute = ['dashboard', 'plants', 'plant-log', 'plant-start', 'plant-photo', 'ai', 'inventory', 'analytics', 'manage-devices'].includes(route);
   const signedInRoute = farmerRoute || route === 'orders' || route === 'settings';
   if (!isAuthenticated && signedInRoute) return <Redirect href="/login" />;
   if (farmerRoute && !canManageFarm) return <Redirect href="/market" />;
@@ -87,7 +85,7 @@ export default function TabLayout() {
       {showDesktopNavigation && isAuthenticated && (
         <View style={styles.desktopSidebarRail}><Sidebar /></View>
       )}
-      <AtmosphericBackground style={styles.content} decorations={pathname !== '/dashboard'}>
+      <AtmosphericBackground style={styles.content} decorations={!['/dashboard', '/settings', '/manage-devices'].includes(pathname)}>
         {canManageFarm && <><DeviceDirectoryBootstrap /><LiveSensorConnection /></>}
         {!showDesktopNavigation && (
           <View style={[styles.mobileTopBar, { paddingTop: Math.max(insets.top, 8) }]}>
@@ -130,6 +128,7 @@ export default function TabLayout() {
             <Tabs.Screen name="plant-log" options={{ title: 'Crop log' }} />
             <Tabs.Screen name="plant-start" options={{ title: 'Start a crop' }} />
             <Tabs.Screen name="plant-photo" options={{ title: 'Add plant photo' }} />
+            <Tabs.Screen name="manage-devices" options={{ title: 'Manage devices' }} />
           </Tabs.Protected>
           <Tabs.Screen name="market" options={{ title: 'Marketplace' }} />
           <Tabs.Protected guard={isAuthenticated}>

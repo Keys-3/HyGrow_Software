@@ -22,10 +22,13 @@ export default function PlantLogsCatalog({ crops, summary = [], onOpen, loading,
   const styles = useMemo(() => makeStyles(theme, compact), [theme, compact]);
   const [search, setSearch] = useState('');
   const [gridWidth, setGridWidth] = useState(0);
+  const hasDevices = crops.some(crop => crop.device);
+  const searchLabel = hasDevices ? 'Search devices and crops' : 'Search crops';
   const query = search.trim().toLocaleLowerCase();
   const matchingCrops = query ? crops.filter((crop) => [
-    crop.name, crop.variety, crop.category, crop.growingSystem, crop.deviceName, crop.deviceLabel, crop.stage, crop.status,
+    crop.name, crop.cropName, crop.variety, crop.category, crop.growingSystem, crop.deviceName, crop.deviceLabel, crop.stage, crop.status,
   ].some(value => typeof value === 'string' && value.toLocaleLowerCase().includes(query))) : crops;
+  const countLabel = hasDevices ? 'result' : 'crop';
   const columns = Math.max(1, Math.floor((gridWidth + spacing.md) / (320 + spacing.md)));
   const cardWidth = gridWidth ? (gridWidth - (columns - 1) * spacing.md) / columns : '100%';
 
@@ -50,19 +53,19 @@ export default function PlantLogsCatalog({ crops, summary = [], onOpen, loading,
             <Search size={18} color={theme.textMuted} />
             <TextInput
               style={styles.searchInput}
-              accessibilityLabel="Search crops"
-              placeholder={compact ? 'Search crops' : 'Search crops by name, variety, device, system, or stage'}
+              accessibilityLabel={searchLabel}
+              placeholder={compact || hasDevices ? searchLabel : 'Search crops by name, variety, device, system, or stage'}
               placeholderTextColor={theme.textMuted}
               returnKeyType="search"
               value={search}
               onChangeText={setSearch}
             />
-            {search ? <PressableScale style={styles.clearSearch} accessibilityRole="button" accessibilityLabel="Clear crop search" onPress={() => setSearch('')}>
+            {search ? <PressableScale style={styles.clearSearch} accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setSearch('')}>
               <X size={17} color={theme.textMuted} />
             </PressableScale> : null}
           </View>
           <Text accessibilityLiveRegion="polite" style={styles.count}>
-            {loading && crops.length === 0 ? 'Loading plant records…' : `Showing ${matchingCrops.length} ${matchingCrops.length === 1 ? 'crop' : 'crops'}`}
+            {loading && crops.length === 0 ? 'Loading plant records…' : `Showing ${matchingCrops.length} ${countLabel}${matchingCrops.length === 1 ? '' : 's'}`}
           </Text>
         </View>
 
@@ -71,7 +74,7 @@ export default function PlantLogsCatalog({ crops, summary = [], onOpen, loading,
             <CropCard key={crop.key} crop={crop} width={cardWidth} onOpen={onOpen} styles={styles} theme={theme} />
           ))}
           {!loading && matchingCrops.length === 0 && <Text style={styles.emptyMessage}>
-            {query ? 'No crops match your search.' : (emptyMessage ?? 'No plant records yet.')}
+            {query ? 'No results match your search.' : (emptyMessage ?? 'No plant records yet.')}
           </Text>}
         </View>
         {footer}
@@ -81,20 +84,22 @@ export default function PlantLogsCatalog({ crops, summary = [], onOpen, loading,
 }
 
 function CropCard({ crop, width, onOpen, styles, theme }) {
-  const image = getCropImage(crop.name) ?? (crop.imageUrl ? { uri: crop.imageUrl } : undefined);
-  const details = [crop.variety, crop.deviceName, crop.stage, crop.status].filter(Boolean).join(', ');
+  const cropName = crop.device ? crop.cropName : crop.name;
+  const image = (cropName && getCropImage(cropName)) || (crop.imageUrl ? { uri: crop.imageUrl } : undefined);
+  const details = [crop.cropName, crop.variety, crop.deviceName, crop.stage, crop.status].filter(Boolean).join(', ');
 
   return (
     <PressableScale
       testID="plant-log-card"
       accessibilityRole="button"
-      accessibilityLabel={`Open ${crop.name} log${details ? `, ${details}` : ''}`}
+      accessibilityLabel={`Open ${crop.name}${crop.device ? '' : ' log'}${details ? `, ${details}` : ''}`}
       activeScale={0.99}
       style={[styles.card, { width }]}
       onPress={() => onOpen(crop)}
     >
       <View style={styles.imageFrame}>
-        {image ? <SafeImage source={image} style={styles.image} accessible={false} resizeMode="cover" /> : <Sprout size={32} color={theme.textMuted} />}
+        {image ? <SafeImage source={image} style={styles.image} accessible={false} resizeMode="cover" />
+          : crop.device && !cropName ? <Cpu size={32} color={theme.textMuted} /> : <Sprout size={32} color={theme.textMuted} />}
         {crop.stage || crop.category ? <View style={styles.imageBadges}>
           {crop.stage ? <Text numberOfLines={1} style={[styles.imageBadge, styles.stage]}>{crop.stage}</Text> : null}
           {crop.category ? <Text numberOfLines={1} style={[styles.imageBadge, styles.category]}>{crop.category}</Text> : null}
@@ -105,7 +110,8 @@ function CropCard({ crop, width, onOpen, styles, theme }) {
           <Text style={styles.cardTitle} numberOfLines={2}>{crop.name}</Text>
           <ChevronRight size={18} color={theme.primary} />
         </View>
-        {crop.variety || crop.deviceName ? <View style={styles.details}>
+        {crop.cropName || crop.variety || crop.deviceName ? <View style={styles.details}>
+          {crop.cropName ? <Text style={styles.variety} numberOfLines={1}>{crop.cropName}</Text> : null}
           {crop.variety ? <Text style={styles.variety} numberOfLines={1}>{crop.variety}</Text> : null}
           {crop.deviceName ? <View style={styles.detailDevice}>
             <MapPin size={13} color={theme.primary} />

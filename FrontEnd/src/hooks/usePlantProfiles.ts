@@ -36,7 +36,6 @@ import {
   PlantProfileSummaryStats,
 } from '../utils/plantProfileData';
 import { PlantLogReading } from '../utils/plantLogUtils';
-import { DEFAULT_SENSOR_SETS, getAssignedSensorSetForPlant, SensorSet } from '../utils/sensorSets';
 import { shouldReplaceDailyReading } from '../utils/dailySensorAveraging';
 
 const PROFILES_CACHE_KEY_PREFIX = 'hygrow_plant_profiles_cache:';
