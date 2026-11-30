@@ -30,6 +30,8 @@ function sameSession(user: User) {
 const messages: Record<string, string> = {
   [UNLINKED_GOOGLE]: 'This Google account is not linked to HyGrow. Sign in with your email and password, then go to Settings to link Google. New to HyGrow? Choose Create account.',
   'hygrow/google-session-changed': 'Your sign-in session changed. Return to HyGrow and try again.',
+  'hygrow/google-callback-failed': 'Google could not return to HyGrow. Try again and keep the sign-in window open.',
+  'hygrow/google-token-exchange': 'HyGrow could not verify the response from Google. Check your connection and try again.',
   'hygrow/google-tab-expired': 'This Google session expired or was canceled. Return to HyGrow to start again.',
   'auth/unauthorized-domain': 'Google sign-in is unavailable on this website address.',
   'auth/operation-not-allowed': 'This sign-in method is unavailable.',

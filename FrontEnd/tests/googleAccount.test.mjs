@@ -10,11 +10,12 @@ async function compile(relativePath) {
   const source = await readFile(new URL(relativePath, import.meta.url), 'utf8');
   return ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
 }
-const [hookCode, profileCode, providerCode, redirectCode] = await Promise.all([
+const [hookCode, profileCode, providerCode, redirectCode, nativeCode] = await Promise.all([
   compile('../src/hooks/useGoogleAccount.ts'),
   compile('../src/services/googleAccountProfile.ts'),
   compile('../src/services/googleProvider.ts'),
   compile('../src/services/googleAccountRedirect.ts'),
+  compile('../src/services/googleProvider.native.ts'),
 ]);
 
 test('web starts Google sign-in in the current tab even when pop-ups are blocked', () => {
@@ -85,6 +86,48 @@ test('Google can return to the same request URL without replaying the initial re
   assert.deepEqual(changes, ['start', 'check-profile']);
   assert.equal(auth.currentUser, user);
   await assert.rejects(loadFlow()(), { code: 'hygrow/google-tab-expired' });
+});
+
+test('iOS Google sign-in exchanges a verified browser callback with PKCE', async () => {
+  const clientId = '12345-ios.apps.googleusercontent.com';
+  const redirectUri = 'com.googleusercontent.apps.12345-ios:/oauth2callback';
+  const auth = { currentUser: null };
+  const exchanges = [];
+  let callback = { type: 'success', params: { code: 'issued-code' } };
+  const modules = {
+    '../../firebase': { auth },
+    '../../googleOAuth.json': { __esModule: true, default: { iosClientId: clientId } },
+    'expo': { requireOptionalNativeModule: () => null },
+    'react-native': { Platform: { OS: 'ios' } },
+    'expo-auth-session': {
+      AuthRequest: class {
+        codeVerifier = 'request-verifier';
+        constructor(config) {
+          assert.equal(config.clientId, clientId);
+          assert.equal(config.redirectUri, redirectUri);
+          assert.equal(config.usePKCE, true);
+        }
+        async promptAsync() { return callback; }
+      },
+      async exchangeCodeAsync(request) {
+        exchanges.push([request.code, request.redirectUri, request.extraParams.code_verifier]);
+        return { idToken: 'verified-id-token', accessToken: 'access-token' };
+      },
+    },
+    'firebase/auth': {
+      GoogleAuthProvider: { credential: (idToken, accessToken) => ({ idToken, accessToken }) },
+      signInWithCredential: async (target, credential) => {
+        assert.equal(target, auth);
+        return credential.idToken;
+      },
+    },
+  };
+  const exports = {};
+  vm.runInNewContext(nativeCode, { exports, require: name => modules[name], process: { env: {} } });
+  assert.equal(await exports.signInWithGoogle(), 'verified-id-token');
+  callback = { type: 'error', params: { code: 'unverified-code' } };
+  await assert.rejects(exports.signInWithGoogle(), { code: 'hygrow/google-callback-failed' });
+  assert.deepEqual(exchanges, [['issued-code', redirectUri, 'request-verifier']]);
 });
 
 function fixture({ existing = false, hasPassword = false, linked = true, platform = 'ios', signInError } = {}) {
