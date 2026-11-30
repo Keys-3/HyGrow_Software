@@ -51,6 +51,8 @@ export default function CoolifyGoogleButton({ mode = 'signin', onCredential, onE
         },
       });
       container.replaceChildren();
+      // Google's iframe uses a light canvas. Keep its transparent margins over the HyGrow theme.
+      container.style.colorScheme = 'light';
       google.renderButton(container, {
         type: 'standard', theme: theme.isDarkMode ? 'filled_black' : 'outline', size: 'large',
         shape: 'rectangular', text: mode === 'signup' ? 'signup_with' : 'continue_with',
