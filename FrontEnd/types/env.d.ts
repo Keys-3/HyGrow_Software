@@ -1,3 +1,5 @@
+/// <reference types="expo/types" />
+
 declare global {
   namespace NodeJS {
     interface ProcessEnv {
