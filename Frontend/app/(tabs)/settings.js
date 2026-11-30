@@ -31,7 +31,7 @@ import {
   ChevronRight,
 } from 'lucide-react-native';
 
-import { useThemeColors, spacing, borderRadius, typography } from '../../src/theme/theme';
+import { useThemeColors, spacing, borderRadius, buttonLabelAlignment, typography } from '../../src/theme/theme';
 import useAuth from '../../src/hooks/useAuth';
 import { googleAccountError, useGoogleAccount } from '../../src/hooks/useGoogleAccount';
 import { useDeviceDirectory } from '../../src/store/deviceDirectory';
@@ -102,6 +102,7 @@ export default function SettingsScreen() {
   const verifyGoogleForPassword = usesCoolifyAccounts && !hasPassword && googleLinked;
   const verifyPasswordOnMobile = verifyGoogleForPassword && coolifyGoogleMobileAvailable;
   const canOpenPassword = hasPassword || canVerifyGoogle || verifyPasswordOnMobile;
+  const passwordConfirmDisabled = isChangingPassword || (verifyPasswordOnMobile && newPassword.length < minimumPasswordLength);
 
   const [permissions, setPermissions] = useState({
     camera: false,
@@ -501,7 +502,7 @@ export default function SettingsScreen() {
       <Modal
         visible={showPasswordModal}
         transparent
-        animationType="slide"
+        animationType="fade"
         onRequestClose={() => { if (!isChangingPassword) closePassword(); }}
       >
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.modalOverlay}>
@@ -536,19 +537,21 @@ export default function SettingsScreen() {
                 style={styles.modalBtnCancel}
                 onPress={closePassword}
                 disabled={isChangingPassword}
+                accessibilityRole="button"
               >
                 <Text style={styles.modalBtnCancelText}>Cancel</Text>
               </PressableScale>
               {(!verifyGoogleForPassword || verifyPasswordOnMobile) && <PressableScale
-                style={[styles.modalBtnConfirm, { backgroundColor: themeColors.action }]}
+                style={[styles.modalBtnConfirm, styles.passwordConfirm, verifyPasswordOnMobile && styles.googleConfirm,
+                  passwordConfirmDisabled && styles.modalBtnDisabled]}
                 onPress={() => handleChangePassword()}
                 accessibilityRole="button"
-                disabled={isChangingPassword || (verifyPasswordOnMobile && newPassword.length < minimumPasswordLength)}
+                disabled={passwordConfirmDisabled}
               >
                 {isChangingPassword ? (
-                  <ActivityIndicator size="small" color={themeColors.adapt('#FFFFFF', themeColors.text)} />
+                  <ActivityIndicator size="small" color={themeColors.adapt('#101914', '#FFFFFF')} />
                 ) : (
-                  <Text style={[styles.modalBtnConfirmText, { color: themeColors.actionText }]}>{verifyPasswordOnMobile ? 'Confirm with Google' : 'Save password'}</Text>
+                  <Text style={[styles.modalBtnConfirmText, styles.passwordConfirmText]}>{verifyPasswordOnMobile ? 'Confirm with Google' : 'Save password'}</Text>
                 )}
               </PressableScale>}
             </View>
@@ -589,14 +592,14 @@ const createStyles = (theme, compact) =>
     overviewName: { ...typography.h3, color: theme.text },
     overviewRole: { ...typography.bodySmall, color: theme.textSecondary },
     overviewAccountLink: { ...typography.bodySmall, color: theme.primary, fontWeight: '600', flexShrink: 1 },
-    manageButtonText: { ...typography.bodySmall, color: theme.actionText, fontWeight: '700', textAlign: 'center', includeFontPadding: false },
+    manageButtonText: { ...typography.bodySmall, ...buttonLabelAlignment, color: theme.actionText, fontWeight: '700' },
     profileActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.sm },
     profileSaveButton: {
       flexDirection: 'row', gap: spacing.sm, minHeight: 44, borderRadius: borderRadius.md, backgroundColor: theme.action,
       paddingHorizontal: spacing.md, alignItems: 'center', justifyContent: 'center',
     },
     profileCancelButton: { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border },
-    profileCancelText: { ...typography.bodySmall, color: theme.text, fontWeight: '600', textAlign: 'center', includeFontPadding: false },
+    profileCancelText: { ...typography.bodySmall, ...buttonLabelAlignment, color: theme.text, fontWeight: '600' },
     inlineProfileInput: {
       width: compact ? '100%' : '55%', minWidth: 0, minHeight: 44, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm,
       ...typography.body, color: theme.text, borderWidth: 1, borderColor: theme.border,
@@ -625,6 +628,7 @@ const createStyles = (theme, compact) =>
       borderColor: theme.success + '30',
     },
     grantBtnText: {
+      ...buttonLabelAlignment,
       fontSize: 12,
       fontWeight: '700',
       color: theme.text,
@@ -641,12 +645,12 @@ const createStyles = (theme, compact) =>
       backgroundColor: 'rgba(0, 0, 0, 0.5)',
       justifyContent: 'center',
       alignItems: 'center',
-      padding: spacing.lg,
+      padding: compact ? spacing.md : spacing.lg,
     },
     modalContent: {
       backgroundColor: theme.cardBackground,
       borderRadius: borderRadius.xl,
-      padding: spacing.xl,
+      padding: spacing.lg,
       width: '100%',
       maxWidth: 400,
       borderWidth: 1,
@@ -697,15 +701,20 @@ const createStyles = (theme, compact) =>
     },
     modalBtnCancel: {
       flex: 1,
+      minWidth: 0,
+      minHeight: 48,
       backgroundColor: theme.surfaceLight,
-      paddingVertical: 12,
+      paddingVertical: spacing.sm,
+      paddingHorizontal: spacing.sm,
       borderRadius: borderRadius.md,
       alignItems: 'center',
+      justifyContent: 'center',
       borderWidth: 1,
       borderColor: theme.border,
     },
     modalBtnCancelText: {
       ...typography.bodySmall,
+      ...buttonLabelAlignment,
       color: theme.text,
       fontWeight: '600',
 
@@ -715,13 +724,21 @@ const createStyles = (theme, compact) =>
     },
     modalBtnConfirm: {
       flex: 1,
+      minWidth: 0,
+      minHeight: 48,
       backgroundColor: theme.danger,
-      paddingVertical: 12,
+      paddingVertical: spacing.sm,
+      paddingHorizontal: spacing.sm,
       borderRadius: borderRadius.md,
       alignItems: 'center',
+      justifyContent: 'center',
     },
+    passwordConfirm: { backgroundColor: theme.primary },
+    googleConfirm: { flex: 1.5 },
+    modalBtnDisabled: { opacity: 0.55 },
     modalBtnConfirmText: {
       ...typography.bodySmall,
+      ...buttonLabelAlignment,
       color: theme.adapt('#FFFFFF', theme.text),
       fontWeight: '700',
 
@@ -729,4 +746,5 @@ const createStyles = (theme, compact) =>
       minWidth: 0,
       maxWidth: '100%'
     },
+    passwordConfirmText: { color: theme.adapt('#101914', '#FFFFFF') },
   });

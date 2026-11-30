@@ -27,7 +27,9 @@ def next_release(config: dict, tags: dict) -> tuple[str, int]:
             if isinstance(metadata, dict) and isinstance(metadata.get('build_number'), int):
                 builds.append(metadata['build_number'])
     major, minor, patch = max(versions, default=source_version)
-    version = max(source_version, (major, minor, patch + 1))
+    major, minor, patch = max(source_version, (major, minor, patch + 1))
+    # Keep new patch numbers to one digit, including after older multi-digit tags.
+    version = (major, minor + 1, 0) if patch >= 10 else (major, minor, patch)
     return '.'.join(map(str, version)), max(*builds, release_count + 1) + 1
 
 

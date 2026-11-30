@@ -34,7 +34,7 @@ import { SageFeatureCards } from '../../../src/components/SageFeatureCards';
 import useAdminUsers from '../../../src/hooks/useAdminUsers';
 import useAppStore from '../../../src/store/useAppStore';
 import { usesCoolifyAccounts } from '../../../src/services/coolifyAccount';
-import { useThemeColors, spacing, borderRadius, typography } from '../../../src/theme/theme';
+import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment } from '../../../src/theme/theme';
 import { formatDate } from '../../../src/utils/helpers';
 import PressableScale from '../../../src/components/PressableScale';
 import StatusBadge from '../../../src/components/StatusBadge';
@@ -527,6 +527,7 @@ const createStyles = (theme, isMobile = false) =>
       }),
     },
     addBtnText: {
+      ...buttonLabelAlignment,
       ...typography.body,
       color: theme.actionText,
       fontWeight: '700',
@@ -767,6 +768,7 @@ const createStyles = (theme, isMobile = false) =>
       borderRadius: borderRadius.md,
     },
     emptyBtnText: {
+      ...buttonLabelAlignment,
       ...typography.bodySmall,
       color: theme.actionText,
       fontWeight: '700',

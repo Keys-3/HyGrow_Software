@@ -236,6 +236,11 @@ export const borderRadius = {
   full: 9999,
 };
 
+export const buttonLabelAlignment = {
+  textAlign: 'center',
+  includeFontPadding: false,
+} satisfies TextStyle;
+
 export const typography: Record<string, TextStyle> = {
   display: {
     fontSize: 40,

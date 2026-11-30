@@ -21,6 +21,7 @@ import {
   shadows,
   spacing,
   typography,
+  buttonLabelAlignment,
 } from '../../../src/theme/theme';
 
 export default function DiseaseScreen() {
@@ -299,6 +300,7 @@ const createStyles = (theme) => StyleSheet.create({
     paddingVertical: spacing.md,
     borderRadius: borderRadius.md,
     alignItems: 'center',
+    justifyContent: 'center',
     marginHorizontal: spacing.xs,
   },
   secondaryBtn: {
@@ -307,6 +309,7 @@ const createStyles = (theme) => StyleSheet.create({
   actionBtnText: {
     color: theme.text,
     ...typography.body,
+    ...buttonLabelAlignment,
     fontWeight: '600',
   },
   feedback: { gap: spacing.sm, marginVertical: spacing.md },

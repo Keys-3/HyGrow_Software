@@ -15,7 +15,7 @@ const code=transpile(source),serviceCode=transpile(serviceSource),assignmentsCod
 const sample=(extra={})=>({schemaVersion:1,deviceId:'grow-01',hardwareId:'esp32-aabb',bootId:'boot-a',sampleSequence:1,sampledUptimeMs:2000,sampleAgeMs:20,readIntervalMs:2000,temp_c:24,humidity:60,ph_val:6,tds_ppm:950,wl_percent:0,lux:null,vpd_kpa:1,water_temp_c:22,sensorStatus:Object.fromEntries(['dht','ph','tds','water_level','light','water_temp'].map(key=>[key,{enabled:true,simulated:false,state:'healthy'}])),tds_comp_using_fake_water_temp:false,...extra});
 const flush=async()=>{for(let i=0;i<15;i++) await Promise.resolve();};
 function harness({deviceId='grow-01',localUrl='',hardwareId=localUrl ? 'esp32-aabb' : '',mode='auto',platform='ios',protocol,managed,assigned=true,
-  startSet, coolify = false, getLanKey = async () => managed ? 'a'.repeat(64) : null,
+  startSet, activeDeviceId = managed?.deviceId, coolify = false, getLanKey = async () => managed ? 'a'.repeat(64) : null,
   readOwned = async () => sample(), getLatest = async () => ({ latest: null }), fetcher=async()=>({ok:true,json:async()=>sample()})}={}) {
   let now=100000,id=0,snapshot,appListener,authListener;
   const timers=new Map(),effects=[],paths=[],cloudSubscriptions=[],requests=[];
@@ -33,7 +33,7 @@ function harness({deviceId='grow-01',localUrl='',hardwareId=localUrl ? 'esp32-aa
     '../store/useAppStore':{default:storeApi,__esModule:true},
     '../store/deviceDirectory':{
       parseManagedSetId: value => value?.startsWith('device:') ? value.slice(7) : undefined,
-      useDeviceDirectory:{getState:()=>({uid:'owner',devices:managed ? [managed] : []}),subscribe:()=>()=>{}},
+      useDeviceDirectory:{getState:()=>({uid:'owner',activeDeviceId,devices:managed ? [managed] : []}),subscribe:()=>()=>{}},
     },
     '../services/deviceTransport': {
       loadDeviceKey: getLanKey,
@@ -115,14 +115,15 @@ test('a paired native device loads Direct telemetry by ownership without a manua
   h.close();
 });
 
-test('paired Android Direct uses the board key and keeps only saved Direct readings when LAN drops', async () => {
+test('paired Android Direct keeps saved readings on LAN loss and resumes on the next two-second retry', async () => {
   let online = true;
+  let reading = sample();
   const h = harness({
     coolify: true, platform: 'android', mode: 'local', startSet: 'device:grow-01',
     managed: { deviceId: 'grow-01', ownershipEpoch: 3, hardwareId: 'esp32-aabb' },
     readOwned: async () => {
       if (!online) throw new Error('Board is unreachable on this Wi-Fi.');
-      return sample();
+      return reading;
     },
   });
   await flush();
@@ -135,8 +136,60 @@ test('paired Android Direct uses the board key and keeps only saved Direct readi
   assert.equal(h.snapshot().stale, true);
   assert.equal(h.snapshot().current.source, 'local');
   assert.match(h.snapshot().error, /unreachable on this Wi-Fi/);
+  reading = sample({ bootId: 'boot-b', temp_c: 28 });
+  online = true;
+  await h.advance(1_999);
+  assert.equal(h.snapshot().stale, true);
+  await h.advance(1);
+  assert.equal(h.snapshot().localAvailable, true);
+  assert.equal(h.snapshot().stale, false);
+  assert.equal(h.snapshot().error, null);
+  assert.equal(h.snapshot().current.temperature, 28);
   assert.deepEqual(h.backendRequests, []);
   assert.deepEqual(h.cloudSubscriptions, []);
+  h.close();
+});
+
+test('selected Coolify board recovers from stale readings on the next two-second foreground poll', async () => {
+  const managed = { deviceId: 'grow-01', ownershipEpoch: 3, hardwareId: 'esp32-aabb' };
+  const cloudSample = (timestamp, extra = {}) => sample({
+    owner_uid: 'owner', ownershipEpoch: 3, lastUpdated: new Date(timestamp).toISOString(), ...extra,
+  });
+  let latest = cloudSample(100_000);
+  const h = harness({ coolify: true, mode: 'cloud', startSet: 'device:grow-01', managed, getLatest: async () => ({ latest }) });
+  await flush();
+  assert.equal(h.snapshot().cloudAvailable, true);
+
+  await h.advance(30_000);
+  assert.equal(h.snapshot().cloudAvailable, false);
+  assert.equal(h.snapshot().stale, true);
+  await h.advance(1_999);
+  assert.equal(h.snapshot().stale, true);
+  latest = cloudSample(131_999, { bootId: 'boot-b', temp_c: 29 });
+  await h.advance(1);
+  assert.equal(h.snapshot().cloudAvailable, true);
+  assert.equal(h.snapshot().stale, false);
+  assert.equal(h.snapshot().current.temperature, 29);
+  assert.deepEqual(h.ownedRequests, []);
+
+  h.app('background');
+  const requestCount = h.backendRequests.length;
+  await h.advance(8_000);
+  assert.equal(h.backendRequests.length, requestCount);
+  h.app('active');
+  await flush();
+  assert.equal(h.backendRequests.length, requestCount + 1);
+  h.close();
+});
+
+test('nonselected Coolify boards keep the normal poll cadence while stale', async () => {
+  const managed = { deviceId: 'grow-01', ownershipEpoch: 3, hardwareId: 'esp32-aabb' };
+  const h = harness({ coolify: true, mode: 'cloud', startSet: 'device:grow-01', managed, activeDeviceId: 'grow-02' });
+  await flush();
+  await h.advance(4_999);
+  assert.equal(h.backendRequests.length, 1);
+  await h.advance(1);
+  assert.equal(h.backendRequests.length, 2);
   h.close();
 });
 

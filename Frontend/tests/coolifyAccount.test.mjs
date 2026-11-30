@@ -88,7 +88,7 @@ test('Coolify uses only its same-origin account API and exposes a verified accou
 });
 
 test('native Google password setup preserves the current account session and sends the password only to its authenticated API', async () => {
-  const password = 'fixture-initial-password';
+  const password = '12345678';
   const proof = { code: 'C'.repeat(43), verifier: 'V'.repeat(64) };
   let browserResult = null;
   const { api, calls } = client(async (url, options) => {
@@ -102,6 +102,7 @@ test('native Google password setup preserves the current account session and sen
     assert.deepEqual(args, [undefined, 'password']);
     return browserResult;
   } });
+  assert.equal(api.coolifyMinimumPasswordLength, password.length);
   await assert.rejects(api.saveCoolifyPasswordWithMobileGoogle(password), /Sign in/);
   await api.redeemCoolifyGoogleMobile(proof);
   assert.equal(await api.saveCoolifyPasswordWithMobileGoogle(password), null);

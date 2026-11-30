@@ -36,7 +36,7 @@ import { coolifyMinimumPasswordLength, loginCoolifyGoogle, redeemCoolifyGoogleMo
 import { coolifyGoogleMobileAvailable, openCoolifyGoogleMobile } from '../../src/services/coolifyGoogleMobile';
 import useAppStore from '../../src/store/useAppStore';
 import CoolifyGoogleButton from '../../src/components/CoolifyGoogleButton';
-import { borderRadius, useThemeColors, spacing, typography, shadows } from '../../src/theme/theme';
+import { borderRadius, buttonLabelAlignment, useThemeColors, spacing, typography, shadows } from '../../src/theme/theme';
 import { PressableScale } from '../../src/components/PressableScale';
 import AtmosphericBackground from '../../src/components/AtmosphericBackground';
 import { SessionRestoreNotice } from '../../src/components/SessionRestoreNotice';
@@ -680,7 +680,7 @@ const createStyles = (colors, isMobile) =>
       justifyContent: 'center',
       alignItems: 'center',
     },
-    homeLinkText: { color: colors.primary, fontWeight: '600' },
+    homeLinkText: { ...buttonLabelAlignment, color: colors.primary, fontWeight: '600', flexShrink: 1 },
     cardWrapper: {
       position: 'relative',
       width: '100%',
@@ -709,10 +709,10 @@ const createStyles = (colors, isMobile) =>
       paddingHorizontal: spacing.md,
     },
     googleButtonText: {
+      ...buttonLabelAlignment,
       color: colors.text,
       fontWeight: '700',
       fontSize: 15,
-      textAlign: 'center',
     },
     cardFace: {
       width: '100%',
@@ -908,11 +908,15 @@ const createStyles = (colors, isMobile) =>
       }),
     },
     buttonInner: {
+      maxWidth: '100%',
       flexDirection: 'row',
       alignItems: 'center',
+      justifyContent: 'center',
       gap: 8,
     },
     primaryButtonText: {
+      ...buttonLabelAlignment,
+      flexShrink: 1,
       color: colors.adapt('#090D16', colors.actionText),
       fontSize: 16,
       fontWeight: '700',
@@ -928,6 +932,8 @@ const createStyles = (colors, isMobile) =>
       justifyContent: 'center',
     },
     secondaryButtonText: {
+      ...buttonLabelAlignment,
+      flexShrink: 1,
       color: colors.text,
       fontSize: 15,
       fontWeight: '600',

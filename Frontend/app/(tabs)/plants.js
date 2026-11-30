@@ -61,7 +61,7 @@ import {
   Edit3,
 } from 'lucide-react-native';
 import { usePlantProfiles } from '../../src/hooks/usePlantProfiles';
-import { useThemeColors, borderRadius, spacing } from '../../src/theme/theme';
+import { useThemeColors, borderRadius, spacing, buttonLabelAlignment } from '../../src/theme/theme';
 import AtmosphericBackground from '../../src/components/AtmosphericBackground';
 import { PressableScale } from '../../src/components/PressableScale';
 import { getSeasonForDate } from '../../src/utils/season';
@@ -2615,6 +2615,7 @@ const stylesDayCard = (colors, windowWidth) =>
       }),
     },
     attachPhotoBtnText: {
+      ...buttonLabelAlignment,
       fontSize: 12,
       fontWeight: '700',
       color: colors.primary,
@@ -2675,6 +2676,7 @@ const createStyles = (colors, windowWidth) =>
       }),
     },
     addBtnText: {
+      ...buttonLabelAlignment,
       color: '#FFFFFF',
       fontSize: 14,
       fontWeight: '700',
@@ -2700,6 +2702,7 @@ const createStyles = (colors, windowWidth) =>
       }),
     },
     newCropBtnText: {
+      ...buttonLabelAlignment,
       color: colors.adapt('#111914', '#FFFFFF'),
       fontSize: 14,
       fontWeight: '700',
@@ -2727,6 +2730,7 @@ const createStyles = (colors, windowWidth) =>
       }),
     },
     restoreBtnText: {
+      ...buttonLabelAlignment,
       color: colors.primary,
       fontSize: 14,
       fontWeight: '700',
@@ -3079,6 +3083,7 @@ const createStyles = (colors, windowWidth) =>
       }),
     },
     loadMoreBtnText: {
+      ...buttonLabelAlignment,
       fontSize: 14,
       fontWeight: '700',
       color: colors.primary,
@@ -3119,6 +3124,7 @@ const createStyles = (colors, windowWidth) =>
     emptyActionBtn: {
       flexDirection: 'row',
       alignItems: 'center',
+      justifyContent: 'center',
       gap: 6,
       paddingHorizontal: 16,
       paddingVertical: 10,
@@ -3127,6 +3133,7 @@ const createStyles = (colors, windowWidth) =>
       marginTop: 8,
     },
     emptyActionText: {
+      ...buttonLabelAlignment,
       color: '#FFFFFF',
       fontSize: 14,
       fontWeight: '700',
@@ -3316,6 +3323,7 @@ const createStyles = (colors, windowWidth) =>
       backgroundColor: 'rgba(0,0,0,0.7)',
     },
     replaceBtnText: {
+      ...buttonLabelAlignment,
       color: '#FFFFFF',
       fontSize: 13,
       fontWeight: '700',
@@ -3419,6 +3427,7 @@ const createStyles = (colors, windowWidth) =>
       borderColor: colors.primary,
     },
     stageBtnText: {
+      ...buttonLabelAlignment,
       fontSize: 13,
       fontWeight: '600',
       color: colors.textSecondary,
@@ -3508,6 +3517,7 @@ const createStyles = (colors, windowWidth) =>
       justifyContent: 'center'
     },
     cancelBtnText: {
+      ...buttonLabelAlignment,
       fontSize: 14,
       fontWeight: '600',
       color: colors.textSecondary,
@@ -3536,14 +3546,13 @@ const createStyles = (colors, windowWidth) =>
       opacity: 0.5,
     },
     submitBtnText: {
+      ...buttonLabelAlignment,
       fontSize: 14,
       fontWeight: '700',
       color: '#FFFFFF',
-
-      flexShrink: 1, textAlign: 'center'
-    ,
+      flexShrink: 1,
       minWidth: 0,
-      maxWidth: '100%'
+      maxWidth: '100%',
     },
     inspectImg: {
       width: '100%',
@@ -3972,6 +3981,7 @@ const createStyles = (colors, windowWidth) =>
       maxWidth: '100%'
     },
     bulkFetchBtnText: {
+      ...buttonLabelAlignment,
       fontSize: 14,
       fontWeight: '800',
       color: '#FFFFFF',

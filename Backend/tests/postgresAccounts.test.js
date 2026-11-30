@@ -8,7 +8,7 @@ import { errorHandler } from '../utils/errors.js';
 import { request } from './helpers.js';
 
 const defaultAccount = {
-  email: 'Grower@Example.test', password: 'A long account passphrase', name: 'Grower', role: 'farmer', phone: '+91 55501',
+  email: 'Grower@Example.test', password: '12345678', name: 'Grower', role: 'farmer', phone: '+91 55501',
 };
 
 function fixture() {
@@ -63,6 +63,7 @@ function fixture() {
 
 test('registration creates an empty account and stores password and session digests only', async () => {
   const { send, accounts, sessions } = fixture();
+  assert.equal((await send('/register', { ...defaultAccount, password: '1234567' })).status, 400);
   const response = await send('/register', defaultAccount);
   assert.equal(response.status, 201);
   const { user, token, expiresAt } = response.body;

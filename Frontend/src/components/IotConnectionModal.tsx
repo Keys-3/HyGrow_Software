@@ -9,7 +9,7 @@ import { isDeviceTransportAvailable } from '../services/deviceTransport';
 import {
   fetchLocalStatus, getConfiguredLocalAddress, getLocalTransportError, parseLocalStatusUrl, resolveLocalEndpoint,
 } from '../services/localIotService';
-import { useThemeColors, borderRadius, shadows, spacing, typography } from '../theme/theme';
+import { useThemeColors, borderRadius, buttonLabelAlignment, shadows, spacing, typography } from '../theme/theme';
 import { resolveMigratedDeviceId } from '../utils/telemetry';
 import type { ConnectionMode } from '../store/slices/sensorSlice';
 
@@ -309,7 +309,7 @@ function createStyles(theme: ReturnType<typeof useThemeColors>) {
       backgroundColor: theme.action, borderRadius: borderRadius.md,
     },
     btnDisabled: { opacity: 0.6 },
-    connectBtnText: { ...typography.bodySmall, color: theme.actionText, fontWeight: '700' },
+    connectBtnText: { ...typography.bodySmall, ...buttonLabelAlignment, color: theme.actionText, fontWeight: '700' },
     resultBox: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderRadius: borderRadius.md, padding: spacing.sm },
     resultBoxSuccess: { backgroundColor: theme.surfaceMuted },
     resultBoxError: { backgroundColor: theme.surfaceMuted, borderColor: theme.dangerDark, borderWidth: 1 },

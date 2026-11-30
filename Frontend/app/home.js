@@ -28,7 +28,7 @@ import {
 import { sendContactMessage } from '../src/services/contactMessages';
 import { PressableScale } from '../src/components/PressableScale';
 import { HeroBotanicalVisual } from '../src/components/HeroBotanicalVisual';
-import { useThemeColors } from '../src/theme/theme';
+import { useThemeColors, buttonLabelAlignment } from '../src/theme/theme';
 import useAuth from '../src/hooks/useAuth';
 import { PublicHeader } from '../src/components/public/PublicHeader';
 import { PublicFooter } from '../src/components/public/PublicFooter';
@@ -690,6 +690,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     }),
   },
   primaryBtnText: {
+    ...buttonLabelAlignment,
     fontSize: 15,
     fontWeight: '800',
     color: themeColors.adapt('#0B130E', themeColors.actionText),
@@ -708,6 +709,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     width: screenWidth < 460 ? '100%' : 'auto',
   },
   secondaryBtnText: {
+    ...buttonLabelAlignment,
     fontSize: 15,
     fontWeight: '700',
     color: themeColors.adapt('#F8FAF8', themeColors.text),
@@ -1332,6 +1334,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     gap: 8,
   },
   submitBtnText: {
+    ...buttonLabelAlignment,
     fontSize: 15,
     fontWeight: '800',
     color: themeColors.adapt('#0B130E', themeColors.actionText),

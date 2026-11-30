@@ -20,7 +20,7 @@ import { estimateCropStage } from '../utils/cropStages';
 import { SENSOR_CHANNELS } from '../utils/sensorPreferences';
 import { getVisibleSensorKeys } from '../utils/telemetry';
 import useSensorData from '../hooks/useSensorData';
-import { borderRadius, spacing, typography, useThemeColors } from '../theme/theme';
+import { borderRadius, buttonLabelAlignment, spacing, typography, useThemeColors } from '../theme/theme';
 import PlantEvidenceWorkspace from './PlantEvidenceWorkspace';
 import PlantLogsCatalog from './PlantLogsCatalog';
 import { PressableScale } from './PressableScale';
@@ -438,9 +438,9 @@ function createStyles(theme) {
     secondary: { ...typography.bodySmall, color: theme.textSecondary },
     error: { ...typography.bodySmall, color: theme.danger },
     actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-    button: { minHeight: 44, alignSelf: 'flex-start', justifyContent: 'center', paddingHorizontal: spacing.sm, backgroundColor: theme.surface, borderRadius: borderRadius.md, borderWidth: 1, borderColor: theme.border },
+    button: { minHeight: 44, maxWidth: '100%', alignSelf: 'flex-start', alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.sm, backgroundColor: theme.surface, borderRadius: borderRadius.md, borderWidth: 1, borderColor: theme.border },
     selectedButton: { backgroundColor: theme.activeTint, borderColor: theme.primary },
-    buttonText: { ...typography.bodySmall, color: theme.primary, fontWeight: '700' },
+    buttonText: { ...typography.bodySmall, ...buttonLabelAlignment, color: theme.primary, fontWeight: '700' },
     input: { minHeight: 44, paddingHorizontal: spacing.sm, borderRadius: borderRadius.md, borderWidth: 1, borderColor: theme.border, color: theme.text },
     photo: { width: '100%', height: 180, borderRadius: borderRadius.md, backgroundColor: theme.surfaceLight },
   });

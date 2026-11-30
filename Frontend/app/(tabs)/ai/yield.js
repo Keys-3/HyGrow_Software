@@ -2,7 +2,7 @@ import SafeImage from '../../../src/components/SafeImage';
 import React, { useState, useMemo } from 'react';
 import { View, Text, TextInput, Pressable, StyleSheet, ScrollView, ActivityIndicator, Modal, FlatList } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useThemeColors, spacing, borderRadius, typography, shadows } from '../../../src/theme/theme';
+import { useThemeColors, spacing, borderRadius, typography, shadows, buttonLabelAlignment } from '../../../src/theme/theme';
 import useEffectiveSensorData from '../../../src/hooks/useEffectiveSensorData';
 import useAppStore from '../../../src/store/useAppStore';
 import { buildGrowthInput, GROWTH_SENSOR_FIELDS, predictGrowth } from '../../../src/services/growthPrediction';
@@ -316,7 +316,7 @@ const createStyles = (theme) => StyleSheet.create({
   },
   pressed: { opacity: 0.8 },
   disabledBtn: { opacity: 0.5 },
-  predictBtnText: { color: theme.adapt('#030705', theme.actionText), ...typography.body, fontWeight: '700' },
+  predictBtnText: { ...typography.body, ...buttonLabelAlignment, color: theme.adapt('#030705', theme.actionText), fontWeight: '700' },
 
   resultsArea: {
     backgroundColor: theme.cardBackground || theme.surface,

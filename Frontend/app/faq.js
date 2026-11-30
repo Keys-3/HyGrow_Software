@@ -20,7 +20,7 @@ import {
 import { PublicHeader } from '../src/components/public/PublicHeader';
 import { PublicFooter } from '../src/components/public/PublicFooter';
 import { PressableScale } from '../src/components/PressableScale';
-import { useThemeColors } from '../src/theme/theme';
+import { useThemeColors, buttonLabelAlignment } from '../src/theme/theme';
 import { useNavigationTransition } from '../src/components/transitions/ScreenTransitionProvider';
 
 const FAQ_DATA = [
@@ -452,6 +452,7 @@ const createStyles = (themeColors, width = 360) => {
     borderRadius: 10,
   },
   stillBtnText: {
+    ...buttonLabelAlignment,
     fontSize: 14,
     fontWeight: '700',
     color: themeColors.adapt('#0B130E', themeColors.actionText),

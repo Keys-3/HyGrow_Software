@@ -7,7 +7,7 @@ import { useReducedMotion } from 'react-native-reanimated';
 import { PressableScale } from './PressableScale';
 import SafeImage from './SafeImage';
 import useSensorData from '../hooks/useSensorData';
-import { borderRadius, shadows, spacing, typography, useThemeColors } from '../theme/theme';
+import { borderRadius, buttonLabelAlignment, shadows, spacing, typography, useThemeColors } from '../theme/theme';
 import { getFarmDateString, getPlantTargets } from '../utils/plantThresholds';
 import { getEffectiveSetTelemetry } from '../utils/sensorSets';
 import { getCropImage } from '../utils/cropImages';
@@ -631,7 +631,7 @@ function createStyles(theme, desktop) {
     action: { ...button, paddingHorizontal: spacing.md },
     phoneControl: { flex: 1, minWidth: 0 },
     centerAction: { justifyContent: 'center' },
-    centerLabel: { textAlign: 'center', includeFontPadding: false },
+    centerLabel: buttonLabelAlignment,
     hero: { ...edge, borderRadius: borderRadius.xl, overflow: 'hidden' },
     heroImage: { aspectRatio: 1.8, overflow: 'hidden', backgroundColor: theme.surfaceLight },
     fillImage: { ...StyleSheet.absoluteFillObject, width: '100%', height: '100%' },
@@ -647,7 +647,7 @@ function createStyles(theme, desktop) {
     pickerCopy: { flex: 1, minWidth: 0 },
     heroStage: { ...typography.bodySmall, color: theme.textSecondary, paddingHorizontal: spacing.md, paddingBottom: spacing.sm },
     primaryAction: { backgroundColor: theme.primary, borderColor: theme.primary },
-    primaryLabel: { ...typography.bodySmall, fontWeight: '700', color: theme.adapt('#111914', '#FFFFFF') },
+    primaryLabel: { ...typography.bodySmall, ...buttonLabelAlignment, fontWeight: '700', color: theme.adapt('#111914', '#FFFFFF') },
     periodOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
     option: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.sm, borderRadius: borderRadius.md },
     selected: { backgroundColor: theme.activeTint },

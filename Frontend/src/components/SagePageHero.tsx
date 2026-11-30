@@ -4,7 +4,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path, Text as SvgText, TextPath } from 'react-native-svg';
 import { ArrowRight, Leaf, Sparkles } from 'lucide-react-native';
 import { PressableScale } from './PressableScale';
-import { borderRadius, spacing, useThemeColors } from '../theme/theme';
+import { borderRadius, spacing, useThemeColors, buttonLabelAlignment } from '../theme/theme';
 import { SagePageScene, type SageSceneName } from './SagePageScene';
 
 type SagePageHeroProps = {
@@ -273,6 +273,7 @@ const createStyles = (theme: any, compact: boolean, showPlant: boolean, width: n
     marketSticker: { right: -34, top: -38, backgroundColor: theme.isDarkMode ? '#EAF2EC' : '#FFFFFF' },
     stickerStar: { position: 'absolute', color: '#A855F7', fontSize: 20, fontWeight: '800' },
     actionText: {
+      ...buttonLabelAlignment,
       color: '#FFFFFF',
       fontSize: isSmallMobile ? 14 : 16,
       fontWeight: '800',

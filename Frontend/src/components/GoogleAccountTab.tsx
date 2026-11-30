@@ -6,7 +6,7 @@ import { auth } from '../../firebase';
 import { googleAccountError } from '../hooks/useGoogleAccount';
 import { finishGoogleAccountTab, type GoogleTabResult } from '../services/googleAccountRedirect';
 import { UNLINKED_GOOGLE } from '../services/googleAccountProfile';
-import { borderRadius, spacing, typography, useThemeColors } from '../theme/theme';
+import { borderRadius, buttonLabelAlignment, spacing, typography, useThemeColors } from '../theme/theme';
 import { PressableScale } from './PressableScale';
 
 export default function GoogleAccountTab() {
@@ -76,16 +76,16 @@ export default function GoogleAccountTab() {
           />
           {error ? <Text accessibilityRole="alert" style={[typography.body, { color: theme.danger }]}>{error}</Text> : null}
           <PressableScale accessibilityRole="button" onPress={save} disabled={password.length < 6 || saving} style={[styles.action, { backgroundColor: theme.primary, opacity: password.length < 6 ? 0.6 : 1 }]}>
-            <Text style={[typography.body, { color: theme.adapt('#111914', '#FFFFFF') }]}>{saving ? 'Saving…' : 'Save password'}</Text>
+            <Text style={[styles.actionLabel, { color: theme.adapt('#111914', '#FFFFFF') }]}>{saving ? 'Saving…' : 'Save password'}</Text>
           </PressableScale>
         </>}
         {canCreateAccount && (
           <PressableScale accessibilityRole="button" onPress={() => router.replace('/login?mode=signup')} style={[styles.action, { backgroundColor: theme.action }]}>
-            <Text style={[typography.body, { color: theme.actionText }]}>Create an account</Text>
+            <Text style={[styles.actionLabel, { color: theme.actionText }]}>Create an account</Text>
           </PressableScale>
         )}
         {!progress && <PressableScale accessibilityRole="button" onPress={returnToApp} style={styles.action}>
-          <Text style={[typography.body, { color: theme.primary }]}>{setPasswordMode ? 'Cancel' : 'Return to HyGrow'}</Text>
+          <Text style={[styles.actionLabel, { color: theme.primary }]}>{setPasswordMode ? 'Cancel' : 'Return to HyGrow'}</Text>
         </PressableScale>}
       </View>
     </View>
@@ -97,4 +97,5 @@ const styles = StyleSheet.create({
   card: { width: '100%', maxWidth: 420, borderWidth: 1, borderRadius: borderRadius.xl, padding: spacing.lg, gap: spacing.md },
   input: { minHeight: 48, paddingHorizontal: spacing.md, borderWidth: 1, borderRadius: borderRadius.md },
   action: { minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: borderRadius.md },
+  actionLabel: { ...typography.body, ...buttonLabelAlignment },
 });

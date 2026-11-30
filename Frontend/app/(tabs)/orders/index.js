@@ -34,7 +34,7 @@ import { usesCoolifyAccounts } from '../../../src/services/coolifyAccount';
 import { useNavigationTransition } from '../../../src/components/transitions/ScreenTransitionProvider';
 import useAdminUsers from '../../../src/hooks/useAdminUsers';
 import useAppStore from '../../../src/store/useAppStore';
-import { useThemeColors, spacing, borderRadius, typography } from '../../../src/theme/theme';
+import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment } from '../../../src/theme/theme';
 import { formatDate, formatTime } from '../../../src/utils/helpers';
 import { getProduceImageSource } from '../../../src/utils/produceImages';
 import PressableScale from '../../../src/components/PressableScale';
@@ -776,6 +776,7 @@ const createStyles = (theme, isMobile = false) =>
       borderRadius: borderRadius.sm,
     },
     retryBtnText: {
+      ...buttonLabelAlignment,
       ...typography.caption,
       color: theme.actionText,
       fontWeight: '700',
@@ -825,6 +826,7 @@ const createStyles = (theme, isMobile = false) =>
       borderRadius: borderRadius.md,
     },
     shopBtnText: {
+      ...buttonLabelAlignment,
       ...typography.bodySmall,
       color: theme.actionText,
       fontWeight: '700',

@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, Modal, Pressable, Platform, KeyboardAvoidingView, ScrollView } from 'react-native';
-import { useThemeColors, spacing, borderRadius, typography } from '../theme/theme';
+import { useThemeColors, spacing, borderRadius, buttonLabelAlignment, typography } from '../theme/theme';
 
 export interface AlertButton {
   text: string;
@@ -161,8 +161,8 @@ const createStyles = (colors: any) => StyleSheet.create({
   },
   buttonText: {
     ...typography.body,
+    ...buttonLabelAlignment,
     fontWeight: '700',
-    textAlign: 'center',
     flexShrink: 1,
 
       minWidth: 0,

@@ -7,7 +7,7 @@ import useOrders from '../../../src/hooks/useOrders';
 import useCoolifyOrders, { coolifyOrderActions, type CoolifyOrder } from '../../../src/hooks/useCoolifyOrders';
 import { usesCoolifyAccounts } from '../../../src/services/coolifyAccount';
 import useAppStore from '../../../src/store/useAppStore';
-import { useThemeColors, spacing, borderRadius, typography } from '../../../src/theme/theme';
+import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment } from '../../../src/theme/theme';
 import { formatDate, formatTime } from '../../../src/utils/helpers';
 import { getProduceImageSource } from '../../../src/utils/produceImages';
 import CustomAlert from '../../../src/components/CustomAlert';
@@ -730,6 +730,7 @@ const createStyles = (colors: any) => StyleSheet.create({
     borderColor: colors.danger + '40',
   },
   cancelBtnText: {
+    ...buttonLabelAlignment,
     ...typography.body,
     color: colors.danger,
     fontWeight: '600',
@@ -740,6 +741,7 @@ const createStyles = (colors: any) => StyleSheet.create({
     borderColor: colors.warning + '40',
   },
   returnBtnText: {
+    ...buttonLabelAlignment,
     ...typography.body,
     color: colors.warning,
     fontWeight: '600',
@@ -748,6 +750,7 @@ const createStyles = (colors: any) => StyleSheet.create({
     backgroundColor: colors.action,
   },
   updateBtnText: {
+    ...buttonLabelAlignment,
     ...typography.body,
     color: colors.actionText,
     fontWeight: '600',
@@ -758,6 +761,7 @@ const createStyles = (colors: any) => StyleSheet.create({
     borderColor: colors.danger + '40',
   },
   deleteBtnText: {
+    ...buttonLabelAlignment,
     ...typography.body,
     color: colors.danger,
     fontWeight: '600',
@@ -788,6 +792,7 @@ const createStyles = (colors: any) => StyleSheet.create({
     borderRadius: borderRadius.md,
   },
   errorBackBtnText: {
+    ...buttonLabelAlignment,
     ...typography.body,
     color: colors.actionText,
     fontWeight: '600',
@@ -874,8 +879,10 @@ const createStyles = (colors: any) => StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   modalCancelBtnText: {
+    ...buttonLabelAlignment,
     ...typography.body,
     color: colors.text,
     fontWeight: '600',
@@ -886,8 +893,10 @@ const createStyles = (colors: any) => StyleSheet.create({
     borderRadius: borderRadius.md,
     backgroundColor: colors.action,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   modalSubmitBtnText: {
+    ...buttonLabelAlignment,
     ...typography.body,
     color: colors.actionText,
     fontWeight: '600',

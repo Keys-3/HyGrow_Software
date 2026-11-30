@@ -33,7 +33,7 @@ if (Platform.OS !== 'web') {
 
 import { doc, onSnapshot, getDoc } from 'firebase/firestore';
 import { db } from '../../../firebase';
-import { useThemeColors, spacing, borderRadius, typography } from '../../../src/theme/theme';
+import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment } from '../../../src/theme/theme';
 import { formatDate } from '../../../src/utils/helpers';
 import { getProduceImageSource, getProduceImageUrl } from '../../../src/utils/produceImages';
 import useOrders from '../../../src/hooks/useOrders';
@@ -766,6 +766,7 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
     borderRadius: borderRadius.md,
   },
   errorBackBtnText: {
+    ...buttonLabelAlignment,
     ...typography.body,
     fontWeight: '600',
     color: colors.background,
@@ -919,6 +920,7 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
     opacity: 0.8,
   },
   contactBtnText: {
+    ...buttonLabelAlignment,
     ...typography.body,
     fontWeight: '700',
     color: colors.actionText,
@@ -950,6 +952,7 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
     alignItems: 'center',
   },
   buyBtnText: {
+    ...buttonLabelAlignment,
     ...typography.body,
     fontWeight: '700',
     color: colors.actionText,
@@ -1153,10 +1156,12 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
     padding: spacing.md,
     borderRadius: borderRadius.md,
     alignItems: 'center',
+    justifyContent: 'center',
     borderWidth: 1,
     borderColor: colors.border,
   },
   modalCancelBtnText: {
+    ...buttonLabelAlignment,
     ...typography.body,
     fontWeight: '600',
     color: colors.text,
@@ -1167,8 +1172,10 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
     padding: spacing.md,
     borderRadius: borderRadius.md,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   modalConfirmBtnText: {
+    ...buttonLabelAlignment,
     ...typography.body,
     fontWeight: '600',
     color: colors.actionText,

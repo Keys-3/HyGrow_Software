@@ -97,6 +97,10 @@ function checkedPassword(password, minimum = 1) {
   return password;
 }
 
+export function checkedNewPassword(password) {
+  return checkedPassword(password, 8);
+}
+
 export function requireToken(token) {
   if (typeof token !== 'string' || !sessionTokenPattern.test(token)) throw new HttpError(401, 'Sign in to continue.');
   return hashToken(token);
@@ -124,7 +128,7 @@ export function createPostgresAccounts(pool, { now = () => new Date(), sessionLi
     async changePassword(token, body, googleSubject) {
       const tokenHash = requireToken(token);
       validateFields(body, googleSubject ? ['password'] : ['currentPassword', 'password']);
-      const password = checkedPassword(body.password, 12);
+      const password = checkedNewPassword(body.password);
       const { rows: [account] } = await pool.query({
         text: `SELECT uid, password_hash, google_subject FROM hygrow_accounts WHERE uid = (
           SELECT account_uid FROM hygrow_account_sessions WHERE token_hash = $1 AND expires_at > $2
@@ -172,7 +176,7 @@ export function createPostgresAccounts(pool, { now = () => new Date(), sessionLi
       const phone = checkedText(body.phone, 'phone', 30, true) || null;
       const { role } = body;
       if (!roles.includes(role)) throw new HttpError(400, 'Choose Farmer or Customer.');
-      const passwordHash = await hashPassword(checkedPassword(body.password, 12));
+      const passwordHash = await hashPassword(checkedNewPassword(body.password));
       const session = newSession();
       const result = await pool.query({
         name: 'hygrow-account-register',

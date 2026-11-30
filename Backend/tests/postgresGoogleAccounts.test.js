@@ -125,7 +125,7 @@ test('mobile Google router returns only an authorization code before redemption'
 });
 
 test('mobile password proof requires a session, accepts only its verifier and cannot start a login', async () => {
-  const password = 'fixture-initial-password';
+  const password = '12345678';
   const token = 'a'.repeat(43);
   const verifier = 'c'.repeat(43);
   const challenge = codeChallenge(verifier);
@@ -146,7 +146,7 @@ test('mobile password proof requires a session, accepts only its verifier and ca
   await assert.rejects(google.redeemMobile({ code, verifier }), { status: 401 });
   await assert.rejects(google.setPassword(undefined, { code, verifier, password }), { status: 401 });
   await assert.rejects(google.setPassword(token, { code, verifier: 'd'.repeat(43), password }), { status: 401 });
-  await assert.rejects(google.setPassword(token, { code, verifier, password: 'short' }), { status: 400 });
+  await assert.rejects(google.setPassword(token, { code, verifier, password: '1234567' }), { status: 400 });
   const signInProof = await google.authorizeMobile({ ...await proof(google), challenge });
   await assert.rejects(google.setPassword(token, { ...signInProof, verifier, password }), { status: 401 });
   assert.deepEqual(await google.setPassword(token, { code, verifier, password }), { uid: 'existing-account', hasPassword: true });
@@ -200,8 +200,8 @@ test('Google signup and explicit linking share PostgreSQL sessions and prevent r
     assert.equal(signedIn.user.role, 'customer');
     assert.equal(signedIn.user.uid, signup.user.uid);
 
-    const password = 'fixture-initial-password';
-    const changedPassword = 'fixture-replacement-password';
+    const password = '12345678';
+    const changedPassword = '87654321';
     const login = value => accounts.login({ email: fields.email, password: value });
     await assert.rejects(accounts.changePassword(signup.token, { currentPassword: password, password }), { status: 409 });
     await assert.rejects(google.setPassword(signup.token, {
@@ -225,6 +225,9 @@ test('Google signup and explicit linking share PostgreSQL sessions and prevent r
     await assert.rejects(accounts.changePassword(passwordSession.token, {
       currentPassword: 'fixture-incorrect-password', password: changedPassword,
     }), { status: 403 });
+    await assert.rejects(accounts.changePassword(passwordSession.token, {
+      currentPassword: password, password: '1234567',
+    }), { status: 400 });
     await assert.rejects(login(changedPassword), { status: 401 });
     const changed = await accounts.changePassword(passwordSession.token, { currentPassword: password, password: changedPassword });
     assert.equal(changed.uid, signup.user.uid);

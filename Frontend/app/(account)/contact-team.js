@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { KeyboardAvoidingView, Platform, View, Text, StyleSheet, ScrollView, Pressable, TextInput, ActivityIndicator } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useThemeColors, spacing, borderRadius, typography, shadows } from '../../src/theme/theme';
+import { useThemeColors, spacing, borderRadius, typography, shadows, buttonLabelAlignment } from '../../src/theme/theme';
 import { LinearGradient } from 'expo-linear-gradient';
 import { sendContactMessage } from '../../src/services/contactMessages';
 
@@ -308,6 +308,7 @@ const createStyles = (theme) => StyleSheet.create({
     borderWidth: 1,
   },
   tabBtnText: {
+    ...buttonLabelAlignment,
     ...typography.bodySmall,
   },
   scrollContent: {
@@ -410,6 +411,7 @@ const createStyles = (theme) => StyleSheet.create({
     alignItems: 'center',
   },
   submitBtnText: {
+    ...buttonLabelAlignment,
     ...typography.body,
     color: theme.adapt('#ffffff', theme.text),
     fontWeight: '700',

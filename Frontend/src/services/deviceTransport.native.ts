@@ -44,9 +44,10 @@ async function bluetoothPermissions(): Promise<void> {
   }
 }
 
-export async function listPairingDevices(): Promise<PairingDevice[]> {
+export async function listPairingDevices(signal?: AbortSignal): Promise<PairingDevice[]> {
   const module = nativeTransport();
   await bluetoothPermissions();
+  if (signal?.aborted) return [];
   return module.scan();
 }
 

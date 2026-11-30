@@ -29,7 +29,7 @@ function nativeOnly(): never {
   throw new Error('Use the HyGrow mobile app to pair or discover devices.');
 }
 
-export async function listPairingDevices(): Promise<PairingDevice[]> {
+export async function listPairingDevices(_signal?: AbortSignal): Promise<PairingDevice[]> {
   return nativeOnly();
 }
 

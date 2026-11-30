@@ -37,7 +37,7 @@ function loadRoute(file, mocks, exportName = 'default') {
     ...mocks,
   };
   const exports = {};
-  vm.runInNewContext(output, { exports, require: name => modules[name] ?? {} });
+  vm.runInNewContext(output, { exports, AbortController, require: name => modules[name] ?? {} });
   return exports[exportName];
 }
 
@@ -132,6 +132,7 @@ test('Manage devices exposes paired boards and opens crop logs by device', () =>
     'expo-router': { useRouter: () => ({ push: href => navigation.push(href) }) },
     '../../src/components/SettingsLayout': { SettingsPage: 'SettingsPage' },
     '../../src/components/ManagedDevicesPanel': { ManagedDevicesPanel: 'ManagedDevicesPanel' },
+    '../../src/theme/theme': { spacing: scale },
   });
   const page = Manage();
   assert.equal(page.testID, 'manage-devices-page');
@@ -147,6 +148,7 @@ test('native Wi-Fi cards open a separate credential dialog and cancel clears the
   let mounted = false;
   const configured = [];
   const nearby = { id: 'ble-fixture', name: 'HyGrow Test' };
+  let scan = async () => [nearby];
   const state = { uid: 'farmer', devices: [], loading: false, confirmed: true, error: null };
   const deviceDirectory = () => state;
   deviceDirectory.getState = () => state;
@@ -165,11 +167,13 @@ test('native Wi-Fi cards open a separate credential dialog and cancel clears the
       useEffect(callback) { if (!mounted) callback(); },
     },
     'react-native': { ...native, Platform: { OS: 'ios' }, Keyboard: { dismiss: noop } },
+    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) },
     './PressableScale': { PressableScale: 'PressableScale' },
+    './devices/BluetoothScanStatus': { BluetoothScanStatus: 'BluetoothScanStatus' },
     '../theme/theme': { useThemeColors: () => theme, borderRadius: scale, spacing: scale, typography: {} },
     '../services/deviceTransport': {
       isDeviceTransportAvailable: () => true, isWebDoctorAvailable: () => true,
-      cancelPairing: noop, listPairingDevices: async () => [nearby], identifyPairingDevice: async () => {},
+      cancelPairing: noop, listPairingDevices: signal => scan(signal), identifyPairingDevice: async () => {},
       getConnectedWifiSsid: async () => 'Home', listWifiNetworks: async () => ['Home', 'Guest'],
       readPairingInfo: async () => ({ deviceId: 'grow-01', ownershipEpoch: 0 }),
       configureWifi: async (...args) => configured.push(args),
@@ -186,6 +190,19 @@ test('native Wi-Fi cards open a separate credential dialog and cancel clears the
     return tree;
   }
   const by = (key, value) => collect(render(), node => node[key] === value)[0];
+  let finishScan;
+  let scanSignal;
+  scan = signal => new Promise(resolve => { scanSignal = signal; finishScan = resolve; });
+  const cancelled = by('type', 'PressableScale').onPress();
+  assert.ok(by('type', 'BluetoothScanStatus'));
+  assert.equal(by('label', 'Cancel').disabled, false);
+  by('label', 'Cancel').onPress();
+  assert.ok(scanSignal.aborted);
+  finishScan([nearby]);
+  await cancelled;
+  assert.equal(by('title', nearby.name), undefined);
+
+  scan = async () => [nearby];
   await by('type', 'PressableScale').onPress();
   await by('title', nearby.name).onPress();
   assert.equal(by('testID', 'device-setup-dialog'), undefined);

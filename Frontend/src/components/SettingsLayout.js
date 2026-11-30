@@ -28,9 +28,9 @@ export function SettingsHeading({ title, onBack, backLabel = 'Settings', actions
   );
 }
 
-export function SettingsPage({ title, onBack, backLabel, actions, children, testID, scrollRef }) {
+export function SettingsPage({ title, onBack, backLabel, actions, children, testID, scrollRef, contentContainerStyle }) {
   return (
-    <PageScrollView ref={scrollRef} testID={testID} contentContainerStyle={settingsContentStyle}>
+    <PageScrollView ref={scrollRef} testID={testID} contentContainerStyle={[settingsContentStyle, contentContainerStyle]}>
       <SettingsHeading title={title} onBack={onBack} backLabel={backLabel} actions={actions} />
       {children}
     </PageScrollView>

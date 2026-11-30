@@ -3,7 +3,7 @@ import { ActivityIndicator, Platform, StyleSheet, Text, View, useWindowDimension
 import { Activity, CheckCircle2, ChevronDown, ChevronUp, Cpu, Sliders } from 'lucide-react-native';
 
 import { PressableScale } from './PressableScale';
-import { borderRadius, spacing, typography, useThemeColors } from '../theme/theme';
+import { borderRadius, buttonLabelAlignment, spacing, typography, useThemeColors } from '../theme/theme';
 
 function useCardTheme() {
   const theme = useThemeColors();
@@ -129,12 +129,12 @@ function createStyles(theme) {
     actionGroup: { gap: spacing.sm, maxWidth: '100%' },
     actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
     button: {
-      minHeight: 44, maxWidth: '100%', flexShrink: 1, flexDirection: 'row', alignItems: 'center',
+      minHeight: 44, maxWidth: '100%', flexShrink: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
       gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm,
       borderWidth: 1, borderColor: theme.borderStrong, borderRadius: borderRadius.md,
       backgroundColor: theme.surfaceLight,
     },
-    buttonLabel: { ...typography.bodySmall, color: theme.text, fontWeight: '700', flexShrink: 1 },
+    buttonLabel: { ...typography.bodySmall, ...buttonLabelAlignment, color: theme.text, fontWeight: '700', flexShrink: 1 },
     disabled: { opacity: 0.6 },
     dangerButton: { backgroundColor: theme.surface, borderColor: theme.dangerBorder },
     dangerLabel: { color: theme.dangerDark },

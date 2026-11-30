@@ -6,7 +6,7 @@ import { openCoolifyGoogleMobile, type CoolifyGoogleMobileCode, type CoolifyGoog
 export { supportsCoolifyOfflineRestore };
 
 export const usesCoolifyAccounts = process.env.EXPO_PUBLIC_HYGROW_DATA_BACKEND === 'postgres';
-export const coolifyMinimumPasswordLength = 12;
+export const coolifyMinimumPasswordLength = 8;
 
 const sessionPattern = /^[A-Za-z0-9_-]{43}$/;
 

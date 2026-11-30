@@ -18,7 +18,7 @@ import { ArrowLeft, Sparkles } from 'lucide-react-native';
 import useInventory from '../../../src/hooks/useInventory';
 import { usesCoolifyAccounts } from '../../../src/services/coolifyAccount';
 import useAppStore from '../../../src/store/useAppStore';
-import { useThemeColors, spacing, borderRadius, typography } from '../../../src/theme/theme';
+import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment } from '../../../src/theme/theme';
 import { getProduceImageSource, getPublicProducePhotoUrl, PRODUCE_PRESETS } from '../../../src/utils/produceImages';
 import { getCropPresetKey } from '../../../src/utils/plantThresholds';
 import { PressableScale } from '../../../src/components/PressableScale';
@@ -654,6 +654,7 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
     marginTop: spacing.md,
   },
   saveBtnText: {
+    ...buttonLabelAlignment,
     ...typography.body,
     fontWeight: '700',
     color: colors.actionText,
@@ -676,6 +677,7 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
     alignItems: 'center',
   },
   listBtnText: {
+    ...buttonLabelAlignment,
     ...typography.body,
     fontWeight: '700',
     color: colors.adapt('#FFFFFF', colors.text),
@@ -689,6 +691,7 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
     borderColor: colors.warning,
   },
   unlistBtnText: {
+    ...buttonLabelAlignment,
     ...typography.body,
     fontWeight: '600',
     color: colors.warning,
@@ -703,6 +706,7 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
     borderColor: colors.danger + '40',
   },
   deleteBtnText: {
+    ...buttonLabelAlignment,
     ...typography.body,
     fontWeight: '600',
     color: colors.danger,

@@ -2,11 +2,21 @@ import Foundation
 
 private let statusPath = "/api/owned-status"
 private let maximumResponseBytes = 32768
+private let dnsServiceNoAuth = -65555
+private let dnsServicePolicyDenied = -65570
 
 private struct LANEndpoint: Equatable {
   let host: String
   let port: Int
   let resolvedAt = ProcessInfo.processInfo.systemUptime
+
+  static func pairedBoard(_ deviceId: String) -> LANEndpoint? {
+    guard deviceId.range(of: "\\Aesp32-[0-9a-fA-F]{12}\\z", options: .regularExpression) != nil else {
+      return nil
+    }
+    // Firmware names the host using the final four digits of its paired hardware ID.
+    return LANEndpoint(host: "hygrow-\(deviceId.suffix(4).lowercased()).local", port: 80)
+  }
 
   func url(path: String) throws -> URL {
     var components = URLComponents()
@@ -24,6 +34,7 @@ private struct LANEndpoint: Equatable {
 final class DeviceLocalNetwork {
   private typealias Resolution = Result<LANEndpoint, Error>
   private typealias VerifiedStatus = Result<(endpoint: LANEndpoint, status: String), Error>
+  private typealias FailedEndpoint = (endpoint: LANEndpoint, error: Error)
   private var endpoints: [String: LANEndpoint] = [:]
   private var resolutions: [String: BonjourResolution] = [:]
   private var waiting: [String: [(Resolution) -> Void]] = [:]
@@ -45,34 +56,50 @@ final class DeviceLocalNetwork {
     guard epoch >= 1, deviceId.range(of: "^[A-Za-z0-9_-]{1,128}$", options: .regularExpression) != nil else {
       return completion(.failure(DeviceTransportError("invalid_device", "This device does not have a valid local access record.")))
     }
-    if let cached = endpoints[deviceId], ProcessInfo.processInfo.systemUptime - cached.resolvedAt < 30 {
-      exchange(cached, deviceId: deviceId, epoch: epoch, key: key) { result in
-        switch result {
-        case .success: completion(result.map { (endpoint: cached, status: $0) })
-        case .failure:
-          if self.endpoints[deviceId] == cached { self.endpoints[deviceId] = nil }
-          self.searchAndExchange(deviceId, epoch: epoch, key: key, completion)
-        }
-      }
-    } else {
+    let cached = endpoints[deviceId].flatMap { endpoint in
+      ProcessInfo.processInfo.systemUptime - endpoint.resolvedAt < 30 ? endpoint : nil
+    }
+    // A known local hostname only requires permission to reach the board. Browsing
+    // Bonjour also needs the service type declared by the process hosting this app.
+    guard let endpoint = cached ?? LANEndpoint.pairedBoard(deviceId) else {
       searchAndExchange(deviceId, epoch: epoch, key: key, completion)
+      return
+    }
+    exchangeVerified(endpoint, deviceId: deviceId, epoch: epoch, key: key) { result in
+      switch result {
+      case .success:
+        completion(result)
+      case .failure(let error):
+        if self.endpoints[deviceId] == endpoint { self.endpoints[deviceId] = nil }
+        self.searchAndExchange(deviceId, epoch: epoch, key: key, after: (endpoint, error), completion)
+      }
     }
   }
 
-  private func searchAndExchange(_ deviceId: String, epoch: Int, key: String,
+  private func searchAndExchange(_ deviceId: String, epoch: Int, key: String, after failure: FailedEndpoint? = nil,
     _ completion: @escaping (VerifiedStatus) -> Void) {
     discover(deviceId) { result in
       switch result {
       case .success(let endpoint):
-        self.exchange(endpoint, deviceId: deviceId, epoch: epoch, key: key) { received in
-          if case .success = received {
-            if self.endpoints.count >= 50 { self.endpoints.removeAll() }
-            self.endpoints[deviceId] = endpoint
-          }
-          completion(received.map { (endpoint: endpoint, status: $0) })
+        if let failure, endpoint.port == failure.endpoint.port,
+          endpoint.host.caseInsensitiveCompare(failure.endpoint.host) == .orderedSame {
+          return completion(.failure(failure.error))
         }
+        self.exchangeVerified(endpoint, deviceId: deviceId, epoch: epoch, key: key, completion)
       case .failure(let error): completion(.failure(error))
       }
+    }
+  }
+
+  private func exchangeVerified(_ endpoint: LANEndpoint, deviceId: String, epoch: Int, key: String,
+    _ completion: @escaping (VerifiedStatus) -> Void) {
+    exchange(endpoint, deviceId: deviceId, epoch: epoch, key: key) { result in
+      completion(result.map { status in
+        if self.endpoints.count >= 50 && self.endpoints[deviceId] == nil { self.endpoints.removeAll() }
+        let verified = LANEndpoint(host: endpoint.host, port: endpoint.port)
+        self.endpoints[deviceId] = verified
+        return (endpoint: verified, status: status)
+      })
     }
   }
 
@@ -136,7 +163,17 @@ private final class BonjourResolution: NSObject, NetServiceBrowserDelegate, NetS
   }
 
   func netServiceBrowser(_ browser: NetServiceBrowser, didNotSearch errorDict: [String: NSNumber]) {
-    finish(.failure(DeviceTransportError("lan_denied", "Allow Local Network in iPhone Settings to find HyGrow devices.")))
+    let code = errorDict[NetService.errorCode]?.intValue ?? 0
+    let error: DeviceTransportError
+    switch code {
+    case dnsServicePolicyDenied:
+      error = DeviceTransportError("lan_denied", "Allow Local Network in iPhone Settings to find HyGrow devices.")
+    case dnsServiceNoAuth, NetService.ErrorCode.missingRequiredConfigurationError.rawValue:
+      error = DeviceTransportError("lan_bonjour_unavailable", "Bonjour discovery is unavailable in this app container.")
+    default:
+      error = DeviceTransportError("lan_discovery_failed", "HyGrow could not start local device discovery.")
+    }
+    finish(.failure(error))
   }
 
   func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {

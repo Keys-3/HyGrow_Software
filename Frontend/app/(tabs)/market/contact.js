@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, ScrollView, Pressable, TextInput, KeyboardAvoid
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { Paperclip, X } from 'lucide-react-native';
-import { useThemeColors, spacing, borderRadius, typography } from '../../../src/theme/theme';
+import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment } from '../../../src/theme/theme';
 
 import api from '../../../src/services/api';
 
@@ -211,6 +211,7 @@ const createStyles = (colors) => StyleSheet.create({
     borderRadius: borderRadius.md,
   },
   errorBackBtnText: {
+    ...buttonLabelAlignment,
     ...typography.body,
     fontWeight: '600',
     color: colors.background,
@@ -264,6 +265,7 @@ const createStyles = (colors) => StyleSheet.create({
     opacity: 0.8,
   },
   submitBtnText: {
+    ...buttonLabelAlignment,
     ...typography.body,
     fontWeight: '700',
     color: colors.actionText,
@@ -289,6 +291,7 @@ const createStyles = (colors) => StyleSheet.create({
     marginBottom: spacing.md,
   },
   attachBtnText: {
+    ...buttonLabelAlignment,
     ...typography.body,
     color: colors.primary,
     marginLeft: spacing.xs,

@@ -2,7 +2,7 @@ import React, { useState, useCallback, useMemo } from 'react';
 import { View, Text, StyleSheet, FlatList, TextInput, RefreshControl, Pressable, ScrollView, Platform, useWindowDimensions } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Search, AlertCircle, RefreshCw, ClipboardList, PackageOpen } from 'lucide-react-native';
-import { useThemeColors, spacing, borderRadius, typography } from '../../../src/theme/theme';
+import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment } from '../../../src/theme/theme';
 import MarketListingCard from '../../../src/components/MarketListingCard';
 import SkeletonLoader from '../../../src/components/SkeletonLoader';
 import { PressableScale } from '../../../src/components/PressableScale';
@@ -287,6 +287,7 @@ const createStyles = (colors, isMobile = false) => StyleSheet.create({
     alignItems: 'center',
   },
   authBtnText: {
+    ...buttonLabelAlignment,
     ...typography.bodySmall,
     fontWeight: '700',
     color: colors.primary,
@@ -476,6 +477,7 @@ const createStyles = (colors, isMobile = false) => StyleSheet.create({
     borderRadius: borderRadius.md,
   },
   retryBtnText: {
+    ...buttonLabelAlignment,
     ...typography.body,
     fontWeight: '600',
     color: colors.actionText,

@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { OAuth2Client } from 'google-auth-library';
 import { HttpError } from '../utils/errors.js';
-import { accountColumns, accountSessionResult, createAccountSession, normalizeEmail, publicAccount, requireToken } from './postgresAccounts.js';
+import { accountColumns, accountSessionResult, checkedNewPassword, createAccountSession, normalizeEmail, publicAccount, requireToken } from './postgresAccounts.js';
 
 const clientIdPattern = /^[0-9]+-[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/;
 const noncePattern = /^[A-Za-z0-9_-]{43}$/;
@@ -190,9 +190,7 @@ export function createPostgresGoogleAccounts({ pool, getRedis, accounts, clientI
     async setPassword(token, input) {
       await accounts.verifyToken(token);
       const { password, ...proof } = input ?? {};
-      if (typeof password !== 'string' || password.length < 12 || password.length > 128) {
-        throw new HttpError(400, 'Use a password between 12 and 128 characters.');
-      }
+      checkedNewPassword(password);
       const { subject } = Object.hasOwn(proof, 'code') || Object.hasOwn(proof, 'verifier')
         ? (await consumeMobileProof(proof, 'password')).identity
         : await verify(credentials(proof, false));

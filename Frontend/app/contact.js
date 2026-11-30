@@ -27,7 +27,7 @@ import { PublicHeader } from '../src/components/public/PublicHeader';
 import { PublicFooter } from '../src/components/public/PublicFooter';
 import { PressableScale } from '../src/components/PressableScale';
 import { sendContactMessage } from '../src/services/contactMessages';
-import { useThemeColors } from '../src/theme/theme';
+import { useThemeColors, buttonLabelAlignment } from '../src/theme/theme';
 
 const FACILITY_TYPES = [
   'Commercial Polyhouse',
@@ -546,6 +546,7 @@ const createStyles = (themeColors, width = 360) => {
     gap: 8,
   },
   submitBtnText: {
+    ...buttonLabelAlignment,
     fontSize: 15,
     fontWeight: '800',
     color: themeColors.adapt('#0B130E', themeColors.actionText),

@@ -20,7 +20,7 @@ import {
 import { PublicHeader } from '../src/components/public/PublicHeader';
 import { PublicFooter } from '../src/components/public/PublicFooter';
 import { PressableScale } from '../src/components/PressableScale';
-import { useThemeColors } from '../src/theme/theme';
+import { useThemeColors, buttonLabelAlignment } from '../src/theme/theme';
 import { useNavigationTransition } from '../src/components/transitions/ScreenTransitionProvider';
 
 export default function ProductsScreen() {
@@ -348,6 +348,7 @@ const createStyles = (themeColors, viewportWidth = 360) => {
     borderRadius: 10,
   },
   inquireBtnText: {
+    ...buttonLabelAlignment,
     fontSize: 14,
     fontWeight: '700',
     color: themeColors.adapt('#0B130E', themeColors.actionText),
@@ -475,6 +476,7 @@ const createStyles = (themeColors, viewportWidth = 360) => {
     borderColor: themeColors.adapt('rgba(255, 255, 255, 0.12)', themeColors.action),
   },
   tierBtnText: {
+    ...buttonLabelAlignment,
     fontSize: 14,
     fontWeight: '700',
   },
