@@ -7,19 +7,18 @@ import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { auth, db } from '../../firebase';
 import useAppStore from '../store/useAppStore';
 import { managedSetId, refreshOwnedDevices, selectManagedDevice, useDeviceDirectory } from '../store/deviceDirectory';
-import { harvestDeviceCycle, listAllDeviceCycles, listDeviceCycleLogs, startDeviceCycle } from '../services/ownedDevices';
+import { harvestDeviceCycle, listAllDeviceCycles, listDeviceCycleLogs } from '../services/ownedDevices';
 import { flushCycleDrafts, listCycleDrafts, onCycleDraftsUpdated } from '../services/deviceCycleDrafts';
 import { updateLogPhoto } from '../services/updateLogPhoto';
 import { exportLogPhotoDataUri } from '../services/plantLogPhotos';
 import { downloadLogArchive } from '../services/logCsvDownload';
-import { getFarmDateString, getPlantTargets } from '../utils/plantThresholds';
-import { estimateCropStage, getExpectedCropDays } from '../utils/cropStages';
+import { getFarmDateString } from '../utils/plantThresholds';
+import { estimateCropStage } from '../utils/cropStages';
 import { SENSOR_CHANNELS } from '../utils/sensorPreferences';
 import { getVisibleSensorKeys } from '../utils/telemetry';
 import useSensorData from '../hooks/useSensorData';
 import { borderRadius, spacing, typography, useThemeColors } from '../theme/theme';
 import PlantEvidenceWorkspace from './PlantEvidenceWorkspace';
-import CropPicker from './CropPicker';
 import { PressableScale } from './PressableScale';
 import SafeImage from './SafeImage';
 
@@ -34,7 +33,7 @@ const bound = (days, zone, reference) => {
 };
 
 export function DeviceCropWorkspace({ fallback }) {
-  const { view } = useLocalSearchParams();
+  const { view, mode, deviceId: startedDeviceId, cycleId: startedCycleId } = useLocalSearchParams();
   const router = useRouter();
   const focused = useIsFocused();
   const uid = useAppStore(state => state.user?.id);
@@ -53,11 +52,6 @@ export function DeviceCropWorkspace({ fallback }) {
   const [editing, setEditing] = useState(null);
   const [period, setPeriod] = useState(view === 'trends' ? 'live' : '7d');
   const [allEntries, setAllEntries] = useState(false);
-  const [crop, setCrop] = useState('');
-  const [cropChoice, setCropChoice] = useState(null);
-  const [date, setDate] = useState('');
-  const [duration, setDuration] = useState('');
-  const [targetEdits, setTargetEdits] = useState({});
   const [notes, setNotes] = useState('');
   const [stage, setStage] = useState('');
   const [photo, setPhoto] = useState(null);
@@ -77,7 +71,6 @@ export function DeviceCropWorkspace({ fallback }) {
     deviceCycles.find(cycle => cycle.id === device?.activeCycleId) ?? deviceCycles[0];
   const isCurrent = cycle?.status === 'active' && device?.activeCycleId === cycle.id;
   const zone = cycle?.timeZone || device?.timeZone || 'Asia/Kolkata';
-  const startZone = device?.timeZone || 'Asia/Kolkata';
   const reference = cycle?.endedAt ? new Date(cycle.endedAt) : new Date();
   const autoStage = cycle && estimateCropStage({
     crop: cycle.crop, plantingDate: cycle.plantingDate,
@@ -88,12 +81,6 @@ export function DeviceCropWorkspace({ fallback }) {
   const hardware = device && current?.deviceId === device.deviceId ? current : null;
   const visibleKeys = getVisibleSensorKeys(hardware, visibility);
   const visibleMetrics = metrics.filter(metric => visibleKeys.includes(metric.key));
-  const defaults = useMemo(() => {
-    const { day, night } = getPlantTargets({ crop });
-    return Object.fromEntries(Object.entries(day).map(([key, limits]) => [key, {
-      min: Math.min(limits.min, night[key]?.min ?? limits.min), max: Math.max(limits.max, night[key]?.max ?? limits.max),
-    }]));
-  }, [crop]);
 
   const refreshCycles = useCallback(async () => {
     if (!uid) return;
@@ -115,6 +102,18 @@ export function DeviceCropWorkspace({ fallback }) {
   }, [uid, focused, refreshCycles]);
 
   useEffect(() => { if (view === 'trends') setPeriod('live'); }, [view]);
+
+  useEffect(() => {
+    if (mode === 'legacy') {
+      setShowLegacy(true);
+    } else if (mode === 'paired' && typeof startedDeviceId === 'string' && typeof startedCycleId === 'string') {
+      setDeviceChoice(startedDeviceId);
+      setCycleChoice(startedCycleId);
+      setPeriod('7d');
+      setAllEntries(false);
+      setShowLegacy(false);
+    }
+  }, [mode, startedDeviceId, startedCycleId]);
 
   useEffect(() => {
     if (!uid || !cycle?.id || !focused) return;
@@ -186,7 +185,7 @@ export function DeviceCropWorkspace({ fallback }) {
   function changePanel(value) {
     setError('');
     setAction(previous => previous === value ? null : value);
-    if (value === 'start' || value === 'harvest') scrollRef.current?.scrollTo({ y: 0, animated: false });
+    if (value === 'harvest') scrollRef.current?.scrollTo({ y: 0, animated: false });
   }
 
   async function work(task) {
@@ -251,14 +250,9 @@ export function DeviceCropWorkspace({ fallback }) {
     <View style={styles.switchBack}><Button label="Device crop cycles" onPress={() => setShowLegacy(false)} /></View>{fallback}
   </View> : fallback;
   const management = <View style={styles.actions}>
-    {device && !device.activeCycleId && <Button label="Start crop" onPress={() => {
-      setCrop('');
-      setCropChoice(null);
-      setDate(getFarmDateString(new Date(), startZone));
-      setDuration('');
-      setTargetEdits({});
-      changePanel('start');
-    }} disabled={busy} />}
+    {device && !device.activeCycleId && <Button label="Start crop" onPress={() => router.push({
+      pathname: '/plant-start', params: { deviceId: device.deviceId },
+    })} disabled={busy} />}
     {isCurrent && <Button label="Mark harvested" onPress={() => changePanel('harvest')} disabled={busy} />}
     <Button label="Earlier plant records" onPress={() => setShowLegacy(true)} />
   </View>;
@@ -270,47 +264,6 @@ export function DeviceCropWorkspace({ fallback }) {
       }} />)}</View>}
     {action === 'cycle' && <View style={styles.card}>{deviceCycles.map(item => <Button key={item.id}
       label={item.crop + ' · ' + item.plantingDate + ' · ' + item.status} onPress={() => { setCycleChoice(item.id); setAction(null); setAllEntries(false); }} />)}</View>}
-    {action === 'start' && <View style={styles.card}>
-      <Text accessibilityRole="header" style={styles.heading}>Start crop on {selected.name}</Text>
-      <CropPicker choice={cropChoice} name={crop} disabled={busy} onChangeName={setCrop}
-        onChoose={(key, name) => {
-          setCropChoice(key);
-          setCrop(name);
-          setTargetEdits({});
-          setDuration('');
-        }} />
-      {input('Planting date (YYYY-MM-DD)', date, setDate, { maxLength: 10 })}
-      {input('Expected days to harvest (optional)', duration, setDuration, { keyboardType: 'number-pad',
-        placeholder: getExpectedCropDays(crop) ? `${getExpectedCropDays(crop)} days estimated for this crop` : undefined })}
-      {crop.trim() && visibleMetrics.length > 0 ? <Text style={styles.secondary}>Set ranges for this cycle. The dashboard uses these ranges for this device.</Text> : null}
-      {!!crop.trim() && visibleMetrics.map(metric => <View key={metric.key} style={styles.range}>
-        <Text style={styles.secondary}>{metric.short}</Text>
-        {['min', 'max'].map(limit => <View key={limit} style={{ flex: 1 }}>
-          {input(metric.short + ' ' + limit, targetEdits[metric.key]?.[limit] ?? String(defaults[metric.key][limit]),
-            value => setTargetEdits(old => ({ ...old, [metric.key]: { ...old[metric.key], [limit]: value } })), { keyboardType: 'numbers-and-punctuation' })}
-        </View>)}
-      </View>)}
-      <Button label="Start cycle" disabled={busy || !device || !!device.activeCycleId || !crop.trim() || !date} onPress={() => work(async () => {
-        const enteredDuration = duration.trim();
-        const expectedDays = enteredDuration ? Number(enteredDuration) : undefined;
-        if (expectedDays !== undefined && (!/^\d+$/.test(enteredDuration) || !Number.isSafeInteger(expectedDays) || expectedDays < 1)) {
-          throw new Error('Enter a positive whole number for the expected days to harvest.');
-        }
-        const targets = Object.fromEntries(visibleMetrics.map(({ key }) => {
-          const pair = Object.fromEntries(['min', 'max'].map(limit => [limit, Number(targetEdits[key]?.[limit] || defaults[key][limit])]));
-          if (!Number.isFinite(pair.min) || !Number.isFinite(pair.max) || pair.min >= pair.max) throw new Error('Fix the target range for ' + SENSOR_CHANNELS[key] + '.');
-          return [key, pair];
-        }));
-        const result = await startDeviceCycle(device.deviceId, {
-          crop: crop.trim(), plantingDate: date, timeZone: startZone, targets,
-          ...(expectedDays !== undefined && { expectedDays }),
-        });
-        await Promise.all([refreshCycles(), refreshOwnedDevices()]);
-        setCycleChoice(result.cycle.id);
-        setPeriod('7d');
-        setAction(null);
-      })} />
-    </View>}
     {action === 'harvest' && <View style={styles.card}>
       <Text style={styles.secondary}>End this crop cycle and keep its readings, photos and notes in the archive.</Text>
       <Button label="Confirm harvest" disabled={busy} onPress={() => work(async () => {
@@ -371,7 +324,6 @@ function createStyles(theme) {
     secondary: { ...typography.bodySmall, color: theme.textSecondary },
     error: { ...typography.bodySmall, color: theme.danger },
     actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-    range: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     button: { minHeight: 44, alignSelf: 'flex-start', justifyContent: 'center', paddingHorizontal: spacing.sm, backgroundColor: theme.surface, borderRadius: borderRadius.md, borderWidth: 1, borderColor: theme.border },
     selectedButton: { backgroundColor: theme.activeTint, borderColor: theme.primary },
     buttonText: { ...typography.bodySmall, color: theme.primary, fontWeight: '700' },

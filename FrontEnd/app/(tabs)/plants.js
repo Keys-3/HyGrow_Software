@@ -2,7 +2,6 @@ import SkeletonLoader from '../../src/components/SkeletonLoader';
 import { SENSOR_CONFIG } from '../../src/utils/constants';
 import { downloadLogCsv, downloadLogArchive } from '../../src/services/logCsvDownload';
 import { getCropPresetKey, getPlantTargets, validateThresholdPolicy, getFarmDateString } from '../../src/utils/plantThresholds';
-import { getExpectedCropDays } from '../../src/utils/cropStages';
 import { getCropImage } from '../../src/utils/cropImages';
 import { resolveSensorDeviceId } from '../../src/utils/deviceAssignment';
 import { exportLogPhotoDataUri } from '../../src/services/plantLogPhotos';
@@ -11,7 +10,7 @@ import SafeImage from '../../src/components/SafeImage';
 import PlantEvidenceWorkspace, { PlantLogsHeading } from '../../src/components/PlantEvidenceWorkspace';
 import CropPicker from '../../src/components/CropPicker';
 import { DeviceCropWorkspace } from '../../src/components/DeviceCropWorkspace';
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ActivityIndicator,
@@ -112,7 +111,7 @@ function PlantPhotosScreen() {
   const insets = useSafeAreaInsets();
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors, width), [themeColors, width]);
-  const { view } = useLocalSearchParams();
+  const { view, mode, plantId: startedPlantId } = useLocalSearchParams();
 
   const sensorPreferences = useAppStore(state => state.farmerFeatures.sensors);
   const trendsEnabled = useAppStore(state => state.user?.role === 'admin' || state.farmerFeatures.analytics.enabled);
@@ -154,7 +153,6 @@ function PlantPhotosScreen() {
     deleteEntirePlantHistory,
     deletePlantProfileEntirely,
     updatePlantProfile,
-    addNewPlantProfile,
     fetchLogsFromDatabase,
     seedProfilesToDatabase,
   } = usePlantProfiles();
@@ -182,9 +180,8 @@ function PlantPhotosScreen() {
   const [formNightTargets, setFormNightTargets] = useState({});
   const [formDayExtras, setFormDayExtras] = useState({});
   const [exportingCsv, setExportingCsv] = useState(false);
-  // Edit & Add Plant Modal State
+  // Edit Plant Modal State
   const [editPlantModalVisible, setEditPlantModalVisible] = useState(false);
-  const [isCreatingNewPlant, setIsCreatingNewPlant] = useState(false);
   const [editingPlantId, setEditingPlantId] = useState(null);
   const [formPlantName, setFormPlantName] = useState('');
   const [formCropChoice, setFormCropChoice] = useState(null);
@@ -211,7 +208,6 @@ function PlantPhotosScreen() {
   const [isRestoringDatabase, setIsRestoringDatabase] = useState(false);
   const assignmentState = useAppStore.getState();
   const assignableSets = sensorSets.filter(set => resolveSensorDeviceId(assignmentState, assignmentState.user?.id, set.id));
-  const formAssignedSet = assignableSets.find(set => set.id === formSensorSetId);
 
   // Active opened plant profile object
   const openedPlant = useMemo(() => {
@@ -280,7 +276,7 @@ function PlantPhotosScreen() {
   const [downloadingDay, setDownloadingDay] = useState(null);
 
   // Open the dedicated day-wise log record page for a specific plant item
-  const handleOpenPlantRecord = (plantId) => {
+  const handleOpenPlantRecord = useCallback((plantId) => {
     setShowCropList(false);
     setCropPickerOpen(false);
     setShowDetailedRecords(false);
@@ -291,7 +287,15 @@ function PlantPhotosScreen() {
     setOnlyDaysWithPhotos(false);
     setDayStageFilter('All');
     setDaySearchQuery('');
-  };
+  }, [setActivePlantId]);
+
+  const openedNewCrop = useRef(null);
+  useEffect(() => {
+    if (mode !== 'legacy' || typeof startedPlantId !== 'string' || openedNewCrop.current === startedPlantId ||
+        !profiles.some(plant => plant.id === startedPlantId)) return;
+    openedNewCrop.current = startedPlantId;
+    handleOpenPlantRecord(startedPlantId);
+  }, [handleOpenPlantRecord, mode, profiles, startedPlantId]);
 
   // Back button to return to all plant items
   const handleBackToPlantsList = () => {
@@ -590,7 +594,6 @@ function PlantPhotosScreen() {
     setFormTimeZone(plant.thresholdPolicy?.timeZone || 'Asia/Kolkata');
     setFormNightTargets(plant.thresholdPolicy?.night || {});
     setFormDayExtras(plant.thresholdPolicy?.day || {});
-    setIsCreatingNewPlant(false);
     setEditingPlantId(plant.id);
     setFormPlantName(plant.name || '');
     setFormCropChoice(getCropPresetKey(plant.name || '') ?? 'custom');
@@ -629,38 +632,11 @@ function PlantPhotosScreen() {
     setFormVariety('');
     setFormCategory(choice === 'basil' ? 'Herbs' : choice === 'strawberry' ? 'Fruits'
       : choice === 'tomato' || choice === 'pepper' ? 'Vegetables' : 'Leafy Greens');
-    if (isCreatingNewPlant) setFormHarvestCycleDays(String(getExpectedCropDays(name) ?? 30));
   };
 
-  // 7. Open add new plant modal
-  const handleOpenAddPlantModal = () => {
-    const set = assignableSets.find(item => item.id === assignmentState.activeSensorSetId) ?? assignableSets[0];
-    const timeZone = set?.thresholdPolicy?.timeZone ?? 'Asia/Kolkata';
-    setFormAutoTargets(true); setFormDayStart('6'); setFormNightStart('18'); setFormTimeZone(timeZone); setFormNightTargets({}); setFormDayExtras({});
-    setIsCreatingNewPlant(true);
-    setEditingPlantId(`plant-${Date.now()}`);
-    setFormCropChoice(null);
-    setFormPlantName('');
-    setFormVariety('');
-    setFormCategory('Leafy Greens');
-    selectFormSensorSet(set);
-    setFormCurrentStage('Seedling');
-    setFormPlantingDate(getFarmDateString(new Date(), timeZone));
-    setFormHarvestCycleDays('30');
-    setFormImageUrl('');
-    setFormNotes('');
-    setFormTempMin('20');
-    setFormTempMax('26');
-    setFormHumMin('55');
-    setFormHumMax('70');
-    setFormPhMin('5.6');
-    setFormPhMax('6.4');
-    setFormWaterMin('18');
-    setFormWaterMax('22');
-    setEditPlantModalVisible(true);
-  };
+  const handleOpenCropStart = () => router.push({ pathname: '/plant-start', params: { mode: 'legacy' } });
 
-  // 8. Save edited plant or create new plant
+  // 8. Save edited plant
   const handleSavePlant = async () => {
     if (!formCropChoice || !formPlantName.trim()) {
       showAlert('Choose a crop', 'Select a crop from the list or enter a custom name.');
@@ -668,7 +644,7 @@ function PlantPhotosScreen() {
     }
     const state = useAppStore.getState();
     const assigned = state.sensorSets.find(set => set.id === formSensorSetId);
-    if (!assigned || (isCreatingNewPlant && !resolveSensorDeviceId(state, state.user?.id, assigned.id))) {
+    if (!assigned) {
       showAlert('Choose a device', 'Assign this crop to a sensor set connected to a device.');
       return;
     }
@@ -713,22 +689,7 @@ function PlantPhotosScreen() {
         thresholdPolicy,
       };
 
-      if (isCreatingNewPlant) {
-        const newPlant = {
-          id: editingPlantId || `plant-${Date.now()}`,
-          ...plantPayload,
-        };
-        await addNewPlantProfile(newPlant);
-        if (useAppStore.getState().user?.id === state.user?.id) {
-          useAppStore.getState().setActiveSensorSetId(assigned.id);
-          handleOpenPlantRecord(newPlant.id);
-        }
-
-      } else {
-        if (!await updatePlantProfile(editingPlantId, plantPayload)) throw new Error('This crop is no longer available.');
-
-      }
-
+      if (!await updatePlantProfile(editingPlantId, plantPayload)) throw new Error('This crop is no longer available.');
       setEditPlantModalVisible(false);
     } catch (err) {
       console.warn('[plants] Error saving plant:', err);
@@ -1463,7 +1424,7 @@ function PlantPhotosScreen() {
             trendsEnabled={trendsEnabled} liveEnabled={false} canAdd={false}
             emptyMessage={loading ? 'Loading plant records…' : 'Add a plant to start recording readings and photos.'}
             controls={<View style={styles.headerActions}>
-              <PressableScale accessibilityRole="button" style={styles.newCropBtn} onPress={handleOpenAddPlantModal}>
+              <PressableScale accessibilityRole="button" style={styles.newCropBtn} onPress={handleOpenCropStart}>
                 <Plus size={15} color={themeColors.adapt('#111914', '#FFFFFF')} />
                 <Text style={{ color: themeColors.adapt('#111914', '#FFFFFF'), fontWeight: '700' }}>Add plant</Text>
               </PressableScale>
@@ -1497,7 +1458,7 @@ function PlantPhotosScreen() {
           <View style={styles.headerActions}>
             <PressableScale
               style={styles.newCropBtn}
-              onPress={handleOpenAddPlantModal}
+              onPress={handleOpenCropStart}
               activeScale={0.96}
             >
               <Plus size={15} color="#FFFFFF" strokeWidth={2.4} />
@@ -2144,12 +2105,10 @@ function PlantPhotosScreen() {
             <View style={styles.modalHeader}>
               <View style={{ flex: 1, minWidth: 0, paddingRight: 10 }}>
                 <Text style={styles.modalTitle}>
-                  {isCreatingNewPlant ? '+ Add New Crop' : `Edit Crop: ${formPlantName || 'Plant'}`}
+                  {`Edit Crop: ${formPlantName || 'Plant'}`}
                 </Text>
                 <Text style={styles.modalSubtitle}>
-                  {isCreatingNewPlant
-                    ? 'Choose what you’re growing and the device that will record its readings.'
-                    : 'Edit crop name, variety, zone, assigned sensor set, stage, and optimal environmental thresholds.'}
+                  Edit crop name, variety, zone, assigned sensor set, stage, and optimal environmental thresholds.
                 </Text>
               </View>
               <Pressable onPress={() => setEditPlantModalVisible(false)} style={styles.closeBtn}>
@@ -2445,9 +2404,9 @@ function PlantPhotosScreen() {
               </Pressable>
 
               <PressableScale
-                style={[styles.submitBtn, (isSavingPlant || !formPlantName.trim() || (isCreatingNewPlant && !formAssignedSet)) && styles.actionBtnDisabled]}
+                style={[styles.submitBtn, (isSavingPlant || !formPlantName.trim()) && styles.actionBtnDisabled]}
                 onPress={handleSavePlant}
-                disabled={isSavingPlant || !formPlantName.trim() || (isCreatingNewPlant && !formAssignedSet)}
+                disabled={isSavingPlant || !formPlantName.trim()}
                 accessibilityRole="button"
                 activeScale={0.97}
               >
@@ -2457,7 +2416,7 @@ function PlantPhotosScreen() {
                   <Check size={16} color="#FFFFFF" strokeWidth={2.4} />
                 )}
                 <Text style={styles.submitBtnText}>
-                  {isSavingPlant ? 'Saving…' : width < 600 ? 'Save plant' : isCreatingNewPlant ? 'Save & Register Crop' : 'Save Changes'}
+                  {isSavingPlant ? 'Saving…' : 'Save changes'}
                 </Text>
               </PressableScale>
             </View>
