@@ -1,267 +1,90 @@
-import React, { useMemo } from 'react';
-import { View, Text, StyleSheet, Pressable, Platform, useWindowDimensions } from 'react-native';
-import { useRouter } from 'expo-router';
-import { Bot, Leaf, TrendingUp, Sparkles, ChevronRight } from 'lucide-react-native';
-import { useThemeColors, spacing, borderRadius, typography, shadows } from '../../../src/theme/theme';
-import { GradientText } from '../../../src/components/GradientText';
-import useAppStore from '../../../src/store/useAppStore';
+import { useMemo } from 'react';
+import { Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useIsFocused, useRouter } from 'expo-router';
+import { ArrowRight, ArrowUpRight, Sparkles } from 'lucide-react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { CropToolArt, cropToolPalettes } from '../../../src/components/CropToolArt';
 import { PageScrollView } from '../../../src/components/layout/PageScrollView';
 import { PressableScale } from '../../../src/components/PressableScale';
-import { GlassCard } from '../../../src/components/GlassCard';
-import { SagePageHero } from '../../../src/components/SagePageHero';
-import { SageFeatureCards } from '../../../src/components/SageFeatureCards';
+import useAppStore from '../../../src/store/useAppStore';
+import { borderRadius, spacing, typography, useThemeColors } from '../../../src/theme/theme';
+
+const cropTools = [
+  { kind: 'scan', feature: 'diseaseDetection', title: 'Disease scan', description: 'Check a crop from a leaf photo.', route: '/(tabs)/ai/disease' },
+  { kind: 'harvest', feature: 'yieldPrediction', title: 'Harvest estimate', description: 'Estimate when your crop may be ready.', route: '/(tabs)/ai/yield' },
+];
 
 export default function AIToolsScreen() {
   const router = useRouter();
-  const themeColors = useThemeColors();
-  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
+  const focused = useIsFocused();
+  const theme = useThemeColors();
   const { width } = useWindowDimensions();
-  const isWide = width >= 900;
-  const farmerFeatures = useAppStore((state) => state.farmerFeatures);
-  const featureCards = [
-    farmerFeatures?.aiTools?.diseaseDetection !== false && {
-      tag: 'Computer vision',
-      title: 'Plant disease scan',
-      description: 'Analyze a leaf photo or estimate harvest timing from growing conditions.',
-      graphic: 'scan',
-      onPress: () => router.push('/(tabs)/ai/disease'),
-    },
-    farmerFeatures?.aiTools?.yieldPrediction !== false && {
-      tag: 'Predictive ML',
-      title: 'Growth and harvest estimate',
-      description: 'Estimate harvest timing using your device readings or values you enter.',
-      graphic: 'yield',
-      onPress: () => router.push('/(tabs)/ai/yield'),
-    },
-  ].filter(Boolean);
+  const wide = width >= 900;
+  const styles = useMemo(() => createStyles(theme, wide), [theme, wide]);
+  const aiTools = useAppStore(state => state.farmerFeatures?.aiTools);
+  const visibleTools = cropTools.filter(tool => aiTools?.[tool.feature] !== false);
 
-  return (
-    <PageScrollView style={styles.container}>
-      <SagePageHero
-        eyebrow="Intelligent crop advisory"
-        title="AI Agronomy"
-        titleAccent="& Vision"
-        subtitle="Diagnostic recommendations, nutrient dosing recipes, and crop queries."
-        actionLabel="Ask AI Agronomist"
-        actionIcon={<Bot color="#0E4F3B" size={24} strokeWidth={2.1} />}
-        onAction={() => router.push('/(tabs)/ai/ask')}
-        chips={['Diagnostics', 'Nutrient dosing', 'Crop queries']}
-        scene="ai"
-        tickerItems={['Leaf photo analysis', 'Harvest timing', 'Growing questions']}
-      />
+  return <PageScrollView testID="ai-tools-page" contentContainerStyle={styles.page}>
+    <View style={styles.intro}>
+      <Text role="heading" aria-level={1} style={styles.title}>AI Tools</Text>
+      <PressableScale accessibilityRole="button" accessibilityLabel="Ask HyGrow" testID="quick-ask"
+        activeScale={0.99} style={styles.quickAsk}
+        onPress={() => router.push({ pathname: '/(tabs)/ai/ask', params: { compose: '1' } })}>
+        <Sparkles color={theme.primary} size={20} strokeWidth={1.8} />
+        <Text style={styles.question}>Ask a growing question…</Text>
+        <View style={styles.quickArrow}><ArrowUpRight color={theme.primary} size={18} strokeWidth={2} /></View>
+      </PressableScale>
+    </View>
 
-      <View style={styles.divider} />
-      <Text style={[styles.sectionTitle, { color: themeColors.text }]}>Specialized diagnostics</Text>
-      <SageFeatureCards cards={featureCards} />
-    </PageScrollView>
-  );
+    {visibleTools.length > 0 && <View style={styles.grid} testID="crop-tools-panels">
+      {visibleTools.map(tool => {
+        const palette = cropToolPalettes[theme.isDarkMode ? 'dark' : 'light'][tool.kind];
+        const lightText = tool.kind === 'scan' || theme.isDarkMode;
+        const textColor = lightText ? '#F2FAF3' : '#17392A';
+        const detailColor = lightText ? '#DFEDE0' : '#345141';
+        return <PressableScale key={tool.kind} accessibilityRole="button" accessibilityLabel={tool.title}
+          accessibilityHint={tool.description} testID={`crop-tool-${tool.kind}`} activeScale={0.988}
+          style={[styles.card, { backgroundColor: palette.start }]} onPress={() => router.push(tool.route)}>
+          <LinearGradient colors={[palette.start, palette.end]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+          <View style={styles.art} pointerEvents="none"><CropToolArt kind={tool.kind} active={focused} /></View>
+          <View style={styles.cardBody} pointerEvents="none">
+            <View style={styles.cardCopy}>
+              <Text style={[styles.cardTitle, { color: textColor }]}>{tool.title}</Text>
+              <Text style={[styles.description, { color: detailColor }]}>{tool.description}</Text>
+            </View>
+            <View style={[styles.cardArrow, { backgroundColor: lightText ? '#E0F5E329' : '#264B3520' }]}>
+              <ArrowRight color={textColor} size={20} strokeWidth={1.8} />
+            </View>
+          </View>
+        </PressableScale>;
+      })}
+    </View>}
+  </PageScrollView>;
 }
 
-const createStyles = (theme) =>
-  StyleSheet.create({
-    container: {
-      flex: 1,
-      backgroundColor: theme.background,
-    },
-    header: {
-      marginBottom: spacing.xl,
-    },
-    headerBadge: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      backgroundColor: theme.adapt('rgba(16, 185, 129, 0.12)', theme.primaryGlow),
-      alignSelf: 'flex-start',
-      paddingHorizontal: 10,
-      paddingVertical: 4,
-      borderRadius: 9999,
-      borderWidth: 1,
-      borderColor: theme.adapt('rgba(16, 185, 129, 0.25)', theme.border),
-      marginBottom: 10,
-    },
-    headerBadgeText: {
-      color: theme.adapt('#34D399', theme.primaryLight),
-      fontSize: 12,
-      fontWeight: '800',
-      letterSpacing: 0.8,
-    },
-    title: {
-      fontSize: 28,
-      fontWeight: '800',
-      color: theme.adapt('#F8FAF8', theme.text),
-      letterSpacing: -0.8,
-    },
-    subtitle: {
-      fontSize: 15,
-      color: theme.adapt('#9CB0A2', theme.textSecondary),
-      marginTop: 4,
-      lineHeight: 20,
-      maxWidth: 540,
-    },
-    askAiBtnWrap: {
-      marginBottom: spacing.xl,
-      borderRadius: 20,
-      overflow: 'hidden',
-      ...Platform.select({
-        web: {
-          boxShadow: theme.adapt('0 8px 24px rgba(0, 0, 0, 0.3)', '0 8px 24px rgba(105, 123, 91, 0.2)'),
-        },
-        default: {
-          shadowColor: theme.adapt('#000000', theme.secondaryDark),
-          shadowOffset: { width: 0, height: 8 },
-          shadowOpacity: 0.25,
-          shadowRadius: 18,
-          elevation: 6,
-        },
-      }),
-    },
-    askAiBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      padding: spacing.lg,
-      borderRadius: 20,
-    },
-    btnIconContainer: {
-      width: 54,
-      height: 54,
-      borderRadius: 16,
-      backgroundColor: 'rgba(255, 255, 255, 0.2)',
-      justifyContent: 'center',
-      alignItems: 'center',
-      marginRight: spacing.md,
-      borderWidth: 1,
-      borderColor: 'rgba(255, 255, 255, 0.3)',
-    },
-    btnTextContainer: {
-      flex: 1,
-    },
-    heroPill: {
-      backgroundColor: 'rgba(255, 255, 255, 0.2)',
-      alignSelf: 'flex-start',
-      paddingHorizontal: 8,
-      paddingVertical: 2,
-      borderRadius: 4,
-      marginBottom: 4,
-    },
-    heroPillText: {
-      color: theme.adapt('#FFFFFF', theme.primaryDark),
-      fontSize: 12,
-      fontWeight: '800',
-      letterSpacing: 0.6,
-    },
-    askAiBtnText: {
-      fontSize: 18,
-      fontWeight: '800',
-      color: theme.adapt('#FFFFFF', theme.primaryDark),
-      letterSpacing: -0.3,
-      marginBottom: 4,
-    },
-    askAiBtnSub: {
-      fontSize: 14,
-      color: theme.adapt('rgba(255, 255, 255, 0.85)', theme.primaryDark),
-      lineHeight: 18,
-    },
-    arrowCircle: {
-      width: 36,
-      height: 36,
-      borderRadius: 18,
-      backgroundColor: 'rgba(255, 255, 255, 0.2)',
-      justifyContent: 'center',
-      alignItems: 'center',
-      marginLeft: spacing.sm,
-    },
-    divider: {
-      height: 1,
-      backgroundColor: theme.border,
-      marginBottom: spacing.lg,
-    },
-    sectionTitle: {
-      fontSize: 16,
-      fontWeight: '700',
-      letterSpacing: -0.2,
-      marginBottom: spacing.md,
-      textTransform: 'uppercase',
-    },
-    toolBtnWrap: {
-      marginBottom: spacing.md,
-      flexBasis: '100%',
-    },
-    toolBtnWrapWide: {
-      flexBasis: '48.8%',
-    },
-    toolsGrid: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      justifyContent: 'space-between',
-    },
-    toolCard: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      borderRadius: 16,
-      backgroundColor: theme.surface,
-      borderWidth: 1,
-      borderColor: theme.border,
-      gap: spacing.md,
-      ...Platform.select({
-        web: {
-          boxShadow: '0 4px 16px rgba(0, 0, 0, 0.25)',
-        },
-      }),
-    },
-    toolCardContent: {
-      minHeight: 132,
-      flexDirection: 'row',
-      alignItems: 'center',
-      padding: spacing.md,
-      gap: spacing.md,
-    },
-    toolGraphic: {
-      width: 62,
-      height: 62,
-      borderRadius: borderRadius.md,
-      alignItems: 'center',
-      justifyContent: 'center',
-      borderWidth: 1,
-      borderColor: theme.border,
-    },
-    forecastGraphic: {
-      backgroundColor: 'rgba(168, 85, 247, 0.12)',
-    },
-    toolPillRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      marginBottom: 3,
-    },
-    iconCircleSmall: {
-      width: 20,
-      height: 20,
-      borderRadius: 6,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    toolPillText: {
-      fontSize: 12,
-      fontWeight: '800',
-      color: theme.adapt('#34D399', theme.primaryLight),
-      letterSpacing: 0.6,
-    },
-    iconCircle: {
-      width: 48,
-      height: 48,
-      borderRadius: 14,
-      justifyContent: 'center',
-      alignItems: 'center',
-      marginRight: spacing.md,
-    },
-    toolBtnText: {
-      fontSize: 16,
-      fontWeight: '700',
-      letterSpacing: -0.2,
-      marginBottom: 2,
-    },
-    toolBtnSub: {
-      fontSize: 13,
-      lineHeight: 16,
-    },
-  });
+const createStyles = (theme, wide) => StyleSheet.create({
+  page: { maxWidth: 1320, flexGrow: 1, paddingTop: wide ? spacing.xl : spacing.md, paddingBottom: wide ? spacing.lg : spacing.md,
+    gap: wide ? spacing.lg : spacing.md },
+  intro: { gap: spacing.md },
+  title: { fontFamily: Platform.select({ web: 'Fraunces, Georgia, serif', ios: 'Georgia', android: 'serif' }),
+    fontSize: wide ? 48 : 34, lineHeight: wide ? 56 : 42, fontWeight: '700', letterSpacing: -0.8, color: theme.text },
+  quickAsk: { flexDirection: 'row', alignItems: 'center', alignSelf: 'center', width: '100%', maxWidth: 680,
+    gap: spacing.sm, minHeight: wide ? 64 : 52, paddingLeft: spacing.md,
+    paddingRight: spacing.sm, paddingVertical: spacing.xs, borderWidth: 1, borderColor: theme.borderStrong,
+    borderRadius: borderRadius.lg, backgroundColor: theme.surface },
+  question: { ...typography.body, color: theme.textSecondary, flex: 1, minWidth: 0 },
+  quickArrow: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.activeTint,
+    borderRadius: borderRadius.md },
+  grid: { flexGrow: 1, flexDirection: wide ? 'row' : 'column', alignItems: 'stretch', gap: wide ? spacing.lg : 12 },
+  card: { flex: 1, minWidth: 0, minHeight: wide ? 420 : 196, borderRadius: wide ? borderRadius.xxl : borderRadius.xl,
+    overflow: 'hidden', justifyContent: 'flex-end' },
+  art: { position: 'absolute', overflow: 'hidden', ...(wide
+    ? { left: '3%', right: '3%', top: '3%', bottom: '22%' }
+    : { left: '5%', right: '5%', top: 12, bottom: 82 }) },
+  cardBody: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: spacing.sm,
+    padding: wide ? spacing.xl : spacing.md },
+  cardCopy: { flexShrink: 1, maxWidth: '86%', gap: spacing.xs },
+  cardTitle: { ...typography.h2, fontSize: wide ? 32 : 21, lineHeight: wide ? 38 : 26, fontWeight: '700' },
+  description: { ...(wide ? typography.body : typography.bodySmall) },
+  cardArrow: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: borderRadius.full },
+});

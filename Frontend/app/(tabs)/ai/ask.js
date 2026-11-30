@@ -12,24 +12,25 @@ import {
   Platform,
   ActivityIndicator,
   Keyboard,
-  LayoutAnimation,
-  UIManager
 } from 'react-native';
-import { useRouter } from 'expo-router';
-import { ArrowLeft, Send, User, Sparkles, Trash2 } from 'lucide-react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
+import { ArrowLeft, ArrowUp, Sparkles, Trash2 } from 'lucide-react-native';
 import Markdown from 'react-native-markdown-display';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useThemeColors, spacing, borderRadius, typography, shadows } from '../../../src/theme/theme';
+import { useThemeColors, spacing, borderRadius, typography } from '../../../src/theme/theme';
 import useAppStore from '../../../src/store/useAppStore';
 import CustomAlert from '../../../src/components/CustomAlert';
 
-if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
-}
+const starterQuestions = [
+  { label: 'Check pH', question: 'How often should I check the pH in my hydroponic system?' },
+  { label: 'Plan nutrients', question: 'How should I plan nutrients for my crop?' },
+  { label: 'Check wilting', question: 'What should I check first if my plants are wilting?' },
+];
 
 export default function AskAIScreen() {
   const router = useRouter();
+  const focused = useIsFocused();
+  const { compose } = useLocalSearchParams();
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors), [themeColors]);
   const user = useAppStore((state) => state.user);
@@ -42,6 +43,8 @@ export default function AskAIScreen() {
   const [isLoading, setIsLoading] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const flatListRef = useRef(null);
+  const inputRef = useRef(null);
+  const openedComposer = useRef(false);
   const pendingRequest = useRef(null);
   const session = useMemo(() => createChatSession(AsyncStorage, setChat, initialMessages), [initialMessages]);
 
@@ -56,6 +59,18 @@ export default function AskAIScreen() {
       session.switchUser(null);
     };
   }, [session, user?.id]);
+
+  useEffect(() => {
+    if (!focused || compose !== '1' || !ready || openedComposer.current) return;
+    const frame = requestAnimationFrame(() => {
+      inputRef.current?.focus();
+      openedComposer.current = true;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [compose, focused, ready]);
+
+  const sendDisabled = !ready || !inputText.trim() || isLoading;
+  const conversation = useMemo(() => messages.filter(message => message.id !== 'welcome'), [messages]);
 
   const handleClearChats = () => {
     setConfirmClear(false);
@@ -108,16 +123,8 @@ export default function AskAIScreen() {
     if (isUser) {
       return (
         <View style={[styles.messageBubble, styles.userBubble]}>
-          <LinearGradient
-            colors={['#8B5CF6', '#3B82F6']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={[styles.messageContent, styles.userMessageContent]}
-          >
+          <View style={[styles.messageContent, styles.userMessageContent]}>
             <Text style={styles.userMessageText}>{item.text}</Text>
-          </LinearGradient>
-          <View style={[styles.avatar, styles.userAvatar]}>
-            <User color="#fff" size={14} />
           </View>
         </View>
       );
@@ -125,9 +132,6 @@ export default function AskAIScreen() {
 
     return (
       <View style={[styles.messageBubble, styles.aiBubble]}>
-        <View style={[styles.avatar, styles.aiAvatar]}>
-          <Sparkles color="#fff" size={14} />
-        </View>
         <View style={[styles.messageContent, styles.aiMessageContent]}>
           <Markdown 
             style={markdownStyles(themeColors)}
@@ -146,37 +150,44 @@ export default function AskAIScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.canGoBack() ? router.back() : router.replace('/ai')} style={styles.backButton}>
-          <ArrowLeft color={themeColors.text} size={24} />
-        </TouchableOpacity>
-        <View style={styles.headerTitleContainer}>
-          <Text style={styles.headerTitle}>HyGrow AI</Text>
-          <View style={styles.statusBadge}>
-            <View style={styles.statusDot} />
-            <Text style={styles.statusText}>{ready ? 'Ready' : 'Sign in required'}</Text>
-          </View>
+        <View style={styles.headerRow}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back to AI Tools"
+            onPress={() => router.canGoBack() ? router.back() : router.replace('/ai')} style={styles.iconButton}>
+            <ArrowLeft color={themeColors.primary} size={21} />
+          </TouchableOpacity>
+          <Text role="heading" aria-level={1} style={styles.headerTitle}>Ask HyGrow</Text>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Clear chat history" onPress={() => setConfirmClear(true)}
+            style={styles.iconButton} disabled={!ready}>
+            <Trash2 color={themeColors.textSecondary} size={19} />
+          </TouchableOpacity>
         </View>
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Clear chat history" onPress={() => setConfirmClear(true)} style={styles.backButton} disabled={!ready}>
-          <Trash2 color="#EF4444" size={22} />
-        </TouchableOpacity>
       </View>
 
       <FlatList
         ref={flatListRef}
-        data={messages}
+        data={conversation}
         keyExtractor={item => item.id}
         renderItem={renderMessage}
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.chatContainer}
         onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
         onLayout={() => flatListRef.current?.scrollToEnd({ animated: true })}
+        ListEmptyComponent={<View style={styles.starter}>
+          <View style={styles.starterIcon}><Sparkles color={themeColors.primary} size={20} /></View>
+          <Text style={styles.starterTitle}>What are you growing?</Text>
+          <Text style={styles.starterCopy}>Ask about hydroponics and crop care. HyGrow can’t see your live readings or weather.</Text>
+          {ready && <View style={styles.starterQuestions}>
+            {starterQuestions.map(({ label, question }) => <TouchableOpacity key={label} accessibilityRole="button"
+              style={styles.prompt} onPress={() => { setInputText(question); inputRef.current?.focus(); }}>
+              <Text style={styles.promptText}>{label}</Text>
+            </TouchableOpacity>)}
+          </View>}
+        </View>}
         ListFooterComponent={() => 
           isLoading ? (
             <View style={styles.typingIndicatorContainer}>
-              <View style={[styles.avatar, styles.aiAvatar, { marginRight: 8 }]}>
-                 <Sparkles color="#fff" size={14} />
-              </View>
               <View style={[styles.messageContent, styles.aiMessageContent, styles.typingBubble]}>
-                <ActivityIndicator size="small" color={themeColors.primary} />
+                <ActivityIndicator size="small" color={themeColors.primary} accessibilityLabel="Waiting for a reply" />
               </View>
             </View>
           ) : null
@@ -186,12 +197,16 @@ export default function AskAIScreen() {
       <View style={styles.inputContainer}>
         <View style={styles.inputWrapper}>
           <TextInput
+            ref={inputRef}
+            testID="ask-hygrow-composer"
+            accessibilityLabel="Your growing question"
             style={styles.textInput}
-            placeholder="Ask anything about your farm..."
+            placeholder={user ? 'Ask a growing question…' : 'Sign in to ask a question'}
             placeholderTextColor={themeColors.textMuted}
             value={inputText}
             onChangeText={setInputText}
             multiline
+            editable={ready}
             maxLength={1000}
             blurOnSubmit={false}
             onSubmitEditing={handleSend}
@@ -202,12 +217,12 @@ export default function AskAIScreen() {
               }
             }}
           />
-          <TouchableOpacity 
-            style={[styles.sendButton, (!inputText.trim() || isLoading) && styles.sendButtonDisabled]}
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Send question"
+            style={[styles.sendButton, sendDisabled && styles.sendButtonDisabled]}
             onPress={handleSend}
-            disabled={!inputText.trim() || isLoading}
+            disabled={sendDisabled}
           >
-            <Send color={(!inputText.trim() || isLoading) ? themeColors.textMuted : "#fff"} size={18} />
+            <ArrowUp color={sendDisabled ? themeColors.textMuted : themeColors.adapt('#0D1C14', '#FFFFFF')} size={20} />
           </TouchableOpacity>
         </View>
       </View>
@@ -314,57 +329,69 @@ const createStyles = (theme) => StyleSheet.create({
     backgroundColor: 'transparent',
   },
   header: {
+    backgroundColor: theme.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.border,
+  },
+  headerRow: {
+    width: '100%',
+    maxWidth: 820,
+    alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.md,
-    backgroundColor: theme.cardBackground || theme.card,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.border,
-    ...shadows.sm,
-    zIndex: 10,
+    gap: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    minHeight: 54,
   },
-  backButton: {
-    padding: spacing.xs,
-  },
-  headerTitleContainer: {
+  iconButton: {
+    width: 44,
+    height: 44,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   headerTitle: {
     ...typography.h3,
     color: theme.text,
-    marginBottom: 2,
-  },
-  statusBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#10B98115',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 12,
-  },
-  statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#10B981',
-    marginRight: 4,
-  },
-  statusText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: theme.primary,
-    textTransform: 'uppercase',
+    textAlign: 'center',
+    flexShrink: 1,
   },
   chatContainer: {
+    width: '100%',
+    maxWidth: 820,
+    alignSelf: 'center',
     padding: spacing.md,
-    paddingBottom: spacing.xl,
+    paddingBottom: spacing.lg,
   },
+  starter: {
+    alignItems: 'flex-start',
+    paddingTop: spacing.md,
+    gap: spacing.sm,
+  },
+  starterIcon: {
+    width: 36,
+    height: 36,
+    backgroundColor: theme.activeTint,
+    borderRadius: borderRadius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  starterTitle: { ...typography.h2, color: theme.text },
+  starterCopy: { ...typography.body, color: theme.textSecondary, maxWidth: 440 },
+  starterQuestions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.xs },
+  prompt: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    backgroundColor: theme.surface,
+    borderWidth: 1,
+    borderColor: theme.borderStrong,
+    borderRadius: borderRadius.full,
+  },
+  promptText: { ...typography.bodySmall, color: theme.primary, fontWeight: '600', textAlign: 'center' },
   messageBubble: {
     flexDirection: 'row',
-    marginBottom: spacing.lg,
+    marginBottom: spacing.md,
     maxWidth: '100%',
     alignItems: 'flex-end',
   },
@@ -374,31 +401,15 @@ const createStyles = (theme) => StyleSheet.create({
   aiBubble: {
     justifyContent: 'flex-start',
   },
-  avatar: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 4,
-    ...shadows.sm,
-  },
-  userAvatar: {
-    backgroundColor: theme.textSecondary,
-    marginLeft: 8,
-  },
-  aiAvatar: {
-    backgroundColor: '#3B82F6',
-    marginRight: 8,
-  },
   messageContent: {
-    maxWidth: '80%',
-    padding: spacing.md,
-    borderRadius: 20,
-    ...shadows.sm,
+    maxWidth: '90%',
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+    borderRadius: borderRadius.lg,
   },
   userMessageContent: {
     borderBottomRightRadius: 4,
+    backgroundColor: theme.activeTint,
   },
   aiMessageContent: {
     backgroundColor: theme.card,
@@ -408,7 +419,7 @@ const createStyles = (theme) => StyleSheet.create({
   },
   userMessageText: {
     ...typography.body,
-    color: '#fff',
+    color: theme.text,
     lineHeight: 22,
   },
   typingIndicatorContainer: {
@@ -423,24 +434,26 @@ const createStyles = (theme) => StyleSheet.create({
     justifyContent: 'center',
   },
   inputContainer: {
-    padding: spacing.md,
-    backgroundColor: theme.cardBackground || theme.card,
+    width: '100%',
+    maxWidth: 820,
+    alignSelf: 'center',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
   },
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     backgroundColor: theme.card,
-    borderRadius: 24,
+    borderRadius: borderRadius.lg,
     paddingHorizontal: 4,
     paddingVertical: 4,
     borderWidth: 1,
-    borderColor: theme.border,
-    ...shadows.sm,
+    borderColor: theme.borderStrong,
   },
   textInput: {
     flex: 1,
-    minHeight: 40,
-    maxHeight: 120,
+    minHeight: 44,
+    maxHeight: 100,
     paddingHorizontal: 12,
     paddingVertical: 8,
     color: theme.text,
@@ -448,10 +461,10 @@ const createStyles = (theme) => StyleSheet.create({
     textAlignVertical: 'center',
   },
   sendButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: theme.action,
+    width: 44,
+    height: 44,
+    borderRadius: borderRadius.md,
+    backgroundColor: theme.primary,
     justifyContent: 'center',
     alignItems: 'center',
     marginLeft: spacing.xs,
