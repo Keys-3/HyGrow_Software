@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useId, useMemo } from 'react';
 import { nativeApplicationVersion } from 'expo-application';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
@@ -25,9 +25,7 @@ import {
   HardDrive,
   ExternalLink,
   LifeBuoy,
-  LogOut,
   Trash2,
-  ArrowLeft,
   ChevronRight,
 } from 'lucide-react-native';
 
@@ -47,7 +45,8 @@ import { coolifyGoogleMobileAvailable } from '../../src/services/coolifyGoogleMo
 import useAppStore from '../../src/store/useAppStore';
 import { useNavigationTransition } from '../../src/components/transitions/ScreenTransitionProvider';
 import { normalizeSensorPreferences } from '../../src/utils/sensorPreferences';
-import appConfig from '../../app.json';
+
+const latestAppReleaseUrl = 'https://api.github.com/repos/Keys-3/HyGrow_Software/releases/latest';
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -62,6 +61,7 @@ export default function SettingsScreen() {
   const deviceListFailed = useDeviceDirectory(state => state.uid === user?.id && Boolean(state.error));
   const sensorPreferences = useAppStore(state => state.farmerFeatures?.sensors);
   const [permissionFeedback, setPermissionFeedback] = useState('');
+  const [latestAppRelease, setLatestAppRelease] = useState(undefined);
   const { width } = useWindowDimensions();
   const desktop = Platform.OS === 'web' && width >= 1024;
   const compact = width < 720;
@@ -71,6 +71,8 @@ export default function SettingsScreen() {
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState(false);
+  const logoutTitleId = useId();
+  const logoutMessageId = useId();
 
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
@@ -114,6 +116,22 @@ export default function SettingsScreen() {
     storage: false,
     notifications: false,
   });
+
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const controller = new AbortController();
+    fetch(latestAppReleaseUrl, { signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) throw new Error('Could not check the latest app release.');
+        const release = await response.json();
+        const version = /^v(\d+\.\d+\.\d+)$/.exec(release?.tag_name)?.[1];
+        if (!controller.signal.aborted) setLatestAppRelease(version ?? null);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setLatestAppRelease(null);
+      });
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -160,6 +178,7 @@ export default function SettingsScreen() {
   );
 
   const handleConfirmLogout = async () => {
+    if (isLoggingOut) return;
     setIsLoggingOut(true);
     setLogoutError(false);
     try {
@@ -295,11 +314,10 @@ export default function SettingsScreen() {
   const requested = typeof requestedSection === 'string' && Object.hasOwn(titles, requestedSection) ? requestedSection : '';
   const section = requested;
   const openSection = nextSection => {
-    if (desktop && nextSection === section) return;
     setPermissionFeedback('');
     router.push({ pathname: '/settings', params: { section: nextSection } });
   };
-  const appVersion = (Platform.OS === 'web' ? appConfig.expo.version : nativeApplicationVersion) || 'Unavailable';
+  const appVersion = Platform.OS === 'web' ? latestAppRelease : nativeApplicationVersion;
   const deviceSummary = pairedDeviceCount > 0
     ? `${pairedDeviceCount} paired ${pairedDeviceCount === 1 ? 'device' : 'devices'}`
     : deviceListFailed ? 'Device list unavailable'
@@ -324,7 +342,7 @@ export default function SettingsScreen() {
     'open-manage-devices': { description: 'View and configure your HyGrow devices', value: deviceSummary },
     sensors: { value: `${configuredSensors.filter(Boolean).length} of ${configuredSensors.length} visible` },
     security: { description: googleLinked ? 'Google linked' : 'Google unlinked', value: hasPassword ? 'Password set' : 'No password set' },
-    support: { description: 'Contact support or visit the HyGrow website', value: appVersion === 'Unavailable' ? '' : `Version ${appVersion}` },
+    support: { description: 'Contact support or visit the HyGrow website', value: appVersion ? `Version ${appVersion}` : '' },
   };
   const profileInput = (field, label, options = {}) => (
     <TextInput accessibilityLabel={label} value={editForm[field]} style={styles.inlineProfileInput}
@@ -451,13 +469,13 @@ export default function SettingsScreen() {
       {section === 'account' && (desktop ? (
         <View testID="account-details" style={styles.desktopAccountDetails}>
           <SettingsCard>
-            <Text role="heading" aria-level={3} style={styles.accountCardHeading}>Profile</Text>
+            <Text role="heading" aria-level={2} style={styles.accountCardHeading}>Profile</Text>
             {profileFeedback}
             {accountProfile}
             {farmFields}
           </SettingsCard>
           <SettingsCard>
-            <Text role="heading" aria-level={3} style={styles.accountCardHeading}>Account information</Text>
+            <Text role="heading" aria-level={2} style={styles.accountCardHeading}>Account information</Text>
             {accountInformation}
           </SettingsCard>
         </View>
@@ -519,7 +537,9 @@ export default function SettingsScreen() {
 
       {section === 'support' && (
         <SettingsCard>
-          <SettingsRow first icon={Info} title="App version" description={appVersion} />
+          <SettingsRow first icon={Info}
+            title={Platform.OS === 'web' ? 'Latest app release' : 'App version'}
+            description={appVersion ?? (Platform.OS === 'web' && appVersion === undefined ? 'Checking…' : 'Unavailable')} />
           <SettingsRow icon={LifeBuoy} title="Contact support" onPress={() => router.push('/contact-team')} />
           <SettingsRow icon={ExternalLink} title="HyGrow website" onPress={() => router.push('/home')} />
         </SettingsCard>
@@ -529,59 +549,13 @@ export default function SettingsScreen() {
   </>;
 
   return (
-    <SettingsPage key={desktop ? 'desktop' : section} title={desktop ? 'Settings' : titles[section] || 'Settings'}
-      testID="settings-page" actions={desktop ? undefined : accountActions}
-      contentContainerStyle={desktop ? styles.desktopPage : undefined}
-      onBack={!desktop && section ? () => router.canGoBack() ? router.back() : router.replace('/settings') : undefined}>
-      {desktopOverview}
-      {desktop && !!section && <View style={styles.desktopWorkspace}>
-        <View role="navigation" accessibilityLabel="Settings sections" testID="settings-section-nav" style={styles.desktopNav}>
-          <PressableScale accessibilityRole="button" accessibilityLabel="Settings overview" activeScale={0.99}
-            onPress={() => router.push('/settings')} style={styles.desktopOverviewLink}>
-            <ArrowLeft size={16} color={themeColors.primary} />
-            <Text style={styles.overviewAction}>Overview</Text>
-          </PressableScale>
-          <PressableScale accessibilityRole="button" accessibilityLabel="Account" accessibilityState={{ selected: section === 'account' }}
-            activeScale={0.99} onPress={() => openSection('account')}
-            style={[styles.desktopAccount, section === 'account' && styles.desktopSelected]}>
-            <View style={[styles.overviewAvatar, section === 'account' && styles.selectedAvatar]}>
-              <Text style={styles.overviewAvatarText}>{initials}</Text>
-            </View>
-            <View style={styles.overviewIdentity}>
-              <Text style={styles.overviewName}>{user?.name || 'Your account'}</Text>
-              <Text style={styles.overviewRole}>Account · {roleLabel}</Text>
-            </View>
-            <ChevronRight size={16} color={themeColors.primary} />
-          </PressableScale>
-          {groups.map(group => <View style={styles.desktopNavGroup} key={group.title}>
-            <Text style={styles.desktopGroupTitle}>{group.title}</Text>
-            {group.links.map(({ icon: Icon, title, section: destination, description, testID, onPress }) => {
-              const selected = section === destination;
-              return <PressableScale key={title} testID={testID} accessibilityRole="button" accessibilityLabel={title}
-                accessibilityState={{ selected }} activeScale={0.99} onPress={onPress ?? (() => openSection(destination))}
-                style={[styles.desktopNavLink, selected && styles.desktopSelected]}>
-                <Icon size={18} color={selected ? themeColors.primary : themeColors.textSecondary} strokeWidth={1.8} />
-                <View style={styles.overviewIdentity}>
-                  <Text style={[styles.desktopLinkTitle, selected && styles.desktopLinkSelected]}>{title}</Text>
-                  {testID && <Text style={styles.overviewRole}>{description}</Text>}
-                </View>
-                {(!destination || selected) && <ChevronRight size={15} color={themeColors.primary} />}
-              </PressableScale>;
-            })}
-          </View>)}
-        </View>
-        <View style={styles.desktopDetails} testID="settings-section-panel">
-          <View style={styles.desktopDetailsHeading}>
-            <Text role="heading" aria-level={2} style={styles.desktopTitle}>{titles[section]}</Text>
-            {accountActions}
-          </View>
-          {details}
-        </View>
-      </View>}
-      {!desktop && <>{mobileOverview}{details}</>}
+    <SettingsPage key={section || 'overview'} title={titles[section] || 'Settings'}
+      testID="settings-page" actions={accountActions}
+      contentContainerStyle={desktop && !section ? styles.desktopPage : undefined}
+      onBack={section ? () => router.replace('/settings') : undefined}>
+      {section ? details : desktop ? desktopOverview : mobileOverview}
       {!section && <PressableScale testID="settings-sign-out" accessibilityRole="button" style={styles.signOutFooter}
         onPress={() => { setLogoutError(false); setShowLogoutModal(true); }}>
-        <LogOut size={17} color={themeColors.textSecondary} />
         <Text style={styles.signOutLabel}>Sign out</Text>
       </PressableScale>}
 
@@ -590,13 +564,15 @@ export default function SettingsScreen() {
         visible={showLogoutModal}
         transparent
         animationType="fade"
-        onRequestClose={() => setShowLogoutModal(false)}
+        aria-labelledby={logoutTitleId}
+        aria-describedby={logoutMessageId}
+        onRequestClose={() => { if (!isLoggingOut) setShowLogoutModal(false); }}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Sign Out</Text>
-            <Text style={styles.modalMessage}>
-              Are you sure you want to sign out of your active HyGrow session?
+          <View style={[styles.modalContent, styles.logoutModal]} accessibilityViewIsModal>
+            <Text nativeID={logoutTitleId} role="heading" style={styles.modalTitle}>Sign out?</Text>
+            <Text nativeID={logoutMessageId} style={styles.modalMessage}>
+              You’ll need to sign in again to access your account.
             </Text>
             {logoutError && (
               <Text accessibilityRole="alert" style={[styles.modalMessage, { color: themeColors.danger }]}>
@@ -614,6 +590,7 @@ export default function SettingsScreen() {
               </PressableScale>
               <PressableScale
                 accessibilityRole="button"
+                accessibilityLabel={isLoggingOut ? 'Signing out' : 'Sign out'}
                 style={styles.modalBtnConfirm}
                 onPress={handleConfirmLogout}
                 disabled={isLoggingOut}
@@ -621,7 +598,7 @@ export default function SettingsScreen() {
                 {isLoggingOut ? (
                   <ActivityIndicator size="small" color={themeColors.adapt('#FFFFFF', themeColors.text)} />
                 ) : (
-                  <Text style={styles.modalBtnConfirmText}>Sign Out</Text>
+                  <Text style={styles.modalBtnConfirmText}>Sign out</Text>
                 )}
               </PressableScale>
             </View>
@@ -704,7 +681,7 @@ export default function SettingsScreen() {
 const createStyles = (theme, compact, desktop) =>
   StyleSheet.create({
     desktopPage: { maxWidth: 1096, paddingTop: 40 },
-    desktopOverview: { gap: spacing.xl },
+    desktopOverview: { gap: spacing.md },
     desktopProfile: { minHeight: 104, paddingHorizontal: spacing.lg, gap: spacing.md },
     desktopProfileAvatar: { width: 54, height: 54 },
     desktopProfileName: { ...typography.h2, color: theme.text },
@@ -713,42 +690,21 @@ const createStyles = (theme, compact, desktop) =>
       paddingHorizontal: 12, paddingVertical: 6, borderRadius: borderRadius.full,
     },
     overviewAction: { ...typography.body, fontWeight: '700', color: theme.primary },
-    desktopGroup: {
-      gap: 12,
-      paddingTop: spacing.lg, borderTopWidth: 1, borderTopColor: theme.border,
-    },
+    desktopGroup: { gap: spacing.sm },
     desktopGroupHeading: { ...typography.h2, color: theme.text },
     desktopGroupCard: { marginLeft: spacing.lg },
     desktopOverviewRow: { minHeight: 76, paddingHorizontal: spacing.lg },
     desktopRowValue: { ...typography.bodySmall, color: theme.textSecondary, textAlign: 'right', maxWidth: 152 },
     signOutFooter: {
-      alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm,
-      minHeight: 44, marginTop: spacing.lg, paddingHorizontal: spacing.md, borderRadius: borderRadius.md,
-      borderWidth: 1, borderColor: theme.border, backgroundColor: theme.surface,
+      alignSelf: 'center', alignItems: 'center', justifyContent: 'center',
+      minHeight: 44, marginTop: spacing.sm, paddingHorizontal: spacing.md,
     },
-    signOutLabel: { ...typography.bodySmall, ...buttonLabelAlignment, color: theme.text, fontWeight: '600' },
-    desktopWorkspace: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.lg },
-    desktopNav: {
-      width: 288, gap: spacing.md, padding: 12, backgroundColor: theme.surface,
-      borderColor: theme.border, borderWidth: 1, borderRadius: borderRadius.xl,
-    },
-    desktopAccount: { minHeight: 70, padding: spacing.sm, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderRadius: borderRadius.lg },
-    desktopOverviewLink: { minHeight: 44, paddingHorizontal: spacing.sm, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderRadius: borderRadius.md },
-    selectedAvatar: { backgroundColor: theme.surface },
-    desktopNavGroup: { gap: spacing.xs },
-    desktopGroupTitle: { ...typography.caption, fontWeight: '700', color: theme.textSecondary, paddingHorizontal: spacing.sm, marginBottom: spacing.xs },
-    desktopNavLink: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, borderRadius: borderRadius.md },
-    desktopSelected: { backgroundColor: theme.activeTint },
-    desktopLinkTitle: { ...typography.body, fontWeight: '600', color: theme.text },
-    desktopLinkSelected: { color: theme.primary },
-    desktopDetails: { flex: 1, minWidth: 0, gap: spacing.md },
+    signOutLabel: { ...typography.bodySmall, ...buttonLabelAlignment, color: theme.danger, fontWeight: '600' },
     desktopAccountDetails: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: spacing.md, alignItems: 'start' },
     accountCardHeading: { ...typography.h3, color: theme.text, paddingHorizontal: spacing.md, paddingTop: spacing.md, paddingBottom: spacing.xs },
-    desktopDetailsHeading: { minHeight: 44, paddingHorizontal: spacing.xs, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: spacing.sm },
-    desktopTitle: { ...typography.h1, color: theme.text, flexShrink: 1 },
     overview: { gap: spacing.md },
-    settingsOverview: { gap: spacing.lg },
-    overviewGroups: { flexDirection: compact ? 'column' : 'row', alignItems: 'stretch', gap: spacing.lg },
+    settingsOverview: { gap: spacing.md },
+    overviewGroups: { flexDirection: compact ? 'column' : 'row', alignItems: 'stretch', gap: spacing.md },
     overviewGroup: { flex: compact ? undefined : 1, minWidth: 0, gap: spacing.sm },
     groupTitle: { ...typography.h3, color: theme.text, paddingLeft: spacing.xs },
     googleVerification: { paddingHorizontal: spacing.md, paddingBottom: spacing.md },
@@ -835,6 +791,7 @@ const createStyles = (theme, compact, desktop) =>
         },
       }),
     },
+    logoutModal: { gap: spacing.xs },
     modalTitle: {
       ...typography.h3,
       color: theme.text,
@@ -904,6 +861,8 @@ const createStyles = (theme, compact, desktop) =>
       paddingVertical: spacing.sm,
       paddingHorizontal: spacing.sm,
       borderRadius: borderRadius.md,
+      borderWidth: 1,
+      borderColor: 'transparent',
       alignItems: 'center',
       justifyContent: 'center',
     },

@@ -4,7 +4,7 @@ import { Bluetooth } from 'lucide-react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { borderRadius, spacing, typography, useThemeColors } from '../../theme/theme';
 
-export function BluetoothScanStatus() {
+export function BluetoothScanStatus({ found }: { found: number }) {
   const theme = useThemeColors();
   const reduceMotion = useReducedMotion();
   const [pulse] = useState(() => new Animated.Value(0));
@@ -24,7 +24,7 @@ export function BluetoothScanStatus() {
   }, [pulse, reduceMotion]);
 
   return (
-    <View style={styles.row}>
+    <View style={[styles.row, { backgroundColor: theme.surfaceLight, borderColor: theme.border }]}>
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.indicator}>
         {!reduceMotion && (
           <Animated.View style={[styles.ring, {
@@ -37,17 +37,18 @@ export function BluetoothScanStatus() {
           <Bluetooth size={17} color={theme.primary} strokeWidth={1.8} />
         </View>
       </View>
-      <Text role="status" accessibilityLiveRegion="polite" style={[styles.label, { color: theme.textSecondary }]}>
-        Searching for HyGrow devices…
+      <Text role="status" accessibilityLiveRegion="polite" style={[styles.label, { color: theme.text }]}>
+        {found ? `${found} ${found === 1 ? 'device' : 'devices'} found` : 'Searching…'}
       </Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm,
+    borderRadius: borderRadius.lg, borderWidth: 1 },
   indicator: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   badge: { width: 34, height: 34, borderRadius: borderRadius.full, alignItems: 'center', justifyContent: 'center' },
   ring: { position: 'absolute', top: 5, left: 5, width: 34, height: 34, borderWidth: 1, borderRadius: borderRadius.full },
-  label: { ...typography.bodySmall, flexShrink: 1 },
+  label: { ...typography.bodySmall, fontWeight: '700', flexShrink: 1 },
 });

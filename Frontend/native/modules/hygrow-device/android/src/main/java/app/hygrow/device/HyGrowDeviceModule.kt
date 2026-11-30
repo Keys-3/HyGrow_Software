@@ -66,8 +66,12 @@ class HyGrowDeviceModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("HyGrowDevice")
+    Events("onPairingDeviceFound")
     Function("signingCertificateSha256") { signingCertificateSha256() }
-    AsyncFunction("scan") { promise: Promise -> perform(bluetoothWorker, promise, ::scan) }
+    AsyncFunction("scan") { promise: Promise -> startScan(promise) }
+    AsyncFunction("scanWithUpdates") { scanId: Int, promise: Promise ->
+      startScan(promise) { device -> sendEvent("onPairingDeviceFound", mapOf("scanId" to scanId, "device" to device)) }
+    }
     AsyncFunction("read") { id: String, kind: String, promise: Promise ->
       perform(bluetoothWorker, promise) {
         val target = when (kind) {
@@ -148,16 +152,30 @@ class HyGrowDeviceModule : Module() {
     activeSession.getAndSet(null)?.close()
   }
 
+  private fun startScan(promise: Promise, onFound: (Map<String, String>) -> Unit = {}) {
+    val pending = CompletableFuture<List<Map<String, String>>>()
+    if (!scanResult.compareAndSet(null, pending)) {
+      promise.reject("bluetooth_busy", "Bluetooth is already searching for HyGrow devices.", null)
+      return
+    }
+    perform(bluetoothWorker, promise) {
+      try {
+        if (pending.isDone) pending.get() else scan(pending, onFound)
+      } finally {
+        scanResult.compareAndSet(pending, null)
+      }
+    }
+  }
+
   @SuppressLint("MissingPermission")
-  private fun scan(): List<Map<String, String>> {
+  private fun scan(pending: CompletableFuture<List<Map<String, String>>>,
+    onFound: (Map<String, String>) -> Unit): List<Map<String, String>> {
     val adapter = context().getSystemService(BluetoothManager::class.java)?.adapter
       ?: transportError("bluetooth_unavailable", "Bluetooth is unavailable on this phone.")
     if (!adapter.isEnabled) transportError("bluetooth_disabled", "Turn on Bluetooth to find nearby HyGrow devices.")
     val scanner = adapter.bluetoothLeScanner
       ?: transportError("bluetooth_unavailable", "Bluetooth is unavailable on this phone.")
     val available = ConcurrentHashMap<String, Map<String, String>>()
-    val pending = CompletableFuture<List<Map<String, String>>>()
-    scanResult.set(pending)
     discovered.clear()
     val callback = object : ScanCallback() {
       override fun onScanResult(callbackType: Int, result: ScanResult) {
@@ -167,7 +185,8 @@ class HyGrowDeviceModule : Module() {
         val id = result.device.address
         if (available.size >= 50 && !available.containsKey(id)) return
         discovered[id] = result.device
-        available[id] = mapOf("id" to id, "name" to name)
+        val device = mapOf("id" to id, "name" to name)
+        if (available.put(id, device) == null) onFound(device)
       }
       override fun onScanFailed(errorCode: Int) {
         pending.completeExceptionally(TransportError("scan_failed", "Could not scan for nearby HyGrow devices. Try again."))
@@ -176,13 +195,12 @@ class HyGrowDeviceModule : Module() {
     try {
       scanner.startScan(listOf(ScanFilter.Builder().setServiceUuid(ParcelUuid(serviceId)).build()),
         ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), callback)
-      return try { pending.get(4, TimeUnit.SECONDS) }
+      return try { pending.get(15, TimeUnit.SECONDS) }
       catch (_: TimeoutException) { available.values.sortedBy { it["name"] } }
     } catch (_: SecurityException) {
       transportError("bluetooth_denied", "Allow Nearby devices in Android Settings to pair HyGrow devices.")
     } finally {
       runCatching { scanner.stopScan(callback) }
-      scanResult.compareAndSet(pending, null)
     }
   }
 

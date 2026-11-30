@@ -65,7 +65,6 @@ function OrderCard({ order, onPress, styles: propStyles }) {
   const fallbackStyles = useMemo(() => createStyles(themeColors), [themeColors]);
   const styles = propStyles || fallbackStyles;
   const itemCount = order.items?.length || 0;
-  const totalItems = order.items?.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0) || 0;
   const statusType = getStatusBadgeType(order.status);
 
   const renderPaymentBadge = () => {
@@ -145,7 +144,7 @@ function OrderCard({ order, onPress, styles: propStyles }) {
           <View style={styles.itemsSummaryRow}>
             <PackageCheck size={14} color={themeColors.primary} />
             <Text style={styles.itemsSummaryText}>
-              {itemCount} distinct item{itemCount !== 1 ? 's' : ''} ({totalItems} total quantity)
+              {itemCount} item{itemCount !== 1 ? 's' : ''}
             </Text>
           </View>
 
@@ -220,8 +219,11 @@ function OrdersScreen({ ordersState, adminUsers = noAdminUsers }) {
   const adminSelectedCustomerId = useAppStore((state) => state.adminSelectedCustomerId);
   const [search, setSearch] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('all');
+  const searchTerm = search.trim().toLowerCase();
+  const filtersApplied = Boolean(searchTerm || selectedStatus !== 'all');
   const isSeller = user?.role === 'farmer';
-  const dispatchStatus = usesCoolifyAccounts ? 'out_for_delivery' : 'shipped';
+  const dispatchStatus = 'out_for_delivery';
+  const refreshOrders = () => fetchOrders(true);
 
   const navigateToDetail = (orderId) => {
     router.push(`/(tabs)/orders/${orderId}`);
@@ -231,16 +233,18 @@ function OrdersScreen({ ordersState, adminUsers = noAdminUsers }) {
     { key: 'all', label: 'All' },
     { key: 'pending', label: 'Pending' },
     { key: 'confirmed', label: 'Confirmed' },
-    { key: dispatchStatus, label: usesCoolifyAccounts ? 'Out for delivery' : 'Shipped' },
+    { key: 'processing', label: 'Processing' },
+    { key: dispatchStatus, label: 'Out for delivery' },
     { key: 'delivered', label: 'Delivered' },
+    { key: 'cancelled', label: 'Cancelled' },
+    ...(!usesCoolifyAccounts ? [{ key: 'returned', label: 'Returned' }] : []),
   ];
 
   const filteredOrders = useMemo(() => {
     let items = orders;
 
     // Search filter
-    if (search.trim()) {
-      const searchTerm = search.toLowerCase();
+    if (searchTerm) {
       items = items.filter((o) => {
         const orderIdMatch = (o.id || '').toLowerCase().includes(searchTerm);
         const buyerNameMatch = (o.buyer_name || '').toLowerCase().includes(searchTerm);
@@ -252,7 +256,10 @@ function OrdersScreen({ ordersState, adminUsers = noAdminUsers }) {
 
     // Status filter
     if (selectedStatus !== 'all') {
-      items = items.filter((o) => (o.status || 'pending').toLowerCase() === selectedStatus);
+      items = items.filter((o) => {
+        const status = (o.status || 'pending').toLowerCase();
+        return (status === 'shipped' ? 'out_for_delivery' : status) === selectedStatus;
+      });
     }
 
     if (user?.role === 'admin') {
@@ -283,7 +290,7 @@ function OrdersScreen({ ordersState, adminUsers = noAdminUsers }) {
     }
 
     return items;
-  }, [orders, user, adminSelectedFarmerId, adminSelectedCustomerId, adminUsers, search, selectedStatus]);
+  }, [orders, user, adminSelectedFarmerId, adminSelectedCustomerId, adminUsers, searchTerm, selectedStatus]);
 
   if (!user) {
     return (
@@ -305,6 +312,7 @@ function OrdersScreen({ ordersState, adminUsers = noAdminUsers }) {
   return (
     <View style={styles.container}>
       <FlatList
+        keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
           <>
             <SagePageHero
@@ -314,7 +322,7 @@ function OrdersScreen({ ordersState, adminUsers = noAdminUsers }) {
               subtitle={usesCoolifyAccounts ? (isSeller ? 'Manage orders for your produce.' : 'Track your produce orders.') : 'Follow fulfillment, payment settlement, and delivery progress from harvest to your door.'}
               actionLabel="Refresh orders"
               actionIcon={<PackageCheck color="#0E4F3B" size={21} />}
-              onAction={fetchOrders}
+              onAction={refreshOrders}
               scene="orders"
               tickerItems={['Pending', 'Confirmed', 'In transit', 'Delivered']}
               chips={[selectedStatus === 'all' ? 'All order statuses' : `${STATUS_TABS.find(tab => tab.key === selectedStatus)?.label || selectedStatus} orders`, usesCoolifyAccounts ? 'Cash on delivery' : 'Secure payment tracking', `${orders.length} total orders`]}
@@ -330,13 +338,15 @@ function OrdersScreen({ ordersState, adminUsers = noAdminUsers }) {
               <Search size={16} color={themeColors.textSecondary} />
               <TextInput
                 style={styles.searchInput}
+                accessibilityLabel="Search orders"
                 placeholder={usesCoolifyAccounts ? 'Search order ID or produce' : 'Search by order ID, buyer, or seller...'}
                 placeholderTextColor={themeColors.textMuted}
                 value={search}
                 onChangeText={setSearch}
               />
               {search.length > 0 && (
-                <PressableScale onPress={() => setSearch('')}>
+                <PressableScale accessibilityRole="button" accessibilityLabel="Clear search"
+                  style={styles.clearSearch} onPress={() => setSearch('')}>
                   <X size={16} color={themeColors.textMuted} />
                 </PressableScale>
               )}
@@ -349,6 +359,8 @@ function OrdersScreen({ ordersState, adminUsers = noAdminUsers }) {
                 return (
                   <PressableScale
                     key={tab.key}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isActive }}
                     style={[styles.filterChip, isActive && styles.filterChipActive]}
                     onPress={() => setSelectedStatus(tab.key)}
                   >
@@ -369,8 +381,8 @@ function OrdersScreen({ ordersState, adminUsers = noAdminUsers }) {
             {error ? (
               <View style={styles.errorContainer}>
                 <AlertCircle size={16} color={themeColors.danger} />
-                <Text style={styles.errorText}>{error}</Text>
-                <PressableScale style={styles.retryBtn} onPress={fetchOrders}>
+                <Text accessibilityRole="alert" style={styles.errorText}>{error}</Text>
+                <PressableScale accessibilityRole="button" style={styles.retryBtn} onPress={refreshOrders}>
                   <Text style={styles.retryBtnText}>Retry</Text>
                 </PressableScale>
               </View>
@@ -395,7 +407,7 @@ function OrdersScreen({ ordersState, adminUsers = noAdminUsers }) {
         refreshControl={
           <RefreshControl
             refreshing={loading}
-            onRefresh={fetchOrders}
+            onRefresh={refreshOrders}
             tintColor={themeColors.primary}
             colors={[themeColors.primary]}
           />
@@ -406,14 +418,17 @@ function OrdersScreen({ ordersState, adminUsers = noAdminUsers }) {
               <View style={styles.emptyIconCircle}>
                 <ShoppingBag size={36} color={themeColors.textSecondary} />
               </View>
-              <Text style={styles.emptyTitle}>No orders found</Text>
+              <Text style={styles.emptyTitle}>{filtersApplied ? 'No matching orders' : 'No orders yet'}</Text>
               <Text style={styles.emptySubtitle}>
-                {search || selectedStatus !== 'all'
-                  ? 'No orders match your filter criteria. Try clearing filters.'
+                {filtersApplied
+                  ? 'Try a different order status or search.'
                   : usesCoolifyAccounts && isSeller ? 'Orders for your published produce appear here.' : 'Orders placed through the marketplace will be tracked and displayed here.'}
               </Text>
-              <PressableScale style={styles.shopBtn} onPress={() => navigateWithTransition('/(tabs)/market', 'Marketplace', 'tab')}>
-                <Text style={styles.shopBtnText}>Browse Marketplace</Text>
+              <PressableScale accessibilityRole="button" style={styles.shopBtn} onPress={filtersApplied ? () => {
+                setSearch('');
+                setSelectedStatus('all');
+              } : () => navigateWithTransition('/market', 'Marketplace', 'tab')}>
+                <Text style={styles.shopBtnText}>{filtersApplied ? 'Clear filters' : 'Browse marketplace'}</Text>
               </PressableScale>
             </View>
           ) : null
@@ -546,16 +561,21 @@ const createStyles = (theme, isMobile = false) =>
     },
     searchInput: {
       flex: 1,
+      minWidth: 0,
       paddingVertical: spacing.md,
       ...typography.body,
       color: theme.text,
     },
+    clearSearch: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
     filterTabsRow: {
       flexDirection: 'row',
+      flexWrap: 'wrap',
       gap: spacing.xs,
       marginBottom: spacing.lg,
     },
     filterChip: {
+      minHeight: 44,
+      justifyContent: 'center',
       paddingHorizontal: spacing.md,
       paddingVertical: 8,
       borderRadius: borderRadius.full,
@@ -770,6 +790,8 @@ const createStyles = (theme, isMobile = false) =>
       flex: 1,
     },
     retryBtn: {
+      minHeight: 44,
+      justifyContent: 'center',
       backgroundColor: theme.action,
       paddingHorizontal: spacing.md,
       paddingVertical: 6,

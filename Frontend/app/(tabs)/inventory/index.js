@@ -30,7 +30,6 @@ import {
 
 import useInventory from '../../../src/hooks/useInventory';
 import { SagePageHero } from '../../../src/components/SagePageHero';
-import { SageFeatureCards } from '../../../src/components/SageFeatureCards';
 import useAdminUsers from '../../../src/hooks/useAdminUsers';
 import useAppStore from '../../../src/store/useAppStore';
 import { usesCoolifyAccounts } from '../../../src/services/coolifyAccount';
@@ -39,14 +38,13 @@ import { formatDate } from '../../../src/utils/helpers';
 import PressableScale from '../../../src/components/PressableScale';
 import StatusBadge from '../../../src/components/StatusBadge';
 import { getProduceImageSource } from '../../../src/utils/produceImages';
-import { useNavigationTransition } from '../../../src/components/transitions/ScreenTransitionProvider';
 
 function InventoryCard({ item, onPress, themeColors, styles }) {
   const isListed = Boolean(item.is_listed);
   const imageSource = getProduceImageSource(item.name || item.title, item.category, item.image_url);
 
   return (
-    <PressableScale style={styles.cardWrap} onPress={onPress}>
+    <PressableScale accessibilityRole="button" style={styles.cardWrap} onPress={onPress}>
       <View style={styles.card}>
         <View style={styles.cardMainRow}>
           {/* Produce Visual Thumbnail */}
@@ -117,13 +115,13 @@ function InventoryCard({ item, onPress, themeColors, styles }) {
 
 export default function InventoryScreen() {
   const router = useRouter();
-  const navigateWithTransition = useNavigationTransition();
   const { inventory, loading, error, fetchInventory, refreshInventory } = useInventory();
   const { users: adminUsers } = useAdminUsers();
   const user = useAppStore((state) => state.user);
   const adminSelectedFarmerId = useAppStore((state) => state.adminSelectedFarmerId);
-  const [refreshing, setRefreshing] = useState(false);
+  const [reloadRevision, setReloadRevision] = useState(0);
   const [search, setSearch] = useState('');
+  const searchTerm = search.trim().toLowerCase();
   const { width } = useWindowDimensions();
   const isMobile = width < 768;
   const themeColors = useThemeColors();
@@ -136,7 +134,7 @@ export default function InventoryScreen() {
         if (typeof unsubscribe === 'function') unsubscribe();
       };
     }
-  }, [fetchInventory, user?.id, user?.role]);
+  }, [fetchInventory, reloadRevision, user?.id, user?.role]);
 
   useFocusEffect(useCallback(() => {
     if (usesCoolifyAccounts) return fetchInventory();
@@ -150,24 +148,15 @@ export default function InventoryScreen() {
     }
   };
 
-  const onRefresh = async () => {
-    setRefreshing(true);
-    if (refreshInventory) {
-      try {
-        await refreshInventory();
-      } finally {
-        setRefreshing(false);
-      }
-    } else {
-      setTimeout(() => setRefreshing(false), 500);
-    }
+  const onRefresh = () => {
+    if (refreshInventory) return refreshInventory();
+    setReloadRevision(revision => revision + 1);
   };
 
   const filteredInventory = useMemo(() => {
     let items = inventory;
 
-    if (search.trim()) {
-      const searchTerm = search.toLowerCase();
+    if (searchTerm) {
       items = items.filter(
         (i) =>
           (i.name || i.title || '').toLowerCase().includes(searchTerm) ||
@@ -190,11 +179,11 @@ export default function InventoryScreen() {
     }
 
     return items;
-  }, [inventory, user, adminSelectedFarmerId, adminUsers, search]);
+  }, [inventory, user, adminSelectedFarmerId, adminUsers, searchTerm]);
 
   const totalItems = filteredInventory.length;
   const listedItems = filteredInventory.filter((i) => i.is_listed).length;
-  const totalStock = filteredInventory.reduce((sum, i) => sum + (Number(i.quantity) || 0), 0);
+  const unlistedItems = totalItems - listedItems;
 
   if (user?.role !== 'farmer' && (usesCoolifyAccounts || user?.role !== 'admin')) {
     return (
@@ -214,6 +203,7 @@ export default function InventoryScreen() {
   return (
     <View style={styles.container}>
       <FlatList
+        keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
           <>
             <SagePageHero
@@ -224,27 +214,22 @@ export default function InventoryScreen() {
               actionLabel="Add harvest batch"
               onAction={() => navigateToEdit()}
               scene="inventory"
-              tickerItems={['Seed trays', 'Nutrient stock', 'Harvest batches', 'Low stock']}
-              chips={[`${totalItems} active batches`, `${listedItems} listed`, `${Math.round(totalStock)} units in stock`]}
             />
-
-            <SageFeatureCards cards={[
-              { tag: 'Seedlings & inputs', title: 'Inventory levels', description: 'Review current crop batches, nutrients, and stock alerts.', graphic: 'inventory', onPress: () => navigateToEdit() },
-              { tag: 'Local produce', title: 'Market listings', description: 'See which harvest batches are ready for local buyers.', graphic: 'market', onPress: () => navigateWithTransition('/market', 'Market', 'tab') },
-            ]} />
 
             {/* Search Input */}
             <View style={styles.searchContainer}>
               <Search size={16} color={themeColors.textSecondary} />
               <TextInput
                 style={styles.searchInput}
+                accessibilityLabel="Search inventory"
                 placeholder="Search by produce name or category..."
                 placeholderTextColor={themeColors.textMuted}
                 value={search}
                 onChangeText={setSearch}
               />
               {search.length > 0 && (
-                <PressableScale onPress={() => setSearch('')}>
+                <PressableScale accessibilityRole="button" accessibilityLabel="Clear search"
+                  style={styles.clearSearch} onPress={() => setSearch('')}>
                   <X size={16} color={themeColors.textMuted} />
                 </PressableScale>
               )}
@@ -273,9 +258,9 @@ export default function InventoryScreen() {
               <View style={styles.statCard}>
                 <View style={styles.statCardTop}>
                   <Layers size={14} color={themeColors.textSecondary} />
-                  <Text style={styles.statLabel}>Total Units</Text>
+                  <Text style={styles.statLabel}>Unlisted</Text>
                 </View>
-                <Text style={styles.statValue}>{Math.round(totalStock)}</Text>
+                <Text style={styles.statValue}>{unlistedItems}</Text>
               </View>
             </View>
 
@@ -283,7 +268,10 @@ export default function InventoryScreen() {
             {error ? (
               <View style={styles.errorBanner}>
                 <AlertCircle size={15} color={themeColors.danger} />
-                <Text style={styles.errorText}>{error}</Text>
+                <Text accessibilityRole="alert" style={styles.errorText}>{error}</Text>
+                <PressableScale accessibilityRole="button" disabled={loading} style={styles.retryBtn} onPress={onRefresh}>
+                  <Text style={styles.retryBtnText}>Try again</Text>
+                </PressableScale>
               </View>
             ) : null}
 
@@ -296,7 +284,7 @@ export default function InventoryScreen() {
             ) : null}
           </>
         }
-        data={loading && filteredInventory.length === 0 ? [] : filteredInventory}
+        data={filteredInventory}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => (
           <InventoryCard
@@ -310,30 +298,29 @@ export default function InventoryScreen() {
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
-            refreshing={refreshing}
+            refreshing={loading}
             onRefresh={onRefresh}
             tintColor={themeColors.primary}
             colors={[themeColors.primary]}
           />
         }
         ListEmptyComponent={
-          !loading ? (
+          !loading && !error ? (
             <View style={styles.emptyContainer}>
               <View style={styles.emptyIconCircle}>
                 <PackageOpen size={36} color={themeColors.textSecondary} />
               </View>
-              <Text style={styles.emptyTitle}>No batches found</Text>
+              <Text style={styles.emptyTitle}>{searchTerm ? 'No matching batches' : 'No batches yet'}</Text>
               <Text style={styles.emptySubtitle}>
-                {search
-                  ? `No inventory items match "${search}". Try adjusting your search query.`
+                {searchTerm
+                  ? `No inventory items match "${search.trim()}".`
                   : 'Start tracking your hydroponic harvests and publish yields to the local marketplace.'}
               </Text>
-              {!search && (
-                <PressableScale style={styles.emptyBtn} onPress={() => navigateToEdit()}>
-                  <Plus size={16} color={themeColors.adapt('#FFFFFF', themeColors.text)} />
-                  <Text style={styles.emptyBtnText}>Add First Batch</Text>
-                </PressableScale>
-              )}
+              <PressableScale accessibilityRole="button" style={styles.emptyBtn}
+                onPress={searchTerm ? () => setSearch('') : () => navigateToEdit()}>
+                {!searchTerm && <Plus size={16} color={themeColors.adapt('#FFFFFF', themeColors.text)} />}
+                <Text style={styles.emptyBtnText}>{searchTerm ? 'Clear search' : 'Add first batch'}</Text>
+              </PressableScale>
             </View>
           ) : null
         }
@@ -465,10 +452,12 @@ const createStyles = (theme, isMobile = false) =>
     },
     searchInput: {
       flex: 1,
+      minWidth: 0,
       paddingVertical: spacing.md,
       ...typography.body,
       color: theme.text,
     },
+    clearSearch: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
     statsRow: {
       flexDirection: 'row',
       gap: spacing.sm,
@@ -549,6 +538,11 @@ const createStyles = (theme, isMobile = false) =>
       color: theme.danger,
       flex: 1,
     },
+    retryBtn: {
+      minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.sm,
+      backgroundColor: theme.action, borderRadius: borderRadius.sm,
+    },
+    retryBtnText: { ...typography.caption, ...buttonLabelAlignment, color: theme.actionText, fontWeight: '700' },
     loadingContainer: {
       alignItems: 'center',
       padding: spacing.xl,

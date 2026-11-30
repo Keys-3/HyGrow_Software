@@ -21,6 +21,7 @@ type DeviceTarget = Pick<OwnedDevice, 'deviceId' | 'name'>;
 type TargetedSetup = { device: DeviceTarget; action: 'wifi' | 'password' };
 type SetupDialog = 'network' | 'manual' | 'doctor';
 type DeviceActionsView = 'actions' | 'rename' | 'connection' | 'info' | 'remove';
+type PairingScan = { controller: AbortController; selected?: PairingDevice };
 
 export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup }: {
   onOpenCrop?: (deviceId: string) => void;
@@ -55,7 +56,7 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
   const [feedback, setFeedback] = useState('');
   const alive = useRef(false);
   const working = useRef(false);
-  const activeScan = useRef<AbortController | null>(null);
+  const activeScan = useRef<PairingScan | null>(null);
   const canPair = isDeviceTransportAvailable();
   const canOpenWebDoctor = isWebDoctorAvailable();
   const actionDevice = devices.find(device => device.deviceId === actionDeviceId);
@@ -74,13 +75,16 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
     alive.current = true;
     return () => {
       alive.current = false;
-      activeScan.current?.abort();
+      activeScan.current?.controller.abort();
       cancelPairing();
     };
   }, []);
 
   function stopPairing() {
-    activeScan.current?.abort();
+    if (activeScan.current) {
+      activeScan.current.selected = undefined;
+      activeScan.current.controller.abort();
+    }
     cancelPairing();
     setNearby(null);
     setPairing(null);
@@ -115,29 +119,44 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
     }
   }
 
-  function scan(target: TargetedSetup | null = null, refresh = false) {
-    return work(async () => {
+  async function scan(target: TargetedSetup | null = null, refresh = false) {
+    if (working.current) return;
+    const attempt: PairingScan = { controller: new AbortController() };
+    await work(async () => {
       if (!refresh) {
         setActionDeviceId(null);
         stopPairing();
         setSetup(target);
-        setNearby([]);
         onStartSetup?.();
       }
-      const attempt = new AbortController();
+      setNearby([]);
       activeScan.current = attempt;
       try {
-        const found = await listPairingDevices(attempt.signal);
-        if (alive.current && !attempt.signal.aborted) setNearby(found);
+        const { signal } = attempt.controller;
+        const found = await listPairingDevices(signal, device => {
+          if (!alive.current || signal.aborted) return;
+          setNearby(current => !current || current.some(item => item.id === device.id) ? current : [...current, device]);
+        });
+        if (alive.current && !signal.aborted) {
+          setNearby(current => current && [...current, ...found.filter(device => !current.some(item => item.id === device.id))]);
+        }
       } catch (error) {
-        if (!attempt.signal.aborted) throw error;
+        if (!attempt.controller.signal.aborted) throw error;
       } finally {
         activeScan.current = null;
       }
     });
+    if (alive.current && attempt.selected) return choose(attempt.selected);
   }
 
   function choose(device: PairingDevice) {
+    const scan = activeScan.current;
+    if (scan) {
+      if (scan.controller.signal.aborted) return;
+      scan.selected = device;
+      scan.controller.abort();
+      return;
+    }
     return work(async () => {
       if (setup) {
         const proof = await readPairingInfo(device.id);
@@ -253,14 +272,13 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
           <View style={styles.iconTile}><Bluetooth size={19} color={theme.primary} /></View>
           <View style={styles.itemCopy}>
             <Text role="heading" aria-level={2} style={styles.title}>New devices</Text>
-            <Text style={styles.secondary}>{canPair ? 'Pair over Bluetooth.'
-              : Platform.OS === 'web' ? webPairingHelp
-                : 'Pairing requires a HyGrow mobile build with Bluetooth support.'}</Text>
+            {!pairingActive && <Text style={styles.secondary}>{canPair ? 'Hold BOOT for 3 seconds, then release.'
+              : Platform.OS === 'web' ? webPairingHelp : 'Use a build with Bluetooth support.'}</Text>}
           </View>
         </View>
         {canPair && !pairingActive && <PressableScale accessibilityRole="button" disabled={busy} onPress={() => scan()}
-          style={[styles.action, styles.addDeviceAction, busy && styles.disabled]}>
-          <Plus size={16} color={theme.primary} /><Text style={styles.actionText}>Add device</Text>
+          style={[styles.action, styles.primaryAction, busy && styles.disabled]}>
+          <Plus size={16} color={theme.actionText} /><Text style={[styles.actionText, { color: theme.actionText }]}>Add device</Text>
         </PressableScale>}
       </View>
 
@@ -275,17 +293,17 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
       </View>}
 
       {nearby !== null && !pairing && <View style={styles.subpanel}>
-        <Text style={styles.itemTitle}>{setup ? `Find ${setup.device.name}` : 'Nearby devices'}</Text>
-        <Text style={styles.secondary}>Hold BOOT for 3 seconds, then release. The board light blinks in pairing mode.</Text>
-        {scanning ? <BluetoothScanStatus />
+        <Text role="heading" aria-level={3} style={styles.itemTitle}>{setup ? `Find ${setup.device.name}` : 'Nearby devices'}</Text>
+        {setup && nearby.length === 0 && <Text style={styles.secondary}>Hold BOOT for 3 seconds, then release.</Text>}
+        {scanning ? <BluetoothScanStatus found={nearby.length} />
           : busy ? <View style={styles.statusRow}><ActivityIndicator color={theme.primary} />
             <Text style={styles.secondary}>Checking device…</Text></View>
-          : !nearby.length && !error && <Text accessibilityLiveRegion="polite" style={styles.secondary}>No nearby HyGrow devices found.</Text>}
-        <View style={styles.optionList}>
-          {nearby.map(device => <OptionCard key={device.id} title={device.name} icon={Cpu} onPress={() => choose(device)} disabled={busy} styles={styles} theme={theme} />)}
-        </View>
+          : !nearby.length && !error && <Text accessibilityLiveRegion="polite" style={styles.secondary}>No devices found.</Text>}
+        {nearby.length > 0 && <View style={styles.optionList}>
+          {nearby.map(device => <OptionCard key={device.id} title={device.name} icon={Cpu} onPress={() => choose(device)} disabled={busy && !scanning} styles={styles} theme={theme} />)}
+        </View>}
         <View style={styles.actions}><Button label="Cancel" onPress={stopPairing} theme={theme} styles={styles} disabled={busy && !scanning} />
-          {!busy && <Button label="Scan again" onPress={() => scan(setup, true)} theme={theme} styles={styles} />}</View>
+          {!busy && <Button label="Scan again" onPress={() => scan(setup, true)} primary theme={theme} styles={styles} />}</View>
       </View>}
 
       {pairing && !changeFor && <View style={styles.subpanel} testID="device-wifi-networks">
@@ -576,7 +594,6 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>, desktop: boolean
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   action: { minHeight: 44, maxWidth: '100%', alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.md },
   actionText: { ...typography.bodySmall, ...buttonLabelAlignment, flexShrink: 1, color: theme.primary, fontWeight: '700' },
-  addDeviceAction: { borderColor: theme.borderStrong, backgroundColor: theme.activeTint },
   primaryAction: { paddingHorizontal: spacing.md, borderColor: theme.action, backgroundColor: theme.action },
   disabled: { opacity: 0.5 },
   sheetOverlay: { flex: 1, backgroundColor: theme.overlay },

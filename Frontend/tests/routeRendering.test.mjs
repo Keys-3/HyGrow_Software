@@ -25,19 +25,21 @@ function collect(element, matches) {
   return [...(matches(element) ? [element] : []), ...collect(element.children, matches)];
 }
 
-function loadRoute(file, mocks, exportName = 'default') {
+function loadRoute(file, mocks, exportName = 'default', globals = {}) {
   const source = readFileSync(new URL(`../app/${file}`, import.meta.url), 'utf8');
   const output = ts.transpileModule(source, { compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX,
   } }).outputText;
+  let id = 0;
   const modules = {
-    react: { useMemo: callback => callback(), useState: value => [value, noop], useEffect: noop, useRef: current => ({ current }) },
+    react: { useMemo: callback => callback(), useState: value => [value, noop], useEffect: noop,
+      useRef: current => ({ current }), useId: () => 'test-id-' + ++id },
     'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' },
     'react-native': native,
     ...mocks,
   };
   const exports = {};
-  vm.runInNewContext(output, { exports, AbortController, require: name => modules[name] ?? {} });
+  vm.runInNewContext(output, { exports, AbortController, require: name => modules[name] ?? {}, ...globals });
   return exports[exportName];
 }
 
@@ -79,18 +81,29 @@ test('web startup keeps the landing page available before and after session rest
   assert.deepEqual(Index(), { type: 'HomeScreen' });
 });
 
-test('Settings opens focused sections and no longer exposes manual device assignments', () => {
+test('Settings opens focused sections and no longer exposes manual device assignments', async () => {
   const user = { id: 'local-test-farmer', role: 'farmer', name: 'Test farmer' };
   const set = { id: 'saved-set', name: 'Verified test sensor set', crop: 'Lettuce', deviceId: 'test-board' };
   const state = { user, sensorSets: [set], activeSensorSetId: set.id };
   const store = Object.assign(selector => selector(state), { getState: () => state });
   let section;
   let width = 390;
+  const platform = { ...native.Platform };
   const navigation = [];
+  let latestAppRelease;
+  let releaseResponse = { ok: true, json: async () => ({ tag_name: 'v3.4.5' }) };
+  const effects = [];
+  const releaseRequests = [];
   const Settings = loadRoute('(tabs)/settings.js', {
-    'react-native': { ...native, useWindowDimensions: () => ({ width, height: 800, fontScale: 1 }) },
-    'expo-router': { useRouter: () => ({ push: path => navigation.push(path) }), useLocalSearchParams: () => ({ section }) },
-    '../../app.json': { __esModule: true, default: { expo: { version: '1.2.3' } } },
+    react: {
+      useMemo: callback => callback(), useEffect: callback => effects.push(callback), useId: () => 'settings-id',
+      useState: value => value === undefined
+        ? [latestAppRelease, version => { latestAppRelease = version; }]
+        : [value, noop],
+    },
+    'react-native': { ...native, Platform: platform, useWindowDimensions: () => ({ width, height: 800, fontScale: 1 }) },
+    'expo-router': { useRouter: () => ({ push: path => navigation.push(path), replace: path => navigation.push(path) }),
+      useLocalSearchParams: () => ({ section }) },
     'expo-application': { nativeApplicationVersion: '2.3.4' },
     '../../src/store/useAppStore': { __esModule: true, default: store },
     '../../src/store/deviceDirectory': { useDeviceDirectory: select => select({ uid: user.id, devices: [], confirmed: true }) },
@@ -105,6 +118,11 @@ test('Settings opens focused sections and no longer exposes manual device assign
     '../../src/components/transitions/ScreenTransitionProvider': { useNavigationTransition: () => noop },
     '../../src/utils/plantThresholds': { getPlantTargets },
     '../../src/utils/sensorSets': { SENSOR_METRIC_CONFIG },
+  }, 'default', {
+    fetch: async url => {
+      releaseRequests.push(url);
+      return releaseResponse;
+    },
   });
   const overview = Settings();
   assert.equal(collect(overview, node => node.testID === 'settings-sign-out').length, 1);
@@ -121,7 +139,24 @@ test('Settings opens focused sections and no longer exposes manual device assign
   assert.doesNotMatch(JSON.stringify(Settings()), /Edit Profile Information/);
 
   section = 'support';
-  assert.match(JSON.stringify(Settings()), /1\.2\.3/);
+  const releaseRow = () => collect(Settings(), node => node.title === 'Latest app release')[0];
+  assert.equal(releaseRow().description, 'Checking…');
+  const checkRelease = effects[0];
+  const cancelCheck = checkRelease();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(releaseRequests, ['https://api.github.com/repos/Keys-3/HyGrow_Software/releases/latest']);
+  assert.equal(releaseRow().description, '3.4.5');
+  cancelCheck();
+  releaseResponse = { ok: false, status: 429 };
+  const cancelRetry = checkRelease();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(releaseRow().description, 'Unavailable');
+  cancelRetry();
+  platform.OS = 'android';
+  checkRelease();
+  assert.equal(releaseRequests.length, 2);
+  assert.match(JSON.stringify(Settings()), /2\.3\.4/);
+  platform.OS = 'web';
 
   section = 'legacy-devices';
   const empty = JSON.stringify(Settings());
@@ -142,22 +177,26 @@ test('Settings opens focused sections and no longer exposes manual device assign
 
   section = 'account';
   const desktopAccount = Settings();
-  const rail = collect(desktopAccount, node => node.testID === 'settings-section-nav')[0];
-  const accountPanel = collect(desktopAccount, node => node.testID === 'settings-section-panel')[0];
-  assert.ok(rail);
-  assert.ok(collect(accountPanel, node => node.testID === 'account-details').length);
-  assert.equal(collect(rail, node => node.accessibilityLabel === 'Account')[0].accessibilityState.selected, true);
-  collect(rail, node => node.accessibilityLabel === 'Sign-in and security')[0].onPress();
-  assert.equal(navigation.at(-1).params.section, 'security');
+  const accountPage = collect(desktopAccount, node => node.testID === 'settings-page')[0];
+  assert.equal(accountPage.title, 'Account');
+  assert.ok(collect(desktopAccount, node => node.testID === 'account-details').length);
+  assert.equal(collect(desktopAccount, node => node.testID === 'settings-section-nav').length, 0);
+  assert.equal(collect(desktopAccount, node => node.testID === 'settings-desktop-overview').length, 0);
+  accountPage.onBack();
+  assert.equal(navigation.at(-1), '/settings');
 
   section = 'security';
   const security = Settings();
-  const securityRail = collect(security, node => node.testID === 'settings-section-nav')[0];
-  const securityPanel = collect(security, node => node.testID === 'settings-section-panel')[0];
   assert.equal(collect(security, node => node.testID === 'settings-sign-out' || node.title === 'Sign out').length, 0);
-  assert.equal(collect(securityRail, node => node.accessibilityLabel === 'Sign-in and security')[0].accessibilityState.selected, true);
-  assert.match(JSON.stringify(securityPanel), /Change password/);
-  assert.equal(collect(securityPanel, node => node.testID === 'account-details').length, 0);
+  assert.equal(collect(security, node => node.testID === 'settings-page')[0].title, 'Sign-in and security');
+  assert.match(JSON.stringify(security), /Change password/);
+  assert.equal(collect(security, node => node.testID === 'account-details').length, 0);
+
+  section = 'permissions';
+  const permissions = Settings();
+  assert.equal(collect(permissions, node => node.testID === 'settings-page')[0].title, 'Permissions');
+  assert.equal(collect(permissions, node => node.testID === 'settings-section-nav').length, 0);
+  assert.equal(collect(permissions, node => node.title === 'Notifications').length, 1);
 });
 
 test('Manage devices exposes paired boards and opens crop logs by device', () => {
@@ -207,7 +246,7 @@ test('native Wi-Fi cards open a separate credential dialog and cancel clears the
     '../theme/theme': { useThemeColors: () => theme, borderRadius: scale, spacing: scale, typography: {} },
     '../services/deviceTransport': {
       isDeviceTransportAvailable: () => true, isWebDoctorAvailable: () => true,
-      cancelPairing: noop, listPairingDevices: signal => scan(signal), identifyPairingDevice: async () => {},
+      cancelPairing: noop, listPairingDevices: (signal, onFound) => scan(signal, onFound), identifyPairingDevice: async () => {},
       getConnectedWifiSsid: async () => 'Home', listWifiNetworks: async () => ['Home', 'Guest'],
       readPairingInfo: async () => ({ deviceId: 'grow-01', ownershipEpoch: 0 }),
       configureWifi: async (...args) => configured.push(args),
@@ -236,9 +275,23 @@ test('native Wi-Fi cards open a separate credential dialog and cancel clears the
   await cancelled;
   assert.equal(by('title', nearby.name), undefined);
 
-  scan = async () => [nearby];
-  await by('type', 'PressableScale').onPress();
-  await by('title', nearby.name).onPress();
+  let reportDevice;
+  scan = (signal, onFound) => new Promise(resolve => {
+    scanSignal = signal;
+    finishScan = resolve;
+    reportDevice = onFound;
+  });
+  const selecting = by('type', 'PressableScale').onPress();
+  reportDevice(nearby);
+  reportDevice(nearby);
+  assert.equal(by('type', 'BluetoothScanStatus').found, 1);
+  assert.equal(collect(render(), node => node.title === nearby.name).length, 1);
+  assert.equal(by('title', nearby.name).disabled, false);
+  by('title', nearby.name).onPress();
+  assert.ok(scanSignal.aborted);
+  finishScan([]);
+  await selecting;
+  assert.equal(by('type', 'BluetoothScanStatus'), undefined);
   assert.equal(by('testID', 'device-setup-dialog'), undefined);
   by('title', 'Home').onPress();
   assert.ok(by('testID', 'device-setup-dialog'));

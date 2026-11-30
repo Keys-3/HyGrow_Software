@@ -1,7 +1,6 @@
 import { SENSOR_CONFIG } from '../../src/utils/constants';
 import { downloadLogCsv, downloadLogArchive } from '../../src/services/logCsvDownload';
 import { getCropPresetKey, getPlantTargets, validateThresholdPolicy, getFarmDateString } from '../../src/utils/plantThresholds';
-import { getCropImage } from '../../src/utils/cropImages';
 import { resolveSensorDeviceId } from '../../src/utils/deviceAssignment';
 import { exportLogPhotoDataUri } from '../../src/services/plantLogPhotos';
 import CustomAlert from '../../src/components/CustomAlert';
@@ -36,14 +35,12 @@ import {
   Plus,
   X,
   Calendar,
-  Clock,
   Thermometer,
   Droplets,
   Sun,
   Activity,
   Trash2,
   CheckCircle2,
-  Search,
   Filter,
   Layers,
   Sparkles,
@@ -126,7 +123,6 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
     })),
   });
 
-  const [showDetailedRecords, setShowDetailedRecords] = useState(false);
   const [evidencePeriod, setEvidencePeriod] = useState(view === 'trends' ? 'live' : '7d');
   const [savedEvidenceDate, setSavedEvidenceDate] = useState(null);
 
@@ -139,8 +135,6 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
     activePlantId,
     setActivePlantId,
     activePlantDailyLogs,
-    activePlantGrowthPhotos,
-    activePlantStats,
     loading,
     syncing,
     addGrowthPhotoToPlant,
@@ -214,7 +208,6 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
     ? plantTelemetry.current : null;
   const visibleSensorKeys = getVisibleSensorKeys(hardware, sensorPreferences);
   const visibleMetrics = LOG_METRICS.filter(({ key }) => visibleSensorKeys.includes(key));
-  const showCompliance = visibleMetrics.length === LOG_METRICS.length;
   const getExportKeys = () => getVisibleSensorKeys(hardware, useAppStore.getState().farmerFeatures.sensors);
 
   // Reassign device modal
@@ -240,12 +233,6 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
   // Action busy states
   const [isFetchingSinglePlant, setIsFetchingSinglePlant] = useState(false);
 
-  // Day-wise filtering state
-  const [onlyDaysWithPhotos, setOnlyDaysWithPhotos] = useState(false);
-  const [dayStageFilter, setDayStageFilter] = useState('All');
-  const [daySearchQuery, setDaySearchQuery] = useState('');
-  const [visibleDaysCount, setVisibleDaysCount] = useState(30);
-
   // Upload modal state
   const [modalVisible, setModalVisible] = useState(false);
   const [targetPlantId, setTargetPlantId] = useState('');
@@ -268,13 +255,8 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
   }
 
   useEffect(() => {
-    setShowDetailedRecords(false);
     setSavedEvidenceDate(null);
     setEvidencePeriod(view === 'trends' && trendsEnabled ? 'live' : '7d');
-    setVisibleDaysCount(30);
-    setOnlyDaysWithPhotos(false);
-    setDayStageFilter('All');
-    setDaySearchQuery('');
   }, [selectedPlantId, view, trendsEnabled]);
 
   // Open upload modal for a plant, optionally pre-binding to a specific day/date
@@ -535,7 +517,6 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
         const msg = `All recorded daily logs and canopy photos for ${openedPlant.name} have been deleted from the database.`;
 
         showAlert('Crop History Wiped', msg);
-        setShowDetailedRecords(false);
       } catch (err) {
         showAlert('Wipe Failed', err?.message || 'Could not delete crop history.');
       }
@@ -732,26 +713,6 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
     activePlantDailyLogs.filter(log => log.plantId === selectedPlantId), activeEvidencePeriod, evidenceLastDay,
   ), [activePlantDailyLogs, activeEvidencePeriod, evidenceLastDay, selectedPlantId]);
 
-  const filteredDailyLogs = useMemo(() => {
-    const query = daySearchQuery.trim().toLowerCase();
-    return evidenceLogs.filter(log => {
-      if (onlyDaysWithPhotos && !log.photos?.length) return false;
-      if (dayStageFilter !== 'All' && log.stage !== dayStageFilter) return false;
-      return !query || [log.formattedDate, log.dateString, 'day ' + log.dayNumber, log.stage, log.notes, log.season]
-        .some(value => typeof value === 'string' && value.toLowerCase().includes(query));
-    });
-  }, [evidenceLogs, onlyDaysWithPhotos, dayStageFilter, daySearchQuery]);
-
-  // Paginated daily logs
-  const paginatedDailyLogs = useMemo(() => {
-    return filteredDailyLogs.slice(0, visibleDaysCount);
-  }, [filteredDailyLogs, visibleDaysCount]);
-
-  // Count of days with attached photos
-  const daysWithPhotosCount = useMemo(() => {
-    return activePlantDailyLogs.filter((d) => d.photos && d.photos.length > 0).length;
-  }, [activePlantDailyLogs]);
-
   if (!showingDetail) {
     const legacyCrops = profiles.map(plant => {
       const device = sensorSets.find(set => set.id === plant.sensorSetId);
@@ -784,286 +745,6 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
   // =========================================================================
   const detailReady = openedPlant && openedPlant.id === activePlantId;
   if (detailReady) {
-    const detailedContent = showDetailedRecords ? (
-      <>
-          {/* Plant Hero Header Banner */}
-          <View style={styles.openedPlantHero}>
-            <View style={styles.openedPlantHeroTop}>
-              <SafeImage
-                source={getCropImage(openedPlant.name) ?? (openedPlant.imageUrl ? { uri: openedPlant.imageUrl } : undefined)}
-                style={styles.openedPlantHeroImage}
-                resizeMode="cover"
-              />
-              <View style={styles.openedPlantHeroDetails}>
-                <View style={styles.heroBadgeRow}>
-                  <View style={styles.categoryBadge}>
-                    <Text style={styles.categoryBadgeText} numberOfLines={1}>
-                      {openedPlant.category}
-                    </Text>
-                  </View>
-                  <View style={styles.stageBadge}>
-                    <Text style={styles.stageBadgeText}>{openedPlant.currentStage}</Text>
-                  </View>
-                  <View style={styles.databaseBadge}>
-                    <Database size={11} color={themeColors.primary} />
-                    <Text style={styles.databaseBadgeText}>DATABASE RECORD</Text>
-                  </View>
-                </View>
-
-                <Text style={styles.openedPlantHeroTitle}>Crop details</Text>
-                {!!openedPlant.variety && <Text style={styles.openedPlantHeroVariety}>{openedPlant.variety}</Text>}
-
-                <View style={styles.openedPlantMetaRow}>
-                  <View style={styles.metaRowItem}>
-                    <Calendar size={13} color={themeColors.textSecondary} />
-                    <Text style={styles.metaRowText}>
-                      Planted {new Date(openedPlant.plantingDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
-                    </Text>
-                  </View>
-                  <View style={styles.metaRowItem}>
-                    <Clock size={13} color={themeColors.textSecondary} />
-                    <Text style={styles.metaRowText}>
-                      {activePlantStats.daysGrown} Days Cultivated • {openedPlant.harvestCycleDays}-Day Cycle
-                    </Text>
-                  </View>
-                </View>
-
-                <Text style={styles.openedPlantNotes} numberOfLines={2}>
-                  {openedPlant.notes}
-                </Text>
-              </View>
-            </View>
-
-            {/* 1-Year Historical Sensor Summary Strip: Clean Grid of Stat Tiles */}
-            <View style={styles.openedPlantStatsStrip}>
-              <View style={styles.openedPlantStatItem}>
-                <Text style={styles.openedPlantStatLabel}>LOG RECORDS</Text>
-                <Text style={styles.openedPlantStatValue}>{activePlantDailyLogs.length} Records</Text>
-              </View>
-              <View style={styles.openedPlantStatItem}>
-                <Text style={styles.openedPlantStatLabel}>PHOTOS</Text>
-                <Text style={styles.openedPlantStatValue}>{activePlantGrowthPhotos.filter((entry) => entry.imageUrl).length} Snaps</Text>
-              </View>
-              {visibleMetrics.filter(({ key }) => ['temperature', 'humidity', 'ph'].includes(key)).map(metric => {
-                const values = activePlantDailyLogs.map(log => log.readings?.[metric.key]).filter(isMeasured);
-                const average = values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
-                return (
-                  <View key={metric.key} style={styles.openedPlantStatItem}>
-                    <Text style={styles.openedPlantStatLabel}>{metric.short} average</Text>
-                    <Text style={styles.openedPlantStatValue}>{formatLogReading(average, metric)}</Text>
-                  </View>
-                );
-              })}
-              {showCompliance && activePlantDailyLogs.length > 0 && (
-                <View style={styles.openedPlantStatItem}>
-                  <Text style={styles.openedPlantStatLabel}>COMPLIANCE</Text>
-                  <Text style={[styles.openedPlantStatValue, { color: '#10B981' }]}>
-                    {activePlantStats.optimalCompliancePercent}%
-                  </Text>
-                </View>
-              )}
-            </View>
-          </View>
-
-          <AssignedDeviceCard
-            deviceName={sensorSets.find(set => set.id === openedPlant.sensorSetId)?.name}
-            growingSystem={openedPlant.growingSystem || assignedSensorSet?.growingSystem}
-            groups={[
-              { title: 'Crop', actions: [
-                { label: 'Edit crop', Icon: Edit3, onPress: () => handleOpenEditPlantModal(openedPlant) },
-                { label: 'Change device', Icon: Sliders, onPress: () => {
-                  setSelectedSetToAssign(openedPlant.sensorSetId || '');
-                  setReassignModalVisible(true);
-                } },
-              ] },
-              { title: 'Records', actions: [
-                { label: 'Create today’s log', busyLabel: 'Fetching readings…', Icon: RefreshCw,
-                  onPress: handleFetchTodayLogForOpenedPlant, busy: isFetchingSinglePlant,
-                  disabled: dailyLogger.isSyncing || openedPlant.id !== sensorPlant.id },
-                { label: 'Sync records', busyLabel: 'Syncing…', Icon: Database,
-                  onPress: handleSyncDatabaseClick, busy: syncing },
-                { label: 'Restore records', busyLabel: 'Restoring…', Icon: Download,
-                  onPress: () => handleRestoreLogsFromDatabase(openedPlant.id), busy: isRestoringDatabase },
-              ] },
-              { title: 'Delete records', actions: [
-                { label: 'Clear daily logs', Icon: Trash2, onPress: handleDeleteEntireCropHistory, danger: true },
-                { label: 'Delete crop', Icon: Trash2, onPress: () => handleConfirmDeletePlantEntirely(openedPlant), danger: true },
-              ] },
-            ]}
-          />
-
-          {visibleMetrics.length > 0 && openedPlant.id === sensorPlant.id && <DailySensorLoggerCard
-            sampleCount={dailyLogger.sampleCount}
-            syncing={dailyLogger.isSyncing}
-            synced={!!dailyLogger.lastSyncedAt}
-            connectionMessage={dailyLogger.isOffline
-              ? dailyLogger.connectionError || (dailyLogger.connectionStatus === 'connected' ? 'Device connected. Waiting for a fresh reading.' : 'Waiting for the assigned device.')
-              : 'Receiving sensor readings.'}
-            error={dailyLogger.syncError}
-            averages={dailyLogger.sampleCount > 0 ? visibleMetrics.map(metric => ({
-              key: metric.key,
-              label: metric.short,
-              value: formatLogReading(dailyLogger.todayRecord.readings?.[metric.key], metric),
-              range: formatLogRange(dailyLogger.todayRecord.minReadings?.[metric.key], dailyLogger.todayRecord.maxReadings?.[metric.key], metric),
-            })) : []}
-            onSave={handleSyncTodayAverage}
-          />}
-
-          {/* DAY-WISE FILTER & TIMELINE CONTROLS */}
-          <View style={styles.filterCard}>
-            <View style={styles.searchBar}>
-              <Search size={15} color={themeColors.textMuted} />
-              <TextInput
-                style={styles.searchInput}
-                placeholder={`Search ${openedPlant.name} day-wise logs by date, notes, stage...`}
-                placeholderTextColor={themeColors.textMuted}
-                value={daySearchQuery}
-                onChangeText={setDaySearchQuery}
-              />
-              {daySearchQuery ? (
-                <Pressable onPress={() => setDaySearchQuery('')}>
-                  <X size={15} color={themeColors.textMuted} />
-                </Pressable>
-              ) : null}
-            </View>
-
-            <View style={styles.filterSubRow}>
-              <Text style={styles.filterRowLabel}>Filter Views:</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterScrollRow}>
-                <Pressable
-                  style={[styles.filterPill, onlyDaysWithPhotos && styles.filterPillActive]}
-                  onPress={() => setOnlyDaysWithPhotos(!onlyDaysWithPhotos)}
-                >
-                  <Text style={[styles.filterPillText, onlyDaysWithPhotos && styles.filterPillTextActive]}>
-                    📷 Only Days with Photos ({daysWithPhotosCount})
-                  </Text>
-                </Pressable>
-
-                <Pressable
-                  style={[styles.filterPill, dayStageFilter === 'All' && !onlyDaysWithPhotos && styles.filterPillActive]}
-                  onPress={() => {
-                    setOnlyDaysWithPhotos(false);
-                    setDayStageFilter('All');
-                  }}
-                >
-                  <Text style={[styles.filterPillText, dayStageFilter === 'All' && !onlyDaysWithPhotos && styles.filterPillTextActive]}>
-                    All Days ({activePlantDailyLogs.length})
-                  </Text>
-                </Pressable>
-              </ScrollView>
-            </View>
-
-            <View style={styles.filterSubRow}>
-              <Text style={styles.filterRowLabel}>Growth Stage:</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterScrollRow}>
-                {['All', ...GROWTH_STAGES].map((st) => (
-                  <Pressable
-                    key={st}
-                    style={[styles.filterPill, dayStageFilter === st && styles.filterPillActive]}
-                    onPress={() => setDayStageFilter(st)}
-                  >
-                    <Text style={[styles.filterPillText, dayStageFilter === st && styles.filterPillTextActive]}>
-                      {st}
-                    </Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
-            </View>
-          </View>
-
-          {/* DAY-WISE LISTING HEADER */}
-          <View style={styles.dayWiseHeaderRow}>
-            <View>
-              <Text style={styles.dayWiseTitle}>Day-Wise Log Records from Database</Text>
-              <Text style={styles.dayWiseSub}>
-                Showing {paginatedDailyLogs.length} of {filteredDailyLogs.length} daily entries with attached canopy photos
-              </Text>
-            </View>
-          </View>
-
-          {/* DAY-WISE TIMELINE LIST */}
-          {filteredDailyLogs.length === 0 ? (
-            <View style={styles.emptyState}>
-              <Calendar size={36} color={themeColors.primary} />
-              <Text style={styles.emptyTitle}>No Daily Log Entries Found</Text>
-              <Text style={styles.emptySub}>
-                No records match your current timeframe or photo filter for {openedPlant.name}.
-              </Text>
-              <PressableScale
-                style={styles.emptyActionBtn}
-                onPress={() => {
-                  setEvidencePeriod('365d');
-                  setOnlyDaysWithPhotos(false);
-                  setDayStageFilter('All');
-                  setDaySearchQuery('');
-                }}
-              >
-                <Text style={styles.emptyActionText}>Reset Filters</Text>
-              </PressableScale>
-            </View>
-          ) : (
-            <View style={styles.dayWiseList}>
-              {paginatedDailyLogs.map((dayLog) => (
-                <DayLogRecordCard
-                  key={dayLog.id}
-                  dayLog={dayLog}
-                  colors={themeColors}
-                  windowWidth={width}
-                  visibleMetrics={visibleMetrics}
-                  showCompliance={showCompliance}
-                  onInspectTelemetry={() =>
-                    setInspectItem({
-                      type: 'daily',
-                      title: `${openedPlant.name} • ${dayLog.formattedDate}`,
-                      data: {
-                        plantName: openedPlant.name,
-                        stage: dayLog.stage,
-                        timestamp: dayLog.timestamp,
-                        notes: dayLog.notes || `Day ${dayLog.dayNumber} log for ${openedPlant.name}.`,
-                        imageUrl: dayLog.photos.length > 0 ? dayLog.photos[0].imageUrl : openedPlant.imageUrl,
-                        readings: dayLog.readings,
-                        isAutomatedDailyAvg: dayLog.isAutomatedDailyAvg,
-                        sampleCount: dayLog.sampleCount,
-                        minReadings: dayLog.minReadings,
-                        maxReadings: dayLog.maxReadings,
-                        isFirestoreSynced: dayLog.isFirestoreSynced,
-                      },
-                    })
-                  }
-                  onInspectPhoto={(photo) =>
-                    setInspectItem({
-                      type: 'photo',
-                      title: `${openedPlant.name} • ${dayLog.formattedDate}`,
-                      data: photo,
-                    })
-                  }
-                  onAttachPhoto={() =>
-                    handleOpenUploadModal(openedPlant.id, dayLog.dateString, dayLog.stage)
-                  }
-                  onEditPhoto={handleEditPhoto}
-                  onDownloadDay={() => handleDownloadDay(dayLog)}
-                  downloadingDay={downloadingDay === dayLog.id}
-                  onDeleteLog={() => handleDeleteDayLog(dayLog)}
-                />
-              ))}
-
-              {/* Load more button if there are remaining days */}
-              {paginatedDailyLogs.length < filteredDailyLogs.length && (
-                <PressableScale
-                  style={styles.loadMoreBtn}
-                  onPress={() => setVisibleDaysCount((prev) => Math.min(prev + 30, filteredDailyLogs.length))}
-                  activeScale={0.98}
-                >
-                  <Text style={styles.loadMoreBtnText}>
-                    Load 30 More Days ({filteredDailyLogs.length - paginatedDailyLogs.length} remaining)
-                  </Text>
-                </PressableScale>
-              )}
-            </View>
-          )}
-      </>
-    ) : null;
-
     return (
       <AtmosphericBackground style={styles.container} decorations={false}>
         <ScrollView
@@ -1075,7 +756,8 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
             plant={openedPlant} sensorSet={assignedSensorSet} logs={evidenceLogs} allLogs={activePlantDailyLogs}
             metrics={visibleMetrics} period={activeEvidencePeriod} onPeriod={setEvidencePeriod} savedDate={savedEvidenceDate}
             trendsEnabled={trendsEnabled} exporting={exportingCsv}
-            onBack={backToCatalog} detailed={showDetailedRecords} detailedContent={detailedContent}
+            onBack={backToCatalog}
+            deviceOffline={Boolean(assignedSensorSet && plantTelemetry.deviceId && !plantTelemetry.loading && plantTelemetry.stale)}
             logOptions={profiles.map(profile => {
               const device = sensorSets.find(set => set.id === profile.sensorSetId);
               return { id: profile.id, label: (device?.name || 'Unassigned device') + ' · ' + profile.name,
@@ -1083,10 +765,55 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
                 onPress: () => handleOpenPlantRecord(profile.id) };
             })}
             onAdd={() => router.push({ pathname: '/plant-photo', params: { plantId: openedPlant.id } })}
-            onExport={() => handleOpenExportCsv(evidenceLogs)} onDetails={setShowDetailedRecords}
+            onExport={() => handleOpenExportCsv(evidenceLogs)}
             onInspectPhoto={(photo, log) => setInspectItem({ type: 'photo', title: openedPlant.name + ' · ' + log.formattedDate, data: photo })}
-            onDownload={handleDownloadDay}
+            onDownload={handleDownloadDay} renderDayActions={renderLegacyDayActions}
           />
+          <View style={styles.cropManagement}>
+            <AssignedDeviceCard
+              deviceName={sensorSets.find(set => set.id === openedPlant.sensorSetId)?.name}
+              growingSystem={openedPlant.growingSystem || assignedSensorSet?.growingSystem}
+              groups={[
+                { title: 'Crop', actions: [
+                  { label: 'Edit crop', Icon: Edit3, onPress: () => handleOpenEditPlantModal(openedPlant) },
+                  { label: 'Change device', Icon: Sliders, onPress: () => {
+                    setSelectedSetToAssign(openedPlant.sensorSetId || '');
+                    setReassignModalVisible(true);
+                  } },
+                ] },
+                { title: 'Records', actions: [
+                  { label: 'Create today’s log', busyLabel: 'Fetching readings…', Icon: RefreshCw,
+                    onPress: handleFetchTodayLogForOpenedPlant, busy: isFetchingSinglePlant,
+                    disabled: dailyLogger.isSyncing || openedPlant.id !== sensorPlant.id },
+                  { label: 'Sync records', busyLabel: 'Syncing…', Icon: Database,
+                    onPress: handleSyncDatabaseClick, busy: syncing },
+                  { label: 'Restore records', busyLabel: 'Restoring…', Icon: Download,
+                    onPress: () => handleRestoreLogsFromDatabase(openedPlant.id), busy: isRestoringDatabase },
+                ] },
+                { title: 'Delete records', actions: [
+                  { label: 'Clear daily logs', Icon: Trash2, onPress: handleDeleteEntireCropHistory, danger: true },
+                  { label: 'Delete crop', Icon: Trash2, onPress: () => handleConfirmDeletePlantEntirely(openedPlant), danger: true },
+                ] },
+              ]}
+            />
+
+            {visibleMetrics.length > 0 && openedPlant.id === sensorPlant.id && <DailySensorLoggerCard
+              sampleCount={dailyLogger.sampleCount}
+              syncing={dailyLogger.isSyncing}
+              synced={!!dailyLogger.lastSyncedAt}
+              connectionMessage={dailyLogger.isOffline
+                ? dailyLogger.connectionError || (dailyLogger.connectionStatus === 'connected' ? 'Device connected. Waiting for a fresh reading.' : 'Waiting for the assigned device.')
+                : 'Receiving sensor readings.'}
+              error={dailyLogger.syncError}
+              averages={dailyLogger.sampleCount > 0 ? visibleMetrics.map(metric => ({
+                key: metric.key,
+                label: metric.short,
+                value: formatLogReading(dailyLogger.todayRecord.readings?.[metric.key], metric),
+                range: formatLogRange(dailyLogger.todayRecord.minReadings?.[metric.key], dailyLogger.todayRecord.maxReadings?.[metric.key], metric),
+              })) : []}
+              onSave={handleSyncTodayAverage}
+            />}
+          </View>
         </ScrollView>
 
         {renderModalHost()}
@@ -1113,6 +840,26 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
       {renderModalHost()}
     </AtmosphericBackground>
   );
+
+  function renderLegacyDayActions(log) {
+    return <View style={styles.headerActions}>
+      {visibleMetrics.length > 0 && <PressableScale accessibilityRole="button" style={styles.restoreBtn}
+        onPress={() => setInspectItem({
+          type: 'daily',
+          title: openedPlant.name + ' · ' + log.formattedDate,
+          data: { ...log, plantName: openedPlant.name, imageUrl: log.photos?.[0]?.imageUrl || openedPlant.imageUrl },
+        })}>
+        <Text style={styles.restoreBtnText}>View readings</Text>
+      </PressableScale>}
+      {!log.photos?.length && <PressableScale accessibilityRole="button" style={styles.restoreBtn}
+        onPress={() => handleOpenUploadModal(openedPlant.id, log.dateString, log.stage)}>
+        <Text style={styles.restoreBtnText}>Add entry to day</Text>
+      </PressableScale>}
+      <PressableScale accessibilityRole="button" style={styles.restoreBtn} onPress={() => handleDeleteDayLog(log)}>
+        <Text style={[styles.restoreBtnText, { color: themeColors.danger }]}>Delete daily log</Text>
+      </PressableScale>
+    </View>;
+  }
 
   function renderRecordActions() {
     return <>
@@ -1903,181 +1650,6 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
 // SUBCOMPONENTS
 // =========================================================================
 
-// Day-Wise Log Record Card (showing day date, database sensor readings, and attached photos)
-function DayLogRecordCard({
-  dayLog,
-  colors,
-  windowWidth,
-  visibleMetrics,
-  showCompliance,
-  onInspectTelemetry,
-  onInspectPhoto,
-  onEditPhoto,
-  onDownloadDay,
-  downloadingDay,
-  onAttachPhoto,
-  onDeleteLog,
-}) {
-  const styles = stylesDayCard(colors, windowWidth);
-  const seasonEmoji =
-    dayLog.season === 'Spring' ? '🌸' : dayLog.season === 'Summer' ? '☀️' : dayLog.season === 'Autumn' ? '🍁' : '❄️';
-
-  const hasPhotos = dayLog.photos && dayLog.photos.length > 0;
-  const missingMetrics = visibleMetrics.filter(metric => dayLog.missingMetrics?.includes(metric.key));
-
-  return (
-    <View style={styles.card}>
-      {/* Day Header Row */}
-      <View style={styles.headerRow}>
-        <View style={styles.dayBadgeGroup}>
-          <View style={styles.dayPill}>
-            <Text style={styles.dayPillText}>Day {dayLog.dayNumber}</Text>
-          </View>
-          <Text style={styles.dateText}>{dayLog.formattedDate}</Text>
-          <View style={styles.stagePill}>
-            <Text style={styles.stagePillText}>
-              {seasonEmoji} {dayLog.stage}
-            </Text>
-          </View>
-
-          {/* Telemetry Provenance: Hardware vs Simulated Demo vs Cloud */}
-          {dayLog.source === 'hardware' ? (
-            <View style={styles.provenanceHardware}>
-              <Activity size={10} color="#10B981" />
-              <Text style={styles.provenanceHardwareText}>LIVE HARDWARE</Text>
-            </View>
-          ) : dayLog.source === 'simulated' || dayLog.isSimulated ? (
-            <View style={styles.provenanceSimulated}>
-              <AlertTriangle size={10} color="#F59E0B" />
-              <Text style={styles.provenanceSimulatedText}>SIMULATED DEMO</Text>
-            </View>
-          ) : (
-            <View style={styles.provenanceCloud}>
-              <Database size={10} color="#3B82F6" />
-              <Text style={styles.provenanceCloudText}>CLOUD RECORD</Text>
-            </View>
-          )}
-
-          {/* Partial sensor reporting badge */}
-          {dayLog.loggingStatus === 'partial' && missingMetrics.length > 0 && (
-            <View style={styles.partialBadge}>
-              <Text style={styles.partialBadgeText}>
-                ⚠️ Partial ({missingMetrics.map(metric => metric.short).join(', ')} offline)
-              </Text>
-            </View>
-          )}
-        </View>
-
-        <View style={styles.statusGroup}>
-          <PressableScale style={[styles.attachPhotoBtn, { minHeight: 44 }]} disabled={downloadingDay} onPress={onDownloadDay} accessibilityLabel={'Download record for ' + dayLog.formattedDate}>
-            {downloadingDay ? <ActivityIndicator size="small" color={colors.primary} /> : <Download size={13} color={colors.primary} />}
-            <Text style={styles.attachPhotoBtnText}>{downloadingDay ? 'Downloading…' : 'Download day'}</Text>
-          </PressableScale>
-          {showCompliance && (
-          <View style={[styles.statusBadge, dayLog.isOptimal ? styles.statusOptimal : styles.statusDeviation]}>
-            <Text style={[styles.statusBadgeText, dayLog.isOptimal ? styles.statusTextOptimal : styles.statusTextDeviation]}>
-              {dayLog.isOptimal ? '✓ OPTIMAL' : '⚠ OFF-TARGET'}
-            </Text>
-          </View>
-          )}
-          {onDeleteLog && (
-            <PressableScale
-              style={styles.deleteDayBtn}
-              onPress={onDeleteLog}
-              activeScale={0.92}
-            >
-              <Trash2 size={13} color="#EF4444" />
-            </PressableScale>
-          )}
-        </View>
-      </View>
-
-      {/* Database Sensor Telemetry Readings Row for this Day */}
-      {visibleMetrics.length > 0 && <PressableScale style={styles.readingsSection} onPress={onInspectTelemetry} activeScale={0.99}>
-        <View style={styles.readingsHeaderRow}>
-          <View style={styles.telemetryTagGroup}>
-            <View style={[styles.telemetryTag, dayLog.isAutomatedDailyAvg && styles.telemetryTagDailyAvg]}>
-              <Activity size={12} color={dayLog.isAutomatedDailyAvg ? '#10B981' : colors.primary} />
-              <Text style={[styles.telemetryTagText, dayLog.isAutomatedDailyAvg && styles.telemetryTagTextDailyAvg]}>
-                {dayLog.isAutomatedDailyAvg ? `AUTOMATED DAILY AVERAGE (${dayLog.sampleCount || 1} SAMPLES)` : dayLog.isSimulated ? 'SIMULATED TELEMETRY' : 'DATABASE TELEMETRY RECORD'}
-              </Text>
-            </View>
-            {dayLog.isFirestoreSynced ? (
-              <View style={styles.firestorePill}>
-                <Database size={10} color="#10B981" />
-                <Text style={styles.firestorePillText}>FIRESTORE</Text>
-              </View>
-            ) : null}
-          </View>
-          <Text style={styles.inspectHint}>View readings →</Text>
-        </View>
-
-        <View style={styles.metricsStrip}>
-          {visibleMetrics.map(metric => {
-            const Icon = metric.icon;
-            return (
-              <View key={metric.key} style={styles.metricItem}>
-                <View style={styles.metricItemTop}>
-                  <Icon size={12} color={metric.color} />
-                  <Text style={styles.metricLabel}>{metric.short}</Text>
-                </View>
-                <Text style={styles.metricVal}>{formatLogReading(dayLog.readings?.[metric.key], metric)}</Text>
-              </View>
-            );
-          })}
-        </View>
-      </PressableScale>}
-
-      {/* PHOTOS ATTACHED TO THIS DAY */}
-      <View style={styles.photosSection}>
-        {hasPhotos ? (
-          <View style={styles.attachedPhotosContainer}>
-            <View style={styles.attachedPhotosHeader}>
-              <Camera size={13} color={colors.primary} />
-              <Text style={styles.attachedPhotosTitle}>
-                Canopy Photos Attached to {dayLog.formattedDate} ({dayLog.photos.length})
-              </Text>
-            </View>
-
-            <View style={styles.photosRow}>
-              {dayLog.photos.map((photo) => (
-                <PressableScale
-                  key={photo.id}
-                  style={styles.attachedPhotoCard}
-                  onPress={() => onInspectPhoto(photo)}
-                  activeScale={0.98}
-                >
-                  <SafeImage source={{ uri: photo.imageUrl }} style={styles.attachedPhotoImg} resizeMode="cover" />
-                  <View style={styles.attachedPhotoOverlay}>
-                    <View style={styles.photoStageBadge}>
-                      <Text style={styles.photoStageText}>{photo.stage}</Text>
-                    </View>
-                    <Text style={styles.photoTapText}>Tap to inspect</Text>
-                  </View>
-                  <Pressable style={[styles.attachPhotoBtn, { minHeight: 44 }]} onPress={event => { event.stopPropagation(); onEditPhoto(photo); }} accessibilityLabel="Edit this log photo"><Edit3 size={13} color={colors.primary} /><Text style={styles.attachPhotoBtnText}>Edit photo</Text></Pressable>
-                  {photo.notes ? (
-                    <Text style={styles.photoNotes} numberOfLines={2}>
-                      {photo.notes}
-                    </Text>
-                  ) : null}
-                </PressableScale>
-              ))}
-            </View>
-          </View>
-        ) : (
-          <View style={styles.noPhotoRow}>
-            <Text style={styles.noPhotoText}>No photo attached to this day yet</Text>
-            <PressableScale style={styles.attachPhotoBtn} onPress={onAttachPhoto} activeScale={0.96}>
-              <Camera size={13} color={colors.primary} />
-              <Text style={styles.attachPhotoBtnText}>+ Add Entry to Day {dayLog.dayNumber}</Text>
-            </PressableScale>
-          </View>
-        )}
-      </View>
-    </View>
-  );
-}
-
 // 3. 9-Point Metric Card
 function MetricCard({ icon: Icon, label, value, color, colors }) {
   return (
@@ -2139,493 +1711,6 @@ const stylesMetric = (colors) =>
     },
   });
 
-const stylesDayCard = (colors, windowWidth) =>
-  StyleSheet.create({
-    card: {
-      borderRadius: borderRadius.lg,
-      backgroundColor: colors.surface,
-      borderWidth: 1.5,
-      borderColor: colors.border,
-      padding: 14,
-      gap: 12,
-      marginBottom: 12,
-      ...Platform.select({
-        web: {
-          boxShadow: '0 3px 12px rgba(0, 0, 0, 0.03)',
-        },
-      }),
-    },
-    headerRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      flexWrap: 'wrap',
-      gap: 8,
-    },
-    dayBadgeGroup: {
-      minWidth: 0, maxWidth: '100%', flexShrink: 1,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-      flexWrap: 'wrap',
-    },
-    dayPill: {
-      minWidth: 0, maxWidth: '100%', flexShrink: 1,
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: borderRadius.sm,
-      backgroundColor: colors.primary + '18',
-    },
-    dayPillText: {
-      fontSize: 12,
-      fontWeight: '800',
-      color: colors.primary,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    dateText: {
-      fontSize: 15,
-      fontWeight: '800',
-      color: colors.text,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    stagePill: {
-      minWidth: 0, maxWidth: '100%', flexShrink: 1,
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: borderRadius.sm,
-      backgroundColor: colors.surfaceLight,
-      borderWidth: 1,
-      borderColor: colors.border,
-    },
-    stagePillText: {
-      fontSize: 12,
-      fontWeight: '600',
-      color: colors.textSecondary,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    sensorSetDayBadge: {
-      minWidth: 0, maxWidth: '100%', flexShrink: 1,
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: borderRadius.sm,
-      backgroundColor: colors.surfaceLight,
-      borderWidth: 1,
-      borderColor: colors.border,
-    },
-    sensorSetDayBadgeText: {
-      fontSize: 11,
-      fontWeight: '700',
-      color: colors.textSecondary,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    provenanceHardware: {
-      minWidth: 0, maxWidth: '100%', flexShrink: 1,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      paddingHorizontal: 7,
-      paddingVertical: 3,
-      borderRadius: borderRadius.sm,
-      backgroundColor: '#10B98118',
-      borderWidth: 1,
-      borderColor: '#10B98140',
-    },
-    provenanceHardwareText: {
-      fontSize: 10,
-      fontWeight: '800',
-      color: '#10B981',
-      letterSpacing: 0.3,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    provenanceSimulated: {
-      minWidth: 0, maxWidth: '100%', flexShrink: 1,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      paddingHorizontal: 7,
-      paddingVertical: 3,
-      borderRadius: borderRadius.sm,
-      backgroundColor: '#F59E0B18',
-      borderWidth: 1,
-      borderColor: '#F59E0B40',
-    },
-    provenanceSimulatedText: {
-      fontSize: 10,
-      fontWeight: '800',
-      color: '#F59E0B',
-      letterSpacing: 0.3,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    provenanceCloud: {
-      minWidth: 0, maxWidth: '100%', flexShrink: 1,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      paddingHorizontal: 7,
-      paddingVertical: 3,
-      borderRadius: borderRadius.sm,
-      backgroundColor: '#3B82F618',
-      borderWidth: 1,
-      borderColor: '#3B82F640',
-    },
-    provenanceCloudText: {
-      fontSize: 10,
-      fontWeight: '800',
-      color: '#3B82F6',
-      letterSpacing: 0.3,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    partialBadge: {
-      minWidth: 0, maxWidth: '100%', flexShrink: 1,
-      paddingHorizontal: 7,
-      paddingVertical: 3,
-      borderRadius: borderRadius.sm,
-      backgroundColor: '#EF444415',
-      borderWidth: 1,
-      borderColor: '#EF444430',
-    },
-    partialBadgeText: {
-      fontSize: 10,
-      fontWeight: '700',
-      color: '#EF4444',
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    deleteDayBtn: {
-      width: 28,
-      height: 28,
-      borderRadius: 14,
-      backgroundColor: '#EF444415',
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginLeft: 6,
-    },
-    statusGroup: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-
-      minWidth: 0,
-      maxWidth: '100%',
-      flexWrap: 'wrap'
-    },
-    statusBadge: {
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: borderRadius.sm,
-    },
-    statusOptimal: {
-      backgroundColor: '#10B98118',
-    },
-    statusDeviation: {
-      backgroundColor: '#F59E0B18',
-    },
-    statusBadgeText: {
-      fontSize: 12,
-      fontWeight: '800',
-      letterSpacing: 0.5,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    statusTextOptimal: {
-      color: '#10B981',
-    },
-    statusTextDeviation: {
-      color: '#F59E0B',
-    },
-    readingsSection: {
-      backgroundColor: colors.surfaceLight,
-      borderRadius: borderRadius.md,
-      borderWidth: 1,
-      borderColor: colors.border,
-      padding: 10,
-      gap: 8,
-      ...Platform.select({
-        web: { cursor: 'pointer' },
-      }),
-    },
-    readingsHeaderRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-
-      minWidth: 0,
-      maxWidth: '100%',
-      flexWrap: 'wrap',
-      gap: 8
-    },
-    telemetryTagGroup: {
-      minWidth: 0, maxWidth: '100%', flexShrink: 1,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      flexWrap: 'wrap',
-    },
-    telemetryTag: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 5,
-
-      minWidth: 0,
-      maxWidth: '100%',
-      flex: 1
-    },
-    telemetryTagDailyAvg: {
-      backgroundColor: '#10B98118',
-      paddingHorizontal: 6,
-      paddingVertical: 2,
-      borderRadius: 4,
-    },
-    telemetryTagText: {
-      fontSize: 12,
-      fontWeight: '800',
-      color: colors.primary,
-      letterSpacing: 0.6,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    telemetryTagTextDailyAvg: {
-      color: '#10B981',
-      fontWeight: '800',
-    },
-    firestorePill: {
-      minWidth: 0, maxWidth: '100%', flexShrink: 1,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 3,
-      paddingHorizontal: 5,
-      paddingVertical: 1.5,
-      borderRadius: 4,
-      backgroundColor: '#10B98114',
-      borderWidth: 1,
-      borderColor: '#10B98133',
-    },
-    firestorePillText: {
-      fontSize: 10,
-      fontWeight: '800',
-      color: '#10B981',
-      letterSpacing: 0.5,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    inspectHint: {
-      fontSize: 12,
-      color: colors.textMuted,
-      fontWeight: '600',
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    metricsStrip: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: 6,
-    },
-    metricItem: {
-      flex: 1,
-      minWidth: windowWidth >= 768 ? 95 : 75,
-      maxWidth: windowWidth >= 768 ? 140 : '32%',
-      backgroundColor: colors.surface,
-      borderRadius: borderRadius.sm,
-      paddingVertical: 6,
-      paddingHorizontal: 6,
-      borderWidth: 1,
-      borderColor: colors.border,
-      gap: 2,
-    },
-    metricItemTop: {
-      minWidth: 0, maxWidth: '100%', flexShrink: 1,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-    },
-    metricLabel: {
-      fontSize: 12,
-      color: colors.textMuted,
-      fontWeight: '600',
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    metricVal: {
-      fontSize: 13,
-      fontWeight: '800',
-      color: colors.text,
-      marginTop: 2,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    photosSection: {
-      borderTopWidth: 1,
-      borderTopColor: colors.border + '60',
-      paddingTop: 8,
-    },
-    attachedPhotosContainer: {
-      gap: 8,
-    },
-    attachedPhotosHeader: {
-      flexShrink: 1,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-
-      minWidth: 0,
-      maxWidth: '100%',
-      flexWrap: 'wrap'
-    },
-    attachedPhotosTitle: {
-      fontSize: 13,
-      fontWeight: '700',
-      color: colors.text,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    photosRow: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: 10,
-    },
-    attachedPhotoCard: {
-      width: windowWidth < 500 ? '100%' : windowWidth < 768 ? 220 : 200,
-      borderRadius: borderRadius.md,
-      backgroundColor: colors.surfaceLight,
-      borderWidth: 1,
-      borderColor: colors.border,
-      overflow: 'hidden',
-      paddingBottom: 6,
-      ...Platform.select({
-        web: {
-          cursor: 'pointer',
-          boxShadow: '0 2px 8px rgba(0, 0, 0, 0.04)',
-        },
-      }),
-    },
-    attachedPhotoImg: {
-      width: '100%',
-      height: windowWidth < 500 ? 150 : 120,
-      backgroundColor: colors.border,
-    },
-    attachedPhotoOverlay: {
-      minWidth: 0, maxWidth: '100%', flexWrap: 'wrap', gap: 6,
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      paddingHorizontal: 6,
-      paddingTop: 4,
-    },
-    photoStageBadge: {
-      minWidth: 0, maxWidth: '100%', flexShrink: 1,
-      paddingHorizontal: 6,
-      paddingVertical: 2,
-      borderRadius: 4,
-      backgroundColor: colors.primary,
-    },
-    photoStageText: {
-      fontSize: 12,
-      fontWeight: '800',
-      color: '#FFFFFF',
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    photoTapText: {
-      fontSize: 12,
-      color: colors.textMuted,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    photoNotes: {
-      fontSize: 12,
-      color: colors.textSecondary,
-      paddingHorizontal: 6,
-      marginTop: 3,
-      lineHeight: 14,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    noPhotoRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      flexWrap: 'wrap',
-      gap: 8,
-      paddingVertical: 2,
-    },
-    noPhotoText: {
-      fontSize: 13,
-      color: colors.textMuted,
-      fontStyle: 'italic',
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    attachPhotoBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 5,
-      paddingHorizontal: 10,
-      paddingVertical: 5,
-      borderRadius: borderRadius.sm,
-      backgroundColor: colors.surfaceLight,
-      borderWidth: 1,
-      borderColor: colors.border,
-      ...Platform.select({
-        web: { cursor: 'pointer' },
-      }),
-    },
-    attachPhotoBtnText: {
-      ...buttonLabelAlignment,
-      fontSize: 12,
-      fontWeight: '700',
-      color: colors.primary,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-  });
-
 const createStyles = (colors, windowWidth) =>
   StyleSheet.create({
     container: {
@@ -2650,6 +1735,7 @@ const createStyles = (colors, windowWidth) =>
       maxWidth: '100%',
       width: '100%'
     },
+    cropManagement: { marginTop: spacing.md, gap: spacing.md },
     headerActions: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -2739,30 +1825,6 @@ const createStyles = (colors, windowWidth) =>
       minWidth: 0,
       maxWidth: '100%'
     },
-    searchBar: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 10,
-      paddingHorizontal: 12,
-      paddingVertical: 8,
-      borderRadius: borderRadius.md,
-      backgroundColor: colors.surfaceLight,
-      borderWidth: 1,
-      borderColor: colors.border,
-    },
-    searchInput: {
-      flex: 1,
-      color: colors.text,
-      fontSize: 14,
-      padding: 0,
-      ...Platform.select({
-        web: { outlineStyle: 'none' },
-      }),
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
     // Opened Plant Page Styles
     backNavRow: {
       flexDirection: windowWidth >= 768 ? 'row' : 'column',
@@ -2802,215 +1864,11 @@ const createStyles = (colors, windowWidth) =>
       flexWrap: 'wrap',
       width: windowWidth >= 768 ? 'auto' : '100%',
     },
-    openedPlantHero: {
-      borderRadius: borderRadius.xl,
-      backgroundColor: colors.surface,
-      borderWidth: 1.5,
-      borderColor: colors.adapt('rgba(16, 185, 129, 0.35)', colors.border),
-      padding: windowWidth >= 768 ? 20 : 16,
-      marginBottom: 20,
-      ...Platform.select({
-        web: {
-          boxShadow: '0 6px 24px rgba(0, 0, 0, 0.05)',
-        },
-      }),
-    },
-    openedPlantHeroTop: {
-      flexDirection: windowWidth >= 768 ? 'row' : 'column',
-      gap: 18,
-      alignItems: windowWidth >= 768 ? 'center' : 'stretch',
-      marginBottom: 16,
-    },
-    openedPlantHeroImage: {
-      width: windowWidth >= 768 ? 160 : '100%',
-      height: windowWidth >= 768 ? 140 : 180,
-      borderRadius: borderRadius.lg,
-      backgroundColor: colors.surfaceLight,
-    },
-    openedPlantHeroDetails: {
-      flex: 1,
-      gap: 4,
-    },
-    heroBadgeRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-      marginBottom: 2,
-      flexWrap: 'wrap',
-    },
-    categoryBadge: {
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: borderRadius.sm,
-      backgroundColor: colors.primary + '18',
-    },
-    categoryBadgeText: {
-      fontSize: 12,
-      fontWeight: '800',
-      color: colors.primary,
-      letterSpacing: 0.5,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    stageBadge: {
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: borderRadius.sm,
-      backgroundColor: colors.surfaceLight,
-      borderWidth: 1,
-      borderColor: colors.border,
-    },
-    stageBadgeText: {
-      fontSize: 12,
-      fontWeight: '700',
-      color: colors.textSecondary,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    databaseBadge: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: borderRadius.sm,
-      backgroundColor: colors.surfaceLight,
-      borderWidth: 1,
-      borderColor: colors.border,
-    },
-    databaseBadgeText: {
-      fontSize: 12,
-      fontWeight: '800',
-      color: colors.primary,
-      letterSpacing: 0.5,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    openedPlantHeroTitle: {
-      fontSize: 22,
-      fontWeight: '800',
-      color: colors.text,
-      letterSpacing: -0.4,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    openedPlantHeroVariety: {
-      fontSize: 14,
-      fontWeight: '600',
-      color: colors.textSecondary,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
     highlightText: {
       color: colors.primary,
       fontWeight: '700',
     },
-    openedPlantMetaRow: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: 12,
-      marginTop: 4,
-      marginBottom: 4,
-    },
-    metaRowItem: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 5,
-    },
-    metaRowText: {
-      fontSize: 13,
-      color: colors.textSecondary,
-      fontWeight: '500',
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    openedPlantNotes: {
-      fontSize: 14,
-      color: colors.textSecondary,
-      lineHeight: 18,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    openedPlantStatsStrip: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: 8,
-    },
-    openedPlantStatItem: {
-      flex: 1,
-      minWidth: windowWidth >= 768 ? 95 : 80,
-      backgroundColor: colors.surfaceLight,
-      borderRadius: borderRadius.md,
-      paddingVertical: 9,
-      paddingHorizontal: 8,
-      borderWidth: 1,
-      borderColor: colors.border,
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 3,
-    },
-    openedPlantStatLabel: {
-      fontSize: 12,
-      fontWeight: '800',
-      color: colors.textMuted,
-      letterSpacing: 0.5,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    openedPlantStatValue: {
-      fontSize: 14,
-      fontWeight: '800',
-      color: colors.text,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
     // Filter Card Styles
-    filterCard: {
-      backgroundColor: colors.surface,
-      borderRadius: borderRadius.lg,
-      borderWidth: 1,
-      borderColor: colors.border,
-      padding: 14,
-      gap: 12,
-      marginBottom: 16,
-    },
-    filterSubRow: {
-      gap: 6,
-    },
-    filterRowLabel: {
-      fontSize: 12,
-      fontWeight: '700',
-      color: colors.textMuted,
-      textTransform: 'uppercase',
-      letterSpacing: 0.5,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    filterScrollRow: {
-      flexDirection: 'row',
-      gap: 8,
-      alignItems: 'center',
-    },
     filterPill: {
       paddingHorizontal: 12,
       paddingVertical: 6,
@@ -3041,106 +1899,6 @@ const createStyles = (colors, windowWidth) =>
     filterPillTextActive: {
       color: '#FFFFFF',
       fontWeight: '700',
-    },
-    dayWiseHeaderRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      marginBottom: 12,
-    },
-    dayWiseTitle: {
-      fontSize: 18,
-      fontWeight: '800',
-      color: colors.text,
-      letterSpacing: -0.3,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    dayWiseSub: {
-      fontSize: 13,
-      color: colors.textSecondary,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    dayWiseList: {
-      gap: 10,
-    },
-    loadMoreBtn: {
-      paddingVertical: 14,
-      borderRadius: borderRadius.md,
-      backgroundColor: colors.surface,
-      borderWidth: 1,
-      borderColor: colors.border,
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginTop: 8,
-      ...Platform.select({
-        web: { cursor: 'pointer' },
-      }),
-    },
-    loadMoreBtnText: {
-      ...buttonLabelAlignment,
-      fontSize: 14,
-      fontWeight: '700',
-      color: colors.primary,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    emptyState: {
-      paddingVertical: 50,
-      paddingHorizontal: 20,
-      alignItems: 'center',
-      borderRadius: borderRadius.xl,
-      backgroundColor: colors.surface,
-      borderWidth: 1,
-      borderColor: colors.border,
-      gap: 10,
-    },
-    emptyTitle: {
-      fontSize: 17,
-      fontWeight: '800',
-      color: colors.text,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    emptySub: {
-      fontSize: 14,
-      color: colors.textSecondary,
-      textAlign: 'center',
-      maxWidth: 380,
-      lineHeight: 18,
-
-      flexShrink: 1,
-      minWidth: 0
-    },
-    emptyActionBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 6,
-      paddingHorizontal: 16,
-      paddingVertical: 10,
-      borderRadius: borderRadius.md,
-      backgroundColor: colors.primary,
-      marginTop: 8,
-    },
-    emptyActionText: {
-      ...buttonLabelAlignment,
-      color: '#FFFFFF',
-      fontSize: 14,
-      fontWeight: '700',
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
     },
     // Modal Styles
     modalBackdrop: {

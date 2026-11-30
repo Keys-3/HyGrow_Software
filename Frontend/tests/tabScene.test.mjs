@@ -83,8 +83,10 @@ test('web tab scenes retain their children and hide on blur', () => {
   const isHidden = (view) => view.props.style.some((style) => style?.display === 'none');
 
   assert.equal(isHidden(render()), false);
+  assert.equal(render().props.dataSet.hygrowFocusedScene, 'true');
   tabs.focus(false);
   assert.equal(isHidden(render()), true);
+  assert.equal(render().props.dataSet, undefined);
   assert.equal(render().props.children, child);
   tabs.focus(true);
   assert.equal(isHidden(render()), false);
@@ -141,6 +143,12 @@ function mountTransition(platform) {
     ],
   };
   const actions = [];
+  let pathname = '/manage-devices';
+  let section;
+  const pendingScroll = { current: null };
+  const scrollRegion = { clientHeight: 400, scrollHeight: 1000, scrollTop: 200, overflowY: 'auto', children: [] };
+  const nestedRegion = { clientHeight: 200, scrollHeight: 400, scrollTop: 80, overflowY: 'auto', children: [] };
+  scrollRegion.children.push(nestedRegion);
   function apply(action) {
     const result = router.getStateForAction(shell, action, config);
     if (!result?.state) return false;
@@ -150,7 +158,10 @@ function mountTransition(platform) {
   const exports = {};
   const modules = {
     'react/jsx-runtime': { jsx: (_, props) => props.value },
-    react: { createContext: () => ({ Provider: {} }), useCallback: callback => callback },
+    react: {
+      createContext: () => ({ Provider: {} }), useCallback: callback => callback,
+      useRef: () => pendingScroll, useEffect: callback => callback(),
+    },
     'react-native': { Platform: { OS: platform } },
     'expo-router/react-navigation': { CommonActions },
     'expo-router': {
@@ -162,7 +173,8 @@ function mountTransition(platform) {
           actions.push(action.type);
         },
       }),
-      usePathname: () => '/manage-devices',
+      usePathname: () => pathname,
+      useGlobalSearchParams: () => ({ section }),
       useRouter: () => ({ push: (href) => {
         actions.push(href);
         const url = new URL(href, 'https://hygrow.test');
@@ -170,9 +182,23 @@ function mountTransition(platform) {
       } }),
     },
   };
-  runInNewContext(transitionCode, { exports, require: (name) => modules[name] });
+  runInNewContext(transitionCode, {
+    exports, require: name => modules[name],
+    document: { querySelector: () => ({ children: [scrollRegion] }) },
+    window: {
+      getComputedStyle: element => ({ overflowY: element.overflowY }),
+      requestAnimationFrame: callback => { callback(); return 1; },
+    },
+  });
   return {
     navigate: exports.ScreenTransitionProvider({}),
+    focusPath: (path, settingsSection) => {
+      pathname = path;
+      section = settingsSection;
+      return exports.ScreenTransitionProvider({});
+    },
+    scrollRegion,
+    nestedRegion,
     back: () => apply(CommonActions.goBack()),
     routes: () => Array.from(shell.routes, ({ name, params }) => [name, params]),
     actions,
@@ -197,6 +223,25 @@ test('a native sidebar switch clears old details, while a pushed Settings detail
 test('sidebar navigation on the web retains the normal browser history entry', () => {
   const navigation = mountTransition('web');
   navigation.navigate('/settings', 'Settings', 'sidebar');
+  assert.deepEqual(navigation.actions, ['/settings']);
+  assert.equal(navigation.scrollRegion.scrollTop, 200);
+  navigation.focusPath('/settings');
+  assert.equal(navigation.scrollRegion.scrollTop, 0);
+  assert.equal(navigation.nestedRegion.scrollTop, 80);
+});
+
+test('clicking the active sidebar section scrolls to the top without a history entry', () => {
+  const navigation = mountTransition('web');
+  const navigate = navigation.focusPath('/settings');
+  navigate('/settings', 'Settings', 'sidebar');
+  assert.equal(navigation.scrollRegion.scrollTop, 0);
+  assert.deepEqual(navigation.actions, []);
+});
+
+test('the Settings sidebar item opens the overview from a standalone Settings screen', () => {
+  const navigation = mountTransition('web');
+  const navigate = navigation.focusPath('/settings', 'permissions');
+  navigate('/settings', 'Settings', 'sidebar');
   assert.deepEqual(navigation.actions, ['/settings']);
 });
 

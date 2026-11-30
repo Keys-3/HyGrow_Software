@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { View, Text, StyleSheet, Modal, Pressable, Platform, KeyboardAvoidingView, ScrollView } from 'react-native';
 import { useThemeColors, spacing, borderRadius, buttonLabelAlignment, typography } from '../theme/theme';
 
@@ -20,6 +20,8 @@ interface CustomAlertProps {
 export default function CustomAlert({ visible, title, message, buttons = [], onDismiss, embedded = false }: CustomAlertProps) {
   const themeColors = useThemeColors();
   const styles = createStyles(themeColors);
+  const titleId = useId();
+  const messageId = useId();
 
   // If no buttons are provided, default to a single OK button
   const activeButtons = buttons && buttons.length > 0 ? buttons : [
@@ -34,9 +36,12 @@ export default function CustomAlert({ visible, title, message, buttons = [], onD
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.overlay}
       >
-        <View style={styles.alertBox} accessibilityViewIsModal>
-          <Text style={styles.title}>{title}</Text>
-          <ScrollView style={{ maxHeight: 280, width: '100%' }} contentContainerStyle={{ flexGrow: 1 }}><Text style={styles.message}>{message}</Text></ScrollView>
+        <View style={styles.alertBox} role="alertdialog" aria-labelledby={titleId}
+          aria-describedby={messageId} accessibilityViewIsModal>
+          <Text nativeID={titleId} accessibilityRole="header" style={styles.title}>{title}</Text>
+          <ScrollView style={{ maxHeight: 280, width: '100%' }} contentContainerStyle={{ flexGrow: 1 }}>
+            <Text nativeID={messageId} style={styles.message}>{message}</Text>
+          </ScrollView>
 
           <View style={styles.buttonContainer}>
             {activeButtons.map((btn, index) => {
@@ -46,6 +51,7 @@ export default function CustomAlert({ visible, title, message, buttons = [], onD
               return (
                 <Pressable
                   key={index}
+                  accessibilityRole="button"
                   style={({ pressed }) => [
                     styles.button,
                     isCancel ? styles.buttonCancel : styles.buttonDefault,

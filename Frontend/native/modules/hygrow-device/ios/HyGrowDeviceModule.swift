@@ -23,16 +23,14 @@ public final class HyGrowDeviceModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("HyGrowDevice")
+    Events("onPairingDeviceFound")
 
     AsyncFunction("scan") { (promise: Promise) in
-      DispatchQueue.main.async {
-        self.bluetooth.scan { result in
-          switch result {
-          case .success(let boards): promise.resolve(boards)
-          case .failure(let error): rejectDeviceTransport(promise, error)
-          }
-        }
-      }
+      self.startScan(promise)
+    }
+
+    AsyncFunction("scanWithUpdates") { (scanId: Int, promise: Promise) in
+      self.startScan(promise, scanId: scanId)
     }
 
     AsyncFunction("read") { (id: String, kind: String, promise: Promise) in
@@ -118,6 +116,20 @@ public final class HyGrowDeviceModule: Module {
       catch { rejectDeviceTransport(promise, error) }
     }
   }
+
+  private func startScan(_ promise: Promise, scanId: Int? = nil) {
+    DispatchQueue.main.async {
+      let onFound: (([String: String]) -> Void)? = scanId.map { id in
+        { device in self.sendEvent("onPairingDeviceFound", ["scanId": id, "device": device]) }
+      }
+      self.bluetooth.scan(onFound: onFound) { result in
+        switch result {
+        case .success(let boards): promise.resolve(boards)
+        case .failure(let error): rejectDeviceTransport(promise, error)
+        }
+      }
+    }
+  }
 }
 
 private final class BoardBluetooth: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
@@ -141,6 +153,7 @@ private final class BoardBluetooth: NSObject, CBCentralManagerDelegate, CBPeriph
   private lazy var central = CBCentralManager(delegate: self, queue: .main)
   private var boards: [UUID: (CBPeripheral, String)] = [:]
   private var scanCallback: ((Result<[[String: String]], DeviceTransportError>) -> Void)?
+  private var scanUpdate: (([String: String]) -> Void)?
   private var scanToken = UUID()
   private var scanStarted = false
   private var selected: CBPeripheral?
@@ -156,19 +169,21 @@ private final class BoardBluetooth: NSObject, CBCentralManagerDelegate, CBPeriph
   private let disconnected = DeviceTransportError("connection_lost", "Connection to the board was lost.")
   private let timeout = DeviceTransportError("bluetooth_timeout", "The board did not respond to Bluetooth. Try again nearby.")
 
-  func scan(_ callback: @escaping (Result<[[String: String]], DeviceTransportError>) -> Void) {
+  func scan(onFound: (([String: String]) -> Void)?,
+    _ callback: @escaping (Result<[[String: String]], DeviceTransportError>) -> Void) {
     guard scanCallback == nil, connectCallback == nil, ioCallback == nil, !configurationActive else {
       return callback(.failure(busy))
     }
     closeConnection()
     boards.removeAll(keepingCapacity: true)
     scanCallback = callback
+    scanUpdate = onFound
     scanStarted = false
     scanToken = UUID()
     let token = scanToken
     resumeScan()
     DispatchQueue.main.asyncAfter(deadline: .now() + 7) { [weak self] in
-      guard let self, self.scanToken == token, self.scanCallback != nil else { return }
+      guard let self, self.scanToken == token, self.scanCallback != nil, !self.scanStarted else { return }
       self.completeScan(.failure(self.timeout))
     }
   }
@@ -180,7 +195,7 @@ private final class BoardBluetooth: NSObject, CBCentralManagerDelegate, CBPeriph
       scanStarted = true
       central.scanForPeripherals(withServices: [Self.service])
       let token = scanToken
-      DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+      DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
         guard let self, self.scanToken == token, self.scanCallback != nil else { return }
         let results = self.boards.map { ["id": $0.key.uuidString, "name": $0.value.1] }
           .sorted { ($0["name"] ?? "") < ($1["name"] ?? "") }
@@ -201,6 +216,7 @@ private final class BoardBluetooth: NSObject, CBCentralManagerDelegate, CBPeriph
     scanStarted = false
     let callback = scanCallback
     scanCallback = nil
+    scanUpdate = nil
     callback?(result)
   }
 
@@ -217,7 +233,8 @@ private final class BoardBluetooth: NSObject, CBCentralManagerDelegate, CBPeriph
       let name = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? peripheral.name,
       name.lowercased().hasPrefix("hygrow-"),
       boards.count < 50 || boards[peripheral.identifier] != nil else { return }
-    boards[peripheral.identifier] = (peripheral, name)
+    let previous = boards.updateValue((peripheral, name), forKey: peripheral.identifier)
+    if previous == nil { scanUpdate?(["id": peripheral.identifier.uuidString, "name": name]) }
   }
 
   private func connected(_ id: String, _ callback: @escaping Completion) {

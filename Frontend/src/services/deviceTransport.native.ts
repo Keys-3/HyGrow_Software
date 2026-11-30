@@ -6,6 +6,8 @@ export type { DeviceEnvelope, PairingDevice, PairingInfo } from './deviceTranspo
 
 type NativeTransport = {
   scan(): Promise<PairingDevice[]>;
+  scanWithUpdates?(scanId: number): Promise<PairingDevice[]>;
+  addListener?(name: 'onPairingDeviceFound', listener: (event: { scanId: number; device: PairingDevice }) => void): { remove(): void };
   read(id: string, characteristic: string): Promise<string>;
   identify(id: string): Promise<void>;
   configure(id: string, key: string, envelope: string, credentials: string): Promise<void>;
@@ -18,6 +20,7 @@ type NativeTransport = {
 };
 
 const transport = requireOptionalNativeModule<NativeTransport>('HyGrowDevice');
+let nextScanId = 0;
 
 export function isDeviceTransportAvailable(): boolean {
   return transport !== null;
@@ -44,11 +47,22 @@ async function bluetoothPermissions(): Promise<void> {
   }
 }
 
-export async function listPairingDevices(signal?: AbortSignal): Promise<PairingDevice[]> {
+export async function listPairingDevices(signal?: AbortSignal, onFound?: (device: PairingDevice) => void): Promise<PairingDevice[]> {
   const module = nativeTransport();
   await bluetoothPermissions();
   if (signal?.aborted) return [];
-  return module.scan();
+  const scanId = ++nextScanId;
+  const stop = () => module.cancel();
+  const subscription = module.scanWithUpdates && module.addListener?.('onPairingDeviceFound', event => {
+    if (!signal?.aborted && event.scanId === scanId) onFound?.(event.device);
+  });
+  signal?.addEventListener('abort', stop, { once: true });
+  try {
+    return await (subscription ? module.scanWithUpdates!(scanId) : module.scan());
+  } finally {
+    subscription?.remove();
+    signal?.removeEventListener('abort', stop);
+  }
 }
 
 export async function readPairingInfo(id: string): Promise<PairingInfo> {

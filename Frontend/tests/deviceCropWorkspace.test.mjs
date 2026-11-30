@@ -14,7 +14,7 @@ const activeDevice = { deviceId: 'board-b', name: 'Greenhouse', ownershipEpoch: 
 const earlier = { id: 'earlier', deviceId: 'board-a', deviceName: 'Former nursery', ownershipEpoch: 1, crop: 'Basil', status: 'harvested' };
 const active = { id: 'active', deviceId: 'board-b', deviceName: 'Former greenhouse', ownershipEpoch: 2, crop: 'Kale', status: 'active' };
 
-function mount({ params = {}, isDetail = false, devices = [inactiveDevice, activeDevice], cycles = [earlier, active], coolify = false } = {}) {
+function mount({ params = {}, isDetail = false, devices = [inactiveDevice, activeDevice], cycles = [earlier, active], coolify = false, telemetry = {} } = {}) {
   let stateIndex = 0;
   const jsx = (type, props) => ({ type, props });
   const exports = {};
@@ -41,7 +41,7 @@ function mount({ params = {}, isDetail = false, devices = [inactiveDevice, activ
     '../utils/cropStages': { estimateCropStage: () => ({ stage: 'Vegetative' }) },
     '../utils/sensorPreferences': { SENSOR_CHANNELS: {} },
     '../utils/telemetry': { getVisibleSensorKeys: () => [] },
-    '../hooks/useSensorData': { __esModule: true, default: () => ({}) },
+    '../hooks/useSensorData': { __esModule: true, default: () => telemetry },
     '../theme/theme': { useThemeColors: () => ({}), spacing: {}, borderRadius: {}, typography: {} },
     './PlantEvidenceWorkspace': { __esModule: true, default: 'PlantEvidenceWorkspace' },
   };
@@ -101,6 +101,36 @@ test('Coolify opens the existing log editor on an active cycle instead of the Fi
   assert.deepEqual(coolify.navigations, []);
   assert.equal(coolify.updates.at(-1), 'log');
   assert.equal(legacy.navigations.at(-1).pathname, '/plant-photo');
+});
+
+test('the active crop exposes harvest in the workspace toolbar and opens confirmation', () => {
+  const result = mount({ isDetail: true, params: { mode: 'paired', deviceId: 'board-b' }, coolify: true });
+  const workspace = find(result.output, element => element.type === 'PlantEvidenceWorkspace');
+  workspace.props.onMarkHarvested();
+  assert.equal(result.updates.at(-1)(null), 'harvest');
+  assert.equal(find(result.output, element => element.props?.label === 'Mark harvested'), undefined);
+
+  const archived = mount({ isDetail: true, params: { mode: 'paired', deviceId: 'board-a', cycleId: 'earlier' } });
+  const archivedWorkspace = find(archived.output, element => element.type === 'PlantEvidenceWorkspace');
+  assert.equal(archivedWorkspace.props.onMarkHarvested, undefined);
+});
+
+test('Plant Logs shows the offline state only for an owned device after loading', () => {
+  const params = { mode: 'paired', deviceId: 'board-b' };
+  for (const [telemetry, expected] of [
+    [{ loading: true, stale: true }, false],
+    [{ loading: false, stale: true }, true],
+    [{ loading: false, stale: false }, false],
+  ]) {
+    const { output } = mount({ isDetail: true, params, telemetry });
+    const workspace = find(output, element => element.type === 'PlantEvidenceWorkspace');
+    assert.equal(workspace.props.deviceOffline, expected);
+  }
+
+  const { output } = mount({ isDetail: true, params: { mode: 'paired', deviceId: 'board-a', cycleId: 'earlier' },
+    telemetry: { loading: false, stale: true } });
+  const workspace = find(output, element => element.type === 'PlantEvidenceWorkspace');
+  assert.equal(workspace.props.deviceOffline, false);
 });
 
 test('a board-specific crop form does not switch to another board when the requested one is occupied', () => {

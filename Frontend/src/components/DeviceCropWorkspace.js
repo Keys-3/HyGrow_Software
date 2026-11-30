@@ -51,7 +51,6 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
   const [action, setAction] = useState(null);
   const [editing, setEditing] = useState(null);
   const [period, setPeriod] = useState(view === 'trends' ? 'live' : '7d');
-  const [allEntries, setAllEntries] = useState(false);
   const [notes, setNotes] = useState('');
   const [stage, setStage] = useState('');
   const [photo, setPhoto] = useState(null);
@@ -100,7 +99,7 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
     date: editing?.dateString || getFarmDateString(new Date(), timeZone),
     expectedDays: cycle.expectedDays,
   });
-  const { current, isOffline, stale, isLastKnown } = useSensorData(device ? managedSetId(device.deviceId) : undefined);
+  const { current, loading: telemetryLoading, stale } = useSensorData(device ? managedSetId(device.deviceId) : undefined);
   const hardware = device && current?.deviceId === device.deviceId ? current : null;
   const visibleKeys = getVisibleSensorKeys(hardware, visibility);
   const visibleMetrics = metrics.filter(metric => visibleKeys.includes(metric.key));
@@ -132,7 +131,6 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
 
   useEffect(() => {
     setPeriod(view === 'trends' ? 'live' : '7d');
-    setAllEntries(false);
     setAction(null);
     setEditing(null);
     setPhoto(null);
@@ -330,7 +328,7 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
         cycle: item,
       };
     });
-    const live = hardware && !isOffline && !stale && !isLastKnown;
+    const live = hardware && !stale;
     const summary = [
       { label: 'Active crops', value: String(devices.filter(owned => owned.activeCycleId).length), description: 'Ongoing crop cycles' },
       { label: 'Devices', value: String(devices.length), description: 'Paired to your account' },
@@ -367,15 +365,14 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
       detail: (item.status === 'harvested' ? 'Harvested' : 'Earlier cycle') + ' · ' + item.plantingDate,
       selected: cycle?.id === item.id, onPress: () => router.replace(cropHref(item, true)) });
   }
-  const management = <View style={styles.actions}>
-    {!cycle && device && !device.activeCycleId && <Button label="Choose a crop" onPress={() => router.push({
-      pathname: '/plant-start', params: { deviceId: device.deviceId },
-    })} disabled={busy} />}
-    {isCurrent && <Button label="Mark harvested" onPress={() => changePanel('harvest')} disabled={busy} />}
-    {!usesCoolifyAccounts && <Button label="Earlier plant records" onPress={openLegacyCatalog} />}
-  </View>;
+  const earlierRecords = !usesCoolifyAccounts && <Button label="Earlier plant records" onPress={openLegacyCatalog} />;
   const controls = <>
-    {!cycle && management}
+    {!cycle && <View style={styles.actions}>
+      {device && !device.activeCycleId && <Button label="Choose a crop" onPress={() => router.push({
+        pathname: '/plant-start', params: { deviceId: device.deviceId },
+      })} disabled={busy} />}
+      {earlierRecords}
+    </View>}
     {action === 'harvest' && <View style={styles.card}>
       <Text style={styles.secondary}>{usesCoolifyAccounts ? 'End this crop cycle and keep its readings and notes in the archive.'
         : 'End this crop cycle and keep its readings, photos and notes in the archive.'}</Text>
@@ -417,15 +414,17 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
         ...(cycle && { thresholdPolicy: { mode: 'manual', timeZone, day: cycle.targets, night: cycle.targets } }) }}
       logs={filtered} allLogs={allLogs} metrics={visibleMetrics} period={actualPeriod} onPeriod={setPeriod}
       liveEnabled={isCurrent} trendsEnabled={trendsEnabled} canAdd={isCurrent} logOptions={logOptions}
+      deviceOffline={Boolean(device && !telemetryLoading && stale)}
       onAdd={usesCoolifyAccounts ? () => openLog(null) : () => router.push({ pathname: '/plant-photo', params: { deviceId: cycle.deviceId, cycleId: cycle.id } })}
-      onExport={() => exportDays(filtered)} onDetails={setAllEntries} detailed={allEntries}
+      onMarkHarvested={isCurrent ? () => changePanel('harvest') : undefined} harvestDisabled={busy}
+      onExport={() => exportDays(filtered)}
       onInspectPhoto={openLog} onDownload={day => exportDays([day])} exporting={busy}
       controls={controls} onBack={() => router.canGoBack() ? router.back() : backToCatalog()} showPhotoEmpty={!usesCoolifyAccounts}
       emptyMessage={cycle ? undefined : device?.activeCycleId
         ? (catalogLoading ? 'Loading the active crop…' : 'The active crop is unavailable. Reconnect to load it.')
         : 'Choose a crop to start tracking readings for this device.'}
     />
-    {cycle && management}
+    {cycle && earlierRecords}
   </ScrollView>;
 }
 

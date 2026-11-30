@@ -56,7 +56,8 @@ const webSceneStyles = StyleSheet.create({
 
 function WebTabScene({ children }) {
   const focused = useIsFocused();
-  return <View style={[webSceneStyles.scene, !focused && webSceneStyles.hidden]}>{children}</View>;
+  return <View dataSet={focused ? { hygrowFocusedScene: 'true' } : undefined}
+    style={[webSceneStyles.scene, !focused && webSceneStyles.hidden]}>{children}</View>;
 }
 
 export default function TabLayout() {

@@ -1,7 +1,7 @@
 import React, { useState, useCallback, useMemo } from 'react';
 import { View, Text, StyleSheet, FlatList, TextInput, RefreshControl, Pressable, ScrollView, Platform, useWindowDimensions } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { Search, AlertCircle, RefreshCw, ClipboardList, PackageOpen } from 'lucide-react-native';
+import { Search, AlertCircle, RefreshCw, ClipboardList, PackageOpen, X } from 'lucide-react-native';
 import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment } from '../../../src/theme/theme';
 import MarketListingCard from '../../../src/components/MarketListingCard';
 import SkeletonLoader from '../../../src/components/SkeletonLoader';
@@ -49,14 +49,18 @@ export default function MarketScreen() {
   const onRefresh = useCallback(async () => {
     if (!canBrowse) return;
     setRefreshing(true);
-    await fetchMarketListings();
-    setRefreshing(false);
+    try {
+      await fetchMarketListings();
+    } finally {
+      setRefreshing(false);
+    }
   }, [fetchMarketListings, canBrowse]);
 
   const availableListings = canBrowse ? listings : [];
   const firstLoad = canBrowse && loading && availableListings.length === 0;
+  const searchTerm = search.trim().toLowerCase();
+  const filtersApplied = Boolean(searchTerm || activeCategory !== 'All');
   const filteredListings = availableListings.filter((l) => {
-    const searchTerm = search.toLowerCase();
     const matchesSearch = (l.title || '').toLowerCase().includes(searchTerm) ||
                           (l.category || '').toLowerCase().includes(searchTerm) ||
                           (l.farmer_name || '').toLowerCase().includes(searchTerm);
@@ -78,6 +82,7 @@ export default function MarketScreen() {
   return (
     <View style={styles.container}>
       <FlatList
+        keyboardShouldPersistTaps="handled"
         key={`market-columns-${marketColumns}`}
         numColumns={marketColumns}
         columnWrapperStyle={marketColumns > 1 ? styles.listRow : undefined}
@@ -145,6 +150,12 @@ export default function MarketScreen() {
                 value={search}
                 onChangeText={setSearch}
               />
+              {search.length > 0 && (
+                <PressableScale accessibilityRole="button" accessibilityLabel="Clear search"
+                  style={styles.clearSearch} onPress={() => setSearch('')}>
+                  <X size={16} color={themeColors.textMuted} />
+                </PressableScale>
+              )}
             </View>}
 
             {canBrowse && <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.categoriesRow} contentContainerStyle={styles.categoriesContent}>
@@ -153,6 +164,8 @@ export default function MarketScreen() {
                 return (
                   <PressableScale
                     key={cat}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isActive }}
                     onPress={() => setActiveCategory(cat)}
                     style={[
                       styles.categoryPill,
@@ -174,8 +187,9 @@ export default function MarketScreen() {
             ) : canBrowse && error ? (
               <View style={styles.errorContainer}>
                 <AlertCircle size={44} color={themeColors.danger} style={{ marginBottom: 12 }} />
-                <Text style={styles.errorText}>{error}</Text>
-                <PressableScale style={styles.retryBtn} onPress={fetchMarketListings} activeScale={0.96}>
+                <Text accessibilityRole="alert" style={styles.errorText}>{error}</Text>
+                <PressableScale accessibilityRole="button" disabled={refreshing}
+                  style={styles.retryBtn} onPress={onRefresh} activeScale={0.96}>
                   <Text style={styles.retryBtnText}>Try again</Text>
                 </PressableScale>
               </View>
@@ -221,10 +235,13 @@ export default function MarketScreen() {
           ListEmptyComponent={
             !firstLoad && (!error || !canBrowse) ? (
               <View style={styles.emptyContainer}>
-                <Text style={styles.emptyTitle}>{canBrowse ? 'No listings found' : 'Sign in to see available produce'}</Text>
-                {canBrowse && (search || activeCategory !== 'All') && (
-                  <Text style={styles.emptySubtitle}>Try a different search or category.</Text>
-                )}
+                <Text style={styles.emptyTitle}>{canBrowse
+                  ? filtersApplied ? 'No matching listings' : 'No listings available'
+                  : 'Sign in to see available produce'}</Text>
+                {canBrowse && filtersApplied && <PressableScale accessibilityRole="button"
+                  style={styles.retryBtn} onPress={() => { setSearch(''); setActiveCategory('All'); }}>
+                  <Text style={styles.retryBtnText}>Clear filters</Text>
+                </PressableScale>}
               </View>
             ) : null
           }
@@ -403,10 +420,12 @@ const createStyles = (colors, isMobile = false) => StyleSheet.create({
   },
   searchInput: {
     flex: 1,
+    minWidth: 0,
     paddingVertical: spacing.md,
     color: colors.text,
     fontSize: 18,
   },
+  clearSearch: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   categoriesRow: {
     marginBottom: spacing.md,
     minHeight: 50,
@@ -418,6 +437,8 @@ const createStyles = (colors, isMobile = false) => StyleSheet.create({
     flexDirection: 'row',
   },
   categoryPill: {
+    minHeight: 44,
+    justifyContent: 'center',
     backgroundColor: colors.surface,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
@@ -471,6 +492,8 @@ const createStyles = (colors, isMobile = false) => StyleSheet.create({
     marginBottom: spacing.lg,
   },
   retryBtn: {
+    minHeight: 44,
+    justifyContent: 'center',
     backgroundColor: colors.action,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
@@ -510,6 +533,7 @@ const createStyles = (colors, isMobile = false) => StyleSheet.create({
   emptyContainer: {
     alignItems: 'center',
     padding: spacing.xxl,
+    gap: spacing.sm,
   },
   emptyEmoji: {
     fontSize: 64,
@@ -519,10 +543,5 @@ const createStyles = (colors, isMobile = false) => StyleSheet.create({
     ...typography.h2,
     marginBottom: spacing.sm,
     color: colors.text,
-  },
-  emptySubtitle: {
-    ...typography.body,
-    color: colors.textSecondary,
-    textAlign: 'center',
   },
 });
