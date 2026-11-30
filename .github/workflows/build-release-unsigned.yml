@@ -14,6 +14,13 @@ on:
     branches:
       - main
       - master
+    paths:
+      - 'Frontend/**'
+      - '!Frontend/**/*.md'
+      - '!Frontend/vercel.json'
+      - 'scripts/release_version.py'
+      - 'scripts/ios_source.py'
+      - '.github/workflows/build-release-unsigned.yml'
   workflow_dispatch:
 
 concurrency:
@@ -106,7 +113,7 @@ jobs:
         working-directory: ${{ env.FRONTEND_DIR }}/android
         env:
           GRADLE_OPTS: "-Dorg.gradle.jvmargs='-Xmx4096m -XX:MaxMetaspaceSize=2048m' -Dorg.gradle.daemon=false"
-        run: ./gradlew assembleRelease --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=2048m"
+        run: ./gradlew assembleRelease --build-cache --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=2048m"
 
       - name: Print Gradle errors on failure
         if: failure()
@@ -187,23 +194,27 @@ jobs:
           rm -f .xcode.env.local
           echo "Xcode will use NODE_BINARY=$NODE_PATH"
 
-      - name: Cache CocoaPods
-        uses: actions/cache@v5
-        with:
-          path: ${{ env.FRONTEND_DIR }}/ios/Pods
-          key: ${{ runner.os }}-pods-${{ hashFiles('Frontend/package-lock.json') }}
-          restore-keys: |
-            ${{ runner.os }}-pods-
-
-      - name: Install CocoaPods
-        working-directory: ${{ env.FRONTEND_DIR }}/ios
-        run: pod install
-
       - name: Show Xcode information
         id: xcode
         run: |
           xcodebuild -version
           xcode-select -p
+          echo "version=$(xcodebuild -version | tr ' ' '-' | paste -s -d - -)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache CocoaPods
+        uses: actions/cache@v5
+        with:
+          path: |
+            ${{ env.FRONTEND_DIR }}/ios/Pods
+            ~/Library/Caches/CocoaPods
+          key: ${{ runner.os }}-${{ runner.arch }}-pods-${{ steps.xcode.outputs.version }}-${{ needs.prepare.outputs.config_hash }}-${{ hashFiles('Frontend/package-lock.json', 'Frontend/app.config.js', 'Frontend/native/modules/**/*.podspec') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-pods-${{ steps.xcode.outputs.version }}-
+            ${{ runner.os }}-pods-
+
+      - name: Install CocoaPods
+        working-directory: ${{ env.FRONTEND_DIR }}/ios
+        run: pod install
 
       - name: Determine Xcode scheme
         id: scheme
