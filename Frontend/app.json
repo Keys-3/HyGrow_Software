@@ -26,6 +26,12 @@
       ],
       "expo-status-bar",
       ["expo-secure-store", { "faceIDPermission": false }],
+      ["expo-camera", {
+        "cameraPermission": "HyGrow uses the camera to take leaf photos and attach photos to plant logs.",
+        "microphonePermission": false,
+        "recordAudioAndroid": false,
+        "barcodeScannerEnabled": false
+      }],
       "./native/plugins/withLocalTelemetry",
       "./native/plugins/withAndroidMemory"
     ],
@@ -45,7 +51,7 @@
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
         },
-        "NSCameraUsageDescription": "HyGrow uses the camera when you choose to attach a photo to a plant log.",
+        "NSCameraUsageDescription": "HyGrow uses the camera to take leaf photos and attach photos to plant logs.",
         "NSPhotoLibraryUsageDescription": "HyGrow accesses selected photos so you can attach them to plant logs."
       }
     },

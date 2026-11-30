@@ -1,398 +1,183 @@
-import SafeImage from '../../../src/components/SafeImage';
-import React, { useState, useMemo } from 'react';
-import { View, Text, TextInput, Pressable, StyleSheet, ScrollView, ActivityIndicator, Modal, FlatList } from 'react-native';
+import { useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
-import { useThemeColors, spacing, borderRadius, typography, shadows, buttonLabelAlignment } from '../../../src/theme/theme';
-import useEffectiveSensorData from '../../../src/hooks/useEffectiveSensorData';
-import useAppStore from '../../../src/store/useAppStore';
-import { buildGrowthInput, GROWTH_SENSOR_FIELDS, predictGrowth } from '../../../src/services/growthPrediction';
-import { isSensorEnabled } from '../../../src/utils/sensorPreferences';
+import { ArrowLeft, Check, ChevronDown, Cpu, Sprout } from 'lucide-react-native';
+import { ActivityIndicator, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { PageScrollView } from '../../../src/components/layout/PageScrollView';
+import { PressableScale } from '../../../src/components/PressableScale';
+import useSensorData from '../../../src/hooks/useSensorData';
 import { captureAuthSession } from '../../../src/services/authHeaders';
-import { getProduceImageUrl } from '../../../src/utils/produceImages';
+import { buildGrowthInput, GROWTH_SENSOR_FIELDS, predictGrowth } from '../../../src/services/growthPrediction';
+import { managedSetId, refreshOwnedDevices, useDeviceDirectory } from '../../../src/store/deviceDirectory';
+import useAppStore from '../../../src/store/useAppStore';
+import { borderRadius, buttonLabelAlignment, spacing, typography, useThemeColors } from '../../../src/theme/theme';
+import { buildYieldReadings } from '../../../src/utils/yieldInputs';
 
-const CROP_OPTIONS = ['Butterhead Lettuce', 'Tomatoes', 'Basil', 'Spinach', 'Strawberries']
-  .map(label => ({ label }));
+const sourceLabels = { device: 'Live reading', target: 'Device target', crop: 'Crop reference', category: 'General reference', entered: 'Entered' };
 
 export default function YieldScreen() {
   const router = useRouter();
-  const { current, source, stale } = useEffectiveSensorData();
   const uid = useAppStore(state => state.user?.id);
-  const sensorPreferences = useAppStore((state) => state.farmerFeatures?.sensors);
-  const enabledFields = GROWTH_SENSOR_FIELDS.filter(({ key }) => isSensorEnabled(key, sensorPreferences));
-  const enabledKeys = enabledFields.map(({ key }) => key);
-  const readingsAvailable = (source === 'local' || source === 'cloud') && !stale &&
-    enabledKeys.some(key => Number.isFinite(current?.[key]));
-  const requiredDisabled = GROWTH_SENSOR_FIELDS
-    .filter(({ key, requiredRange }) => requiredRange && !enabledKeys.includes(key))
-    .map(({ label }) => label);
-  const predictionEnabled = requiredDisabled.length === 0;
-  const sensorSelection = enabledKeys.join(',');
-  const themeColors = useThemeColors();
-  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
-  
-  const [crop, setCrop] = useState(CROP_OPTIONS[0].label);
-  const [showCropModal, setShowCropModal] = useState(false);
+  const directory = useDeviceDirectory();
+  const devices = directory.uid === uid ? directory.devices : [];
+  const [selection, setSelection] = useState(null);
+  const [choosing, setChoosing] = useState(false);
+  const preferred = selection?.uid === uid ? selection.deviceId : directory.activeDeviceId;
+  const device = devices.find(item => item.deviceId === preferred) ?? devices[0];
+  const theme = useThemeColors();
+  const { width } = useWindowDimensions();
+  const styles = makeStyles(theme, width >= 900);
+  const loading = !device && (!directory.error && (!directory.confirmed || directory.loading));
 
-  const [readings, setReadings] = useState({});
+  return <PageScrollView testID="yield-prediction-page" contentContainerStyle={styles.page}>
+    <View style={styles.intro}>
+      <PressableScale accessibilityRole="button" accessibilityLabel="Back to AI Tools" onPress={() => router.dismissTo('/ai')} style={styles.back}>
+        <ArrowLeft size={17} color={theme.primary} /><Text style={styles.link}>AI Tools</Text>
+      </PressableScale>
+      <Text role="heading" aria-level={1} style={styles.title}>Yield Prediction</Text>
+      <Text style={styles.secondary}>Estimate when your crop may be ready.</Text>
+    </View>
+    <View style={styles.card}>
+      <Text role="heading" aria-level={2} style={styles.heading}>Device</Text>
+      {device ? <>
+        <PressableScale accessibilityRole="button" accessibilityLabel="Select device" accessibilityState={{ expanded: choosing }}
+          onPress={() => setChoosing(open => !open)} style={styles.deviceRow}>
+          <View style={styles.icon}><Cpu size={19} color={theme.primary} /></View>
+          <View style={styles.copy}><Text style={styles.bold}>{device.name}</Text><Text style={styles.secondary}>{device.activeCrop || 'No active crop'}</Text></View>
+          <ChevronDown size={17} color={theme.primary} />
+        </PressableScale>
+        {choosing && <View style={styles.options}>
+          {devices.map(item => <PressableScale key={item.deviceId} accessibilityRole="button"
+            accessibilityState={{ selected: device.deviceId === item.deviceId }} style={styles.option}
+            onPress={() => { setSelection({ uid, deviceId: item.deviceId }); setChoosing(false); }}>
+            <View style={styles.copy}><Text style={styles.bold}>{item.name}</Text><Text style={styles.secondary}>{item.activeCrop || 'No active crop'}</Text></View>
+            {device.deviceId === item.deviceId && <Check size={18} color={theme.primary} />}
+          </PressableScale>)}
+        </View>}
+      </> : loading ? <ActivityIndicator accessibilityLabel="Loading devices" color={theme.primary} /> : <>
+        <Text accessibilityRole={directory.error ? 'alert' : undefined} style={styles.secondary}>{directory.error || 'Pair a device to estimate a harvest.'}</Text>
+        <Action label={directory.error ? 'Retry device list' : 'Manage devices'} styles={styles}
+          onPress={() => directory.error ? refreshOwnedDevices() : router.push('/manage-devices')} />
+      </>}
+    </View>
+    {device && (device.activeCrop ? <YieldEstimate key={`${uid}:${device.deviceId}:${device.ownershipEpoch}:${device.activeCycleId}:${device.activeCrop}`}
+      device={device} uid={uid} styles={styles} theme={theme} /> : <View style={styles.card}>
+      <Text role="heading" aria-level={2} style={styles.heading}>Start a crop</Text>
+      <Text style={styles.secondary}>Assign a crop to {device.name} to load its growing targets.</Text>
+      <Action label="Start a crop" styles={styles} onPress={() => router.push({ pathname: '/plant-start', params: { deviceId: device.deviceId } })} />
+    </View>)}
+  </PageScrollView>;
+}
 
+function YieldEstimate({ device, uid, styles, theme }) {
+  const [edited, setEdited] = useState({});
+  const [editing, setEditing] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [results, setResults] = useState(null);
-  const [inputSource, setInputSource] = useState('Manual readings');
+  const [result, setResult] = useState(null);
   const [error, setError] = useState('');
+  const running = useRef(false);
+  const readings = useSensorData(managedSetId(device.deviceId));
+  const { values, sources } = buildYieldReadings(GROWTH_SENSOR_FIELDS, device, device.activeCrop, readings, edited);
+  const modelFields = GROWTH_SENSOR_FIELDS.filter(field => field.requiredRange);
+  const fields = GROWTH_SENSOR_FIELDS.filter(field => field.requiredRange || values[field.key] !== undefined);
+  const assumed = modelFields.filter(({ key }) => !['device', 'entered'].includes(sources[key])).length;
+  const summary = assumed ? `${assumed} ${assumed === 1 ? 'sensor uses a reference value' : 'sensors use reference values'}.` : 'Required readings are available.';
 
-  const handleSelectCrop = (selectedCrop) => {
-    setCrop(selectedCrop.label);
-    setResults(null);
-    setError('');
-    setShowCropModal(false);
-  };
-
-  const handleUseCurrentSensors = () => {
-    if (!readingsAvailable) return;
-    setInputSource('Current device readings');
-    setResults(null);
-    setError('');
-    setReadings(Object.fromEntries(enabledKeys.map(key => [key, current[key]?.toString() ?? ''])));
-  };
-
-  const handlePredict = async () => {
+  async function estimate() {
     const isCurrent = captureAuthSession(uid);
-    if (loading || !predictionEnabled || !isCurrent()) return;
+    if (running.current || !isCurrent()) return;
+    setResult(null);
     setError('');
-    setResults(null);
-    const payload = buildGrowthInput(crop, readings, enabledKeys);
-    if (!payload) {
-      setError('Enter valid temperature, humidity, pH, and TDS readings.');
-      return;
-    }
+    const payload = buildGrowthInput(device.activeCrop, values);
+    if (!payload) { setError('Enter valid temperature, humidity, pH, and TDS readings.'); return; }
+    running.current = true;
     setLoading(true);
     try {
       const response = await predictGrowth(payload);
       if (!isCurrent()) return;
       if (response?.success && response.prediction) {
-        setResults({ ...response.prediction, local: response.localSimulation === true, inputSource, sensorSelection });
-      } else {
-        setError('Yield prediction is unavailable. Try again in a moment.');
-      }
+        setResult({ ...response.prediction, local: response.localSimulation === true, assumed });
+      } else setError('Yield prediction is unavailable. Try again in a moment.');
     } catch {
       if (isCurrent()) setError('Yield prediction is unavailable. Try again in a moment.');
     } finally {
+      running.current = false;
       if (isCurrent()) setLoading(false);
     }
-  };
+  }
 
-  return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <Pressable onPress={() => router.canGoBack() ? router.back() : router.replace('/ai')} style={styles.backBtn}>
-        <Text style={styles.backText}>← Back</Text>
-      </Pressable>
-
-      <Text style={styles.title}>Yield Prediction</Text>
-      <Text style={styles.subtitle}>Estimate crop yield based on conditions</Text>
-
-      <View style={styles.formCard}>
-        <View style={styles.inputGroup}>
-          <Text style={styles.label}>Crop Type</Text>
-          <Pressable style={styles.dropdown} onPress={() => setShowCropModal(true)}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <SafeImage
-                source={{ uri: getProduceImageUrl(crop, 'Vegetables') }}
-                style={{ width: 28, height: 28, borderRadius: 6 }}
-              />
-              <Text style={[styles.dropdownText, !crop && { color: themeColors.textMuted }]}>
-                {crop || 'Select a crop'}
-              </Text>
-            </View>
-            <Text style={styles.dropdownIcon}>▼</Text>
-          </Pressable>
+  return <View style={styles.workspace}>
+    <View style={[styles.card, styles.readingsCard]}>
+      <View style={styles.split}>
+        <View style={styles.copy}>
+          <Text role="heading" aria-level={2} style={styles.heading}>Sensor readings</Text>
+          <Text style={styles.secondary}>{summary}</Text>
         </View>
-
-        <View style={styles.currentConditions}>
-          <View style={styles.conditionsHeader}>
-            <Text style={styles.label}>Environmental Readings</Text>
-            {enabledFields.length > 0 && (
-              <Pressable onPress={handleUseCurrentSensors} disabled={!readingsAvailable || loading}>
-                <Text style={[styles.useSensorsText, !readingsAvailable && { color: themeColors.textMuted }]}>
-                  {readingsAvailable ? 'Use device readings' : 'Device readings unavailable'}
-                </Text>
-              </Pressable>
-            )}
-          </View>
-
-          {enabledFields.length > 0 && <Text style={styles.conditionText}>{inputSource}</Text>}
-          <View style={styles.readingsGrid}>
-            {enabledFields.map(({ key, label }) => (
-              <View key={key} style={styles.readingInputWrapper}>
-                <Text style={styles.readingLabel}>{label}</Text>
-                <TextInput
-                  style={styles.readingInput}
-                  accessibilityLabel={label}
-                  value={readings[key] ?? ''}
-                  onChangeText={value => {
-                    setReadings(previous => ({ ...previous, [key]: value }));
-                    setInputSource('Manual or edited readings');
-                  }}
-                  keyboardType="numeric"
-                />
-              </View>
-            ))}
-          </View>
-        </View>
-
-        {!predictionEnabled && (
-          <Text accessibilityRole="alert" style={{ color: themeColors.textSecondary }}>
-            Enable {requiredDisabled.join(', ')} in Settings to estimate yield.
-          </Text>
-        )}
-        {predictionEnabled && error ? <Text accessibilityRole="alert" style={{ color: themeColors.danger }}>{error}</Text> : null}
-        <Pressable 
-          style={({ pressed }) => [styles.predictBtn, pressed && styles.pressed, (loading || !predictionEnabled) && styles.disabledBtn]}
-          onPress={handlePredict}
-          accessibilityRole="button"
-          disabled={loading || !predictionEnabled}
-        >
-          {loading ? (
-            <ActivityIndicator color={themeColors.background} />
-          ) : (
-            <Text style={styles.predictBtnText}>Predict Yield</Text>
-          )}
-        </Pressable>
+        <Action compact label={editing ? 'Done' : 'Edit readings'} styles={styles} disabled={loading} onPress={() => setEditing(value => !value)} />
       </View>
-
-      {results?.sensorSelection === sensorSelection && predictionEnabled && !loading && (
-        <View style={styles.resultsArea}>
-          <Text style={styles.resultsTitle}>{results.local ? 'Offline growth estimate' : 'AI growth estimate'}</Text>
-          <Text style={styles.conditionText}>{results.inputSource}</Text>
-
-          <View style={styles.primaryResultCard}>
-            <View style={styles.timeBox}>
-              <Text style={styles.timeLabel}>Est. Harvest</Text>
-              <Text style={styles.timeValue}>{results.harvestTime || 'N/A'}</Text>
-            </View>
-            <View style={styles.verticalDivider} />
-            <View style={styles.timeBox}>
-              <Text style={styles.timeLabel}>Status</Text>
-              <Text style={styles.stageText}>{results.growthStatus || 'N/A'}</Text>
-            </View>
-          </View>
-
-          <Text style={styles.factorsTitle}>Recommendations</Text>
-          {results.recommendations?.map((item, index) => (
-            <Text key={index} style={styles.conditionText}>
-              • {item}
-            </Text>
-          ))}
-        </View>
-      )}
-      
-      <View style={{ height: 40 }} />
-
-      {/* Crop Selection Modal */}
-      <Modal visible={showCropModal} transparent animationType="fade" onRequestClose={() => setShowCropModal(false)}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Select Crop</Text>
-              <Pressable onPress={() => setShowCropModal(false)} style={styles.closeBtn}>
-                <Text style={styles.closeBtnText}>✕</Text>
-              </Pressable>
-            </View>
-            <FlatList
-              data={CROP_OPTIONS}
-              keyExtractor={(item) => item.label}
-              renderItem={({ item }) => (
-                <Pressable
-                  style={styles.cropOption}
-                  onPress={() => handleSelectCrop(item)}
-                >
-                  <SafeImage
-                    source={{ uri: getProduceImageUrl(item.label, 'Vegetables') }}
-                    style={styles.cropOptionThumb}
-                  />
-                  <Text style={[styles.cropOptionText, crop === item.label && { color: themeColors.primary, fontWeight: '700' }]}>
-                    {item.label}
-                  </Text>
-                </Pressable>
-              )}
-            />
-          </View>
-        </View>
-      </Modal>
-    </ScrollView>
-  );
+      <View style={styles.grid}>
+        {fields.map(({ key, label }) => <View key={key} style={styles.reading}>
+          <Text style={styles.secondary}>{label}</Text>
+          {editing ? <TextInput accessibilityLabel={label} keyboardType="numeric" editable={!loading} value={String(values[key] ?? '')}
+            onChangeText={value => { setEdited(current => ({ ...current, [key]: value })); setResult(null); setError(''); }} style={styles.input} />
+            : <Text style={styles.value}>{typeof values[key] === 'number' ? Number(values[key].toFixed(2)) : values[key] || '—'}</Text>}
+          <Text style={sources[key] === 'device' ? styles.live : styles.secondary}>{sourceLabels[sources[key]]}</Text>
+        </View>)}
+      </View>
+    </View>
+    <View style={[styles.card, styles.estimateCard]}>
+      <View style={styles.split}>
+        <View style={styles.icon}><Sprout size={19} color={theme.primary} /></View>
+        <Text role="heading" aria-level={2} style={[styles.heading, styles.copy]}>{result?.local ? 'Local harvest estimate' : 'Harvest estimate'}</Text>
+      </View>
+      {result ? <>
+        <Text style={styles.resultValue}>{result.harvestTime || 'Unavailable'}</Text>
+        {result.assumed ? <Text style={styles.secondary}>Uses {result.assumed} {result.assumed === 1 ? 'reference reading' : 'reference readings'}. Check actual conditions before acting.</Text> : null}
+        {!result.assumed && result.growthStatus ? <Text style={styles.bold}>{result.growthStatus}</Text> : null}
+        {!result.assumed && result.recommendations?.map((item, index) => <Text key={index} style={styles.secondary}>• {item}</Text>)}
+      </> : null}
+      {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+      <Action label={loading ? 'Estimating…' : result ? 'Estimate again' : 'Estimate harvest'} primary styles={styles} onPress={estimate} disabled={loading} />
+    </View>
+  </View>;
 }
 
-const createStyles = (theme) => StyleSheet.create({
-  container: { flex: 1, backgroundColor: 'transparent' },
-  content: {
-    padding: spacing.lg,
-    paddingTop: 60,
-    width: '100%',
-    maxWidth: 960,
-    alignSelf: 'center',
-  },
-  backBtn: { marginBottom: spacing.md },
-  backText: { color: theme.primary, ...typography.body, fontWeight: '600' },
-  title: { ...typography.h1, color: theme.text },
-  subtitle: { ...typography.body, color: theme.textSecondary, marginBottom: spacing.lg },
-  
-  formCard: {
-    backgroundColor: theme.cardBackground || theme.surface,
-    padding: spacing.lg,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
-    borderColor: theme.border,
-    ...shadows.card,
-    marginBottom: spacing.xl,
-  },
-  inputGroup: { marginBottom: spacing.lg },
-  label: { ...typography.label, marginBottom: spacing.sm, color: theme.text },
-  dropdown: {
-    backgroundColor: theme.surfaceLight,
-    borderWidth: 1,
-    borderColor: theme.border,
-    borderRadius: borderRadius.md,
-    padding: spacing.md,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  dropdownText: {
-    color: theme.text,
-    fontSize: 18,
-  },
-  dropdownIcon: {
-    color: theme.textSecondary,
-    fontSize: 13,
-  },
-  currentConditions: {
-    backgroundColor: theme.surfaceLight,
-    padding: spacing.md,
-    borderRadius: borderRadius.md,
-    marginBottom: spacing.lg,
-    borderWidth: 1,
-    borderColor: theme.border,
-  },
-  conditionsHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: spacing.md,
-  },
-  useSensorsText: {
-    color: theme.primary,
-    ...typography.bodySmall,
-    fontWeight: '700',
-  },
-  readingsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-  },
-  readingInputWrapper: {
-    width: '48%',
-    marginBottom: spacing.md,
-  },
-  readingLabel: {
-    ...typography.caption,
-    color: theme.textSecondary,
-    marginBottom: 4,
-  },
-  readingInput: {
-    backgroundColor: theme.surface,
-    borderWidth: 1,
-    borderColor: theme.border,
-    borderRadius: borderRadius.sm,
-    padding: spacing.sm,
-    color: theme.text,
-    fontSize: 15,
-  },
-  conditionText: { color: theme.textSecondary, ...typography.bodySmall, marginBottom: 4 },
-  predictBtn: {
-    backgroundColor: theme.action,
-    padding: spacing.md,
-    borderRadius: borderRadius.md,
-    alignItems: 'center',
-  },
-  pressed: { opacity: 0.8 },
-  disabledBtn: { opacity: 0.5 },
-  predictBtnText: { ...typography.body, ...buttonLabelAlignment, color: theme.adapt('#030705', theme.actionText), fontWeight: '700' },
+function Action({ label, onPress, styles, primary, compact, disabled }) {
+  return <PressableScale accessibilityRole="button" disabled={disabled} style={[styles.button, primary && styles.primary,
+    compact && styles.compact, disabled && styles.disabled]} onPress={onPress}>
+    <Text style={[styles.buttonText, primary && styles.primaryText]}>{label}</Text>
+  </PressableScale>;
+}
 
-  resultsArea: {
-    backgroundColor: theme.cardBackground || theme.surface,
-    padding: spacing.lg,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
-    borderColor: theme.primary + '40',
-    ...shadows.card,
-  },
-  resultsTitle: { ...typography.h3, marginBottom: spacing.md, color: theme.text },
-  primaryResultCard: {
-    flexDirection: 'row',
-    backgroundColor: theme.surfaceLight,
-    padding: spacing.lg,
-    borderRadius: borderRadius.md,
-    alignItems: 'center',
-    marginBottom: spacing.lg,
-  },
-  timeBox: { flex: 1, alignItems: 'center' },
-  timeLabel: { ...typography.caption, color: theme.textSecondary, marginBottom: 4 },
-  timeValue: { ...typography.h3, color: theme.text, textAlign: 'center' },
-  stageText: { ...typography.h3, color: theme.primary, textAlign: 'center', fontWeight: '700' },
-  verticalDivider: { width: 1, height: '80%', backgroundColor: theme.border, marginHorizontal: spacing.md },
-  factorsTitle: { ...typography.body, fontWeight: '600', marginBottom: spacing.sm, color: theme.text },
-  
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    justifyContent: 'center',
-    padding: spacing.xl,
-  },
-  modalContent: {
-    backgroundColor: theme.cardBackground || theme.surface,
-    borderRadius: borderRadius.lg,
-    padding: spacing.lg,
-    maxHeight: '80%',
-    ...shadows.card,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: spacing.md,
-  },
-  modalTitle: {
-    ...typography.h3,
-    color: theme.text,
-  },
-  closeBtn: {
-    padding: spacing.xs,
-  },
-  closeBtnText: {
-    color: theme.textSecondary,
-    fontSize: 18,
-  },
-  cropOption: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.border,
-  },
-  cropOptionThumb: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    marginRight: 12,
-  },
-  cropOptionText: {
-    ...typography.body,
-    color: theme.text,
-  },
-  factorsList: { gap: spacing.sm },
-  factorItem: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 4 },
-  factorLeft: { flexDirection: 'row', gap: spacing.md, alignItems: 'center' },
-  factorName: { ...typography.body, color: theme.textSecondary, width: 100 },
-  factorStatus: { ...typography.caption, textTransform: 'uppercase' },
-  factorImpact: { ...typography.body, fontWeight: '600' },
+const makeStyles = (theme, wide) => StyleSheet.create({
+  page: { maxWidth: 1100, paddingTop: spacing.sm, paddingBottom: spacing.xxl, gap: spacing.md },
+  intro: { gap: spacing.xs },
+  back: { alignSelf: 'flex-start', minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  link: { ...typography.bodySmall, color: theme.primary, fontWeight: '700' },
+  title: { ...typography.display, color: theme.text },
+  heading: { ...typography.h3, color: theme.text },
+  secondary: { ...typography.bodySmall, color: theme.textSecondary },
+  bold: { ...typography.body, color: theme.text, fontWeight: '700' },
+  copy: { flex: 1, minWidth: 0, gap: spacing.xs },
+  card: { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.xl, padding: wide ? spacing.lg : spacing.md, gap: spacing.md },
+  deviceRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.lg, backgroundColor: theme.surfaceLight, padding: spacing.sm },
+  icon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: borderRadius.md, backgroundColor: theme.activeTint },
+  options: { borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.md, paddingHorizontal: spacing.sm },
+  option: { minHeight: 48, flexDirection: 'row', alignItems: 'center', padding: spacing.sm, gap: spacing.sm },
+  workspace: { flexDirection: wide ? 'row' : 'column', gap: spacing.md, alignItems: wide ? 'flex-start' : 'stretch' },
+  readingsCard: wide ? { flex: 1.6, minWidth: 0 } : undefined,
+  estimateCard: wide ? { flex: 1, minWidth: 0 } : undefined,
+  split: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  reading: { flexGrow: 1, flexBasis: '46%', minWidth: 0, padding: spacing.sm, gap: spacing.xs, backgroundColor: theme.surfaceLight, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.md },
+  value: { ...typography.h3, color: theme.text },
+  live: { ...typography.bodySmall, color: theme.success },
+  input: { ...typography.body, minHeight: 44, color: theme.text, backgroundColor: theme.surface, paddingHorizontal: spacing.sm, borderWidth: 1, borderColor: theme.borderStrong, borderRadius: borderRadius.sm },
+  button: { minHeight: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: theme.borderStrong, borderRadius: borderRadius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  compact: { paddingHorizontal: spacing.sm, flexShrink: 1 },
+  primary: { backgroundColor: theme.primary, borderColor: theme.primary },
+  buttonText: { ...typography.bodySmall, ...buttonLabelAlignment, color: theme.primary, fontWeight: '700' },
+  primaryText: { color: theme.adapt('#111914', '#FFFFFF') },
+  disabled: { opacity: 0.5 },
+  resultValue: { ...typography.h2, color: theme.primary },
+  error: { ...typography.bodySmall, color: theme.danger },
 });

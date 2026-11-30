@@ -28,10 +28,10 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
   onStartSetup?: () => void;
 }) {
   const theme = useThemeColors();
-  const styles = createStyles(theme);
   const { width } = useWindowDimensions();
   const { bottom } = useSafeAreaInsets();
   const narrow = width < 760;
+  const styles = createStyles(theme, !narrow);
   const { uid, devices, loading, confirmed, error: listError } = useDeviceDirectory();
   const direct = useAppStore(state => state.connectionMode === 'local') && Platform.OS !== 'web';
   const reportStatus = useOwnedDevicePresence(uid, !direct && devices.length > 0);
@@ -530,7 +530,7 @@ function Button({ label, onPress, styles, theme, disabled, primary, danger }: {
   </PressableScale>;
 }
 
-const createStyles = (theme: ReturnType<typeof useThemeColors>) => StyleSheet.create({
+const createStyles = (theme: ReturnType<typeof useThemeColors>, desktop: boolean) => StyleSheet.create({
   section: { gap: spacing.lg },
   card: { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.xl, padding: spacing.md, gap: spacing.md },
   pairedSection: { gap: spacing.md },
@@ -561,12 +561,12 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>) => StyleSheet.cr
   sheetOverlay: { flex: 1, backgroundColor: theme.overlay },
   sheetPosition: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: spacing.md },
   bottomSheetPosition: { justifyContent: 'flex-end', padding: 0 },
-  sheet: { width: '100%', maxWidth: 460, maxHeight: '90%', paddingTop: spacing.sm, paddingBottom: spacing.sm, backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.xxl },
+  sheet: { width: '100%', maxWidth: 560, maxHeight: '90%', paddingTop: desktop ? 12 : spacing.sm, paddingBottom: desktop ? 12 : spacing.sm, backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.xxl },
   bottomSheet: { maxWidth: '100%', borderBottomLeftRadius: 0, borderBottomRightRadius: 0, borderBottomWidth: 0 },
   sheetHeading: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   sheetHeaderActions: { alignSelf: 'flex-start', alignItems: 'flex-end' },
   sheetClose: { marginRight: -spacing.sm },
-  sheetAction: { minHeight: 48, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, marginHorizontal: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderTopWidth: 1, borderTopColor: theme.border },
+  sheetAction: { minHeight: desktop ? 54 : 48, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, marginHorizontal: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderTopWidth: 1, borderTopColor: theme.border },
   sheetActionText: { ...typography.body, color: theme.text, fontWeight: '600', flex: 1 },
   sheetForm: { padding: spacing.md, gap: spacing.md },
   sheetError: { padding: spacing.md },

@@ -29,3 +29,21 @@ test('chat validates history and never exposes provider errors or API keys', asy
   assert.equal(failure.status, 502);
   assert.ok(!JSON.stringify(failure.body).includes('private-test-key'));
 });
+
+test('chat logs sanitized operational failures without leaking provider payloads', async () => {
+  const events = [];
+  const app = express();
+  app.use(chat.createChatRouter({
+    authenticate: (_req, _res, next) => next(),
+    apiKey: () => 'private-key', model: () => 'current-model',
+    warn: (...event) => events.push(event),
+    fetch: async () => ({ ok: false, status: 401, json: async () => ({
+      error: { message: 'private-key and prompt data', details: [{ reason: 'ACCESS_TOKEN_TYPE_UNSUPPORTED' }] },
+    }) }),
+  }));
+  app.use(errorHandler);
+  const failure = await request(app, '/', { message: 'a private user prompt' });
+  assert.equal(failure.status, 502);
+  assert.match(JSON.stringify(events), /401.*ACCESS_TOKEN_TYPE_UNSUPPORTED/);
+  assert.doesNotMatch(JSON.stringify({ events, failure }), /private-key|private user prompt/);
+});
