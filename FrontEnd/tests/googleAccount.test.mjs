@@ -133,7 +133,6 @@ test('iOS Google sign-in exchanges a verified browser callback with PKCE', async
 function fixture({ existing = false, hasPassword = false, linked = true, platform = 'ios', signInError, missingEmail = false } = {}) {
   const user = {
     uid: 'test-uid', email: missingEmail ? null : 'user@example.test', displayName: 'Grower',
-    getIdToken: async () => 'fixture-identity-token',
     providerData: [
       ...(linked ? [{ providerId: 'google.com', email: 'user@example.test' }] : []),
       ...(hasPassword ? [{ providerId: 'password' }] : []),
@@ -157,15 +156,13 @@ function fixture({ existing = false, hasPassword = false, linked = true, platfor
     'firebase/firestore': {
       doc: (_db, collection, id) => `${collection}/${id}`,
       runTransaction: (_db, transaction) => transaction({
-        get: async () => ({ exists: () => existing }),
-        set: (path, data) => changes.push({ path, role: data.role }),
+        get: async () => ({ exists: () => existing, get: () => 'user@example.test' }),
+        set: (path, data) => changes.push({ path, role: data.role, email: data.email }),
       }),
       serverTimestamp: () => new Date(),
     },
     '../../firebase': { auth, db: {} },
     '../store/useAppStore': { __esModule: true, default: selector => selector({ user: auth.currentUser ? { id: user.uid } : null }) },
-    '../utils/apiConfig': { getBackendUrl: () => 'https://backend.example.test' },
-    '../utils/securityPolicy': { requireBackendUrl: url => url },
     '../services/googleProvider': {
       googleConfigured: true,
       signInWithGoogle: async () => {
@@ -182,16 +179,7 @@ function fixture({ existing = false, hasPassword = false, linked = true, platfor
     './useAuth': { completeAuthRegistration: register => register() },
   };
   const profile = {};
-  vm.runInNewContext(profileCode, {
-    exports: profile, require: name => modules[name], __DEV__: false,
-    AbortController, setTimeout, clearTimeout,
-    fetch: async (url, options) => {
-      assert.equal(url, 'https://backend.example.test/api/account/google-profile');
-      assert.equal(options.headers.Authorization, 'Bearer fixture-identity-token');
-      changes.push(['provision-profile', JSON.parse(options.body)]);
-      return { ok: true };
-    },
-  });
+  vm.runInNewContext(profileCode, { exports: profile, require: name => modules[name] });
   modules['../services/googleAccountProfile'] = profile;
   const exports = {};
   vm.runInNewContext(hookCode, { exports, require: name => modules[name] });
@@ -225,7 +213,7 @@ test('Google sign-in keeps the existing account while explicit signup can create
 
   const signup = fixture();
   await signup.account.signIn('customer');
-  assert.deepEqual(signup.changes, [{ path: 'users/test-uid', role: 'customer' }]);
+  assert.deepEqual(signup.changes, [{ path: 'users/test-uid', role: 'customer', email: 'user@example.test' }]);
 });
 
 test('Google can sign in or provision a profile when Firebase omits its primary email', async () => {
@@ -237,7 +225,7 @@ test('Google can sign in or provision a profile when Firebase omits its primary 
   await assert.rejects(newAccount.account.signIn(), { code: 'hygrow/google-unlinked' });
   assert.deepEqual(newAccount.changes, ['sign-out']);
   await newAccount.account.signIn('customer');
-  assert.deepEqual(newAccount.changes, ['sign-out', ['provision-profile', { role: 'customer' }]]);
+  assert.deepEqual(newAccount.changes, ['sign-out', { path: 'users/test-uid', role: 'customer', email: '' }]);
 });
 
 test('the app keeps Google connected if it is the only sign-in method', async () => {

@@ -33,7 +33,6 @@ const messages: Record<string, string> = {
   'hygrow/google-callback-failed': 'Google could not return to HyGrow. Try again and keep the sign-in window open.',
   'hygrow/google-token-exchange': 'HyGrow could not verify the response from Google. Check your connection and try again.',
   'hygrow/google-email-required': 'Google did not share an email address. Try another Google account.',
-  'hygrow/google-profile-unavailable': 'HyGrow could not finish creating your account. Try again.',
   'hygrow/google-tab-expired': 'This Google session expired or was canceled. Return to HyGrow to start again.',
   'auth/unauthorized-domain': 'Google sign-in is unavailable on this website address.',
   'auth/operation-not-allowed': 'This sign-in method is unavailable.',

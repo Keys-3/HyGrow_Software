@@ -52,10 +52,15 @@ service cloud.firestore {
     match /users/{uid} {
       allow read: if owner(uid) || admin() || profileAdmin();
       allow create: if owner(uid) && validUser(request.resource.data)
-        && request.resource.data.uid == uid && request.resource.data.email == request.auth.token.email
+        && request.resource.data.uid == uid
+        && (request.resource.data.email == request.auth.token.get('email', null)
+          || (request.resource.data.email == '' && request.auth.token.get('email', null) == null
+            && request.auth.token.firebase.sign_in_provider == 'google.com'))
         && request.resource.data.role in ['farmer','customer'] && request.resource.data.createdAt == request.time;
       allow update: if owner(uid) && validUser(request.resource.data)
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['uid','email','role','createdAt']);
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['uid','role','createdAt'])
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['email'])
+          || (resource.data.email == '' && request.resource.data.email == request.auth.token.get('email', null)));
       // Account removal requires authenticated server orchestration and reauthentication.
       allow delete: if false;
       match /deviceCycles/{cycleId} {
