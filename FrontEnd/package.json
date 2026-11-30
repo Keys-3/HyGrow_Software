@@ -2,6 +2,11 @@
   "name": "hygrow-app",
   "main": "expo-router/entry",
   "version": "1.0.0",
+  "expo": {
+    "autolinking": {
+      "nativeModulesDir": "./native/modules"
+    }
+  },
   "dependencies": {
     "@expo/metro-runtime": "~56.0.15",
     "@react-native-async-storage/async-storage": "2.2.0",

@@ -20,8 +20,8 @@
         }
       ],
       "expo-status-bar",
-      "./plugins/withLocalTelemetry",
-      "./plugins/withAndroidMemory"
+      "./native/plugins/withLocalTelemetry",
+      "./native/plugins/withAndroidMemory"
     ],
     "ios": {
       "supportsTablet": true,
@@ -30,7 +30,9 @@
       "userInterfaceStyle": "automatic",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
+        "NSBluetoothAlwaysUsageDescription": "HyGrow connects to nearby boards during device setup.",
         "NSLocalNetworkUsageDescription": "HyGrow reads sensor measurements from your hydroponics device on your local network.",
+        "NSBonjourServices": ["_hygrow._tcp"],
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
         },
@@ -40,7 +42,7 @@
     },
     "android": {
       "icon": "./assets/images/hygrow-icon.png",
-      "package": "com.prithvi.hygrow",
+      "package": "app.hygrow.mobile",
       "permissions": [
         "INTERNET",
         "ACCESS_NETWORK_STATE"

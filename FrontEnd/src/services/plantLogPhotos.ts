@@ -1,21 +1,38 @@
-import { collection, doc, getDoc, getDocs, serverTimestamp, writeBatch } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, getDocsFromServer, serverTimestamp, writeBatch, type DocumentData, type DocumentReference, type WriteBatch } from 'firebase/firestore';
 import { auth, db } from '../../firebase';
-import { LOG_PHOTO_PREFIX, parseLogPhotoUri, splitLogPhoto } from '../utils/logPhotoData';
+import { LOG_PHOTO_PREFIX, logPhotoMimeType, parseLogPhotoUri, splitLogPhoto } from '../utils/logPhotoData';
 import { readPhotoBase64, cacheLogPhoto, removeCachedLogPhoto, readCachedLogPhoto } from './logPhotoFiles';
 
-export async function persistLogPhoto(userId: string, imageId: string, uri: string, base64?: string, mimeType = 'image/jpeg') {
-  if (!uri) return '';
-  if (/^https:\/\//.test(uri) || uri.startsWith(LOG_PHOTO_PREFIX)) return uri;
+export async function stageLogPhoto(userId: string, imageId: string, uri: string, base64?: string) {
+  if (!uri) return { imageUrl: '', write: undefined };
   if (auth.currentUser?.uid !== userId) throw new Error('Sign in before saving a log photo.');
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)) throw new Error('Choose a JPEG, PNG or WebP photo.');
-  const image = doc(db, 'plant_log_photos', userId, 'images', imageId);
-  if ((await getDoc(image)).exists()) return LOG_PHOTO_PREFIX + userId + '/' + imageId;
+  const existing = parseLogPhotoUri(uri);
+  if (existing && existing.userId !== userId) throw new Error('You can attach only your own saved photos.');
+  if (existing || /^https:\/\//i.test(uri)) return { imageUrl: uri, write: undefined };
+
   const chunks = splitLogPhoto(base64 || await readPhotoBase64(uri));
+  // Expo can return the source MIME type with separately converted image bytes.
+  const mimeType = logPhotoMimeType(chunks[0]);
+  if (!mimeType) throw new Error('Choose a JPEG, PNG or WebP photo.');
+  const image = doc(db, 'plant_log_photos', userId, 'images', imageId);
+  return {
+    imageUrl: LOG_PHOTO_PREFIX + userId + '/' + imageId,
+    write(batch: { set(reference: DocumentReference, data: DocumentData): unknown }) {
+      batch.set(image, { userId, mimeType, chunkCount: chunks.length, createdAt: serverTimestamp() });
+      chunks.forEach((data, index) => batch.set(doc(collection(image, 'chunks'), String(index)), { index, data }));
+    },
+  };
+}
+
+export async function persistLogPhoto(userId: string, imageId: string, uri: string, base64?: string) {
+  const photo = await stageLogPhoto(userId, imageId, uri, base64);
+  if (!photo.write) return photo.imageUrl;
+  const image = doc(db, 'plant_log_photos', userId, 'images', imageId);
+  if ((await getDoc(image)).exists()) return photo.imageUrl;
   const batch = writeBatch(db);
-  batch.set(image, { userId, mimeType, chunkCount: chunks.length, createdAt: serverTimestamp() });
-  chunks.forEach((data, index) => batch.set(doc(collection(image, 'chunks'), String(index)), { index, data }));
+  photo.write(batch);
   await batch.commit();
-  return LOG_PHOTO_PREFIX + userId + '/' + imageId;
+  return photo.imageUrl;
 }
 const loading = new Map<string, Promise<string>>();
 const resolved = new Map<string, string>();
@@ -34,8 +51,8 @@ export async function resolveLogPhoto(uri: string): Promise<string> {
     const { mimeType, chunkCount } = metadata.data();
     const snapshot = await getDocs(collection(image, 'chunks'));
     const chunks = snapshot.docs.map((entry) => entry.data()).sort((a, b) => a.index - b.index);
-    if (chunks.length !== chunkCount || chunks.some((chunk, index) => chunk.index !== index)) throw new Error('The photo could not be fully loaded. Retry when connected.');
-    const result = await cacheLogPhoto(key.userId + '_' + key.imageId, chunks.map((chunk) => chunk.data).join(''), mimeType);
+    if (!chunks.length || chunks.length !== chunkCount || chunks.some((chunk, index) => chunk.index !== index)) throw new Error('The photo could not be fully loaded. Retry when connected.');
+    const result = await cacheLogPhoto(key.userId + '_' + key.imageId, chunks.map((chunk) => chunk.data).join(''), logPhotoMimeType(chunks[0].data) ?? mimeType);
     resolved.set(uri, result);
     if (resolved.size > 12) resolved.delete(resolved.keys().next().value!);
     return result;
@@ -43,23 +60,28 @@ export async function resolveLogPhoto(uri: string): Promise<string> {
   loading.set(uri, request);
   try { return await request; } finally { loading.delete(uri); }
 }
-export async function deleteLogPhoto(uri: string) {
+export async function stageLogPhotoDeletion(uri: string) {
   const key = parseLogPhotoUri(uri);
-  if (!key) return;
+  if (!key || auth.currentUser?.uid !== key.userId) return null;
   const image = doc(db, 'plant_log_photos', key.userId, 'images', key.imageId);
-  const chunks = await getDocs(collection(image, 'chunks'));
-  const batch = writeBatch(db);
-  chunks.docs.forEach((chunk) => batch.delete(chunk.ref));
-  batch.delete(image);
-  await batch.commit();
-  resolved.delete(uri);
-  await removeCachedLogPhoto(key.userId + '_' + key.imageId);
+  const chunks = await getDocsFromServer(collection(image, 'chunks'));
+  return {
+    write(batch: WriteBatch) {
+      chunks.docs.forEach((chunk) => batch.delete(chunk.ref));
+      batch.delete(image);
+    },
+    async clearCache() {
+      resolved.delete(uri);
+      await removeCachedLogPhoto(key.userId + '_' + key.imageId);
+    },
+  };
 }
 
 /** Export the saved bytes, not an expiring picker URL or a device-only file path. */
 export async function exportLogPhotoDataUri(uri: string) {
   const source = await resolveLogPhoto(uri);
-  if (source.startsWith('data:image/')) return source;
-  const mimeType = source.endsWith('.png') ? 'image/png' : source.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
-  return 'data:' + mimeType + ';base64,' + await readPhotoBase64(source);
+  const base64 = source.startsWith('data:image/') ? source.slice(source.indexOf(',') + 1) : await readPhotoBase64(source);
+  const mimeType = logPhotoMimeType(base64);
+  if (!mimeType) throw new Error('A photo could not be exported. Please select a JPEG, PNG or WebP image.');
+  return 'data:' + mimeType + ';base64,' + base64;
 }

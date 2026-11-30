@@ -9,18 +9,39 @@ import { MobileNavDrawer } from '../../src/components/MobileNavDrawer';
 import { PressableScale } from '../../src/components/PressableScale';
 import AtmosphericBackground from '../../src/components/AtmosphericBackground';
 import { SessionRestoreNotice } from '../../src/components/SessionRestoreNotice';
+import { DashboardAlerts } from '../../src/components/DashboardAlerts';
+import { TelemetrySourceIcon } from '../../src/components/TelemetrySourceIcon';
 import useAuth from '../../src/hooks/useAuth';
 import useSensorData from '../../src/hooks/useSensorData';
 import useAlerts from '../../src/hooks/useAlerts';
 import { usePlantProfiles } from '../../src/hooks/usePlantProfiles';
+import { useMultiSensorSets } from '../../src/hooks/useMultiSensorSets';
 import { useThemeColors, borderRadius } from '../../src/theme/theme';
 import useAppStore from '../../src/store/useAppStore';
+import { DeviceDirectoryBootstrap, managedSetId, useDeviceDirectory } from '../../src/store/deviceDirectory';
 
 function LiveSensorConnection() {
-  const { current, stale } = useSensorData();
+  const activeDeviceId = useDeviceDirectory(state => state.activeDeviceId);
+  const { current, stale } = useSensorData(activeDeviceId ? managedSetId(activeDeviceId) : undefined);
   useAlerts(current, stale);
+  return activeDeviceId ? null : <LegacyPlantLogger />;
+}
+
+function LegacyPlantLogger() {
   usePlantProfiles({ automaticLogging: true });
   return null;
+}
+
+function MobileDashboardIndicators() {
+  const router = useRouter();
+  const { activeSet, activeSetAlerts, activeTelemetry, sensorSets, loading, isOffline, stale, isLastKnown } = useMultiSensorSets();
+  const live = activeTelemetry && !isOffline && !stale && !isLastKnown;
+  const source = live ? activeTelemetry.source : isLastKnown ? 'saved' : loading ? 'loading' : 'offline';
+  return <>
+    <TelemetrySourceIcon source={source} />
+    <DashboardAlerts compact alerts={activeSetAlerts} zone={sensorSets.length ? activeSet.name : undefined}
+      onAdjust={() => router.push('/settings')} />
+  </>;
 }
 
 const webSceneStyles = StyleSheet.create({
@@ -55,6 +76,7 @@ export default function TabLayout() {
   if (!isAuthenticated && signedInRoute) return <Redirect href="/login" />;
   if (farmerRoute && !canManageFarm) return <Redirect href="/market" />;
   const showDesktopNavigation = width >= 768;
+  const dashboardHeader = canManageFarm && /^\/dashboard\/?$/.test(pathname);
 
   return (
     <View style={[styles.desktopContainer, {
@@ -66,8 +88,8 @@ export default function TabLayout() {
       {showDesktopNavigation && isAuthenticated && (
         <View style={styles.desktopSidebarRail}><Sidebar /></View>
       )}
-      <AtmosphericBackground style={styles.content}>
-        {canManageFarm && <LiveSensorConnection />}
+      <AtmosphericBackground style={styles.content} decorations={pathname !== '/dashboard'}>
+        {canManageFarm && <><DeviceDirectoryBootstrap /><LiveSensorConnection /></>}
         {!showDesktopNavigation && (
           <View style={[styles.mobileTopBar, { paddingTop: Math.max(insets.top, 8) }]}>
             <PressableScale
@@ -81,17 +103,19 @@ export default function TabLayout() {
             </PressableScale>
             <View style={styles.mobileBrandWrap}>
               <SafeImage source={require('../../assets/images/logo.png')} style={styles.mobileLogo} resizeMode="contain" />
-              <Text style={styles.mobileBrandText}>HYGROW</Text>
+              <Text numberOfLines={1} style={styles.mobileBrandText}>HYGROW</Text>
             </View>
-            <PressableScale
-              style={styles.mobileThemeBtn}
-              onPress={toggleTheme}
-              activeScale={0.92}
-              accessibilityRole="button"
-              accessibilityLabel="Toggle appearance theme"
-            >
-              {themeColors.isDarkMode ? <Sun size={18} color={themeColors.primary} /> : <Moon size={18} color={themeColors.primary} />}
-            </PressableScale>
+            <View style={styles.mobileHeaderActions}>
+              {dashboardHeader ? <MobileDashboardIndicators /> : <PressableScale
+                style={styles.mobileThemeBtn}
+                onPress={toggleTheme}
+                activeScale={0.92}
+                accessibilityRole="button"
+                accessibilityLabel="Toggle appearance theme"
+              >
+                {themeColors.isDarkMode ? <Sun size={18} color={themeColors.primary} /> : <Moon size={18} color={themeColors.primary} />}
+              </PressableScale>}
+            </View>
           </View>
         )}
         <Tabs
@@ -105,7 +129,7 @@ export default function TabLayout() {
             <Tabs.Screen name="plants" options={{ title: 'Plant Logs' }} />
             <Tabs.Screen name="ai" options={{ title: 'AI Tools' }} />
             <Tabs.Screen name="inventory" options={{ title: 'Inventory' }} />
-            <Tabs.Screen name="analytics" options={{ title: 'Analytics' }} />
+            <Tabs.Screen name="analytics" options={{ href: null }} />
           </Tabs.Protected>
           <Tabs.Screen name="market" options={{ title: 'Market' }} />
           <Tabs.Protected guard={isAuthenticated}>
@@ -158,8 +182,8 @@ const createStyles = (colors) => StyleSheet.create({
     }),
   },
   mobileMenuBtn: {
-    width: 40,
-    height: 40,
+      width: 44,
+      height: 44,
     borderRadius: borderRadius.md,
     backgroundColor: colors.surfaceLight,
     borderWidth: 1,
@@ -171,6 +195,8 @@ const createStyles = (colors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    flexShrink: 1,
+    minWidth: 0,
   },
   mobileLogo: {
     width: 24,
@@ -181,10 +207,16 @@ const createStyles = (colors) => StyleSheet.create({
     fontWeight: '800',
     color: colors.text,
     letterSpacing: 0.5,
+    flexShrink: 1,
+  },
+  mobileHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   mobileThemeBtn: {
-    width: 40,
-    height: 40,
+      width: 44,
+      height: 44,
     borderRadius: borderRadius.md,
     backgroundColor: colors.surfaceLight,
     borderWidth: 1,

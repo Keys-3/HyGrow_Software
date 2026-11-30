@@ -1,5 +1,5 @@
 import { targetStatus } from '../utils/plantThresholds';
-import React from 'react';
+import { useMemo } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
@@ -13,7 +13,7 @@ import {
   ThermometerSnow,
   Wind,
 } from 'lucide-react-native';
-import { useThemeColors, spacing, borderRadius, shadows, typography } from '../theme/theme';
+import { useThemeColors, spacing, borderRadius, typography } from '../theme/theme';
 import { getSensorStatus, getStatusColor, getStatusLabel } from '../utils/helpers';
 import PressableScale from './PressableScale';
 import StatusBadge from './StatusBadge';
@@ -37,7 +37,6 @@ export default function SensorCard({
   displayValue = value,
   unit,
   label,
-  icon,
   color = '#10B981',
   gradient,
   onPress,
@@ -45,9 +44,10 @@ export default function SensorCard({
   provenance,
   stale = false,
   thresholds,
+  compact = false,
 }) {
   const theme = useThemeColors();
-  const styles = createStyles(theme);
+  const styles = useMemo(() => createStyles(theme, compact), [theme, compact]);
 
   const available = typeof value === 'number' && Number.isFinite(value);
   const range = thresholds?.[sensorKey];
@@ -57,13 +57,22 @@ export default function SensorCard({
   const statusColor = getStatusColor(status, theme);
   const IconComponent = SENSOR_ICONS[sensorKey] || Thermometer;
 
-  const cardGradient: [string, string] = theme.cardGradients?.[sensorKey] || [
+  const cardGradient = theme.cardGradients?.[sensorKey] || [
     theme.surface,
     theme.surfaceLight,
   ];
+  const statusBadge = (
+    <StatusBadge
+      label={provenance || (stale ? 'Stale' : !available ? 'Offline' : getStatusLabel(status))}
+      status={status === 'normal' ? 'normal' : status === 'warning' ? 'warning' : status === 'critical' ? 'critical' : 'offline'}
+      pulse={status === 'normal' && available}
+      customColor={status !== 'normal' ? statusColor : undefined}
+      labelColor={theme.text}
+    />
+  );
 
   return (
-    <PressableScale onPress={onPress} style={styles.cardContainer}>
+    <PressableScale onPress={onPress} accessibilityRole="button" testID={`dashboard-sensor-${sensorKey}`} style={styles.cardContainer}>
       <LinearGradient
         colors={cardGradient}
         start={{ x: 0, y: 0 }}
@@ -75,7 +84,6 @@ export default function SensorCard({
           },
         ]}
       >
-        {/* Top Accent Gradient Line */}
         <LinearGradient
           colors={gradient || [color, `${color}40`]}
           start={{ x: 0, y: 0 }}
@@ -83,64 +91,48 @@ export default function SensorCard({
           style={styles.accentLine}
         />
 
-        {/* Ambient Watermark Icon for Depth */}
-        <View style={styles.watermarkContainer} pointerEvents="none">
-          <IconComponent
-            color={color}
-            size={88}
-            opacity={0.06}
-            style={{ transform: [{ rotate: '-12deg' }] }}
-          />
-        </View>
+        {!compact && <View style={styles.watermarkContainer} pointerEvents="none" aria-hidden>
+          <IconComponent color={color} size={64} opacity={0.06} />
+        </View>}
 
-        {/* Header: Icon badge & Status badge */}
         <View style={styles.header}>
-          <View style={[styles.iconBadge, { backgroundColor: `${color}18` }]}>
-            <IconComponent color={color} size={18} strokeWidth={2.2} />
+          <View style={styles.sensorLabel}>
+            <View style={[styles.iconBadge, { backgroundColor: `${color}18` }]}>
+              <IconComponent color={color} size={compact ? 14 : 17} strokeWidth={2.2} />
+            </View>
+            <Text style={styles.label}>{label}</Text>
           </View>
-          <StatusBadge
-            label={provenance || (stale ? 'Stale' : !available ? 'Offline' : getStatusLabel(status))}
-            status={status === 'normal' ? 'normal' : status === 'warning' ? 'warning' : status === 'critical' ? 'critical' : 'offline'}
-            pulse={status === 'normal' && available}
-            customColor={status !== 'normal' ? statusColor : undefined}
-            labelColor={theme.text}
-          />
+          {!compact && statusBadge}
         </View>
 
-        {/* Sensor Label */}
-        <Text style={styles.label} numberOfLines={1}>
-          {label}
-        </Text>
-
-        {/* Metric Value */}
         <View style={styles.valueRow}>
-          <Text style={styles.value}>
-            {available ? displayValue : '--'}
-          </Text>
-          {unit ? <Text style={styles.unit}>{unit}</Text> : null}
+          <View style={styles.reading}>
+            <Text style={styles.value}>{available ? displayValue : '--'}</Text>
+            {unit ? <Text style={styles.unit}>{unit}</Text> : null}
+          </View>
+          {compact && statusBadge}
         </View>
 
-        <SensorTrend readings={recentReadings} color={color} unit={unit} />
+        <SensorTrend readings={recentReadings} color={color} unit={unit} compact={compact} />
       </LinearGradient>
     </PressableScale>
   );
 }
 
-const createStyles = (theme) =>
+const createStyles = (theme, compact) =>
   StyleSheet.create({
     cardContainer: {
       flex: 1,
       width: '100%',
     },
     card: {
+      flex: 1,
       borderRadius: borderRadius.lg,
-      padding: spacing.md,
-      paddingHorizontal: 14,
+      padding: compact ? spacing.sm : 12,
       borderWidth: 1,
       overflow: 'hidden',
       position: 'relative',
       backgroundColor: theme.surface,
-      ...shadows.card,
     },
     accentLine: {
       position: 'absolute',
@@ -151,21 +143,30 @@ const createStyles = (theme) =>
     },
     watermarkContainer: {
       position: 'absolute',
-      right: -12,
-      bottom: -16,
+      right: spacing.sm,
+      bottom: spacing.sm,
       zIndex: 0,
     },
     header: {
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
-      marginBottom: spacing.sm,
+      flexWrap: 'wrap',
+      gap: spacing.xs,
+      marginBottom: spacing.xs,
       zIndex: 1,
     },
+    sensorLabel: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      flexShrink: 1,
+      minWidth: 0,
+      gap: spacing.xs,
+    },
     iconBadge: {
-      width: 34,
-      height: 34,
-      borderRadius: 10,
+      width: compact ? 20 : 28,
+      height: compact ? 20 : 28,
+      borderRadius: borderRadius.md,
       justifyContent: 'center',
       alignItems: 'center',
     },
@@ -173,24 +174,31 @@ const createStyles = (theme) =>
       ...typography.bodySmall,
       color: theme.textSecondary,
       fontWeight: '500',
-      marginBottom: 4,
-      zIndex: 1,
+      flexShrink: 1,
     },
     valueRow: {
       flexDirection: 'row',
-      alignItems: 'baseline',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      flexWrap: 'wrap',
+      gap: spacing.xs,
       zIndex: 1,
+    },
+    reading: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      flexWrap: 'wrap',
+      columnGap: spacing.xs,
     },
     value: {
       color: theme.text,
-      fontSize: 28,
+      fontSize: compact ? 22 : 28,
       fontWeight: '800',
       letterSpacing: -0.8,
     },
     unit: {
-      fontSize: 14,
+      fontSize: compact ? 12 : 14,
       fontWeight: '600',
       color: theme.textSecondary,
-      marginLeft: 4,
     },
   });

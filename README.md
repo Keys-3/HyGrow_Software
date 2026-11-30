@@ -7,7 +7,7 @@
 **Your grow system, farm inventory, and plant tools in one app.**
 
 The software component of [HyGrow](https://github.com/Vaibhavsh0120/HyGrow): an
-Android/iOS/web app built with **Expo SDK 57 and React Native 0.86**, an
+Android/iOS/web app built with **Expo SDK 56 and React Native 0.85**, an
 authenticated **Express API**, and Firebase-backed account and farm data.
 
 [Mobile releases](https://github.com/Keys-3/HyGrow_Software/releases)
@@ -21,7 +21,7 @@ authenticated **Express API**, and Firebase-backed account and farm data.
 
 | Feature | Behavior |
 | --- | --- |
-| **Monitoring and analytics** | Selected-device readings, freshness and sensor-health indicators, simulation labels, and charts of session observations. |
+| **Monitoring and analytics** | Selected-device readings, freshness and sensor-health indicators, and charts of measured observations. |
 | **Farm management** | Inventory, marketplace listings, orders, and account settings. |
 | **Plant insights** | Leaf disease classification, growth inference, and AI chat through configured backend providers. |
 | **Checkout and contact** | Server-validated orders, configured Razorpay payments, and seller/support email. |
@@ -30,7 +30,8 @@ authenticated **Express API**, and Firebase-backed account and farm data.
 
 ```mermaid
 flowchart LR
-    ESP["ESP32-S3"] -->|Configured local /status| App["Expo app: Android, iOS and web"]
+    ESP["ESP32-S3"] -->|Direct Wi-Fi after Bluetooth setup| Mobile["Expo app: Android and iOS"]
+    Mobile --- App["Shared app: Android, iOS and web"]
     ESP -->|Optional telemetry uploads| DB["Firestore"]
     Auth["Firebase Authentication"] -->|Sign-in and ID token| App
     App <-->|Scoped telemetry and farm data| DB
@@ -40,18 +41,20 @@ flowchart LR
     API --> Services["Gemini, SMTP and Razorpay"]
 ```
 
-Fresh configured local readings take priority; authenticated cloud readings are
-the fallback. Sensitive API routes validate Firebase ID tokens, and provider
-secrets stay on the server. Missing readings remain unavailable. Physical actuator
-control and automatic UDP discovery are not implemented in the app.
+On iOS and Android, fresh direct readings take priority when available, with
+authenticated cloud readings as the fallback. Web reads cloud data. Sensitive
+API routes validate Firebase ID tokens, and provider secrets stay on the server.
+Missing readings remain unavailable.
 
 ## Run locally
 
-Requires **Node.js 22 LTS (22.13+)**. Run these commands in this folder:
+Requires **Node.js 22.13+** and **PowerShell 5.1 or newer**. Install `age` if you use the
+encrypted environment backups. Run these commands from the software root.
 
 ```powershell
-npm run install-all
-npm start
+.\dev.ps1 Setup
+.\dev.ps1 Decrypt
+.\dev.ps1 Local
 ```
 
 | Service | Where to open it |
@@ -59,13 +62,21 @@ npm start
 | Web app | Address printed by Expo |
 | API | `http://localhost:3000` |
 
-Stop with **Ctrl+C**. Next time, run only `npm start`.
-
-The frontend starts in Expo tunnel mode. If you already configured the ngrok agent on this machine, keep using that configuration. To set up a new machine, set `NGROK_AUTHTOKEN` locally before starting. The frontend launcher saves it using `ngrok config add-authtoken` before starting Expo.
+Stop with **Ctrl+C**. Next time, run `.\dev.ps1 Local`. Use
+`.\dev.ps1 Hosted` to run Expo against the deployed API. Both commands serve
+the web app by default. Use its default `http://localhost:8081` origin for
+the current hosted API, or include your custom Expo origin in that API's
+`ALLOWED_ORIGINS`.
 
 ## First-time setup
 
-Keep existing `.env` files. If they are missing, copy the examples:
+The frontend and backend each own their package and lockfile. `Setup` installs
+both from their lockfiles. `Decrypt` asks for your private age key inside the
+terminal. It checks both environment templates before restoring anything and
+keeps an existing file if it already matches. To replace different local
+values intentionally, use `.\dev.ps1 Decrypt -Force`.
+
+For a new environment, copy and fill in the examples instead.
 
 ```powershell
 if (!(Test-Path FrontEnd/.env)) { Copy-Item FrontEnd/.env.example FrontEnd/.env }
@@ -77,17 +88,21 @@ if (!(Test-Path BackEnd/.env)) { Copy-Item BackEnd/.env.example BackEnd/.env }
 | `FrontEnd/.env` | `EXPO_PUBLIC_BACKEND_URL` and `EXPO_PUBLIC_DEVICE_ID` |
 | `BackEnd/.env` | Firebase service credentials and the AI/email/payment keys you use |
 
-See [backend setup](BackEnd/README.md) for service settings. Firebase CLI login
-alone does not provide backend Application Default Credentials. Encrypted
-`.env.age` backups require the owner's private key; keep plaintext and keys local.
+Check the keys with `.\dev.ps1 CheckEnv`. Run `.\dev.ps1 Encrypt` after changing
+the values to update both `.env.age` files with the project’s public recipient.
+Commit the encrypted files and keep plaintext and private keys local.
+
+Firebase CLI login alone does not provide backend Application Default Credentials.
+See [backend setup](BackEnd/README.md) for service settings.
 
 ### Use a phone or another computer
 
-Set the backend URL to your computer's **LAN IP**, for example
-`http://192.168.1.10:3000`. A phone's `localhost` points to the phone itself.
-Both devices need reachable Wi-Fi and the computer firewall must allow port 3000.
-For web access from another device, add the browser's exact origin to backend
-`ALLOWED_ORIGINS`. College/guest Wi-Fi may block connections between devices.
+For a native development build and local API, use
+`.\dev.ps1 Local -Native -LanAddress 192.168.1.10`, replacing the example
+IP with your computer's LAN address. Both devices need reachable Wi-Fi, and
+the computer firewall must allow ports 3000 and 8081. For the hosted API, use
+`.\dev.ps1 Hosted -Native`. Add `-Tunnel` to the hosted command if your network
+needs an Expo tunnel.
 
 Release builds require an explicitly configured **HTTPS** API URL. Native modules
 require a **development build**; Expo Go does not contain the complete app.
@@ -96,20 +111,23 @@ require a **development build**; Expo Go does not contain the complete app.
 
 | Command | Purpose |
 | --- | --- |
-| `npm start` | Start web app and API |
-| `npm run dev` | Start native Expo development and API with reload |
-| `npm run clear-cache` | Restart Expo with its cache cleared |
+| `.\dev.ps1 Setup` | Install both packages from their lockfiles |
+| `.\dev.ps1 Local` | Start the web app and local API with reload |
+| `.\dev.ps1 Hosted` | Start the web app against the deployed API |
+| `npm --prefix FrontEnd start -- --clear` | Restart Expo with its cache cleared |
 | `npm --prefix FrontEnd run build:web` | Export the web app |
 | `npm --prefix FrontEnd run typecheck` | Check TypeScript |
 | `npm --prefix FrontEnd test` | Run app regression tests |
 | `npm --prefix BackEnd test` | Run API regression tests |
 
-Use `npm run install-all` after dependency changes; it installs from the
-lockfiles. The separate optional Firebase Function uses **Node 24**.
+The separate [optional Firebase Function](BackEnd/README.md#firebase-configuration-and-cloud-functions)
+uses **Node 24**. Firebase CLI configuration and rules are under
+`BackEnd/firebase`.
 
 ## More information
 
-- [Telemetry guide](FrontEnd/docs/TELEMETRY.md): device selection, local HTTP and sensor status.
+- [Telemetry and crop history](docs/TELEMETRY.md): pairing, Direct and Cloud readings, and plant logs.
+- [Docker deployment](docs/DOCKER.md): optional containers for the web app and API.
 - [Firebase access controls](FrontEnd/SECURITY.md): ownership, trusted admin claims and rule migration.
 - [Backend guide](BackEnd/README.md): API endpoints and provider configuration.
 

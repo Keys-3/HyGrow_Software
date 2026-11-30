@@ -11,6 +11,7 @@ expo-env.d.ts
 .expo/
 .idea/
 web-build/
+/ios/
 BackEnd/uploads/
 
 # Encrypted environment backup (public recipient; plaintext remains ignored)

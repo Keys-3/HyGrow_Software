@@ -18,6 +18,11 @@ export function createRequireAuth(verify = async token => (await getAuth()).veri
 
 export const requireAuth = createRequireAuth();
 
+export function requireAccount(req, res, next) {
+  if (req.user?.hygrowDevice === true) return res.status(403).json({ success: false, message: 'A user account is required.' });
+  next();
+}
+
 export function requireAdmin(req, res, next) {
   if (req.user?.admin !== true) return res.status(403).json({ success: false, message: 'Administrator access required.' });
   next();

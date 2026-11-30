@@ -8,6 +8,12 @@ const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() || (ios
 const iosClientId = ios ? (process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim() || googleOAuth.iosClientId) : undefined;
 const validClientId = (id?: string) => typeof id === 'string' && /^[0-9]+-[a-z0-9-]+\.apps\.googleusercontent\.com$/i.test(id);
 export const googleConfigured = validClientId(webClientId) && (!ios || validClientId(iosClientId));
+export function openGoogleTab() {
+  throw new Error('Google account tabs are only used on web.');
+}
+export function onGoogleAccountUpdated() {
+  return () => {};
+}
 
 async function googleCredential() {
   if (!googleConfigured) throw new Error('Google sign-in is unavailable in this build.');

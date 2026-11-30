@@ -41,7 +41,7 @@ function harness() {
   });
   module.exports.AuthBootstrap();
   return {
-    state, user, auth, hook: module.exports.default,
+    state, user, auth, hook: module.exports.default, signedInHomePath: module.exports.signedInHomePath,
     timeout: () => timers.forEach(fn => fn()),
     restoreUser: () => { auth.currentUser = user; authObserver(user); },
     reportSignedOut: () => { auth.currentUser = null; authObserver(null); },
@@ -65,6 +65,9 @@ test('slow native Firebase restore never publishes guest prematurely', async () 
   await session.settle();
   assert.equal(session.state.user.id, session.user.uid);
   assert.equal(session.hook().isAuthenticated, true);
+  assert.equal(session.signedInHomePath(session.hook().user.role), '/(tabs)/market');
+  assert.equal(session.signedInHomePath('farmer'), '/(tabs)/dashboard');
+  assert.equal(session.signedInHomePath('admin'), '/(tabs)/dashboard');
 });
 
 test('temporary profile failure retains the Firebase user and can restore without signing in again', async () => {

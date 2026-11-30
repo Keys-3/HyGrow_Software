@@ -8,7 +8,21 @@ Use Node 22.13 or newer. From this directory run `npm ci`, copy `.env.example` t
 
 The Firebase Admin SDK uses Application Default Credentials and `FIREBASE_PROJECT_ID` (default `farm-help-383f1`). Configure your host's service identity or an ignored service-account file through `GOOGLE_APPLICATION_CREDENTIALS`. Firebase CLI login alone does not configure Admin SDK credentials. Never place service credentials or Gemini/SMTP/Razorpay secrets in Expo public configuration.
 
-All routes below except health require `Authorization: Bearer <Firebase ID token>`. Tokens are verified for the configured project, revocation and disabled users. Administrative authorization requires the trusted custom claim `admin: true`; editable profile roles do not grant it. Web origins must appear in `ALLOWED_ORIGINS`; native clients can omit Origin.
+Account routes require `Authorization: Bearer <Firebase ID token>`. Tokens are verified for the configured project, revocation and disabled users. Administrative authorization requires the trusted custom claim `admin: true`. Web origins must appear in `ALLOWED_ORIGINS`. Native clients can omit Origin.
+
+## Firebase configuration and Cloud Functions
+
+The Firebase CLI configuration, rule files, indexes and separately deployed
+disease inference function are in [`firebase/`](firebase). Start the Firebase
+CLI from that directory. Run the Cloud Functions tests with Node 24:
+
+```powershell
+npm --prefix firebase/functions ci
+npm --prefix firebase/functions test
+```
+
+See the [security guide](../FrontEnd/SECURITY.md#local-verification) for the
+Firestore emulator and rules tests.
 
 ## APIs
 
@@ -55,6 +69,30 @@ Statuses progress pending → confirmed → processing → out_for_delivery → 
 
 Automatic refunds, paid-order cancellation/returns and order deletion are disabled. An administrator must reconcile payment and fulfilment in the Razorpay dashboard and trusted administrative tooling. Failed verification does not imply an automatic refund. Payments captured while stock/prices changed also require this reconciliation. Deploy the accompanying Firestore rules to deny client writes to orders/items/tracking and payment consumption records.
 
+## Device pairing and crop history
+
+Enroll each board with its stable Device ID, hardware ID and a unique random 32-byte bootstrap key. Supply the key as lowercase hex to firmware in the ignored `HYGROW_SETUP_BOOTSTRAP_KEY_HEX` secret and through standard input to the enrollment script. The operator must be connected to the intended Firebase project with Application Default Credentials. The script preserves an existing enrollment.
+
+```powershell
+Get-Content -LiteralPath .\board-key.txt | node scripts/enrollDevice.js grow-01 esp32-aabbccddeeff "Grow rack"
+```
+
+Use the same ID for `HYGROW_SETUP_DEVICE_ID`. Set `HYGROW_SETUP_API_URL` to the public HTTPS backend origin and port, if nonstandard. The firmware adds the `/api/device-setup` path. It uses `FALLBACK_FIREBASE_API_KEY` from the same project to exchange the custom token. The backend service identity needs Firebase Auth user management and permission to sign custom tokens. Keep board keys and LAN credentials out of logs, source control, and Expo configuration.
+
+| Path under `/api/device-setup` | Access and result |
+| --- | --- |
+| POST `/claim` | App account sends board challenge and proof. Returns the two-minute reservation and encrypted setup envelope. |
+| POST `/complete` | Board proof completes the current reservation. Returns a custom token for the board’s stable Firebase UID and current ownership epoch. |
+| POST `/telemetry` | Firebase device ID token and board proof. Accepts a live sample and up to 16 delayed samples from the preceding seven days. |
+| GET `/devices` | Current owner’s devices and ownership credentials. Responses use `Cache-Control: no-store`. |
+| PATCH, DELETE `/devices/:deviceId` | Set the current display name or release the device. Release ends its active cycle and preserves the account’s history. |
+| GET `/cycles`, GET `/devices/:deviceId/cycles` | Private cycle summaries, including completed cycles for released boards. |
+| POST `/devices/:deviceId/cycles` | Start one cycle with crop, planting date, optional farm time zone, and optional named sensor target ranges. |
+| POST `/devices/:deviceId/cycles/:cycleId/harvest` | Mark the active cycle harvested. |
+| GET `/devices/:deviceId/cycles/:cycleId/logs` | Daily measured averages, minimums, maximums and sample counts for that cycle. |
+
+Deployment must include the new Firestore rules and indexes. New board reads are owner-only, and only the backend writes the paired board’s cloud data. Unenrolled legacy boards keep their current rules until enrollment. Run enrollment only when ready to pair the board, because enrolling an existing Device ID disables its legacy cloud path. If the ESP32 resets offline, the backend learns about the reset at the next attested setup request.
+
 ## Operational limits
 
 The backend enforces 60 authenticated requests per minute and five email requests per hour per account in each process. Limits are process-local; multi-instance deployments should add shared quotas at an API gateway. Gradio requests time out locally; the upstream provider may continue computation. A timed-out inference cannot refer to the removed local file because its bytes are buffered before submission. Restarting the service clears in-memory counters. Run the backend behind HTTPS; the app needs the deployed backend URL and its Firebase login configuration.
@@ -63,6 +101,6 @@ No live email, gateway, Gemini or Hugging Face calls run during the regression s
 
 Public contact forms post to `POST /api/contact` with `{subject,text,replyTo,attachments?}`. This endpoint does not require login and limits submissions to five per hour per source IP. It sends only to `SUPPORT_EMAIL` (or `SMTP_USER` when unset); caller-selected recipients are rejected. Optional attachments use validated inline images. Deploy the updated backend before releasing the frontend forms. SMTP credentials remain backend-only.
 
-For local web feedback testing, set `EXPO_PUBLIC_CONTACT_BACKEND_URL=http://localhost:3000` in `FrontEnd/.env` and start the backend with `npm run start-backend`. Reload Expo after changing public environment variables. This override is ignored by native and production builds; deploy the contact route to the production backend for those builds.
+From the software root, run `./dev.ps1 Local` to test web feedback against the local API. When starting each package separately, run `npm --prefix BackEnd run dev` and set `EXPO_PUBLIC_CONTACT_BACKEND_URL=http://localhost:3000` for the frontend. Reload Expo after changing public environment variables. Local HTTP contact overrides apply only to browser development.
 
 Android/iOS contact forms use the HTTPS `EXPO_PUBLIC_CONTACT_BACKEND_URL` from EAS/release configuration, with `EXPO_PUBLIC_BACKEND_URL` as fallback. Deploy `POST /api/contact` and configure SMTP on that hosted backend before releasing the app. Localhost contact settings are ignored by native/release builds. Forms wait up to 90 seconds for a response, preserve fields after failures, and never automatically retry an uncertain delivery. Native keyboard avoidance and handled keyboard taps are enabled on contact screens.

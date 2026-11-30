@@ -1,22 +1,23 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Platform } from 'react-native';
 import {
   EmailAuthProvider,
   linkWithCredential,
   reauthenticateWithCredential,
+  reload,
   signOut,
   unlink as unlinkProvider,
   updatePassword,
   type User,
 } from 'firebase/auth';
-import { doc, runTransaction, serverTimestamp } from 'firebase/firestore';
 import { auth, db } from '../../firebase';
 import useAppStore from '../store/useAppStore';
-import { googleConfigured, linkGoogle, reauthenticateGoogle, signInWithGoogle } from '../services/googleProvider';
+import { googleConfigured, linkGoogle, onGoogleAccountUpdated, openGoogleTab, reauthenticateGoogle, signInWithGoogle } from '../services/googleProvider';
+import { ensureGoogleProfile, UNLINKED_GOOGLE, type GoogleSignupRole } from '../services/googleAccountProfile';
 import { completeAuthRegistration } from './useAuth';
 
 const GOOGLE = 'google.com';
 const PASSWORD = 'password';
-const UNLINKED_GOOGLE = 'hygrow/google-unlinked';
 
 function hasProvider(user: User | null, providerId: string) {
   return user?.providerData.some(provider => provider.providerId === providerId) ?? false;
@@ -27,11 +28,13 @@ function sameSession(user: User) {
 }
 
 const messages: Record<string, string> = {
-  [UNLINKED_GOOGLE]: 'Google is not linked. Sign in with your email and password, then link Google in Settings. New to HyGrow? Choose Create account.',
-  'auth/popup-blocked': 'Allow pop-ups for HyGrow and try again.',
+  [UNLINKED_GOOGLE]: 'This Google account is not linked to HyGrow. Sign in with your email and password, then go to Settings to link Google. New to HyGrow? Choose Create account.',
+  'hygrow/google-tab-blocked': 'The browser could not open the Google tab. Try again.',
+  'hygrow/google-session-changed': 'Your sign-in session changed. Return to HyGrow and try again.',
+  'hygrow/google-tab-expired': 'This Google session expired or was canceled. Return to HyGrow to start again.',
   'auth/unauthorized-domain': 'Google sign-in is unavailable on this website address.',
   'auth/operation-not-allowed': 'This sign-in method is unavailable.',
-  'auth/account-exists-with-different-credential': 'Sign in using your existing method, then link Google in Settings.',
+  'auth/account-exists-with-different-credential': 'This Google account is not linked to your HyGrow account. Sign in using your existing method, then go to Settings to link Google.',
   'auth/credential-already-in-use': 'That Google account is linked to a different HyGrow account.',
   'auth/email-already-in-use': 'That email is already used by another HyGrow account.',
   'auth/wrong-password': 'Your current password is incorrect.',
@@ -51,29 +54,16 @@ export function googleAccountError(error: unknown, fallback = 'Unable to complet
   return (code && messages[code]) || fallback;
 }
 
-async function ensureProfile(user: User, createRole?: 'farmer' | 'customer') {
-  const email = user.email;
-  if (!email) throw new Error('The Google account needs an email address.');
-  const ref = doc(db, 'users', user.uid);
-  await runTransaction(db, async transaction => {
-    sameSession(user);
-    if ((await transaction.get(ref)).exists()) return;
-    if (!createRole) throw Object.assign(new Error('Google is not linked.'), { code: UNLINKED_GOOGLE });
-    sameSession(user);
-    transaction.set(ref, {
-      uid: user.uid,
-      email,
-      role: createRole,
-      name: (user.displayName?.trim() || email.split('@')[0] || 'HyGrow member').slice(0, 100),
-      createdAt: serverTimestamp(),
-    });
-  });
-}
-
 export function useGoogleAccount() {
   const sessionUid = useAppStore(state => state.user?.id);
   const [, refresh] = useState(0);
   const user = auth.currentUser?.uid === sessionUid ? auth.currentUser : null;
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !user) return;
+    return onGoogleAccountUpdated(() => {
+      void reload(user).catch(() => {}).finally(() => refresh(value => value + 1));
+    });
+  }, [user]);
 
   function requireUser() {
     if (!user) throw new Error('Sign in again and retry.');
@@ -85,11 +75,12 @@ export function useGoogleAccount() {
     configured: googleConfigured,
     linked: hasProvider(user, GOOGLE),
     hasPassword: hasProvider(user, PASSWORD),
-    async signIn(createRole?: 'farmer' | 'customer') {
+    async signIn(createRole?: GoogleSignupRole) {
+      if (Platform.OS === 'web') return openGoogleTab('sign-in', createRole);
       return completeAuthRegistration(async () => {
         const credential = await signInWithGoogle();
         try {
-          await ensureProfile(credential.user, createRole);
+          await ensureGoogleProfile(auth, db, credential.user, createRole);
         } catch (error) {
           if (auth.currentUser === credential.user) await signOut(auth).catch(() => {});
           throw error;
@@ -99,8 +90,13 @@ export function useGoogleAccount() {
     },
     async link() {
       const current = requireUser();
+      if (Platform.OS === 'web' && !hasProvider(current, GOOGLE)) {
+        openGoogleTab('link');
+        return false;
+      }
       if (!hasProvider(current, GOOGLE)) await linkGoogle(current);
       refresh(value => value + 1);
+      return true;
     },
     async unlink() {
       const current = requireUser();
@@ -121,6 +117,10 @@ export function useGoogleAccount() {
         await linkWithCredential(current, EmailAuthProvider.credential(current.email, newPassword));
       }
       refresh(value => value + 1);
+    },
+    openPasswordSetup() {
+      requireUser();
+      openGoogleTab('set-password');
     },
   };
 }

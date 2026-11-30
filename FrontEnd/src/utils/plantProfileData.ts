@@ -60,6 +60,7 @@ export interface PlantGrowthPhotoRecord {
   plantName: string;
   stage: string;
   timestamp: string; // ISO date
+  dateString?: string; // Farm-local calendar day
   imageUrl: string;
   notes: string;
   readings: PlantLogReading;
@@ -863,12 +864,12 @@ export function buildRecordedPlantDailyLogs(
   }
   const realEntries = entries.filter((entry) => entry.plantId === profile.id);
   for (const entry of realEntries) {
-    const date = entry.timestamp?.slice(0, 10);
+    const date = entry.dateString || entry.timestamp?.slice(0, 10);
     if (date && !days.has(date)) days.set(date, { readings: entry.readings, stage: entry.stage, notes: entry.notes, thresholdContext: entry.thresholdContext });
   }
   return [...days].filter(([date]) => !deleted[profile.id + '_' + date]).map(([date, record]) => {
     const timestamp = record.timestamp || date + 'T12:00:00.000Z';
-    const dayEntries = realEntries.filter((entry) => entry.timestamp.startsWith(date));
+    const dayEntries = realEntries.filter((entry) => (entry.dateString || entry.timestamp.slice(0, 10)) === date);
     return {
       ...normalizeRecordedMetrics(record),
       id: profile.id + '_' + date,

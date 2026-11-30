@@ -1,0 +1,86 @@
+# Device telemetry and crop history
+
+HyGrow reads ESP32 measurements through **Direct** on iOS and Android or through
+**Cloud** on iOS, Android and web. The dashboard shows the source of the
+current reading. Sensor health, sample age and connection status are tracked
+separately.
+
+## Pair and select an enrolled device
+
+1. Have an operator enroll and flash the board. Follow the
+   [backend enrollment instructions](../BackEnd/README.md#device-pairing-and-crop-history).
+2. Sign in to the mobile app. Open **Settings → Devices → Add device**.
+   Select the board, enter the current Web Doctor admin password, and supply
+   the 2.4 GHz Wi-Fi network details. First pairing requires internet.
+3. Select the device from the Dashboard or Plant Logs. Its display name can
+   change. Its Device ID identifies the physical board's data, and its
+   Firebase Auth UID stays with the board across ownership transfers.
+
+For a new network, hold the running board's BOOT button for at least 3 seconds
+and release it before 30 seconds. Finish Bluetooth setup with the current owner
+account and Web Doctor password. A phone with the saved owner key can change
+Wi-Fi without internet. Hold BOOT for 30 seconds and release it to clear the
+board's Wi-Fi and pairing and restore the Web Doctor password to
+`hygrowadmin`. The next attested online claim updates cloud ownership.
+
+## How data reaches the dashboard
+
+| Source | Behavior |
+| --- | --- |
+| Direct | The Android or iOS app discovers the enrolled board on the same Wi-Fi using `_hygrow._tcp`. It reads authenticated, encrypted status using the key saved for this account and ownership epoch. No fixed IP is required. |
+| Cloud | The signed-in app reads `devices/{deviceId}` from Firestore. Enrolled device documents are scoped to the owner and the current ownership epoch. The hosted web app uses this source. |
+
+The native app uses fresh Direct readings when available and can fall back to
+Cloud. Foreground entry restarts local polling. Failed local requests retry with
+a capped backoff. Account or device changes reset the current reading and
+observation window. After an initial successful login and key sync, the mobile
+app can read from an enrolled board on the same Wi-Fi with the router's
+internet connection offline. Denied LAN permissions or a network that isolates
+clients can prevent discovery.
+
+Measurements use °C for temperature, percent for humidity and water level,
+ppm for TDS, lux for light, and kPa for VPD. A missing, disabled, failing or
+simulated channel is omitted from current readings. Zero is a valid
+measurement. Sensor visibility preferences also apply to alerts and exports.
+Dashboard charts retain up to 100 observed samples in memory, deduplicated by
+hardware ID, boot ID and sample sequence.
+
+## Crop history
+
+Open **Plant Logs** for a device's daily measured summaries, notes and photos.
+Starting and harvesting a crop requires cloud access. Offline notes and photos
+queue against their original device cycle and sync after reconnection. Releasing
+a device ends the active crop and removes access to that device's cloud
+readings. The account keeps its saved crop history, including completed cycles.
+
+## Legacy boards
+
+Unenrolled boards can keep their existing Device ID and Firestore setup. A
+known-address LAN connection is supported where platform policy permits it.
+Set the URL before starting Expo or building the native app:
+
+```dotenv
+EXPO_PUBLIC_DEVICE_ID=grow-01
+EXPO_PUBLIC_LOCAL_STATUS_URL=http://192.168.0.42/status
+EXPO_PUBLIC_HARDWARE_ID=esp32-aabbccddeeff
+```
+
+The app validates device identity before accepting a legacy LAN response.
+Legacy Android HTTP is limited to the configured host. Hosted HTTPS web builds
+use Cloud. Expo public variables are embedded in client builds and must only
+contain public configuration.
+
+## Verification
+
+Run the frontend checks from the software root:
+
+```powershell
+npm --prefix FrontEnd run typecheck
+npm --prefix FrontEnd test
+npm --prefix FrontEnd run build:web
+```
+
+On signed iOS and Android builds, verify first pairing, Wi-Fi recovery after
+an IP change, Direct after disconnecting the router's internet, and Cloud
+fallback. Use real hardware to validate permissions, readings and reboot
+behavior. See the [firmware telemetry layout](https://github.com/Vaibhavsh0120/HyGrow_IoT/blob/main/README.md#firestore-telemetry-layout).

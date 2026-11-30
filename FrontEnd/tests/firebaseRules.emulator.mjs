@@ -1,8 +1,9 @@
-// Run against a LOCAL emulator only: FIRESTORE_EMULATOR_HOST=127.0.0.1:8787 node --test tests/firebaseRules.emulator.mjs
+// Start Firestore from BackEnd/firebase with --project demo-hygrow-security.
+// From the software root, set FIRESTORE_EMULATOR_HOST=127.0.0.1:8787 and run node --test FrontEnd/tests/firebaseRules.emulator.mjs.
 import test, { beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { initializeApp, deleteApp } from 'firebase/app';
-import { getFirestore, connectFirestoreEmulator, doc, collection, query, where, orderBy, limit, setDoc, updateDoc, deleteDoc, getDoc, getDocs, serverTimestamp, deleteField, terminate } from 'firebase/firestore';
+import { getFirestore, connectFirestoreEmulator, doc, collection, query, where, orderBy, limit, setDoc, updateDoc, deleteDoc, getDoc, getDocs, serverTimestamp, deleteField, terminate, writeBatch } from 'firebase/firestore';
 const address = process.env.FIRESTORE_EMULATOR_HOST;
 if (!/^127\.0\.0\.1:\d+$/.test(address || '')) throw new Error('Set FIRESTORE_EMULATOR_HOST to a local 127.0.0.1 port. Live Firebase access is forbidden in these tests.');
 const project = 'demo-hygrow-security';
@@ -20,6 +21,7 @@ function client(uid, claims = {}) {
 const alice = client('alice');
 const bob = client('bob');
 const device = client('device-auth');
+const otherFarmer = client('other-farmer');
 const admin = client('administrator', { admin: true });
 const guest = client(null);
 const deny = promise => assert.rejects(promise, error => error.code === 'permission-denied');
@@ -136,6 +138,44 @@ test('device credential only patches provisioned device; ownership and app write
  await deny(setDoc(doc(device, 'devices/unprovisioned'), { owner_uid: 'alice', device_auth_uid: 'device-auth', ...telemetry() }));
  await deny(updateDoc(doc(device, 'devices/farm-1'), { ...telemetry(), sensorStatus: { tds: { enabled: true, simulated: false, state: 'healthy' } } }));
  await deny(updateDoc(doc(device, 'devices/farm-1'), { ...telemetry(), humidity: 200 }));
+});
+
+test('registered devices only share live readings with the current owner', async () => {
+ await seed('users/other-farmer', profile('other-farmer'));
+ await seed('deviceRegistry/farm-1', { ownerUid: 'alice', ownershipEpoch: 1, bootstrapKey: 'fixture' });
+ await seed('devices/farm-1', { owner_uid: 'alice', ownershipEpoch: 1, device_auth_uid: 'device-auth', temp_c: 24 });
+ assert.equal((await getDoc(doc(alice, 'devices/farm-1'))).data().temp_c, 24);
+ for (const db of [otherFarmer, device, admin, guest]) await deny(getDoc(doc(db, 'devices/farm-1')));
+ for (const db of [alice, otherFarmer, admin]) await deny(getDoc(doc(db, 'deviceRegistry/farm-1')));
+ await deny(updateDoc(doc(device, 'devices/farm-1'), telemetry()));
+ await deny(updateDoc(doc(alice, 'devices/farm-1'), { temp_c: 30 }));
+ await seed('devices/legacy-board', { temp_c: 25 });
+ assert.equal((await getDoc(doc(otherFarmer, 'devices/legacy-board'))).data().temp_c, 25);
+ await seed('devices/farm-1', { owner_uid: 'other-farmer', ownershipEpoch: 2, temp_c: 21 });
+ await deny(getDoc(doc(alice, 'devices/farm-1')));
+ assert.equal((await getDoc(doc(otherFarmer, 'devices/farm-1'))).data().ownershipEpoch, 2);
+});
+
+test('cycle history stays private and plant observations cannot change their device attribution', async () => {
+ const cyclePath = 'users/alice/deviceCycles/methi1';
+ await seed(cyclePath, { deviceId: 'farm-1', ownershipEpoch: 1, crop: 'Methi', status: 'harvested' });
+ await seed(cyclePath + '/days/2026-11-29', { dateString: '2026-11-29', sampleCount: 2 });
+ assert.equal((await getDoc(doc(alice, cyclePath + '/days/2026-11-29'))).data().sampleCount, 2);
+ await deny(getDoc(doc(bob, cyclePath)));
+ await deny(getDoc(doc(bob, cyclePath + '/days/2026-11-29')));
+ await deny(updateDoc(doc(alice, cyclePath), { crop: 'New' }));
+ await deny(setDoc(doc(alice, cyclePath + '/days/2026-11-30'), { sampleCount: 10 }));
+
+ const log = { userId: 'alice', deviceId: 'farm-1', ownershipEpoch: 1, cycleId: 'methi1', notes: 'Observed new leaves' };
+ const owned = doc(alice, 'plant_logs/observation');
+ await setDoc(owned, log);
+ await updateDoc(owned, { notes: 'Updated' });
+ await deny(updateDoc(owned, { ownershipEpoch: 2 }));
+ await deny(updateDoc(owned, { cycleId: deleteField() }));
+ await deny(updateDoc(owned, { deviceId: 'other-board' }));
+ await deny(setDoc(doc(bob, 'plant_logs/forged'), { ...log, userId: 'bob' }));
+ await deny(setDoc(doc(alice, 'plant_logs/wrong-board'), { ...log, deviceId: 'other-board' }));
+ await setDoc(doc(alice, 'plant_logs/legacy'), { userId: 'alice', notes: 'Existing log shape' });
 });
 
 test('grouped telemetry matches the legacy sample and only the device can publish it', async () => {
@@ -303,4 +343,27 @@ test('permanent log photo chunks are private, immutable, bounded and explicitly 
   await deny(setDoc(doc(alice, 'plant_log_photos/alice/images/photo/chunks/1'), { index: 1, data: 'A'.repeat(700001) }));
   await deleteDoc(chunk); await deleteDoc(image);
   assert.equal((await getDoc(image)).exists(), false);
+});
+
+test('crop observations can save and reopen their photo without changing device or ownership', async () => {
+  await seed('users/alice/deviceCycles/cycle-a', { deviceId: 'board-a', ownershipEpoch: 2, ownerUid: 'alice' });
+  const log = doc(alice, 'plant_logs/cycle-photo');
+  const sameDraft = query(collection(alice, 'plant_logs'), where('userId', '==', 'alice'), where('id', '==', log.id));
+  assert.equal((await getDocs(sameDraft)).empty, true);
+  const photo = doc(alice, 'plant_log_photos/alice/images/cycle-photo');
+  const chunk = doc(alice, 'plant_log_photos/alice/images/cycle-photo/chunks/0');
+  const batch = writeBatch(alice);
+  batch.set(photo, { userId: 'alice', mimeType: 'image/jpeg', chunkCount: 1, createdAt: serverTimestamp() });
+  batch.set(chunk, { index: 0, data: '/9j/2Q==' });
+  batch.set(log, {
+    id: log.id, userId: 'alice', plantId: 'cycle-a', cycleId: 'cycle-a', deviceId: 'board-a', ownershipEpoch: 2,
+    dateString: '2026-11-30', imageUrl: 'hygrow-photo:alice/cycle-photo', notes: 'New leaves',
+  });
+  await batch.commit();
+  assert.equal((await getDocs(sameDraft)).docs[0].data().imageUrl, 'hygrow-photo:alice/cycle-photo');
+  assert.equal((await getDoc(chunk)).data().data, '/9j/2Q==');
+  await updateDoc(log, { notes: 'Harvest ready' });
+  await deny(updateDoc(log, { deviceId: 'board-b' }));
+  await deny(updateDoc(log, { ownershipEpoch: 3 }));
+  await deny(getDoc(doc(bob, 'plant_logs/cycle-photo')));
 });

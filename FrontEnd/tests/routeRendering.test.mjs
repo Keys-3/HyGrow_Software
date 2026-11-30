@@ -35,6 +35,44 @@ function loadRoute(file, mocks) {
   return exports.default;
 }
 
+test('native startup waits for Firebase and sends returning users to their signed-in home', () => {
+  for (const OS of ['ios', 'android']) {
+    const retry = () => {};
+    const session = { authInitialized: false, isAuthenticated: false, authRestoreError: null, retryAuthRestore: retry, user: null };
+    const Index = loadRoute('index.js', {
+      'react-native': { Platform: { OS } },
+      'expo-router': { Redirect: 'Redirect' },
+      '../src/components/SessionRestoreNotice': { SessionRestoreNotice: 'SessionRestoreNotice' },
+      '../src/hooks/useAuth': {
+        __esModule: true,
+        default: () => session,
+        signedInHomePath: role => role === 'customer' ? '/(tabs)/market' : '/(tabs)/dashboard',
+      },
+      './home': { __esModule: true, default: 'HomeScreen' },
+    });
+
+    assert.deepEqual(Index(), { type: 'SessionRestoreNotice', error: null, retry });
+    session.authInitialized = true;
+    assert.deepEqual(Index(), { type: 'HomeScreen' });
+    session.isAuthenticated = true;
+    session.user = { role: 'farmer' };
+    assert.deepEqual(Index(), { type: 'Redirect', href: '/(tabs)/dashboard' });
+    session.user = { role: 'customer' };
+    assert.deepEqual(Index(), { type: 'Redirect', href: '/(tabs)/market' });
+  }
+});
+
+test('web startup keeps the landing page available before and after session restoration', () => {
+  const session = { authInitialized: false, isAuthenticated: false, user: null };
+  const Index = loadRoute('index.js', {
+    '../src/hooks/useAuth': { __esModule: true, default: () => session },
+    './home': { __esModule: true, default: 'HomeScreen' },
+  });
+  assert.deepEqual(Index(), { type: 'HomeScreen' });
+  Object.assign(session, { authInitialized: true, isAuthenticated: true, user: { role: 'farmer' } });
+  assert.deepEqual(Index(), { type: 'HomeScreen' });
+});
+
 test('signed-in Settings renders a sensor set and its effective range', () => {
   const user = { id: 'local-test-farmer', role: 'farmer', name: 'Test farmer' };
   const set = { ...DEFAULT_SENSOR_SETS[0], name: 'Verified test sensor set', deviceId: 'test-board' };
@@ -42,6 +80,8 @@ test('signed-in Settings renders a sensor set and its effective range', () => {
   const store = Object.assign(selector => selector(state), { getState: () => state });
   const Settings = loadRoute('(tabs)/settings.js', {
     '../../src/store/useAppStore': { __esModule: true, default: store },
+    '../../src/store/deviceDirectory': { useDeviceDirectory: select => select({ devices: [] }) },
+    '../../src/components/ManagedDevicesPanel': { ManagedDevicesPanel: 'ManagedDevicesPanel' },
     '../../src/theme/theme': { useThemeColors: () => theme, borderRadius: scale, spacing: scale, typography: {} },
     '../../src/hooks/useAuth': { __esModule: true, default: () => ({ user }) },
     '../../src/hooks/useGoogleAccount': { useGoogleAccount: () => ({ hasPassword: true }) },

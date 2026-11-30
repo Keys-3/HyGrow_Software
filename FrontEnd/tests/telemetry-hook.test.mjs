@@ -13,7 +13,7 @@ const transpile=text=>ts.transpileModule(text,{compilerOptions:{module:ts.Module
 const code=transpile(source),serviceCode=transpile(serviceSource),assignmentsCode=transpile(assignmentsSource);
 const sample=(extra={})=>({schemaVersion:1,deviceId:'grow-01',hardwareId:'esp32-aabb',bootId:'boot-a',sampleSequence:1,sampledUptimeMs:2000,sampleAgeMs:20,readIntervalMs:2000,temp_c:24,humidity:60,ph_val:6,tds_ppm:950,wl_percent:0,lux:null,vpd_kpa:1,water_temp_c:22,sensorStatus:Object.fromEntries(['dht','ph','tds','water_level','light','water_temp'].map(key=>[key,{enabled:true,simulated:false,state:'healthy'}])),tds_comp_using_fake_water_temp:false,...extra});
 const flush=async()=>{for(let i=0;i<15;i++) await Promise.resolve();};
-function harness({deviceId='grow-01',localUrl='',hardwareId=localUrl ? 'esp32-aabb' : '',mode='auto',fetcher=async()=>({ok:true,json:async()=>sample()})}={}) {
+function harness({deviceId='grow-01',localUrl='',hardwareId=localUrl ? 'esp32-aabb' : '',mode='auto',platform='ios',protocol,managed,fetcher=async()=>({ok:true,json:async()=>sample()})}={}) {
   let now=100000,id=0,snapshot,appListener,authListener;
   const timers=new Map(),effects=[],paths=[],cloudSubscriptions=[],requests=[];
   let store={sensorData:null,isDeviceOnline:false,user:{id:'owner'},connectionMode:mode};
@@ -24,9 +24,17 @@ function harness({deviceId='grow-01',localUrl='',hardwareId=localUrl ? 'esp32-aa
     react:{useSyncExternalStore:(_subscribe,get)=>{snapshot=get;return get();},useEffect:fn=>effects.push(fn())},
     'firebase/firestore':{doc:(_db,...path)=>{paths.push(path);return path;},onSnapshot:(path,_options,success,error)=>{const subscription={path,success,error,closed:false};cloudSubscriptions.push(subscription);return()=>{subscription.closed=true;};}},
     'firebase/auth':{onAuthStateChanged:(_auth,callback)=>{authListener=callback;return()=>{};}},
-    'react-native':{Platform:{OS:'ios'},AppState:{currentState:'active',addEventListener:(_event,callback)=>{appListener=callback;return{remove(){}};}}},
+    'react-native':{Platform:{OS:platform},AppState:{currentState:'active',addEventListener:(_event,callback)=>{appListener=callback;return{remove(){}};}}},
     '../../firebase':{auth:{currentUser:{uid:'owner'}},db:{}},
     '../store/useAppStore':{default:storeApi,__esModule:true},
+    '../store/deviceDirectory':{
+      parseManagedSetId: value => value?.startsWith('device:') ? value.slice(7) : undefined,
+      useDeviceDirectory:{getState:()=>({uid:'owner',devices:managed ? [managed] : []}),subscribe:()=>()=>{}},
+    },
+    '../services/deviceTransport': {
+      loadDeviceKey: async () => managed ? 'a'.repeat(64) : null,
+      readOwnedStatus: async () => sample(),
+    },
     '../utils/telemetry':telemetry,
     './telemetry.ts':telemetry,
   };
@@ -34,7 +42,7 @@ function harness({deviceId='grow-01',localUrl='',hardwareId=localUrl ? 'esp32-aa
   const setTimer=(fn,delay,repeat=false)=>{const key=++id;timers.set(key,{fn,at:now+delay,delay,repeat});return key;};
   function run(script) {
     const module={exports:{}};
-    vm.runInNewContext(script,{module,exports:module.exports,require:name=>{if(!(name in modules))throw new Error(`Unexpected import ${name}`);return modules[name];},Date:Clock,URL,AbortController,process:{env:{EXPO_PUBLIC_DEVICE_ID:deviceId,EXPO_PUBLIC_LOCAL_STATUS_URL:localUrl,EXPO_PUBLIC_HARDWARE_ID:hardwareId}},fetch:(url,options)=>{requests.push({url,options});return fetcher(url,options);},setTimeout:(fn,delay)=>setTimer(fn,delay),clearTimeout:key=>timers.delete(key),setInterval:(fn,delay)=>setTimer(fn,delay,true),clearInterval:key=>timers.delete(key),console});
+    vm.runInNewContext(script,{module,exports:module.exports,require:name=>{if(!(name in modules))throw new Error(`Unexpected import ${name}`);return modules[name];},Date:Clock,URL,AbortController,location:{protocol},process:{env:{EXPO_PUBLIC_DEVICE_ID:deviceId,EXPO_PUBLIC_LOCAL_STATUS_URL:localUrl,EXPO_PUBLIC_HARDWARE_ID:hardwareId}},fetch:(url,options)=>{requests.push({url,options});return fetcher(url,options);},setTimeout:(fn,delay)=>setTimer(fn,delay),clearTimeout:key=>timers.delete(key),setInterval:(fn,delay)=>setTimer(fn,delay,true),clearInterval:key=>timers.delete(key),console});
     return module.exports;
   }
   const service=modules['../services/localIotService']=run(serviceCode);
@@ -77,6 +85,25 @@ test('the retired board ID resolves to the current Firebase document', () => {
   });
   assert.equal(h.snapshot().current.deviceId, deviceUid);
   assert.equal(h.snapshot().current.ph, 6.1);
+});
+
+test('hosted web uses Cloud even if a previous installation saved Direct mode', async () => {
+  const h = harness({ platform: 'web', protocol: 'https:', mode: 'local', localUrl: 'http://192.168.0.42/status' });
+  h.emit(sample({ lastUpdated: new Date(100000) }));
+  await flush();
+  assert.equal(h.requests.length, 0);
+  assert.equal(h.snapshot().source, 'cloud');
+  h.close();
+});
+
+test('a paired native device loads Direct telemetry by ownership without a manually entered IP', async () => {
+  const h = harness({ managed: { deviceId: 'grow-01', ownershipEpoch: 3, hardwareId: 'esp32-aabb' } });
+  h.mount('device:grow-01');
+  await flush();
+  assert.equal(h.snapshot().source, 'local');
+  assert.equal(h.snapshot().current.deviceId, 'grow-01');
+  assert.equal(h.requests.length, 0);
+  h.close();
 });
 
 test('strict local and cloud modes stop the other source and reject late responses',async()=>{

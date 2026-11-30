@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import { Platform } from 'react-native';
 import useSensorData from './useSensorData';
 import {
   EMPTY_TELEMETRY,
@@ -8,7 +9,9 @@ import {
 } from '../utils/fallbackTelemetry';
 import type { Telemetry, HistoryPoint } from '../utils/telemetry';
 import useAppStore from '../store/useAppStore';
+import { managedSetId, useDeviceDirectory } from '../store/deviceDirectory';
 import { hasMeasuredTelemetry, realMeasuredTelemetry } from '../utils/realTelemetry';
+import { effectiveConnectionMode } from '../services/localIotService';
 
 export interface EffectiveSensorState {
   deviceId: string;
@@ -33,7 +36,9 @@ export interface EffectiveSensorState {
 
 export default function useEffectiveSensorData(): EffectiveSensorState {
   const uid = useAppStore(state => state.user?.id);
-  const mode = useAppStore(state => state.connectionMode);
+  const activeDeviceId = useDeviceDirectory(state => state.activeDeviceId);
+  const ownershipEpoch = useDeviceDirectory(state => state.devices.find(device => device.deviceId === state.activeDeviceId)?.ownershipEpoch);
+  const mode = useAppStore(state => effectiveConnectionMode(activeDeviceId ? undefined : state.connectionMode, Platform.OS, globalThis.location?.protocol));
   const {
     deviceId,
     cloudAvailable,
@@ -49,9 +54,10 @@ export default function useEffectiveSensorData(): EffectiveSensorState {
     stale,
     source: rawSource,
     refresh,
-  } = useSensorData();
+  } = useSensorData(activeDeviceId ? managedSetId(activeDeviceId) : undefined);
 
-  const cacheKey = uid && deviceId ? lastKnownTelemetryKey(uid, deviceId) : '';
+  const cacheOwner = uid && ownershipEpoch !== undefined ? uid + ':' + ownershipEpoch : uid;
+  const cacheKey = cacheOwner && deviceId ? lastKnownTelemetryKey(cacheOwner, deviceId) : '';
   const rawCurrent = useMemo(() => uid && sensorCurrent?.deviceId === deviceId && (mode === 'auto' || sensorCurrent.source === mode)
     ? realMeasuredTelemetry(sensorCurrent) : null, [uid, sensorCurrent, deviceId, mode]);
   const rawHistory = useMemo(() => uid ? sensorHistory.filter(point => point.deviceId === deviceId && (mode === 'auto' || point.source === mode) && hasMeasuredTelemetry(point)).map(realMeasuredTelemetry) : [], [uid, sensorHistory, deviceId, mode]);
@@ -64,22 +70,22 @@ export default function useEffectiveSensorData(): EffectiveSensorState {
 
   // Load any previously persisted telemetry from AsyncStorage on mount
   useEffect(() => {
-    if (!uid || !deviceId) return;
+    if (!cacheOwner || !deviceId) return;
     let active = true;
-    loadLastKnownTelemetry(uid, deviceId).then((loaded) => {
+    loadLastKnownTelemetry(cacheOwner, deviceId).then((loaded) => {
       if (active) setCachedData({ key: cacheKey, ...loaded });
     });
     return () => {
       active = false;
     };
-  }, [uid, cacheKey, deviceId, rawCurrent]);
+  }, [cacheOwner, cacheKey, deviceId, rawCurrent]);
 
   // When live telemetry arrives, persist it for future offline sessions
   useEffect(() => {
-    if (uid && !stale && rawCurrent && hasMeasuredTelemetry(rawCurrent)) {
-      void persistLastKnownTelemetry(uid, rawCurrent, rawHistory);
+    if (cacheOwner && !stale && rawCurrent && hasMeasuredTelemetry(rawCurrent)) {
+      void persistLastKnownTelemetry(cacheOwner, rawCurrent, rawHistory);
     }
-  }, [uid, stale, rawCurrent, rawHistory]);
+  }, [cacheOwner, stale, rawCurrent, rawHistory]);
 
   const live = !stale && rawCurrent && hasMeasuredTelemetry(rawCurrent) ? rawCurrent : null;
 

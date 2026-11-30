@@ -1,7 +1,14 @@
 {
+  "framework": null,
+  "installCommand": "npm --prefix FrontEnd ci",
+  "buildCommand": "npm --prefix FrontEnd run build:web",
   "outputDirectory": "FrontEnd/dist",
   "cleanUrls": true,
   "rewrites": [
+    {
+      "source": "/__/auth/:path*",
+      "destination": "https://farm-help-383f1.firebaseapp.com/__/auth/:path*"
+    },
     {
       "source": "/(.*)",
       "destination": "/"

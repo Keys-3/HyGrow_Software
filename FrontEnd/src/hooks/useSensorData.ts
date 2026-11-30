@@ -5,7 +5,9 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { AppState, Platform } from 'react-native';
 import { auth, db } from '../../firebase';
 import useAppStore from '../store/useAppStore';
-import { fetchLocalStatus, getConfiguredHardwareId, getConfiguredLocalAddress, getLocalTransportError, resolveLocalEndpoint } from '../services/localIotService';
+import { parseManagedSetId, useDeviceDirectory } from '../store/deviceDirectory';
+import { loadDeviceKey, readOwnedStatus } from '../services/deviceTransport';
+import { effectiveConnectionMode, fetchLocalStatus, getConfiguredHardwareId, getConfiguredLocalAddress, getLocalTransportError, resolveLocalEndpoint } from '../services/localIotService';
 import { resolveSensorDeviceId } from '../utils/deviceAssignment';
 import type { ConnectionMode } from '../store/slices/sensorSlice';
 import { appendHistory, freshness, normalizeTelemetry, resolveMigratedDeviceId, selectTelemetry } from '../utils/telemetry';
@@ -14,7 +16,15 @@ import type { HistoryPoint, Telemetry } from '../utils/telemetry';
 type TelemetryState = { current: Telemetry | null; history: HistoryPoint[]; weekly: HistoryPoint[]; loading: boolean; error: string | null;
   stale: boolean; source: 'local' | 'cloud' | null; localAvailable: boolean; cloudAvailable: boolean; localError: string | null; cloudError: string | null; trustedHardwareId: string };
 
+function getManagedDevice(sensorSetId?: string) {
+  const deviceId = sensorSetId && parseManagedSetId(sensorSetId);
+  if (!deviceId) return undefined;
+  const directory = useDeviceDirectory.getState();
+  return directory.uid === auth.currentUser?.uid ? directory.devices.find(device => device.deviceId === deviceId) : undefined;
+}
+
 function createSensorStream(sensorSetId?: string) {
+  const enrolledId = sensorSetId && parseManagedSetId(sensorSetId);
   const listeners = new Set<() => void>();
   let consumers = 0;
   let stop: (() => void) | null = null;
@@ -37,6 +47,7 @@ function createSensorStream(sensorSetId?: string) {
   const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 
   function getActiveDeviceId(): string {
+    if (enrolledId) return getManagedDevice(sensorSetId)?.deviceId ?? '';
     return resolveSensorDeviceId(useAppStore.getState(), auth.currentUser?.uid, sensorSetId);
   }
 
@@ -100,7 +111,9 @@ function createSensorStream(sensorSetId?: string) {
     }
 
     let localBinding = settings()?.localDevice;
-    mode = settings()?.connectionMode ?? 'auto';
+    const getMode = () => effectiveConnectionMode(enrolledId ? undefined : settings()?.connectionMode, Platform.OS, globalThis.location?.protocol);
+    mode = getMode();
+    let managed = getManagedDevice(sensorSetId);
 
     function pauseLocal() {
       localGeneration++;
@@ -121,14 +134,16 @@ function createSensorStream(sensorSetId?: string) {
       const binding = localBinding && resolveMigratedDeviceId(localBinding.deviceId) === currentDeviceId ? localBinding : null;
       const previousHardwareId = trustedHardwareId;
       trustedHardwareId = identity
-        ? verifiedHardwareId || binding?.hardwareId || getConfiguredHardwareId(currentDeviceId)
+        ? managed?.hardwareId || verifiedHardwareId || binding?.hardwareId || getConfiguredHardwareId(currentDeviceId)
         : '';
       const address = binding?.hardwareId ? binding.ip : getConfiguredLocalAddress(currentDeviceId);
       const platformError = getLocalTransportError(Platform.OS, globalThis.location?.protocol);
       let nextUrl: string | null = null;
       let policyError: string | null = null;
 
-      if (mode !== 'cloud' && (address || mode === 'local')) {
+      if (managed && Platform.OS !== 'web' && mode !== 'cloud') {
+        nextUrl = 'owned-device';
+      } else if (!enrolledId && mode !== 'cloud' && (address || mode === 'local')) {
         if (platformError) policyError = platformError;
         else if (!identity) policyError = 'Sign in to connect to the selected device.';
         else if (!address) policyError = 'Enter the device address in connection settings.';
@@ -160,7 +175,17 @@ function createSensorStream(sensorSetId?: string) {
       controller = abort;
       let interval = 2000;
       try {
-        const { snapshot } = await fetchLocalStatus(localUrl, currentDeviceId, trustedHardwareId, abort.signal);
+        let snapshot: Telemetry;
+        if (localUrl === 'owned-device' && managed && identity) {
+          const device = managed;
+          const lanKey = await loadDeviceKey(identity, device.deviceId, device.ownershipEpoch);
+          if (!lanKey) throw new Error('Connect to the internet once to enable direct readings for this device.');
+          const status = await readOwnedStatus(device.deviceId, device.ownershipEpoch, lanKey);
+          snapshot = normalizeTelemetry(status, device.deviceId, 'local');
+          if (device.hardwareId && snapshot.hardwareId !== device.hardwareId) throw new Error('Device identity could not be verified.');
+        } else {
+          ({ snapshot } = await fetchLocalStatus(localUrl, currentDeviceId, trustedHardwareId, abort.signal));
+        }
         if (disposed || !foreground || requestGeneration !== localGeneration) return;
         if (local?.bootId === snapshot.bootId && snapshot.sampleSequence < local.sampleSequence) {
           throw new Error('Received out-of-order telemetry.');
@@ -204,7 +229,12 @@ function createSensorStream(sensorSetId?: string) {
             throw new Error('No readings were found for device ' + deviceId + '. Check the Firebase device ID in Settings.');
           }
 
-          const data = normalizeTelemetry(snapshot.data(), deviceId, 'cloud', Date.now());
+          const raw = snapshot.data();
+          if (enrolledId && (!managed || raw.owner_uid !== identity || raw.ownershipEpoch !== managed.ownershipEpoch)) {
+            cloud = null;
+            throw new Error('Device ownership changed. Check Devices in Settings.');
+          }
+          const data = normalizeTelemetry(raw, deviceId, 'cloud', Date.now());
           if (cloud?.bootId !== data.bootId || cloud?.hardwareId !== data.hardwareId) uploadIntervals = [];
           if (cloud?.bootId === data.bootId && cloud.hardwareId === data.hardwareId) {
             if (data.sampleSequence < cloud.sampleSequence) throw new Error('Received out-of-order telemetry.');
@@ -270,9 +300,10 @@ function createSensorStream(sensorSetId?: string) {
       if (identity !== next) {
         deviceReadings.clear();
         identity = next;
+        managed = getManagedDevice(sensorSetId);
         currentDeviceId = getActiveDeviceId();
         localBinding = settings()?.localDevice;
-        mode = settings()?.connectionMode ?? 'auto';
+        mode = getMode();
         local = null;
         cloud = null;
         history = [];
@@ -293,9 +324,23 @@ function createSensorStream(sensorSetId?: string) {
       }
     });
 
+    const directoryUnsubscribe = enrolledId ? useDeviceDirectory.subscribe(() => {
+      const next = getManagedDevice(sensorSetId);
+      if (next?.deviceId === managed?.deviceId && next?.ownershipEpoch === managed?.ownershipEpoch && next?.hardwareId === managed?.hardwareId) return;
+      managed = next;
+      currentDeviceId = getActiveDeviceId();
+      verifiedHardwareId = '';
+      local = null;
+      cloud = null;
+      history = [];
+      uploadIntervals = [];
+      localError = null;
+      resume();
+    }) : undefined;
+
     const storeUnsubscribe = useAppStore.subscribe(() => {
       if (disposed) return;
-      const nextMode = settings()?.connectionMode ?? 'auto';
+      const nextMode = getMode();
       const nextBinding = settings()?.localDevice;
       const nextDeviceId = getActiveDeviceId();
       if (nextDeviceId !== currentDeviceId || nextMode !== mode) {
@@ -339,6 +384,7 @@ function createSensorStream(sensorSetId?: string) {
       authUnsubscribe();
       appSubscription.remove();
       storeUnsubscribe();
+      directoryUnsubscribe?.();
       restart = null;
       local = null;
       cloud = null;
@@ -382,6 +428,8 @@ export default function useSensorData(sensorSetId?: string) {
   }
   const snapshot = useSyncExternalStore(stream.subscribe, stream.getSnapshot, stream.getSnapshot);
   useEffect(() => stream.retain(), [stream]);
-  const deviceId = resolveSensorDeviceId(useAppStore.getState(), auth.currentUser?.uid, sensorSetId);
+  const deviceId = sensorSetId && parseManagedSetId(sensorSetId)
+    ? getManagedDevice(sensorSetId)?.deviceId ?? ''
+    : resolveSensorDeviceId(useAppStore.getState(), auth.currentUser?.uid, sensorSetId);
   return { ...snapshot, deviceId, refresh: stream.refresh };
 }

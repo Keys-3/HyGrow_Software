@@ -7,7 +7,8 @@ import paymentRoutes from './routes/payment.js';
 import ordersRoutes from './routes/orders.js';
 import chatRoutes from './routes/chat.js';
 import dailyLogsRoutes from './routes/dailyLogs.js';
-import { requireAuth } from './middleware/auth.js';
+import { createDeviceSetupRouter } from './routes/deviceSetup.js';
+import { requireAccount, requireAuth } from './middleware/auth.js';
 import { createRateLimit } from './middleware/rateLimit.js';
 import { errorHandler, HttpError } from './utils/errors.js';
 export function createApp() {
@@ -18,10 +19,11 @@ export function createApp() {
     if (!origin || origins.includes(origin)) callback(null, true);
     else callback(new HttpError(403, 'Origin is not allowed.'));
   }, methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'], allowedHeaders: ['Authorization', 'Content-Type'] }));
+  app.use('/api/device-setup', express.json({ limit: '64kb', strict: true }), createDeviceSetupRouter());
   app.use(express.json({ limit: '7mb', strict: true }));
   app.use('/api/contact', createRateLimit({ max: 5, windowMs: 3600000 }), createContactRouter());
   const limited = createRateLimit();
-  app.use(['/api', '/growth', '/chat'], requireAuth, limited);
+  app.use(['/api', '/growth', '/chat'], requireAuth, requireAccount, limited);
   app.use('/growth', growthRoutes);
   app.use('/chat', chatRoutes);
   app.use('/api/chat', chatRoutes);

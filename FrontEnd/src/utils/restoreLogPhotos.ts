@@ -17,6 +17,7 @@ export function restoreLogPhotos(previous: LogPhotoMap, documents: { id: string;
     if (!timestamp) continue;
     const photo: PlantGrowthPhotoRecord = { id: document.id, plantId: data.plantId, plantName: data.plantName || data.plantId,
       stage: data.stage || 'Vegetative', timestamp, imageUrl: data.imageUrl || '', notes: data.notes || '', readings: data.readings || {},
+      dateString: /^\d{4}-\d{2}-\d{2}$/.test(data.dateString || '') ? data.dateString : undefined,
       thresholdContext: data.thresholdContext, periodAverages: data.periodAverages, compliancePercent: data.compliancePercent };
     const entries = next[data.plantId] ||= [];
     const index = entries.findIndex(entry => entry.id === document.id);

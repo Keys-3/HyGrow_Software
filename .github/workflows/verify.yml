@@ -18,10 +18,8 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: |
-            package-lock.json
             FrontEnd/package-lock.json
             BackEnd/package-lock.json
-      - run: npm ci
       - run: npm --prefix FrontEnd ci
       - run: npm --prefix BackEnd ci
       - run: npm --prefix FrontEnd run typecheck

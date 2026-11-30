@@ -1,14 +1,18 @@
-/**
- * HyGrow — Public Entry Point & Showcase
- *
- * Renders the cinematic HYGROW 2.0 public portal:
- * - Direct access to the Nature-Tech SaaS showcase
- * - Seamless entry to authenticated grower dashboard and consumer marketplace
- */
-
-import React from 'react';
+import { Redirect } from 'expo-router';
+import { Platform } from 'react-native';
+import { SessionRestoreNotice } from '../src/components/SessionRestoreNotice';
+import useAuth, { signedInHomePath } from '../src/hooks/useAuth';
 import HomeScreen from './home';
 
 export default function Index() {
+  const { user, isAuthenticated, authInitialized, authRestoreError, retryAuthRestore } = useAuth();
+
+  if (Platform.OS !== 'web') {
+    if (!authInitialized) {
+      return <SessionRestoreNotice error={authRestoreError} retry={retryAuthRestore} />;
+    }
+    if (isAuthenticated && user) return <Redirect href={signedInHomePath(user.role)} />;
+  }
+
   return <HomeScreen />;
 }

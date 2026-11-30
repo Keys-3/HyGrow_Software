@@ -30,7 +30,7 @@ import {
   ArrowLeft,
   CheckCircle2,
 } from 'lucide-react-native';
-import useAuth from '../../src/hooks/useAuth';
+import useAuth, { signedInHomePath } from '../../src/hooks/useAuth';
 import { googleAccountError, useGoogleAccount } from '../../src/hooks/useGoogleAccount';
 import { borderRadius, useThemeColors, spacing, typography, shadows } from '../../src/theme/theme';
 import { PressableScale } from '../../src/components/PressableScale';
@@ -83,11 +83,7 @@ export default function AuthScreen() {
   // Redirect if already authenticated
   useEffect(() => {
     if (authInitialized && isAuthenticated && user) {
-      if (user.role === 'customer') {
-        router.replace('/(tabs)/market');
-      } else {
-        router.replace('/(tabs)/dashboard');
-      }
+      router.replace(signedInHomePath(user.role));
     }
   }, [authInitialized, isAuthenticated, user, router]);
 

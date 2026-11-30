@@ -30,6 +30,11 @@ export interface SignupData {
 }
 
 const AUTH_INIT_TIMEOUT_MS = 8000;
+
+export function signedInHomePath(role: UserRole) {
+  return role === 'customer' ? '/(tabs)/market' : '/(tabs)/dashboard';
+}
+
 let registration: Promise<void> | undefined;
 let activeProfile: {
   user: FirebaseUser;

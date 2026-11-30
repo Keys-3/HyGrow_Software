@@ -42,7 +42,7 @@ export function buildPlantLogCsv(
       plant.id, plant.name, plant.category, record.dayNumber, record.dateString, record.timestamp, record.stage,
       record.sensorSetId || plant.sensorSetId, record.zone || plant.zone, record.source,
       ...sensorKeys.map(key => readings[key]),
-      ...(showCompliance ? [record.isOptimal ? 'Optimal' : 'Sub-Optimal'] : []),
+      ...(showCompliance ? [typeof record.isOptimal === 'boolean' ? record.isOptimal ? 'Optimal' : 'Sub-Optimal' : ''] : []),
       ...(hasSensors ? [
         record.sampleCount ?? 0, record.thresholdContext?.period, record.thresholdContext?.timeZone,
         sensorJson(record.thresholdContext?.thresholds || {}), sensorJson(record.periodAverages?.day?.readings || {}),

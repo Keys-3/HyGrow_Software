@@ -5,7 +5,10 @@ import { getPlantTargets, validateThresholdPolicy, getFarmDateString } from '../
 import { exportLogPhotoDataUri } from '../../src/services/plantLogPhotos';
 import CustomAlert from '../../src/components/CustomAlert';
 import SafeImage from '../../src/components/SafeImage';
+import PlantEvidenceWorkspace from '../../src/components/PlantEvidenceWorkspace';
+import { DeviceCropWorkspace } from '../../src/components/DeviceCropWorkspace';
 import React, { useEffect, useState, useMemo } from 'react';
+import { useLocalSearchParams } from 'expo-router';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -58,7 +61,7 @@ import { usePlantProfiles } from '../../src/hooks/usePlantProfiles';
 import { useThemeColors, borderRadius, spacing } from '../../src/theme/theme';
 import AtmosphericBackground from '../../src/components/AtmosphericBackground';
 import { PressableScale } from '../../src/components/PressableScale';
-import { getSeasonForDate } from '../../src/utils/annualSensorLogs';
+import { getSeasonForDate } from '../../src/utils/season';
 import { filterPlantDailyLogs } from '../../src/utils/plantProfileData';
 import { DEFAULT_SENSOR_SETS, getAssignedSensorSetForPlant } from '../../src/utils/sensorSets';
 import { getLocalDateString } from '../../src/utils/dailySensorAveraging';
@@ -96,13 +99,19 @@ const TIME_RANGES = [
   { id: '365d', label: 'All records' },
 ];
 
-export default function PlantPhotosScreen() {
+export default function PlantLogsRoute() {
+  return <DeviceCropWorkspace fallback={<PlantPhotosScreen />} />;
+}
+
+function PlantPhotosScreen() {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors, width), [themeColors, width]);
+  const { view } = useLocalSearchParams();
 
   const sensorPreferences = useAppStore(state => state.farmerFeatures.sensors);
+  const trendsEnabled = useAppStore(state => state.user?.role === 'admin' || state.farmerFeatures.analytics.enabled);
   const visibleMetrics = useMemo(() => getVisibleLogMetrics(sensorPreferences), [sensorPreferences]);
   const visibleSensorKeys = useMemo(() => visibleMetrics.map(({ key }) => key), [visibleMetrics]);
   const showCompliance = visibleMetrics.length === LOG_METRICS.length;
@@ -117,8 +126,11 @@ export default function PlantPhotosScreen() {
     })),
   });
 
-  // Navigation state: null = list of plant items; string = opened plant item log page
   const [selectedPlantId, setSelectedPlantId] = useState(null);
+  const [showCropList, setShowCropList] = useState(false);
+  const [showDetailedRecords, setShowDetailedRecords] = useState(false);
+  const [evidencePeriod, setEvidencePeriod] = useState(view === 'trends' ? 'live' : '7d');
+  const [savedEvidenceDate, setSavedEvidenceDate] = useState(null);
 
   // Dedicated Plant Profiles & 1-Year Day-wise Telemetry Hook
   const {
@@ -145,6 +157,16 @@ export default function PlantPhotosScreen() {
     fetchLogsFromDatabase,
     seedProfilesToDatabase,
   } = usePlantProfiles();
+
+  useEffect(() => {
+    if (view === 'trends' && trendsEnabled) setEvidencePeriod('live');
+  }, [view, trendsEnabled]);
+
+  useEffect(() => {
+    if (showCropList || selectedPlantId || !activeProfile?.id || activeProfile.id !== activePlantId ||
+      !profiles.some(profile => profile.id === activeProfile.id)) return;
+    setSelectedPlantId(activeProfile.id);
+  }, [activePlantId, activeProfile, profiles, selectedPlantId, showCropList]);
 
   // Search query for the main list of plant items
   const [plantListSearch, setPlantListSearch] = useState('');
@@ -245,6 +267,9 @@ export default function PlantPhotosScreen() {
 
   // Open the dedicated day-wise log record page for a specific plant item
   const handleOpenPlantRecord = (plantId) => {
+    setShowCropList(false);
+    setShowDetailedRecords(false);
+    setSavedEvidenceDate(null);
     setActivePlantId(plantId);
     setSelectedPlantId(plantId);
     setVisibleDaysCount(30);
@@ -255,6 +280,8 @@ export default function PlantPhotosScreen() {
 
   // Back button to return to all plant items
   const handleBackToPlantsList = () => {
+    setShowCropList(true);
+    setShowDetailedRecords(false);
     setSelectedPlantId(null);
   };
 
@@ -262,7 +289,8 @@ export default function PlantPhotosScreen() {
   const handleOpenUploadModal = (plantId, dateStr = null, initialStage = 'Vegetative') => {
     setEditingPhoto(null);
     setTargetPlantId(plantId || activePlantId);
-    setTargetDateString(dateStr || dailyLogger.todayDateString);
+    const target = profiles.find(plant => plant.id === (plantId || activePlantId));
+    setTargetDateString(dateStr || getFarmDateString(new Date(), target?.thresholdPolicy?.timeZone));
     setStage(initialStage);
     setSelectedImage(null);
     setNotes('');
@@ -271,7 +299,7 @@ export default function PlantPhotosScreen() {
 
   const handleEditPhoto = (photo) => {
     setInspectItem(null); setEditingPhoto(photo); setTargetPlantId(photo.plantId);
-    setTargetDateString(photo.timestamp.slice(0, 10)); setStage(photo.stage || 'Vegetative');
+    setTargetDateString(photo.dateString || photo.timestamp.slice(0, 10)); setStage(photo.stage || 'Vegetative');
     setNotes(photo.notes || ''); setSelectedImage({ uri: photo.imageUrl }); setModalVisible(true);
   };
   const handleDownloadDay = async (dayLog) => {
@@ -292,12 +320,6 @@ export default function PlantPhotosScreen() {
   // Gallery picker
   const handlePickImage = async () => {
     try {
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!permission.granted) {
-        showAlert('Permission Denied', 'Gallery access is required to choose plant photos.');
-        return;
-      }
-
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
         allowsEditing: true,
@@ -323,10 +345,12 @@ export default function PlantPhotosScreen() {
   // Camera capture
   const handleTakePhoto = async () => {
     try {
-      const permission = await ImagePicker.requestCameraPermissionsAsync();
-      if (!permission.granted) {
-        showAlert('Permission Denied', 'Camera permission is required to capture photos.');
-        return;
+      if (Platform.OS !== 'web') {
+        const permission = await ImagePicker.requestCameraPermissionsAsync();
+        if (!permission.granted) {
+          showAlert('Permission Denied', 'Camera permission is required to capture photos.');
+          return;
+        }
       }
 
       const result = await ImagePicker.launchCameraAsync({
@@ -341,6 +365,7 @@ export default function PlantPhotosScreen() {
         setSelectedImage({
           uri: asset.uri,
           base64: asset.base64,
+          mimeType: asset.mimeType || 'image/jpeg',
         });
       }
     } catch (e) {
@@ -358,10 +383,12 @@ export default function PlantPhotosScreen() {
         throw new Error('Enter a valid log date in YYYY-MM-DD format.');
       }
       setUploading(true);
-      const target = profiles.find((plant) => plant.id === targetPlantId);
-      const timestampToSave = targetDateString === getFarmDateString(new Date(), target?.thresholdPolicy?.timeZone || 'Asia/Kolkata') ? new Date().toISOString() : date.toISOString();
+      const target = profiles.find(plant => plant.id === targetPlantId);
+      const now = new Date();
+      const timestampToSave = targetDateString === getFarmDateString(now, target?.thresholdPolicy?.timeZone) ? now.toISOString() : date.toISOString();
 
-      if (editingPhoto) await editGrowthPhoto(editingPhoto.id, { imageUrl: selectedImage?.uri, imageBase64: selectedImage?.base64, imageMimeType: selectedImage?.mimeType, notes: notes.trim(), stage });
+      const replacement = selectedImage?.uri && selectedImage.uri !== editingPhoto?.imageUrl ? selectedImage : null;
+      if (editingPhoto) await editGrowthPhoto(editingPhoto.id, { imageUrl: replacement?.uri, imageBase64: replacement?.base64, imageMimeType: replacement?.mimeType, notes: notes.trim(), stage });
       else await addGrowthPhotoToPlant({
         plantId: targetPlantId,
         stage,
@@ -372,8 +399,13 @@ export default function PlantPhotosScreen() {
         readings: targetPlantId === sensorPlant.id && !dailyLogger.isOffline &&
           targetDateString === dailyLogger.todayDateString ? dailyLogger.liveReading : undefined,
         timestamp: timestampToSave,
+        dateString: targetDateString,
       });
 
+      if (targetPlantId === selectedPlantId) {
+        if (evidencePeriod === 'live' || (evidencePeriod !== '365d' && Date.now() - date.getTime() > Number.parseInt(evidencePeriod, 10) * 86400000)) setEvidencePeriod('365d');
+        setSavedEvidenceDate(targetDateString);
+      }
       setSelectedImage(null);
       setNotes('');
       setModalVisible(false);
@@ -766,6 +798,11 @@ export default function PlantPhotosScreen() {
     });
   }, [activePlantDailyLogs, dayTimeRange, onlyDaysWithPhotos, dayStageFilter, daySearchQuery]);
 
+  const activeEvidencePeriod = evidencePeriod === 'live' && !trendsEnabled ? '7d' : evidencePeriod;
+  const evidenceLogs = useMemo(() => filterPlantDailyLogs(activePlantDailyLogs.filter(log => log.plantId === selectedPlantId), {
+    timeRange: activeEvidencePeriod === 'live' ? '7d' : activeEvidencePeriod,
+  }), [activePlantDailyLogs, activeEvidencePeriod, selectedPlantId]);
+
   // Paginated daily logs
   const paginatedDailyLogs = useMemo(() => {
     return filteredDailyLogs.slice(0, visibleDaysCount);
@@ -787,7 +824,28 @@ export default function PlantPhotosScreen() {
   // =========================================================================
   // VIEW 1: DEDICATED DAY-WISE LOG RECORD PAGE (WHEN AN ITEM IS OPENED)
   // =========================================================================
-  if (selectedPlantId && openedPlant) {
+  if (openedPlant && !showCropList && !showDetailedRecords) {
+    return (
+      <AtmosphericBackground style={styles.container} decorations={false}>
+        <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          <PlantEvidenceWorkspace key={openedPlant.id}
+            plant={openedPlant} sensorSet={assignedSensorSet} logs={evidenceLogs} allLogs={activePlantDailyLogs}
+            metrics={visibleMetrics} period={activeEvidencePeriod} onPeriod={setEvidencePeriod} savedDate={savedEvidenceDate}
+            trendsEnabled={trendsEnabled} exporting={exportingCsv}
+            onCrops={handleBackToPlantsList}
+            onZone={() => { setSelectedSetToAssign(assignedSensorSet?.id || ''); setReassignModalVisible(true); }}
+            onAdd={() => handleOpenUploadModal(openedPlant.id, null, openedPlant.currentStage)}
+            onExport={handleOpenExportCsv} onDetails={() => setShowDetailedRecords(true)}
+            onInspectPhoto={(photo, log) => setInspectItem({ type: 'photo', title: openedPlant.name + ' · ' + log.formattedDate, data: photo })}
+            onDownload={handleDownloadDay}
+          />
+        </ScrollView>
+        {renderModalHost()}
+      </AtmosphericBackground>
+    );
+  }
+
+  if (openedPlant && !showCropList && showDetailedRecords) {
     return (
       <AtmosphericBackground style={styles.container}>
         <ScrollView
@@ -799,11 +857,11 @@ export default function PlantPhotosScreen() {
           <View style={styles.backNavRow}>
             <PressableScale
               style={styles.backButton}
-              onPress={handleBackToPlantsList}
+              onPress={() => setShowDetailedRecords(false)}
               activeScale={0.97}
             >
               <ArrowLeft size={16} color={themeColors.text} strokeWidth={2.4} />
-              <Text style={styles.backButtonText}>Back to All Plant Logs</Text>
+              <Text style={styles.backButtonText}>Back to Plant logs</Text>
             </PressableScale>
 
             <View style={styles.topRightActions}>
@@ -1631,7 +1689,7 @@ Select a plant to view its logs and photos.
               <View style={styles.photoUploadArea}>
                 {selectedImage?.uri ? (
                   <View style={styles.previewContainer}>
-                    <SafeImage source={{ uri: selectedImage.uri }} style={styles.previewImg} resizeMode="cover" />
+                    <SafeImage source={{ uri: selectedImage.uri }} useFallback={false} style={styles.previewImg} resizeMode="cover" />
                     <View style={styles.previewActions}>
                       <Pressable style={styles.replaceBtn} onPress={handleTakePhoto}>
                         <Camera size={14} color="#FFFFFF" />
@@ -1751,6 +1809,7 @@ Select a plant to view its logs and photos.
               {inspectItem.data.imageUrl ? (
                 <SafeImage
                   source={{ uri: inspectItem.data.imageUrl }}
+                  useFallback={false}
                   style={styles.inspectImg}
                   resizeMode="cover"
                 />

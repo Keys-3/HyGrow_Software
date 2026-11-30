@@ -50,6 +50,8 @@ import { useThemeColors, spacing, borderRadius, typography } from '../../src/the
 import useAppStore from '../../src/store/useAppStore';
 import useAuth from '../../src/hooks/useAuth';
 import { googleAccountError, useGoogleAccount } from '../../src/hooks/useGoogleAccount';
+import { ManagedDevicesPanel } from '../../src/components/ManagedDevicesPanel';
+import { useDeviceDirectory } from '../../src/store/deviceDirectory';
 import CustomAlert from '../../src/components/CustomAlert';
 import { formatDate, formatTime } from '../../src/utils/helpers';
 import permissionManager from '../../src/services/permissionManager';
@@ -65,6 +67,7 @@ export default function SettingsScreen() {
   const { user, logout, updateProfile } = useAuth();
   const google = useGoogleAccount();
   const themeColors = useThemeColors();
+  const hasPairedDevices = useDeviceDirectory(state => state.devices.length > 0);
   const { width } = useWindowDimensions();
   const compact = width < 700;
   const styles = useMemo(() => createStyles(themeColors, compact), [themeColors, compact]);
@@ -401,13 +404,30 @@ export default function SettingsScreen() {
     setAccountFeedback(null);
     try {
       if (unlink) await google.unlink();
-      else await google.link();
+      else if (!(await google.link())) {
+        setAccountFeedback({ text: 'Continue in the Google tab.' });
+        return;
+      }
       setAccountFeedback({ text: unlink ? 'Google account unlinked.' : 'Google account linked.' });
     } catch (error) {
       const text = googleAccountError(error, 'Google linking could not be changed. Try again.');
       if (text) setAccountFeedback({ text, error: true });
     } finally {
       setGoogleBusy(false);
+    }
+  };
+
+  const openPassword = () => {
+    setAccountFeedback(null);
+    if (Platform.OS !== 'web' || google.hasPassword) {
+      setShowPasswordModal(true);
+      return;
+    }
+    try {
+      google.openPasswordSetup();
+      setAccountFeedback({ text: 'Continue in the Google tab.' });
+    } catch (error) {
+      setAccountFeedback({ text: googleAccountError(error, 'Could not open the Google tab.'), error: true });
     }
   };
 
@@ -509,7 +529,7 @@ export default function SettingsScreen() {
             style={styles.changePasswordRow}
             accessibilityRole="button"
             disabled={googleBusy || (!google.hasPassword && !google.configured)}
-            onPress={() => { setAccountFeedback(null); setShowPasswordModal(true); }}
+            onPress={openPassword}
           >
             <View style={styles.changePasswordLeft}>
               <KeyRound size={15} color={themeColors.textSecondary} />
@@ -527,18 +547,18 @@ export default function SettingsScreen() {
       </View>
 
 
-      {/* Hardware Configuration Section (Farmer / Admin) */}
-      {!isCustomer && (
+      {!isCustomer && <View style={styles.section}><ManagedDevicesPanel /></View>}
+      {!isCustomer && !hasPairedDevices && (
         <View style={styles.section}>
           <View style={styles.sectionHeaderRow}>
             <View style={styles.sectionTitleBlock}>
               <Cpu size={16} color={themeColors.primary} />
-              <Text style={styles.sectionTitle}>IoT Hardware & Device ID</Text>
+              <Text style={styles.sectionTitle}>Previous device assignments</Text>
             </View>
           </View>
           <View style={styles.card}>
             <Text style={styles.cardExplainer}>
-              Choose a sensor set and enter the exact device document ID in Firebase.
+              Check the device ID of an existing installation.
             </Text>
 
             <View style={styles.thresholdChipsRow}>
@@ -620,14 +640,13 @@ export default function SettingsScreen() {
         </View>
       )}
 
-      {/* Sensor Sets & Zone Configuration Section (Farmer / Admin) */}
-      {!isCustomer && (
+      {!isCustomer && !hasPairedDevices && (
         <View style={styles.section}>
           {sensorError && !setModalVisible && <Text accessibilityRole="alert" style={{ color: themeColors.danger }}>{sensorError}</Text>}
           <View style={styles.sectionHeaderRow}>
             <View style={styles.sectionTitleBlock}>
               <Radio size={16} color={themeColors.primary} />
-              <Text style={styles.sectionTitle}>Sensor Sets & Hardware Zones</Text>
+              <Text style={styles.sectionTitle}>Previous device settings</Text>
             </View>
             <PressableScale
               style={styles.addSetActionPill}

@@ -1,12 +1,15 @@
 # Prototype Firebase access controls
 
-The full `firestore.rules` and `storage.rules` remain reviewable prototypes.
+The checked-in [Firestore rules](../BackEnd/firebase/firestore.rules) and
+[Storage rules](../BackEnd/firebase/storage.rules) live with the Firebase
+deployment configuration in `BackEnd/firebase`.
 On 31 October 2026, a scoped device-path fix was deployed from
-`firestore.live.rules`, preserving the existing rules for other collections.
+[the legacy rules snapshot](../BackEnd/firebase/firestore.live.rules),
+preserving the existing rules for other collections.
 Its Google Rules compilation returned no issues, and an authenticated read using
 the configured firmware credentials returned HTTP 404 for the missing
 `devices/ESP32S3_001` document, rather than permission denied. The deployment
-receipt is `docs/firebase-device-rules-release.json`.
+receipt records the [31 October 2026 deployment](../docs/firebase-device-rules-release.json).
 
 The live device rule permits signed-in single-document checks for missing IDs,
 so the app can explain missing provisioning. Existing device documents remain
@@ -18,11 +21,20 @@ provision device ownership, or deploy the broader prototype rules below.
 
 The proposed rules use signed Firebase `admin: true` custom claims for administrators, account ownership for private profiles, server-managed orders/payment state, and a provisioned device credential for telemetry. Clients cannot assign admin privileges, change profile ownership, write paid orders, cancel orders directly, or decrement another seller's stock.
 
+## Enrolled devices
+
+The current source rules scope enrolled device reads to the owner and the
+current ownership epoch. The backend verifies board identity and writes device
+telemetry. The current owner's app receives a LAN key through the authenticated
+device directory and keeps it in native secure storage. See the
+[enrollment runbook](../BackEnd/README.md#device-pairing-and-crop-history) before
+migrating a legacy Device ID.
+
 ## Required trusted provisioning and migration
 
 - Audit existing users before granting administrator custom claims using the Admin SDK. A `users/{uid}.role` string does not confer administrator privileges. New self-service profiles can only be `farmer` or `customer`; profile uid/email/role/createdAt are immutable.
-- Before a device uploads, use a trusted Admin SDK process to create `devices/{EXPO_PUBLIC_DEVICE_ID}` with `owner_uid` (the app owner's Firebase UID) and `device_auth_uid` (the device's distinct Firebase email/password account UID). Never reuse a human account for device authentication. Do not ship Admin SDK credentials to the app or firmware.
-- Firmware writes canonical telemetry version 1 with Firestore `updateMask` and a server timestamp transform. The mask deliberately excludes `owner_uid` and `device_auth_uid`, preserving both fields. The first upload must include the complete canonical telemetry schema. An unprovisioned document is denied. The default rules cover the `devices` collection only; a custom firmware collection needs an explicitly reviewed matching rule.
+- For an unenrolled legacy device, use a trusted Admin SDK process to create `devices/{EXPO_PUBLIC_DEVICE_ID}` with `owner_uid` (the app owner's Firebase UID) and `device_auth_uid` (the device's distinct Firebase email/password account UID). Use a dedicated device identity and keep Admin SDK credentials on the server.
+- Legacy firmware writes canonical telemetry version 1 with Firestore `updateMask` and a server timestamp transform. The mask preserves `owner_uid` and `device_auth_uid`. The first upload requires the complete canonical telemetry schema and a privately provisioned device document. Custom firmware collections require a matching rules review.
 - Existing device documents with extra legacy fields need trusted migration to the documented schema. Client writes cannot add unexpected keys, transfer ownership, or update other devices.
 - Backfill `orders.seller_ids` from authoritative `order_items` before expecting sellers to see historical orders. The backend creates all new orders, items, tracking and stock mutations atomically. Historical `PAY:ONLINE`/`TXN:` text in notes is not proof of payment; reconcile historical payments against the gateway.
 - Normalize historical inventory/listing currency to `INR` through a trusted migration after confirming the actual currency. New client writes use `INR`; invalid or ambiguous legacy currency is not accepted by the validators.
@@ -38,16 +50,17 @@ Unit regression tests run with `npm test`; TypeScript checks run with `npm run t
 Run Firestore rules tests with a local emulator; the suite refuses non-loopback hosts and uses only the synthetic `demo-hygrow-security` project:
 
 ```powershell
-# Terminal 1 (uses the project's firestore.rules)
+# Terminal 1, from the software root
+Set-Location BackEnd/firebase
 firebase emulators:start --only firestore --project demo-hygrow-security
-# Terminal 2
+# Terminal 2, from the software root
 $env:FIRESTORE_EMULATOR_HOST = '127.0.0.1:8787'
-node --test tests/firebaseRules.emulator.mjs
+node --test FrontEnd/tests/firebaseRules.emulator.mjs
 ```
 
 The rules suite uses the installed Firebase SDK's emulator mock tokens. It does not require a service account or an additional testing package. Seeding uses only the emulator's special `owner` token and is not usable against a live project.
 
-This environment blocked localhost sockets (`EACCES` / Java `Unable to establish loopback connection`), so the Firestore emulator could not start and the rules attack suite could not execute here. The rules are not claimed to have passed emulator compilation or execution. Storage rules also still require emulator validation. Do not deploy these prototypes until compilation, positive access paths, negative attacks, and existing data migrations have been reviewed successfully.
+Review access tests and required migrations before deploying rules. The Firestore emulator suite exercises the checked-in rules against synthetic accounts. Current production rules and Storage rules require their own verification.
 
 ## Attack coverage
 
@@ -71,7 +84,7 @@ device authentication account now writes canonical telemetry to
 `devices/ESP32S3_001`, owned by the existing farmer account. Fresh hardware uploads
 were verified before backing up and deleting the retired
 `sensor_readings/ESP32S3_001` document and removing its legacy live rule. Other
-collections were not removed. The current live source is `firestore.live.rules`.
+collections were not removed. That deployment used the legacy rules snapshot.
 
 Offline farmer startup restores only a minimal cached farmer display profile
 matching the existing Firebase Auth UID and email. Permission-denied, revoked

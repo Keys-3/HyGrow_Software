@@ -2,7 +2,6 @@ import SafeImage from './SafeImage';
 import { usePathname } from 'expo-router';
 import { Platform } from 'react-native';
 import {
-  ChartBar as BarChart3,
   Bot,
   House,
   Package,
@@ -43,7 +42,7 @@ const getNavItems = (role: string, features: any): NavItemDef[] => {
       icon: Camera,
       href: '/plants',
       roles: ['farmer', 'admin'],
-      description: 'Photo archive & sensor telemetry',
+      description: 'Crop photos, observations and sensor trends',
     },
     {
       name: 'AI Tools',
@@ -60,14 +59,6 @@ const getNavItems = (role: string, features: any): NavItemDef[] => {
       roles: ['farmer', 'admin'],
       featureKey: 'inventory',
       description: 'Batches, crops & hardware stock',
-    },
-    {
-      name: 'Analytics',
-      icon: BarChart3,
-      href: '/analytics',
-      roles: ['farmer', 'admin'],
-      featureKey: 'analytics',
-      description: 'Agronomic trends & harvest stats',
     },
     {
       name: 'Market',

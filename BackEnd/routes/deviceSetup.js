@@ -1,0 +1,42 @@
+import { Router } from 'express';
+import { requireAccount, requireAuth } from '../middleware/auth.js';
+import { createRateLimit } from '../middleware/rateLimit.js';
+import { getDatabase } from '../services/firebase.js';
+import { createDeviceSetupService } from '../services/deviceSetup.js';
+
+export function createDeviceSetupRouter({ database = getDatabase, authenticate = requireAuth, service = createDeviceSetupService } = {}) {
+  const router = Router();
+  const humanLimit = createRateLimit();
+  router.use((req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
+  const route = handler => async (req, res) => handler(service(await database()), req, res);
+
+  // The unclaimed board cannot have a Firebase session yet. Completion uses a
+  // board-signed proof and a current reservation to bootstrap that session.
+  router.post('/complete', createRateLimit({ max: 120 }), route(async (devices, req, res) =>
+    res.json(await devices.complete(req.body))));
+  router.post('/telemetry', authenticate, createRateLimit({ max: 120 }), route(async (devices, req, res) =>
+    res.json(await devices.telemetry(req.user, req.body))));
+
+  router.use(authenticate, requireAccount, humanLimit);
+  router.post('/claim', route(async (devices, req, res) => res.json(await devices.claim(req.user.uid, req.body))));
+  router.get('/devices', route(async (devices, req, res) => res.json({ devices: await devices.devices(req.user.uid) })));
+  router.patch('/devices/:deviceId', route(async (devices, req, res) =>
+    res.json({ device: await devices.rename(req.user.uid, req.params.deviceId, req.body) })));
+  router.delete('/devices/:deviceId', route(async (devices, req, res) =>
+    res.json(await devices.release(req.user.uid, req.params.deviceId))));
+
+  router.get('/cycles', route(async (devices, req, res) =>
+    res.json({ cycles: await devices.listAllCycles(req.user.uid) })));
+  router.get('/devices/:deviceId/cycles', route(async (devices, req, res) =>
+    res.json({ cycles: await devices.listCycles(req.user.uid, req.params.deviceId) })));
+  router.post('/devices/:deviceId/cycles', route(async (devices, req, res) =>
+    res.status(201).json({ cycle: await devices.startCycle(req.user.uid, req.params.deviceId, req.body) })));
+  router.post('/devices/:deviceId/cycles/:cycleId/harvest', route(async (devices, req, res) =>
+    res.json({ cycle: await devices.harvestCycle(req.user.uid, req.params.deviceId, req.params.cycleId) })));
+  router.get('/devices/:deviceId/cycles/:cycleId/logs', route(async (devices, req, res) =>
+    res.json({ logs: await devices.logs(req.user.uid, req.params.deviceId, req.params.cycleId) })));
+  return router;
+}

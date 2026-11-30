@@ -148,13 +148,25 @@ BackEnd/uploads/
 !.env.example
 *-firebase-adminsdk-*.json
 serviceAccountKey.json
+service-account*.json
+client_secret*.json
+.netrc
+.envrc
 *.pem
+*.key
+*.p8
 *.p12
+*.pfx
 *.jks
 *.keystore
 !FrontEnd/android/app/debug.keystore
 *.mobileprovision
 credentials.json
+google-services.json
+GoogleService-Info.plist
+*.apk
+*.aab
+*.ipa
 __pycache__/
 *.pyc
 .firebase/
@@ -162,6 +174,15 @@ __pycache__/
 
 /BackEnd/uploads/
 /android/
+/.retired-workspace-dependencies/
+/FrontEnd/.agents/
+/FrontEnd/skills-lock.json
+/FrontEnd/**/android/.gradle/
+/FrontEnd/**/android/.cxx/
+/FrontEnd/**/android/**/build/
+/FrontEnd/**/android/local.properties
+/FrontEnd/**/ios/build/
+*.class
 /FrontEnd/.expo/
 /FrontEnd/.idea/
 

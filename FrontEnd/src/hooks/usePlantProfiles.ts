@@ -1,6 +1,6 @@
 import { updateLogPhoto } from '../services/updateLogPhoto';
 import { restoreLogPhotos, logPhotoTimestamp } from '../utils/restoreLogPhotos';
-import { getPlantTargets, validateThresholdPolicy } from '../utils/plantThresholds';
+import { getFarmDateString, getPlantTargets, validateThresholdPolicy } from '../utils/plantThresholds';
 import { cleanFirestorePayload } from '../utils/firestorePayload';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -20,7 +20,7 @@ import {
   deleteDoc,
 } from 'firebase/firestore';
 import { auth, db } from '../../firebase';
-import { persistLogPhoto, deleteLogPhoto } from '../services/plantLogPhotos';
+import { persistLogPhoto, stageLogPhoto, stageLogPhotoDeletion } from '../services/plantLogPhotos';
 import useAppStore from '../store/useAppStore';
 import {
   INITIAL_PLANT_PROFILES,
@@ -81,15 +81,20 @@ async function drainLogDeletes(uid: string) {
             const date = data.dateString || data.date || logPhotoTimestamp(data.timestamp)?.slice(0, 10);
             return data.userId === uid && (!dateString || date === dateString);
           });
-          for (let offset = 0; offset < matching.length; offset += 400) {
+          // Each log can carry ten chunks and one photo metadata document.
+          const batchSize = name === 'plant_logs' ? 40 : 400;
+          for (let offset = 0; offset < matching.length; offset += batchSize) {
             if (!await stillDeleted()) break;
             if (!current()) return;
-            const entries = matching.slice(offset, offset + 400);
+            const entries = matching.slice(offset, offset + batchSize);
+            const photos = await Promise.all(entries.map(entry => entry.data().imageUrl ? stageLogPhotoDeletion(entry.data().imageUrl) : null));
+            if (!await stillDeleted()) break;
+            if (!current()) return;
             const batch = writeBatch(db);
             entries.forEach(entry => batch.delete(entry.ref));
-            await Promise.all(entries.map(entry => entry.data().imageUrl ? deleteLogPhoto(entry.data().imageUrl) : Promise.resolve()));
-            if (!current()) return;
+            photos.forEach(photo => photo?.write(batch));
             await batch.commit();
+            await Promise.allSettled(photos.map(photo => photo?.clearCache()));
           }
         }
         if (current() && await AsyncStorage.getItem(key) === saved) await AsyncStorage.removeItem(key);
@@ -554,7 +559,8 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
       return updated;
     });
     setCustomPhotos((previous) => {
-      const updated = { ...previous, [plantId]: (previous[plantId] || []).filter((entry) => dateString && !entry.timestamp.startsWith(dateString)) };
+      const updated = { ...previous, [plantId]: (previous[plantId] || []).filter((entry) =>
+        dateString && (entry.dateString || entry.timestamp.slice(0, 10)) !== dateString) };
       void AsyncStorage.setItem(PLANT_PHOTOS_CACHE_PREFIX + userId, JSON.stringify(updated));
       return updated;
     });
@@ -793,6 +799,7 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
               plantName: data.plantName || pid,
               stage: data.stage || 'Vegetative',
               timestamp: logPhotoTimestamp(data.timestamp) || logPhotoTimestamp(data.createdAt) || new Date().toISOString(),
+              dateString: data.dateString,
               imageUrl: data.imageUrl || '',
               notes: data.notes || '',
               readings: data.readings,
@@ -829,34 +836,37 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
       stage,
       imageUrl = '',
       imageBase64,
-      imageMimeType,
       notes = '',
       readings,
       timestamp,
+      dateString,
     }: {
       plantId: string;
       stage: string;
       imageUrl?: string;
       imageBase64?: string;
-      imageMimeType?: string;
       notes?: string;
       readings?: PlantLogReading;
       timestamp?: string;
+      dateString?: string;
     }): Promise<PlantGrowthPhotoRecord> => {
       const targetPlant = profiles.find((p) => p.id === plantId);
       if (!targetPlant) throw new Error('Select a plant before saving the log.');
       if (!user?.id || auth.currentUser?.uid !== user.id) throw new Error('Sign in before saving a plant log.');
       const logRef = doc(collection(db, 'plant_logs'));
-      const savedImageUrl = await persistLogPhoto(user.id, logRef.id, imageUrl, imageBase64, imageMimeType);
+      const image = await stageLogPhoto(user.id, logRef.id, imageUrl, imageBase64);
+      const recordedAt = new Date(timestamp || Date.now());
+      const recordedDay = dateString || getFarmDateString(recordedAt, targetPlant.thresholdPolicy?.timeZone);
 
       const newPhoto: PlantGrowthPhotoRecord = {
         id: logRef.id,
-        thresholdContext: getPlantTargets(targetPlant, new Date(timestamp || Date.now())),
+        thresholdContext: getPlantTargets(targetPlant, recordedAt),
         plantId: targetPlant.id,
         plantName: `${targetPlant.name} (${targetPlant.zone})`,
         stage,
-        timestamp: timestamp || new Date().toISOString(),
-        imageUrl: savedImageUrl,
+        timestamp: recordedAt.toISOString(),
+        dateString: recordedDay,
+        imageUrl: image.imageUrl,
         notes: notes.trim(),
         readings: {
           temperature: readings?.temperature ?? null,
@@ -872,14 +882,18 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
 
       // Report success only after the permanent photo and log are acknowledged.
       if (!sessionCurrent()) throw new Error('The sign-in session changed.');
-      await setDoc(logRef, { ...newPhoto, userId: user.id, userEmail: user.email || '', createdAt: serverTimestamp() });
+      const batch = writeBatch(db);
+      image.write?.(batch);
+      batch.set(logRef, { ...newPhoto, userId: user.id, userEmail: user.email || '', createdAt: serverTimestamp() });
+      await batch.commit();
       if (!sessionCurrent()) throw new Error('The sign-in session changed.');
 
       const restored = { ...deletedDays };
       delete restored[targetPlant.id + '_all'];
-      delete restored[targetPlant.id + '_' + (timestamp || new Date().toISOString()).slice(0, 10)];
+      delete restored[targetPlant.id + '_' + recordedDay];
       setDeletedDays(restored);
-      await AsyncStorage.setItem(deletedDaysKey, JSON.stringify(restored));
+      await AsyncStorage.setItem(deletedDaysKey, JSON.stringify(restored))
+        .catch((error) => console.warn('Log saved in the cloud; local deletion markers could not be updated:', error));
 
 
       // Merge with the latest snapshot rather than replacing concurrently saved photos.

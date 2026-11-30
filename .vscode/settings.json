@@ -1,0 +1,27 @@
+{
+  "editor.codeActionsOnSave": {
+    "source.fixAll": "explicit",
+    "source.organizeImports": "explicit",
+    "source.sortMembers": "explicit"
+  },
+  "gradle.nestedProjects": false,
+  "java.import.exclusions": [
+    "**/node_modules/**",
+    "**/.gradle/**",
+    "**/.expo/**",
+    "**/build/**",
+    "**/.git/**"
+  ],
+  "files.exclude": {
+    "**/node_modules": true,
+    "**/.gradle": true,
+    "**/.kotlin": true,
+    "**/.cxx": true,
+    "FrontEnd/.expo": true,
+    "FrontEnd/.idea": true,
+    "FrontEnd/dist": true,
+    "FrontEnd/dist-final": true,
+    "FrontEnd/dist-native": true,
+    "FrontEnd/**/android/**/build": true
+  }
+}

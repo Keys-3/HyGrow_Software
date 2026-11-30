@@ -1,4 +1,5 @@
 import { normalizeTelemetry, resolveMigratedDeviceId } from '../utils/telemetry';
+import type { ConnectionMode } from '../store/slices/sensorSlice';
 
 export const configuredLocalAddress = process.env.EXPO_PUBLIC_LOCAL_STATUS_URL?.trim() || '';
 const configuredDeviceId = resolveMigratedDeviceId(process.env.EXPO_PUBLIC_DEVICE_ID?.trim() || '');
@@ -40,6 +41,10 @@ export function getLocalTransportError(platform: string, protocol?: string) {
     return 'Use the native app for direct Wi-Fi. This site uses Firebase.';
   }
   return null;
+}
+
+export function effectiveConnectionMode(mode: ConnectionMode | undefined, platform: string, protocol?: string): ConnectionMode {
+  return platform === 'web' && protocol !== 'http:' ? 'cloud' : mode ?? 'auto';
 }
 
 export function resolveLocalEndpoint(address: string, platform: string, protocol?: string) {
