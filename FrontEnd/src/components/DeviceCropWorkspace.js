@@ -12,6 +12,7 @@ import { flushCycleDrafts, listCycleDrafts, onCycleDraftsUpdated } from '../serv
 import { updateLogPhoto } from '../services/updateLogPhoto';
 import { exportLogPhotoDataUri } from '../services/plantLogPhotos';
 import { downloadLogArchive } from '../services/logCsvDownload';
+import { plantLogsInWindow } from '../utils/plantLogWindow';
 import { getFarmDateString } from '../utils/plantThresholds';
 import { estimateCropStage } from '../utils/cropStages';
 import { SENSOR_CHANNELS } from '../utils/sensorPreferences';
@@ -19,6 +20,7 @@ import { getVisibleSensorKeys } from '../utils/telemetry';
 import useSensorData from '../hooks/useSensorData';
 import { borderRadius, spacing, typography, useThemeColors } from '../theme/theme';
 import PlantEvidenceWorkspace from './PlantEvidenceWorkspace';
+import PlantLogsCatalog from './PlantLogsCatalog';
 import { PressableScale } from './PressableScale';
 import SafeImage from './SafeImage';
 
@@ -27,27 +29,21 @@ const metrics = [
   ['vpd', 'kPa', 2], ['waterLevel', '%', 1], ['lightIntensity', 'lux', 0], ['waterTemp', '°C', 1],
 ].map(([key, unit, decimals]) => ({ key, unit, decimals, short: key === 'ph' ? 'pH' : key === 'temperature' ? 'Temperature' : SENSOR_CHANNELS[key] }));
 const stages = ['Seedling', 'Vegetative', 'Flowering', 'Fruiting', 'Harvest Ready'];
-const bound = (days, zone, reference) => {
-  const today = getFarmDateString(reference, zone);
-  return new Date(Date.parse(today) - (days - 1) * 86400000).toISOString().slice(0, 10);
-};
-
-export function DeviceCropWorkspace({ fallback }) {
-  const { view, mode, deviceId: startedDeviceId, cycleId: startedCycleId } = useLocalSearchParams();
+export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
+  const { view, mode, plantId, deviceId: requestedDeviceId, cycleId: requestedCycleId } = useLocalSearchParams();
   const router = useRouter();
   const focused = useIsFocused();
   const uid = useAppStore(state => state.user?.id);
   const visibility = useAppStore(state => state.farmerFeatures.sensors);
   const trendsEnabled = useAppStore(state => state.user?.role === 'admin' || state.farmerFeatures.analytics.enabled);
-  const { devices, activeDeviceId } = useDeviceDirectory();
+  const directory = useDeviceDirectory();
+  const devices = directory.uid === uid ? directory.devices : [];
+  const activeDeviceId = directory.uid === uid ? directory.activeDeviceId : null;
   const theme = useThemeColors();
   const styles = useMemo(() => createStyles(theme), [theme]);
   const scrollRef = useRef(null);
-  const [catalog, setCatalog] = useState({ uid: null, items: [] });
-  const [records, setRecords] = useState({ cycleId: null, days: [], notes: [] });
-  const [deviceChoice, setDeviceChoice] = useState(null);
-  const [cycleChoice, setCycleChoice] = useState(null);
-  const [showLegacy, setShowLegacy] = useState(false);
+  const [catalog, setCatalog] = useState({ uid: null, items: [], settled: false });
+  const [records, setRecords] = useState({ scope: null, days: [], notes: [] });
   const [action, setAction] = useState(null);
   const [editing, setEditing] = useState(null);
   const [period, setPeriod] = useState(view === 'trends' ? 'live' : '7d');
@@ -55,29 +51,42 @@ export function DeviceCropWorkspace({ fallback }) {
   const [notes, setNotes] = useState('');
   const [stage, setStage] = useState('');
   const [photo, setPhoto] = useState(null);
-  const [pending, setPending] = useState([]);
+  const [pending, setPending] = useState({ scope: null, items: [] });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   const cycles = catalog.uid === uid ? catalog.items : [];
+  const catalogLoading = catalog.uid !== uid || !catalog.settled;
+  const explicitLegacy = mode === 'legacy' || (mode !== 'paired' && plantId !== undefined);
+  const hasDeviceId = typeof requestedDeviceId === 'string' && requestedDeviceId.length > 0;
+  const hasCycleId = typeof requestedCycleId === 'string' && requestedCycleId.length > 0;
+  const hasPairedRequest = mode === 'paired' || requestedDeviceId !== undefined || requestedCycleId !== undefined;
+  const deviceOnlyDetail = isDetail && hasDeviceId && requestedCycleId === undefined;
+  const wantsDetail = !explicitLegacy && (isDetail || hasPairedRequest || view === 'trends');
   const deviceOptions = [...new Map([...cycles.map(cycle => ({
     deviceId: cycle.deviceId, name: cycle.deviceName || cycle.deviceId,
   })), ...devices].map(device => [device.deviceId, device])).values()];
-  const selected = deviceOptions.find(device => device.deviceId === deviceChoice) ??
-    deviceOptions.find(device => device.deviceId === activeDeviceId) ?? deviceOptions[0];
-  const device = devices.find(device => device.deviceId === selected?.deviceId);
+  const selected = hasPairedRequest
+    ? deviceOptions.find(device => hasDeviceId && device.deviceId === requestedDeviceId)
+    : deviceOptions.find(device => device.deviceId === activeDeviceId) ?? deviceOptions[0];
   const deviceCycles = cycles.filter(cycle => cycle.deviceId === selected?.deviceId);
-  const cycle = deviceCycles.find(cycle => cycle.id === cycleChoice) ??
-    deviceCycles.find(cycle => cycle.id === device?.activeCycleId) ?? deviceCycles[0];
+  const currentDevice = devices.find(device => device.deviceId === selected?.deviceId);
+  const cycle = hasPairedRequest && !deviceOnlyDetail
+    ? deviceCycles.find(cycle => hasCycleId && cycle.id === requestedCycleId)
+    : deviceCycles.find(cycle => cycle.id === currentDevice?.activeCycleId) ?? deviceCycles[0];
+  const device = !cycle || cycle.ownershipEpoch === currentDevice?.ownershipEpoch ? currentDevice : undefined;
+  const selectedName = device?.name || cycle?.deviceName || selected?.name;
   const isCurrent = cycle?.status === 'active' && device?.activeCycleId === cycle.id;
-  const zone = cycle?.timeZone || device?.timeZone || 'Asia/Kolkata';
+  const recordScope = wantsDetail && cycle && uid
+    ? JSON.stringify([uid, cycle.deviceId, cycle.ownershipEpoch, cycle.id]) : null;
+  const timeZone = cycle?.timeZone || device?.timeZone || 'Asia/Kolkata';
   const reference = cycle?.endedAt ? new Date(cycle.endedAt) : new Date();
   const autoStage = cycle && estimateCropStage({
     crop: cycle.crop, plantingDate: cycle.plantingDate,
-    date: editing?.dateString || getFarmDateString(new Date(), zone),
+    date: editing?.dateString || getFarmDateString(new Date(), timeZone),
     expectedDays: cycle.expectedDays,
   });
-  const { current } = useSensorData(device ? managedSetId(device.deviceId) : undefined);
+  const { current, isOffline, stale, isLastKnown } = useSensorData(device ? managedSetId(device.deviceId) : undefined);
   const hardware = device && current?.deviceId === device.deviceId ? current : null;
   const visibleKeys = getVisibleSensorKeys(hardware, visibility);
   const visibleMetrics = metrics.filter(metric => visibleKeys.includes(metric.key));
@@ -85,46 +94,47 @@ export function DeviceCropWorkspace({ fallback }) {
   const refreshCycles = useCallback(async () => {
     if (!uid) return;
     const response = await listAllDeviceCycles();
-    if (auth.currentUser?.uid !== uid) return;
-    setCatalog({ uid, items: response.cycles });
+    if (auth.currentUser?.uid !== uid || useAppStore.getState().user?.id !== uid) return;
+    setCatalog({ uid, items: response.cycles, settled: true });
     void AsyncStorage.setItem('hygrow-crop-cycles:' + uid, JSON.stringify(response.cycles)).catch(() => {});
   }, [uid]);
 
   useEffect(() => {
-    if (!uid || !focused) return;
+    if (!uid || !focused || explicitLegacy) return;
     let active = true;
     let fetched = false;
-    void AsyncStorage.getItem('hygrow-crop-cycles:' + uid).then(value => {
-      if (active && !fetched && value && auth.currentUser?.uid === uid) setCatalog({ uid, items: JSON.parse(value) });
+    const currentAccount = () => active && auth.currentUser?.uid === uid && useAppStore.getState().user?.id === uid;
+    const cached = AsyncStorage.getItem('hygrow-crop-cycles:' + uid).then(value => {
+      if (!value || !currentAccount() || fetched) return;
+      const items = JSON.parse(value);
+      if (Array.isArray(items)) setCatalog({ uid, items, settled: false });
     }).catch(() => {});
-    void refreshCycles().then(() => { fetched = true; }).catch(() => {});
+    void refreshCycles().then(() => { fetched = true; }).catch(async () => {
+      await cached;
+      if (currentAccount()) setCatalog(previous => ({ uid, items: previous.uid === uid ? previous.items : [], settled: true }));
+    });
     return () => { active = false; };
-  }, [uid, focused, refreshCycles]);
-
-  useEffect(() => { if (view === 'trends') setPeriod('live'); }, [view]);
+  }, [uid, focused, explicitLegacy, refreshCycles]);
 
   useEffect(() => {
-    if (mode === 'legacy') {
-      setShowLegacy(true);
-    } else if (mode === 'paired' && typeof startedDeviceId === 'string' && typeof startedCycleId === 'string') {
-      setDeviceChoice(startedDeviceId);
-      setCycleChoice(startedCycleId);
-      setPeriod('7d');
-      setAllEntries(false);
-      setShowLegacy(false);
-    }
-  }, [mode, startedDeviceId, startedCycleId]);
+    setPeriod(view === 'trends' ? 'live' : '7d');
+    setAllEntries(false);
+    setAction(null);
+    setEditing(null);
+    setPhoto(null);
+    setError('');
+  }, [view, recordScope]);
 
   useEffect(() => {
-    if (!uid || !cycle?.id || !focused) return;
+    if (!recordScope || !focused) return;
     const cycleId = cycle.id;
     const cache = 'hygrow-cycle-days:' + uid + ':' + cycleId;
     const noteCache = 'hygrow-cycle-notes:' + uid + ':' + cycleId;
     let active = true;
     let fetched = false;
     const update = change => {
-      if (active && auth.currentUser?.uid === uid) setRecords(previous => ({
-        ...(previous.cycleId === cycleId ? previous : { cycleId, days: [], notes: [] }), ...change,
+      if (active && auth.currentUser?.uid === uid && useAppStore.getState().user?.id === uid) setRecords(previous => ({
+        ...(previous.scope === recordScope ? previous : { scope: recordScope, days: [], notes: [] }), ...change,
       }));
     };
     let notesFetched = false;
@@ -148,21 +158,21 @@ export function DeviceCropWorkspace({ fallback }) {
     void fetchDays();
     const timer = setInterval(fetchDays, 30_000);
     const refreshDrafts = () => listCycleDrafts(uid, cycleId).then(items => {
-      if (active && auth.currentUser?.uid === uid) setPending(items);
+      if (active && auth.currentUser?.uid === uid && useAppStore.getState().user?.id === uid) setPending({ scope: recordScope, items });
     }).catch(() => {});
     void refreshDrafts();
     const unsubscribeDrafts = onCycleDraftsUpdated(refreshDrafts);
     return () => { active = false; unsubscribe(); unsubscribeDrafts(); clearInterval(timer); };
-  }, [uid, focused, cycle?.id, cycle?.deviceId, cycle?.ownershipEpoch]);
+  }, [uid, focused, recordScope, cycle?.id, cycle?.deviceId, cycle?.ownershipEpoch]);
 
   const allLogs = useMemo(() => {
-    if (!cycle || records.cycleId !== cycle.id) return [];
+    if (!recordScope || records.scope !== recordScope) return [];
     const days = new Map(records.days.map(day => {
       const targets = Object.entries(cycle.targets ?? {}).filter(([key]) => Number.isFinite(day.readings?.[key]));
       const isOptimal = targets.length ? targets.every(([key, target]) =>
         day.readings[key] >= target.min && day.readings[key] <= target.max) : undefined;
       return [day.dateString, {
-        ...day, id: cycle.id + '-' + day.dateString, sensorSetId: managedSetId(cycle.deviceId),
+        ...day, deviceId: cycle.deviceId, id: cycle.id + '-' + day.dateString, sensorSetId: managedSetId(cycle.deviceId),
         photos: [], isOptimal, formattedDate: day.dateString,
       }];
     }));
@@ -171,7 +181,7 @@ export function DeviceCropWorkspace({ fallback }) {
       const dateString = observation.dateString || timestamp(observation).slice(0, 10);
       if (typeof dateString !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateString)) continue;
       const day = days.get(dateString) ?? {
-        id: cycle.id + '-' + dateString, sensorSetId: managedSetId(cycle.deviceId), dateString, formattedDate: dateString,
+        id: cycle.id + '-' + dateString, deviceId: cycle.deviceId, sensorSetId: managedSetId(cycle.deviceId), dateString, formattedDate: dateString,
         readings: {}, photos: [],
       };
       if (observation.notes) day.notes = observation.notes;
@@ -180,7 +190,7 @@ export function DeviceCropWorkspace({ fallback }) {
       days.set(dateString, day);
     }
     return [...days.values()].sort((a, b) => b.dateString.localeCompare(a.dateString));
-  }, [cycle, records]);
+  }, [cycle, records, recordScope]);
 
   function changePanel(value) {
     setError('');
@@ -233,37 +243,94 @@ export function DeviceCropWorkspace({ fallback }) {
         if (item.imageUrl?.startsWith('hygrow-photo:') && !photos[item.imageUrl]) photos[item.imageUrl] = await exportLogPhotoDataUri(item.imageUrl);
       }
       const { buildPlantLogExport } = await import('../utils/plantLogExport');
-      const result = buildPlantLogExport({ id: cycle.id, name: cycle.crop, zone: selected.name }, days, photos, visibleMetrics.map(metric => metric.key));
+      const result = buildPlantLogExport({ id: cycle.id, name: cycle.crop }, days, photos, visibleMetrics.map(metric => metric.key));
       await downloadLogArchive(cycle.id + '_plant_logs.zip', result.archive);
     });
   }
 
   const actualPeriod = period === 'live' && !isCurrent ? '7d' : period;
-  const since = actualPeriod === '365d' || allEntries ? '' : bound(actualPeriod === 'live' ? 7 : Number.parseInt(actualPeriod, 10), zone, reference);
-  const filtered = allLogs.filter(log => log.dateString >= since);
+  const filtered = plantLogsInWindow(allLogs, actualPeriod, getFarmDateString(reference, timeZone));
   const input = (label, value, onChangeText, options = {}) => <TextInput accessibilityLabel={label} placeholder={label}
     placeholderTextColor={theme.textMuted} value={value} onChangeText={onChangeText} style={styles.input} {...options} />;
   const Button = ({ label, onPress, disabled = false, selected }) => <PressableScale accessibilityRole="button"
     accessibilityState={selected === undefined ? undefined : { selected }} onPress={onPress} disabled={disabled}
     style={[styles.button, selected && styles.selectedButton, disabled && { opacity: 0.55 }]}><Text style={styles.buttonText}>{label}</Text></PressableScale>;
-  if (showLegacy || !selected) return selected ? <View style={{ flex: 1 }}>
-    <View style={styles.switchBack}><Button label="Device crop cycles" onPress={() => setShowLegacy(false)} /></View>{fallback}
-  </View> : fallback;
+  const backToCatalog = () => router.navigate('/plants');
+  const openLegacyCatalog = () => router.push({ pathname: '/plants', params: { mode: 'legacy' } });
+  const cropHref = (item, keepView = false) => ({ pathname: '/plant-log', params: {
+    mode: 'paired', deviceId: item.deviceId, ...(item.id && { cycleId: item.id }),
+    ...(keepView && view === 'trends' && { view }),
+  } });
+
+  if (explicitLegacy) return renderLegacy();
+
+  if (!wantsDetail) {
+    if (!cycles.length && !devices.length && !catalogLoading) return renderLegacy();
+    const crops = cycles.map(item => {
+      const owned = devices.find(device => device.deviceId === item.deviceId && device.ownershipEpoch === item.ownershipEpoch);
+      const stage = item.status === 'active' ? estimateCropStage({
+        crop: item.crop, plantingDate: item.plantingDate, expectedDays: item.expectedDays,
+        date: getFarmDateString(new Date(), item.timeZone),
+      })?.stage : undefined;
+      return {
+        key: 'cycle:' + item.id,
+        name: item.crop,
+        deviceName: owned?.name || item.deviceName || item.deviceId,
+        stage,
+        status: item.status === 'harvested' ? 'Harvested' : item.status === 'ended' ? 'Ended' : stage ? undefined : 'Growing',
+        cycle: item,
+      };
+    });
+    const live = hardware && !isOffline && !stale && !isLastKnown;
+    const summary = [
+      { label: 'Active crops', value: String(cycles.filter(item => item.status === 'active').length), description: 'Ongoing crop cycles' },
+      { label: 'Devices', value: String(devices.length), description: 'Paired to your account' },
+      { label: 'Recorded cycles', value: String(cycles.length), description: 'Active and earlier crops' },
+      { label: 'Telemetry source', value: live ? 'Live hardware' : devices.length ? 'Waiting for data' : 'No paired device',
+        description: device?.name, tone: live ? 'success' : devices.length ? 'warning' : undefined },
+    ];
+    return renderLegacy({ managedCatalog: {
+      crops, summary: cycles.length || devices.length ? summary : [],
+      onOpen: ({ cycle: item }) => router.push(cropHref(item)), loading: catalogLoading,
+      emptyMessage: 'No crop logs have been recorded.',
+      footer: !crops.length && currentDevice && <Button label="View device logs" onPress={() => router.push(cropHref(currentDevice))} />,
+    } });
+  }
+
+  if (!selected || (hasPairedRequest && !deviceOnlyDetail && !cycle)) {
+    if (!hasPairedRequest && !isDetail) return renderLegacy();
+    return <PlantLogsCatalog crops={[]} loading={catalogLoading} emptyMessage="This crop log is unavailable."
+      footer={<Button label="All plants" onPress={backToCatalog} />} />;
+  }
+
+  const currentCycles = new Set();
+  const logOptions = devices.map(owned => {
+    const current = cycles.find(item => item.id === owned.activeCycleId && item.deviceId === owned.deviceId
+      && item.ownershipEpoch === owned.ownershipEpoch && item.status === 'active');
+    if (current) currentCycles.add(current.id);
+    return { id: 'device:' + owned.deviceId, label: owned.name + ' · ' + (current?.crop || owned.activeCrop || 'No crop'),
+      selected: current ? cycle?.id === current.id : !cycle && selected.deviceId === owned.deviceId,
+      onPress: () => {
+        selectManagedDevice(owned.deviceId);
+        router.replace(cropHref(current ?? owned, true));
+      } };
+  });
+  for (const item of cycles) {
+    if (currentCycles.has(item.id)) continue;
+    const owned = devices.find(owned => owned.deviceId === item.deviceId && owned.ownershipEpoch === item.ownershipEpoch);
+    logOptions.push({ id: 'cycle:' + item.id, label: (owned?.name || item.deviceName || item.deviceId) + ' · ' + item.crop,
+      detail: (item.status === 'harvested' ? 'Harvested' : 'Earlier cycle') + ' · ' + item.plantingDate,
+      selected: cycle?.id === item.id, onPress: () => router.replace(cropHref(item, true)) });
+  }
   const management = <View style={styles.actions}>
     {device && !device.activeCycleId && <Button label="Start crop" onPress={() => router.push({
       pathname: '/plant-start', params: { deviceId: device.deviceId },
     })} disabled={busy} />}
     {isCurrent && <Button label="Mark harvested" onPress={() => changePanel('harvest')} disabled={busy} />}
-    <Button label="Earlier plant records" onPress={() => setShowLegacy(true)} />
+    <Button label="Earlier plant records" onPress={openLegacyCatalog} />
   </View>;
   const controls = <>
     {!cycle && management}
-    {action === 'device' && <View style={styles.card}>{deviceOptions.map(candidate => <Button key={candidate.deviceId}
-      label={candidate.name} onPress={() => { setDeviceChoice(candidate.deviceId); setCycleChoice(null); setAction(null); setAllEntries(false);
-        if (devices.some(item => item.deviceId === candidate.deviceId)) selectManagedDevice(candidate.deviceId);
-      }} />)}</View>}
-    {action === 'cycle' && <View style={styles.card}>{deviceCycles.map(item => <Button key={item.id}
-      label={item.crop + ' · ' + item.plantingDate + ' · ' + item.status} onPress={() => { setCycleChoice(item.id); setAction(null); setAllEntries(false); }} />)}</View>}
     {action === 'harvest' && <View style={styles.card}>
       <Text style={styles.secondary}>End this crop cycle and keep its readings, photos and notes in the archive.</Text>
       <Button label="Confirm harvest" disabled={busy} onPress={() => work(async () => {
@@ -290,7 +357,7 @@ export function DeviceCropWorkspace({ fallback }) {
     {action && <Button label="Close" onPress={() => { setAction(null); setPhoto(null); }} disabled={busy} />}
     {busy && <ActivityIndicator color={theme.primary} />}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-    {pending.some(item => item.scope.id === cycle?.id) && <View style={styles.card}>
+    {pending.scope === recordScope && pending.items.length > 0 && <View style={styles.card}>
       <Text style={styles.secondary}>Crop logs saved on this device are waiting to sync.</Text>
       <Button label="Sync pending" onPress={() => work(() => flushCycleDrafts(uid))} disabled={busy} />
     </View>}
@@ -299,16 +366,15 @@ export function DeviceCropWorkspace({ fallback }) {
     <PlantEvidenceWorkspace
       key={cycle?.id ?? selected.deviceId}
       plant={cycle ? { name: cycle.crop, plantingDate: cycle.plantingDate, expectedDays: cycle.expectedDays,
-        timeZone: zone, status: cycle.status, endedAt: cycle.endedAt } : null}
-      sensorSet={{ id: managedSetId(selected.deviceId), name: selected.name,
-        ...(cycle && { thresholdPolicy: { mode: 'manual', timeZone: zone, day: cycle.targets, night: cycle.targets } }) }}
-      logs={filtered} allLogs={allLogs} metrics={visibleMetrics} period={actualPeriod} onPeriod={value => { setPeriod(value); setAllEntries(false); }}
-      liveEnabled={isCurrent} trendsEnabled={trendsEnabled} canAdd={isCurrent} deviceLabel="Device"
-      onCrops={deviceCycles.length > 0 ? () => changePanel('cycle') : undefined}
-      onZone={() => changePanel('device')} onAdd={() => router.push({ pathname: '/plant-photo', params: { deviceId: cycle.deviceId, cycleId: cycle.id } })}
-      onExport={() => exportDays(allLogs)} onDetails={() => setAllEntries(value => !value)} showAllEntries={allEntries}
+        timeZone, status: cycle.status, endedAt: cycle.endedAt } : null}
+      sensorSet={{ id: managedSetId(selected.deviceId), name: selectedName,
+        ...(cycle && { thresholdPolicy: { mode: 'manual', timeZone, day: cycle.targets, night: cycle.targets } }) }}
+      logs={filtered} allLogs={allLogs} metrics={visibleMetrics} period={actualPeriod} onPeriod={setPeriod}
+      liveEnabled={isCurrent} trendsEnabled={trendsEnabled} canAdd={isCurrent} logOptions={logOptions}
+      onAdd={() => router.push({ pathname: '/plant-photo', params: { deviceId: cycle.deviceId, cycleId: cycle.id } })}
+      onExport={() => exportDays(filtered)} onDetails={setAllEntries} detailed={allEntries}
       onInspectPhoto={openLog} onDownload={day => exportDays([day])} exporting={busy}
-      controls={controls} emptyMessage={!cycle ? 'Start a crop cycle to keep readings and photos for this device.' : undefined}
+      controls={controls} onBack={backToCatalog} emptyMessage={!cycle ? 'Start a crop cycle to keep readings and photos for this device.' : undefined}
     />
     {cycle && management}
   </ScrollView>;
@@ -318,7 +384,6 @@ function createStyles(theme) {
   return StyleSheet.create({
     screen: { flex: 1 },
     content: { width: '100%', maxWidth: 1460, alignSelf: 'center', padding: spacing.md, paddingBottom: spacing.xl, gap: spacing.md },
-    switchBack: { padding: spacing.md },
     card: { borderRadius: borderRadius.lg, padding: spacing.md, gap: spacing.sm, backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border },
     heading: { ...typography.h3, color: theme.text },
     secondary: { ...typography.bodySmall, color: theme.textSecondary },

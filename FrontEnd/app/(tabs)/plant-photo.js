@@ -68,6 +68,7 @@ function LegacyPhotoScreen({ plantId }) {
 
 function PhotoScreen({ crop, device, timeZone, onSave, savedMessage, loading }) {
   const router = useRouter();
+  const { deviceId, cycleId, plantId } = useLocalSearchParams();
   const theme = useThemeColors();
   const styles = useMemo(() => createStyles(theme), [theme]);
   const [photo, setPhoto] = useState(null);
@@ -110,7 +111,15 @@ function PhotoScreen({ crop, device, timeZone, onSave, savedMessage, loading }) 
     }
   }
 
-  const goBack = () => router.navigate('/plants');
+  const goBack = () => {
+    if (typeof deviceId === 'string' && typeof cycleId === 'string') {
+      router.navigate({ pathname: '/plant-log', params: { mode: 'paired', deviceId, cycleId } });
+    } else if (typeof plantId === 'string') {
+      router.navigate({ pathname: '/plant-log', params: { mode: 'legacy', plantId } });
+    } else {
+      router.navigate('/plants');
+    }
+  };
   return <ScrollView contentContainerStyle={styles.content} testID="plant-photo-screen">
     <PressableScale accessibilityRole="button" onPress={goBack} disabled={saving} style={styles.back}>
       <ArrowLeft size={18} color={theme.primary} /><Text style={styles.link}>Plant logs</Text>

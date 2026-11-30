@@ -18,7 +18,17 @@ test('Plant Logs uses measured within-day buckets and keeps older daily averages
   assert.deepEqual(plantTrendPoints(logs, 'ph', false).map(point => point.value), [6.1, 6.2]);
   assert.equal(plantTrendPoints(logs, 'temperature', true).at(-1).value, 20);
 });
-import { buildSensorTrend, sensorTrendPath } from '../src/utils/sensorTrend.ts';
+import { buildSensorTrend, findTrendPointAtX, sensorTrendPath } from '../src/utils/sensorTrend.ts';
+
+test('chart inspection snaps to measured points and leaves the middle of a gap empty', () => {
+  const left = [{ x: 20, y: 15 }, { x: 45, y: 35 }];
+  const right = [{ x: 140, y: 30 }];
+  const segments = [left, right];
+  assert.equal(findTrendPointAtX(segments, 9, 16), left[0]);
+  assert.equal(findTrendPointAtX(segments, 37, 16), left[1]);
+  assert.equal(findTrendPointAtX(segments, 90, 16), undefined);
+  assert.equal(findTrendPointAtX(segments, 152, 16), right[0]);
+});
 
 test('sensor trends preserve zero, position samples by time, and break at missing readings', () => {
   const trend = buildSensorTrend([

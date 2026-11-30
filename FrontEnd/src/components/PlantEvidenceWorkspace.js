@@ -1,30 +1,34 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { CalendarDays, ChevronDown, ChevronRight, Download, Droplet, ImageOff, MapPin, Plus, Sprout, StickyNote, Thermometer, Zap } from 'lucide-react-native';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ArrowLeft, CalendarDays, Check, ChevronDown, ChevronRight, Download, Droplet, ImageOff, MapPin, Plus, Sprout, StickyNote, Thermometer, X, Zap } from 'lucide-react-native';
 import Svg, { Circle, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
+import { useReducedMotion } from 'react-native-reanimated';
 
 import { PressableScale } from './PressableScale';
 import SafeImage from './SafeImage';
 import useSensorData from '../hooks/useSensorData';
-import { borderRadius, spacing, typography, useThemeColors } from '../theme/theme';
+import { borderRadius, shadows, spacing, typography, useThemeColors } from '../theme/theme';
 import { getFarmDateString, getPlantTargets } from '../utils/plantThresholds';
 import { getEffectiveSetTelemetry } from '../utils/sensorSets';
 import { getCropImage } from '../utils/cropImages';
 import { estimateCropStage } from '../utils/cropStages';
 import { alertEligible, shouldBreakTelemetryTrend } from '../utils/telemetry';
-import { smoothTrendPath } from '../utils/sensorTrend';
+import { findTrendPointAtX, smoothTrendPath } from '../utils/sensorTrend';
 import { plantTrendPoints } from '../utils/plantTrendPoints';
 
 export const EVIDENCE_PERIODS = [
-  { id: '7d', label: 'Last 7 days' },
-  { id: '30d', label: 'Last 30 days' },
-  { id: '90d', label: 'Last 90 days' },
-  { id: '180d', label: 'Last 6 months' },
-  { id: '365d', label: 'All records' },
-  { id: 'live', label: 'Recent device readings' },
+  { id: '7d', label: 'Last 7 days', compactLabel: '7 days' },
+  { id: '30d', label: 'Last 30 days', compactLabel: '30 days' },
+  { id: '90d', label: 'Last 90 days', compactLabel: '90 days' },
+  { id: '180d', label: 'Last 6 months', compactLabel: '6 months' },
+  { id: '365d', label: 'All records', compactLabel: 'All records' },
+  { id: 'live', label: 'Recent device readings', compactLabel: 'Recent readings' },
 ];
 
 const dateLabel = date => new Date(date + 'T12:00:00Z').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+const readingDateLabel = date => new Date(date + 'T12:00:00Z').toLocaleDateString(undefined, {
+  month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
+});
 const formatReading = (value, metric) => Number.isFinite(value)
   ? value.toFixed(metric.decimals) + (metric.unit ? ' ' + metric.unit : '')
   : '—';
@@ -39,21 +43,40 @@ function getStageLabel(plant, date, timeZone, recordedStage) {
   return estimate ? `Day ${estimate.day} · ${estimate.stage} (estimated)` : undefined;
 }
 
-export function PlantLogsHeading({ description = 'Photos, notes, and sensor readings for each crop.' }) {
+export function PlantLogsHeading({ title = 'Plant logs', description = 'Photos, notes, and sensor readings for each crop.' }) {
   const theme = useThemeColors();
   const { width } = useWindowDimensions();
   const styles = useMemo(() => createStyles(theme, width >= 990), [theme, width >= 990]);
   return <View style={styles.heading}>
-    <Text accessibilityRole="header" style={styles.title}>Plant logs</Text>
+    <Text accessibilityRole="header" style={styles.title}>{title}</Text>
     <Text style={styles.secondary}>{description}</Text>
   </View>;
 }
 
-function TrendChart({ points, metric, selectedDate, onDate, target, showSelectedLabel = true }) {
+export function PlantLogViewSwitch({ detailed, onChange }) {
+  const theme = useThemeColors();
+  const styles = useMemo(() => createStyles(theme, false), [theme]);
+  return <View style={styles.viewSwitch} testID="plant-log-view-switch">
+    {[{ label: 'Overview', value: false }, { label: 'Detailed', value: true }].map(({ label, value }) => (
+      <PressableScale key={label} accessibilityRole="button" accessibilityState={{ selected: detailed === value }}
+        onPress={() => { if (detailed !== value) onChange(value); }}
+        style={[styles.viewOption, detailed === value && styles.selected]}>
+        <Text style={styles.controlLabel}>{label}</Text>
+      </PressableScale>
+    ))}
+  </View>;
+}
+
+function TrendChart({ points, metric, selectedDate, onDate, target, live = false }) {
   const theme = useThemeColors();
   const { width: windowWidth } = useWindowDimensions();
   const [layoutWidth, setLayoutWidth] = useState(null);
+  const [hoveredKey, setHoveredKey] = useState(null);
+  const [inspectedKey, setInspectedKey] = useState(null);
+  const [keyboardKey, setKeyboardKey] = useState(null);
+  const instructionsId = useId();
   const desktop = windowWidth >= 990;
+  const web = Platform.OS === 'web';
   const width = layoutWidth || (desktop ? 780 : 330);
   const height = desktop ? 286 : 235;
   const measured = points.filter(point => Number.isFinite(point.value));
@@ -85,49 +108,137 @@ function TrendChart({ points, metric, selectedDate, onDate, target, showSelected
     if (point.breakBefore) segment = undefined;
     if (!Number.isFinite(point.value)) { segment = undefined; continue; }
     if (!segment) { segment = []; segments.push(segment); }
-    segment.push({ x: x(point.time), y: y(point.value) });
+    segment.push({ ...point, x: x(point.time), y: y(point.value) });
   }
   const trace = segments.map(smoothTrendPath).join(' ');
-  const selected = measured.filter(point => point.date === selectedDate).at(-1);
+  const plotted = segments.flat();
+  const selected = live ? undefined : plotted.filter(point => point.date === selectedDate).at(-1);
+  const inspected = plotted.find(point => point.key === (hoveredKey ?? keyboardKey ?? inspectedKey));
+  const marker = inspected ?? selected;
+  const activeIndex = Math.max(0, plotted.indexOf(marker ?? plotted.at(-1)));
   const byDay = [...new Map(measured.map(point => [point.date, point])).values()];
+  byDay[0] = measured[0];
   const labelPoints = byDay.length > 1 && measured.some(point => point.withinDay) ? byDay : measured;
-  const labels = labelPoints.length <= (desktop ? 7 : 4)
-    ? labelPoints
-    : [labelPoints[0], labelPoints[Math.floor(labelPoints.length / 2)], labelPoints.at(-1)];
-  const selectedX = selected ? x(selected.time) : 0;
+  const labels = labelPoints.slice(0, 1);
+  if (labelPoints.length > 1) {
+    const lastLabel = labelPoints.at(-1);
+    const candidates = labelPoints.length <= (desktop ? 7 : 4)
+      ? labelPoints.slice(1, -1) : [labelPoints[Math.floor(labelPoints.length / 2)]];
+    for (const point of candidates) {
+      const position = x(point.time);
+      // Edge labels extend into the plot, so reserve room on both sides of an interior label.
+      if (position - x(labels.at(-1).time) >= 60 && x(lastLabel.time) - position >= 60) labels.push(point);
+    }
+    labels.push(lastLabel);
+  }
   const hasGaps = segments.length > 1;
-  const calloutWidth = selected ? Math.max(52, selected.label.length * 8 + 18) : 0;
-  const calloutX = Math.min(xEnd - calloutWidth, Math.max(xStart, selectedX - calloutWidth / 2));
-  const calloutY = selected ? Math.max(4, y(selected.value) - 41) : 0;
+  const plotLabel = metric.short + ' readings';
+  const detail = point => [readingDateLabel(point.date), (live || point.withinDay) && point.label].filter(Boolean).join(' · ');
+  const readingType = point => live ? 'Device sample' : point.withinDay ? '4-hour average' : 'Daily average';
+  const tooltipWidth = Math.min(190, width - 2 * spacing.xs);
+  const tooltipX = inspected && Math.min(width - tooltipWidth - spacing.xs, Math.max(spacing.xs, inspected.x - tooltipWidth / 2));
+  const tooltipY = inspected && (inspected.y >= 94 ? inspected.y - 82 : inspected.y + spacing.md);
+  const valuePoint = plotted[activeIndex];
+  const valueText = formatReading(valuePoint.value, metric) + ' · ' + detail(valuePoint) + ' · ' + readingType(valuePoint);
 
-  return <View onLayout={event => {
-    const next = Math.round(event.nativeEvent.layout.width);
-    if (next > 110) setLayoutWidth(next);
-  }} style={{ width: '100%', alignSelf: 'stretch', minHeight: height }} testID="plant-trend-plot">
-    <Svg width="100%" height={height} viewBox={'0 0 ' + width + ' ' + height} accessibilityLabel={metric.short + ' measured trend'}>
-      {visibleTarget && <Rect x={xStart} y={y(Math.min(target.max, maximum))} width={xEnd - xStart}
-        height={Math.max(1, y(Math.max(target.min, minimum)) - y(Math.min(target.max, maximum)))} fill={theme.successLight} />}
-      {visibleTarget && [target.min, target.max].filter(value => value >= minimum && value <= maximum).map(value => <Line key={value} x1={xStart} x2={xEnd} y1={y(value)} y2={y(value)}
-        stroke={theme.textMuted} opacity={0.5} strokeDasharray="4 4" />)}
-      <Line x1={xStart} x2={xStart} y1={yStart} y2={yEnd} stroke={theme.textMuted} />
-      <Line x1={xStart} x2={xEnd} y1={yEnd} y2={yEnd} stroke={theme.textMuted} />
-      {[maximum, (maximum + minimum) / 2, minimum].map(value => <ReactAxis key={value}
-        position={y(value)} value={value.toFixed(metric.decimals)} xStart={xStart} xEnd={xEnd} theme={theme} />)}
-      {selected && <Line x1={selectedX} x2={selectedX} y1={yStart} y2={yEnd} stroke={theme.textMuted} strokeDasharray="3 4" />}
-      <Path d={trace} fill="none" stroke={theme.primary} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />
-      {measured.map(point => <Circle key={point.key} cx={x(point.time)} cy={y(point.value)}
-        r={selected === point ? 6 : measured.length < 14 ? 3 : 1.5}
-        fill={selected === point ? theme.primary : theme.surface} stroke={theme.primary} strokeWidth={2} />)}
-      {labels.map(point => <SvgText key={point.key} x={x(point.time)} y={height - 12} fill={theme.textSecondary} fontSize={11}
-        textAnchor={point === labels[0] && labels.length > 1 ? 'start' : point === labels.at(-1) && labels.length > 1 ? 'end' : 'middle'}>{labelPoints === byDay ? dateLabel(point.date) : point.label}</SvgText>)}
-      {selected && showSelectedLabel && <>
-        <Rect x={calloutX} y={calloutY} width={calloutWidth} height={27} rx={8} fill={theme.primary} />
-        <SvgText x={calloutX + calloutWidth / 2} y={calloutY + 17.5} fill={theme.adapt('#111914', '#FFFFFF')}
-          textAnchor="middle" fontWeight="700" fontSize={12}>{selected.label}</SvgText>
-      </>}
-      {onDate && measured.map(point => <Circle key={'select-' + point.key} cx={x(point.time)} cy={y(point.value)}
-        r={13} fill="transparent" onPress={() => onDate(point.date)} />)}
-    </Svg>
+  const inspectPoint = point => {
+    setKeyboardKey(null);
+    setInspectedKey(point.key);
+    onDate?.(point.date);
+  };
+  const moveInspection = index => setKeyboardKey(plotted[Math.min(plotted.length - 1, Math.max(0, index))].key);
+  const pointAtLocation = (x, y, slop) => y >= yStart - slop && y <= yEnd + slop
+    ? findTrendPointAtX(segments, x, slop) : undefined;
+  const pointAtPointer = (event, slop) => {
+    const { left, top, width: renderedWidth } = event.currentTarget.getBoundingClientRect();
+    return renderedWidth ? pointAtLocation((event.clientX - left) * width / renderedWidth, event.clientY - top, slop) : undefined;
+  };
+  const webInteraction = web ? {
+    tabIndex: 0,
+    'aria-describedby': instructionsId,
+    'aria-valuemin': 1,
+    'aria-valuemax': plotted.length,
+    'aria-valuenow': activeIndex + 1,
+    'aria-valuetext': valueText,
+    onPointerMove: event => {
+      if (event.pointerType !== 'touch') setHoveredKey(pointAtPointer(event, 16)?.key ?? null);
+    },
+    onPointerLeave: () => setHoveredKey(null),
+    onClick: event => {
+      const point = event.detail === 0 ? valuePoint : pointAtPointer(event, 22);
+      if (point) inspectPoint(point);
+      else setInspectedKey(null);
+    },
+    onFocus: event => {
+      if (event.currentTarget.matches(':focus-visible')) moveInspection(activeIndex);
+    },
+    onBlur: () => setKeyboardKey(null),
+    onKeyDown: event => {
+      setHoveredKey(null);
+      switch (event.key) {
+        case 'ArrowLeft': case 'ArrowDown': moveInspection(activeIndex - 1); break;
+        case 'ArrowRight': case 'ArrowUp': moveInspection(activeIndex + 1); break;
+        case 'Home': moveInspection(0); break;
+        case 'End': moveInspection(plotted.length - 1); break;
+        case 'Enter': case ' ': inspectPoint(valuePoint); break;
+        case 'Escape': setKeyboardKey(null); setInspectedKey(null); break;
+        default: return;
+      }
+      event.preventDefault();
+    },
+  } : {
+    accessible: true,
+    accessibilityHint: 'Swipe up or down to inspect readings. Activate to select the reading.',
+    accessibilityValue: { min: 1, max: plotted.length, now: activeIndex + 1, text: valueText },
+    accessibilityActions: [{ name: 'increment' }, { name: 'decrement' }, { name: 'activate', label: 'Show saved day' }],
+    onAccessibilityAction: event => {
+      const { actionName } = event.nativeEvent;
+      if (actionName === 'activate') inspectPoint(valuePoint);
+      else moveInspection(activeIndex + (actionName === 'increment' ? 1 : -1));
+    },
+  };
+
+  return <View testID="plant-trend-plot">
+    {web && <Text nativeID={instructionsId} style={{ display: 'none' }}>Use the arrow keys to inspect readings. Press Enter to select a reading or Escape to close the reading.</Text>}
+    <View {...webInteraction} accessibilityRole="adjustable" accessibilityLabel={plotLabel}
+      onLayout={event => {
+        const next = Math.round(event.nativeEvent.layout.width);
+        if (next > 0) setLayoutWidth(next);
+      }} style={[{ width: '100%', minHeight: height, borderRadius: borderRadius.sm }, web && { outlineColor: theme.primary, outlineOffset: 2 }]}>
+      <Svg width="100%" height={height} viewBox={'0 0 ' + width + ' ' + height} accessible={false} pointerEvents="none">
+        {visibleTarget && <Rect x={xStart} y={y(Math.min(target.max, maximum))} width={xEnd - xStart}
+          height={Math.max(1, y(Math.max(target.min, minimum)) - y(Math.min(target.max, maximum)))} fill={theme.successLight} />}
+        {visibleTarget && [target.min, target.max].filter(value => value >= minimum && value <= maximum).map(value => <Line key={value} x1={xStart} x2={xEnd} y1={y(value)} y2={y(value)}
+          stroke={theme.textMuted} opacity={0.5} strokeDasharray="4 4" />)}
+        <Line x1={xStart} x2={xStart} y1={yStart} y2={yEnd} stroke={theme.textMuted} />
+        <Line x1={xStart} x2={xEnd} y1={yEnd} y2={yEnd} stroke={theme.textMuted} />
+        {[maximum, (maximum + minimum) / 2, minimum].map(value => <ReactAxis key={value}
+          position={y(value)} value={value.toFixed(metric.decimals)} xStart={xStart} xEnd={xEnd} theme={theme} />)}
+        {marker && <Line x1={marker.x} x2={marker.x} y1={yStart} y2={yEnd} stroke={theme.textMuted} strokeDasharray="3 4" />}
+        {inspected && <Line x1={xStart} x2={xEnd} y1={inspected.y} y2={inspected.y} stroke={theme.textMuted} opacity={0.6} strokeDasharray="3 4" />}
+        <Path d={trace} fill="none" stroke={theme.primary} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />
+        {plotted.map(point => <Circle key={point.key} cx={point.x} cy={point.y}
+          r={measured.length < 14 ? 3 : 1.5} fill={theme.surface} stroke={theme.primary} strokeWidth={2} />)}
+        {marker && <Circle cx={marker.x} cy={marker.y} r={7} fill={theme.primary} stroke={theme.surface} strokeWidth={2} />}
+        {labels.map(point => <SvgText key={point.key} x={x(point.time)} y={height - 12} fill={theme.textSecondary} fontSize={11}
+          textAnchor={point === labels[0] && labels.length > 1 ? 'start' : point === labels.at(-1) && labels.length > 1 ? 'end' : 'middle'}>{labelPoints === byDay ? dateLabel(point.date) : point.label}</SvgText>)}
+      </Svg>
+      {!web && <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={event => {
+        const { locationX, locationY } = event.nativeEvent;
+        const point = pointAtLocation(locationX, locationY, 22);
+        if (point) inspectPoint(point);
+        else setInspectedKey(null);
+      }} />}
+      {inspected && <View pointerEvents="none" accessible={false} testID="plant-trend-tooltip" style={{
+        position: 'absolute', left: tooltipX, top: tooltipY, width: tooltipWidth, padding: spacing.sm,
+        borderWidth: 1, borderColor: theme.borderStrong, borderRadius: borderRadius.sm, backgroundColor: theme.surface,
+        ...shadows.card,
+      }}>
+        <Text style={[typography.body, { color: theme.text, fontWeight: '700' }]}>{metric.short} · {formatReading(inspected.value, metric)}</Text>
+        <Text style={[typography.bodySmall, { color: theme.textSecondary }]}>{detail(inspected)}</Text>
+        <Text style={[typography.bodySmall, { color: theme.textSecondary }]}>{readingType(inspected)}</Text>
+      </View>}
+    </View>
     {hasGaps && <Text style={[typography.bodySmall, { color: theme.textSecondary }]}>Gaps show when readings were unavailable.</Text>}
   </View>;
 }
@@ -139,7 +250,7 @@ function ReactAxis({ position, value, xStart, xEnd, theme }) {
   </>;
 }
 
-function RecentDeviceChart({ sensorSet, metric, date, onDate }) {
+function RecentDeviceChart({ sensorSet, metric, date, onDate, timeZone }) {
   const theme = useThemeColors();
   const { history, deviceId, loading } = useSensorData(sensorSet.id);
   const points = useMemo(() => {
@@ -147,20 +258,45 @@ function RecentDeviceChart({ sensorSet, metric, date, onDate }) {
     return samples.map((point, index) => ({
       key: point.bootId + '-' + point.sampleSequence + '-' + index,
       time: point.observedAt,
-      date: getFarmDateString(new Date(point.observedAt), sensorSet.thresholdPolicy?.timeZone),
-      label: new Date(point.observedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', hour12: true }),
+      date: getFarmDateString(new Date(point.observedAt), timeZone),
+      label: new Date(point.observedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', hour12: true, timeZone }),
       value: alertEligible(point, metric.key, point.observedAt) ? getEffectiveSetTelemetry(point, sensorSet)?.[metric.key] : null,
       breakBefore: index > 0 && shouldBreakTelemetryTrend(samples[index - 1], point),
     }));
-  }, [deviceId, history, metric.key, sensorSet]);
+  }, [deviceId, history, metric.key, sensorSet, timeZone]);
   if (loading && !points.length) return <Text style={[typography.body, { color: theme.textSecondary }]}>Loading device readings…</Text>;
-  return <TrendChart points={points} metric={metric} selectedDate={date} onDate={onDate} showSelectedLabel={false} />;
+  return <TrendChart key={metric.key} points={points} metric={metric} selectedDate={date} onDate={onDate} live />;
+}
+
+function PlantLogViewBody({ detailed, children }) {
+  const opacity = useRef(new Animated.Value(1)).current;
+  const previousView = useRef(detailed);
+  const reducedMotion = useReducedMotion();
+
+  useEffect(() => {
+    if (previousView.current === detailed) return;
+    previousView.current = detailed;
+    if (reducedMotion) {
+      opacity.setValue(1);
+      return;
+    }
+    opacity.setValue(0.84);
+    const transition = Animated.timing(opacity, {
+      toValue: 1,
+      duration: 160,
+      useNativeDriver: Platform.OS !== 'web',
+    });
+    transition.start();
+    return () => transition.stop();
+  }, [detailed, opacity, reducedMotion]);
+
+  return <Animated.View style={{ opacity, gap: spacing.md }} testID="plant-log-view-body">{children}</Animated.View>;
 }
 
 export default function PlantEvidenceWorkspace({
-  plant, sensorSet, logs, allLogs, metrics, period, onPeriod, trendsEnabled, onCrops, onZone,
-  onAdd, onExport, onDetails, onInspectPhoto, onDownload, exporting, savedDate, controls,
-  canAdd = true, showAllEntries = false, liveEnabled = true, deviceLabel = 'Sensor set', emptyMessage,
+  plant, sensorSet, logs, allLogs, metrics, period, onPeriod, trendsEnabled, logOptions = [],
+  onAdd, onExport, onDetails, onInspectPhoto, onDownload, onBack, exporting, savedDate, controls,
+  canAdd = true, detailed = false, detailedContent, liveEnabled = true, emptyMessage,
 }) {
   const theme = useThemeColors();
   const { width } = useWindowDimensions();
@@ -169,7 +305,9 @@ export default function PlantEvidenceWorkspace({
   const styles = useMemo(() => createStyles(theme, desktop), [theme, desktop]);
   const [metricKey, setMetricKey] = useState('ph');
   const [selectedDate, setSelectedDate] = useState(null);
-  const [periodOpen, setPeriodOpen] = useState(false);
+  const [picker, setPicker] = useState(null);
+  const pickerTitleId = useId();
+  const pickerClose = useRef(null);
   const [dayOpen, setDayOpen] = useState(false);
   const [metricOpen, setMetricOpen] = useState(false);
   const [expandedDay, setExpandedDay] = useState(null);
@@ -185,48 +323,85 @@ export default function PlantEvidenceWorkspace({
   const photo = photos[0];
   const cropImage = plant?.name ? getCropImage(plant.name) ?? (plant.imageUrl ? { uri: plant.imageUrl } : undefined) : undefined;
   const selectedPeriod = EVIDENCE_PERIODS.find(option => option.id === period);
-  const showChart = trendsEnabled && metric;
+  const showChart = !detailed && trendsEnabled && metric;
   const sourceLogs = logs.filter(log => !!sensorSet && log.sensorSetId === sensorSet.id);
-  const timeZone = plant?.timeZone ?? sensorSet?.thresholdPolicy?.timeZone;
+  const timeZone = plant?.timeZone ?? sensorSet?.thresholdPolicy?.timeZone ?? 'Asia/Kolkata';
   const timeFormat = useMemo(() => new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', hour12: true, timeZone }), [timeZone]);
   const points = !metric || period === 'live' ? [] : plantTrendPoints(sourceLogs, metric.key, period === '7d')
     .map(point => ({ ...point, label: point.withinDay ? timeFormat.format(point.time) : dateLabel(point.date) }));
   const hasWithinDay = points.some(point => point.withinDay);
+  let chartSubtitle;
+  if (period === 'live') {
+    chartSubtitle = phone ? 'Recent samples' : 'Recent measured samples';
+  } else if (phone && points.length) {
+    chartSubtitle = hasWithinDay ? 'Saved averages' : 'Daily averages';
+  } else if (!phone && metric) {
+    const sourceLabel = sensorSet?.name ? metric.short + ' in ' + sensorSet.name : metric.short;
+    chartSubtitle = [sourceLabel, selectedPeriod?.label, hasWithinDay && '4-hour averages'].filter(Boolean).join(' · ');
+  }
   const savedTarget = selectedLog?.sensorSetId === sensorSet?.id ? selectedLog?.thresholdContext?.thresholds?.[metric?.key] : null;
   const target = savedTarget ?? (sensorSet && metric ? getPlantTargets(sensorSet, new Date()).thresholds?.[metric.key] : null);
   const showTarget = period !== 'live' && target && Number.isFinite(target.min) && Number.isFinite(target.max);
-  const selectDate = date => { if (logs.some(log => log.dateString === date)) setSelectedDate(date); };
-  const recentLogs = showAllEntries ? logs : logs.slice(0, 8);
+  const recentLogs = detailed ? logs : logs.filter((log, index) => index < 8 || log.dateString === expandedDay);
+  const selectDate = date => {
+    if (!logs.some(log => log.dateString === date)) return;
+    setSelectedDate(date);
+    setExpandedDay(date);
+  };
   const stageLabel = plant && getStageLabel(plant, selectedLog?.dateString, timeZone, selectedLog?.stage);
 
-  const cropSelector = <PressableScale accessibilityRole="button" accessibilityLabel={'Choose crop, ' + (plant?.name || 'No crop selected')}
-    onPress={onCrops} disabled={!onCrops} style={phone ? styles.heroControl : styles.control}>
-    <Sprout size={17} color={theme.primary} /><Text style={styles.controlLabel} numberOfLines={1}>{plant?.name || 'No crop selected'}</Text>
-    {!!onCrops && <ChevronDown size={16} color={theme.textSecondary} />}
+  const logLabel = (sensorSet?.name || 'Unassigned device') + ' · ' + (plant?.name || 'No crop');
+  const logSelector = <PressableScale accessibilityRole="button" accessibilityLabel={'Choose crop log, ' + logLabel}
+    accessibilityState={{ expanded: picker === 'log' }} onPress={() => setPicker('log')}
+    disabled={!logOptions.length} style={phone && plant ? styles.heroControl : styles.control}>
+    <MapPin size={17} color={theme.primary} />
+    <Text style={styles.controlLabel} numberOfLines={phone ? 2 : 1}>{logLabel}</Text>
+    {!!logOptions.length && <ChevronDown size={16} color={theme.textSecondary} />}
   </PressableScale>;
-  const deviceSelector = <PressableScale accessibilityRole="button"
-    accessibilityLabel={'Change ' + deviceLabel.toLowerCase() + ', ' + (sensorSet?.name || 'Unassigned')} onPress={onZone}
-    disabled={!onZone} style={phone && plant ? [styles.heroControl, styles.heroDevice] : styles.control}>
-    <MapPin size={17} color={theme.primary} /><Text style={styles.controlLabel} numberOfLines={1}>{sensorSet?.name || 'Choose ' + deviceLabel.toLowerCase()}</Text>
-    {!!onZone && <ChevronDown size={16} color={theme.textSecondary} />}
+  const periodSelector = <PressableScale accessibilityRole="button" accessibilityLabel={'Choose date range, ' + selectedPeriod?.label}
+    accessibilityState={{ expanded: picker === 'period' }}
+    onPress={() => { setMetricOpen(false); setPicker('period'); }} style={phone ? styles.metricPicker : styles.control}>
+    <CalendarDays size={17} color={theme.primary} /><Text style={styles.controlLabel} numberOfLines={1}>{phone ? selectedPeriod?.compactLabel : selectedPeriod?.label}</Text><ChevronDown size={16} color={theme.textSecondary} />
   </PressableScale>;
-  const periodSelector = <PressableScale accessibilityRole="button" accessibilityLabel="Choose period" accessibilityState={{ expanded: periodOpen }}
-    onPress={() => { setMetricOpen(false); setPeriodOpen(open => !open); }} style={phone ? styles.metricPicker : styles.control}>
-    <CalendarDays size={17} color={theme.primary} /><Text style={styles.controlLabel} numberOfLines={1}>{selectedPeriod?.label}</Text><ChevronDown size={16} color={theme.textSecondary} />
-  </PressableScale>;
-  const periodOptions = periodOpen && <View style={styles.periodOptions}>
-    {EVIDENCE_PERIODS.filter(option => option.id !== 'live' || (trendsEnabled && liveEnabled)).map(option =>
-      <PressableScale key={option.id} accessibilityRole="button" accessibilityState={{ selected: period === option.id }}
-        style={[styles.option, period === option.id && styles.selected]} onPress={() => { setPeriodOpen(false); onPeriod(option.id); }}>
-        <Text style={styles.controlLabel}>{option.label}</Text>
-      </PressableScale>)}
-  </View>;
+  const pickerTitle = picker === 'log' ? 'Choose crop log' : 'Date range';
+  const choices = picker === 'log' ? logOptions : EVIDENCE_PERIODS
+    .filter(option => option.id !== 'live' || (trendsEnabled && liveEnabled))
+    .map(option => ({ ...option, selected: period === option.id, onPress: () => onPeriod(option.id) }));
+  const closePicker = () => setPicker(null);
+  const choiceWindow = <Modal visible={picker !== null} transparent animationType="none" aria-labelledby={pickerTitleId}
+    onShow={() => pickerClose.current?.focus?.()} onRequestClose={closePicker}>
+    <View style={styles.pickerOverlay}>
+      <Pressable style={StyleSheet.absoluteFill} accessible={false} tabIndex={-1}
+        importantForAccessibility="no-hide-descendants" onPress={closePicker} />
+      <View accessibilityViewIsModal style={styles.pickerPanel} testID="plant-log-picker">
+        <View style={styles.pickerHeader}>
+          <Text nativeID={pickerTitleId} accessibilityRole="header" style={styles.panelTitle}>{pickerTitle}</Text>
+          <Pressable ref={pickerClose} accessibilityRole="button" accessibilityLabel="Close picker" onPress={closePicker} style={styles.pickerClose}>
+            <X size={19} color={theme.textSecondary} />
+          </Pressable>
+        </View>
+        <ScrollView keyboardShouldPersistTaps="handled" style={styles.pickerList}>
+          {choices.map(choice => <PressableScale key={choice.id} accessibilityRole="button" accessibilityState={{ selected: !!choice.selected }}
+            accessibilityLabel={[choice.label, choice.detail].filter(Boolean).join(', ')}
+            style={[styles.pickerOption, choice.selected && styles.selected]} onPress={() => { closePicker(); if (!choice.selected) choice.onPress(); }}>
+            <View style={styles.pickerCopy}>
+              <Text style={styles.controlLabel}>{choice.label}</Text>
+              {!!choice.detail && <Text style={styles.secondary}>{choice.detail}</Text>}
+            </View>
+            {!!choice.selected && <Check size={18} color={theme.primary} />}
+          </PressableScale>)}
+        </ScrollView>
+      </View>
+    </View>
+  </Modal>;
   const addLog = canAdd && <PressableScale accessibilityRole="button" onPress={onAdd}
     style={[styles.action, styles.primaryAction, phone && [styles.phoneControl, styles.centerAction]]}>
     <Plus size={18} color={theme.adapt('#111914', '#FFFFFF')} /><Text style={styles.primaryLabel}>Add log</Text>
   </PressableScale>;
-  const exportRecords = <PressableScale accessibilityRole="button" accessibilityLabel="Export all plant records" disabled={!allLogs.length || exporting}
-    onPress={onExport} style={[phone ? styles.textAction : styles.action, (!allLogs.length || exporting) && { opacity: 0.55 }]}>
+  const canExport = period !== 'live' && logs.length > 0 && !exporting;
+  const exportRecords = <PressableScale accessibilityRole="button" accessibilityLabel={'Export ' + selectedPeriod?.label}
+    accessibilityHint={period === 'live' ? 'Choose a saved date range to export.' : undefined} disabled={!canExport}
+    onPress={onExport} style={[phone ? styles.textAction : styles.action, !canExport && { opacity: 0.55 }]}>
     <Download size={17} color={theme.primary} /><Text style={phone ? styles.linkLabel : styles.controlLabel}>{exporting ? 'Preparing…' : 'Export'}</Text>
   </PressableScale>;
   const metricOptions = metric && orderedMetrics.map(item => <PressableScale key={item.key} accessibilityRole="button"
@@ -235,14 +410,14 @@ export default function PlantEvidenceWorkspace({
     <Text style={styles.controlLabel}>{item.short}</Text>
   </PressableScale>);
 
-  const recordPanel = plant && <View style={phone ? styles.expandedRecord : [styles.panel, desktop && showChart && styles.recordWide]} testID="plant-evidence-selection">
+  const recordPanel = plant && <View style={[styles.panel, desktop && showChart && styles.recordWide]} testID="plant-evidence-selection">
     {!phone && <Text accessibilityRole="header" style={styles.panelTitle}>{selectedLog ? dateLabel(selectedLog.dateString) + ' log' : 'Selected log'}</Text>}
     {photo ? <PressableScale accessibilityRole="button" accessibilityLabel="Open saved photo" onPress={() => onInspectPhoto(photo, selectedLog)} style={styles.photo}>
-      <SafeImage source={{ uri: photo.imageUrl }} useFallback={false} resizeMode="cover" style={StyleSheet.absoluteFill} />
+      <SafeImage source={{ uri: photo.imageUrl }} useFallback={false} resizeMode="cover" style={styles.fillImage} />
     </PressableScale> : !phone && cropImage ? <View testID="plant-crop-reference" style={styles.cropReference}>
       <View style={styles.photo}>
         <SafeImage accessibilityLabel={plant.name + ' crop reference'} source={cropImage} useFallback={false}
-          resizeMode="cover" style={StyleSheet.absoluteFill} />
+          resizeMode="cover" style={styles.fillImage} />
       </View>
       <Text style={styles.secondary}>Crop reference</Text>
     </View> : selectedLog && <View style={styles.photoEmpty}><ImageOff size={20} color={theme.textMuted} />
@@ -251,7 +426,7 @@ export default function PlantEvidenceWorkspace({
     {photos.length > 1 && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.metrics}>
       {photos.slice(1).map((item, index) => <PressableScale key={item.id} accessibilityRole="button" accessibilityLabel={'Open saved photo ' + (index + 2)}
         onPress={() => onInspectPhoto(item, selectedLog)} style={styles.thumbnail}>
-        <SafeImage source={{ uri: item.imageUrl }} useFallback={false} resizeMode="cover" style={StyleSheet.absoluteFill} />
+        <SafeImage source={{ uri: item.imageUrl }} useFallback={false} resizeMode="cover" style={styles.fillImage} />
       </PressableScale>)}
     </ScrollView>}
     {selectedLog?.notes ? <View style={styles.recordLabel}><StickyNote size={17} color={theme.primary} />
@@ -273,26 +448,67 @@ export default function PlantEvidenceWorkspace({
     </> : <Text style={styles.secondary}>{emptyMessage || (canAdd ? 'Add a log to save an observation or photo.' : 'No log selected.')}</Text>}
   </View>;
 
+  function renderDayDetail(log) {
+    const readings = orderedMetrics.filter(item => Number.isFinite(log.readings?.[item.key]));
+    const dayPhotos = (log.photos ?? []).filter(item => item.imageUrl);
+    const stage = getStageLabel(plant, log.dateString, timeZone, log.stage);
+    return <View style={styles.dayDetail} testID="plant-day-detail">
+      <View style={styles.entriesHeader}>
+        <View style={styles.dayHeading}>
+          <Text accessibilityRole="header" style={styles.reading}>{readingDateLabel(log.dateString)}</Text>
+          {!!stage && <Text style={styles.secondary}>{stage}</Text>}
+        </View>
+        <PressableScale accessibilityRole="button" onPress={() => onDownload(log)} style={styles.textAction}>
+          <Download size={16} color={theme.primary} /><Text style={styles.linkLabel}>Download day</Text>
+        </PressableScale>
+      </View>
+      {readings.length > 0 ? <View style={styles.dayReadings}>
+        <Text style={styles.reading}>{log.sampleCount > 0
+          ? `Daily average · ${log.sampleCount} ${log.sampleCount === 1 ? 'sample' : 'samples'}` : 'Recorded readings'}</Text>
+        <View style={styles.dayMetrics}>
+          {readings.map(item => <View key={item.key} style={styles.dayMetric}>
+            <Text style={styles.secondary}>{item.short}</Text>
+            <Text style={styles.reading}>{formatReading(log.readings[item.key], item)}</Text>
+          </View>)}
+        </View>
+      </View> : <Text style={styles.secondary}>No sensor readings recorded.</Text>}
+      {!!log.notes && <Text style={styles.note}>{log.notes}</Text>}
+      {dayPhotos.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.metrics}>
+        {dayPhotos.map((item, index) => <PressableScale key={item.id || index} accessibilityRole="button"
+          accessibilityLabel={'Open photo ' + (index + 1)} onPress={() => onInspectPhoto(item, log)} style={styles.dayPhoto}>
+          <SafeImage source={{ uri: item.imageUrl }} useFallback={false} style={StyleSheet.absoluteFill} resizeMode="cover" />
+        </PressableScale>)}
+      </ScrollView> : <Text style={styles.secondary}>No photos attached.</Text>}
+    </View>;
+  }
+
+  const allPlants = onBack && <PressableScale accessibilityRole="button" onPress={onBack} style={styles.catalogLink}>
+    <ArrowLeft size={17} color={theme.primary} /><Text style={styles.linkLabel}>All plants</Text>
+  </PressableScale>;
+
   if (!plant) return <View style={styles.workspace} testID="plant-evidence">
+    {allPlants}
     <PlantLogsHeading />
-    {(onZone || onCrops) && <View style={styles.selectors}>{onZone && deviceSelector}{onCrops && cropSelector}</View>}
+    {!!logOptions.length && <View style={styles.selectors}>{logSelector}</View>}
     <View style={styles.panel} testID="plant-evidence-empty">
       <Text accessibilityRole="header" style={styles.panelTitle}>No crop growing</Text>
       <Text style={styles.secondary}>{emptyMessage || 'Start a crop to begin saving daily readings and photos.'}</Text>
       {controls}
     </View>
+    {choiceWindow}
   </View>;
 
-  return <View style={styles.workspace} testID="plant-evidence">
-    <PlantLogsHeading />
+  const header = <>
+    {allPlants}
+    <PlantLogsHeading title={plant.name} />
 
     {phone ? <>
       <View style={styles.hero} testID="plant-mobile-crop">
         {cropImage && <View style={styles.heroImage}>
           <SafeImage accessibilityLabel={plant.name + ' crop reference'} source={cropImage} useFallback={false}
-            resizeMode="cover" style={StyleSheet.absoluteFill} />
+            resizeMode="cover" style={styles.fillImage} />
         </View>}
-        <View style={styles.heroSelectors}>{cropSelector}{deviceSelector}</View>
+        <View style={styles.heroSelectors}>{logSelector}</View>
         {!allLogs.length && stageLabel && <Text style={styles.heroStage}>{stageLabel}</Text>}
       </View>
       <View style={styles.actions}>
@@ -302,7 +518,11 @@ export default function PlantEvidenceWorkspace({
           <Text style={styles.controlLabel} numberOfLines={1}>{selectedLog ? dateLabel(selectedLog.dateString) : 'No saved days'}</Text>
           {!!recentLogs.length && <ChevronDown size={16} color={theme.textSecondary} />}
         </PressableScale>
-        {addLog}
+        {periodSelector}
+      </View>
+      <View style={styles.mobileViewSwitch}>
+        {addLog}{exportRecords}
+        {onDetails && <PlantLogViewSwitch detailed={detailed} onChange={onDetails} />}
       </View>
       {dayOpen && !!recentLogs.length && <View style={styles.periodOptions}>
         {recentLogs.map(log => <PressableScale key={log.id} accessibilityRole="button" accessibilityState={{ selected: log.id === selectedLog?.id }}
@@ -316,11 +536,18 @@ export default function PlantEvidenceWorkspace({
       </View>}
     </> : <View style={styles.toolbar}>
       <View style={styles.selectors}>
-        {cropSelector}{deviceSelector}{periodSelector}
+        {logSelector}{periodSelector}
       </View>
-      <View style={styles.actions}>{addLog}{exportRecords}</View>
+      <View style={styles.actions}>{addLog}{exportRecords}
+        {onDetails && <PlantLogViewSwitch detailed={detailed} onChange={onDetails} />}
+      </View>
     </View>}
-    {!phone && periodOptions}
+    {choiceWindow}
+  </>;
+  return <View style={styles.workspace} testID="plant-evidence">
+    {header}
+    <PlantLogViewBody detailed={detailed}>
+    {detailedContent ?? <>
     {controls}
 
     <View style={[styles.evidence, desktop && styles.evidenceWide]}>
@@ -328,22 +555,19 @@ export default function PlantEvidenceWorkspace({
         <View style={styles.chartHeader}>
           <View style={styles.chartHeading}>
             <Text accessibilityRole="header" style={styles.panelTitle}>Sensor trends</Text>
-            <Text style={styles.secondary}>{period === 'live' ? 'Recent measured samples' :
-              [metric.short + (sensorSet?.name ? ' in ' + sensorSet.name : ''), selectedPeriod?.label, hasWithinDay && '4-hour averages'].filter(Boolean).join(' · ')}</Text>
+            {chartSubtitle && <Text style={styles.secondary}>{chartSubtitle}</Text>}
           </View>
           {phone ? <View style={styles.actions}>
             <PressableScale accessibilityRole="button" accessibilityLabel={'Choose sensor, ' + metric.short}
-              accessibilityState={{ expanded: metricOpen }} onPress={() => { setPeriodOpen(false); setMetricOpen(open => !open); }} style={styles.metricPicker}>
+              accessibilityState={{ expanded: metricOpen }} onPress={() => setMetricOpen(open => !open)} style={styles.metricPicker}>
               <Text style={styles.controlLabel} numberOfLines={1}>{metric.short}</Text><ChevronDown size={16} color={theme.textSecondary} />
             </PressableScale>
-            {periodSelector}
           </View> : <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.metricScroller}
             contentContainerStyle={[styles.metrics, styles.metricTrack]}>{metricOptions}</ScrollView>}
         </View>
         {phone && metricOpen && <View style={styles.periodOptions}>{metricOptions}</View>}
-        {phone && periodOptions}
-        {period === 'live' && sensorSet ? <RecentDeviceChart sensorSet={sensorSet} metric={metric} date={selectedLog?.dateString} onDate={selectDate} />
-          : <TrendChart points={points} metric={metric} selectedDate={selectedLog?.dateString} onDate={selectDate}
+        {period === 'live' && sensorSet ? <RecentDeviceChart sensorSet={sensorSet} metric={metric} date={selectedLog?.dateString} onDate={selectDate} timeZone={timeZone} />
+          : <TrendChart key={metric.key + period} points={points} metric={metric} selectedDate={selectedLog?.dateString} onDate={selectDate}
               target={showTarget ? target : null} />}
         {showTarget && points.some(point => Number.isFinite(point.value)) && <Text style={styles.secondary}>
           {savedTarget ? 'Target on ' + dateLabel(selectedLog.dateString) : 'Current target'} · {formatReading(target.min, metric)}–{formatReading(target.max, metric)}
@@ -354,15 +578,7 @@ export default function PlantEvidenceWorkspace({
     </View>
 
     <View style={styles.panel} testID="plant-evidence-entries">
-      <View style={styles.entriesHeader}><Text accessibilityRole="header" style={styles.panelTitle}>Recent entries</Text>
-        {allLogs.length > 0 && <View style={styles.entryActions}>
-          {phone && exportRecords}
-          <PressableScale accessibilityRole="button" onPress={onDetails} style={styles.textAction}>
-            <Text style={styles.linkLabel}>{showAllEntries ? 'Recent' : 'All records'}</Text><ChevronRight size={16} color={theme.primary} />
-          </PressableScale>
-        </View>}
-      </View>
-      {phone && !showChart && <><View style={styles.actions}>{periodSelector}</View>{periodOptions}</>}
+      <View style={styles.entriesHeader}><Text accessibilityRole="header" style={styles.panelTitle}>{detailed ? 'Daily records' : 'Recent entries'}</Text></View>
       {!logs.length && <Text style={styles.secondary}>No saved logs in this period.</Text>}
       {desktop && logs.length > 0 && <View style={styles.entryRow}>
         <Text style={[styles.secondary, styles.dateColumn]}>Date</Text><Text style={[styles.secondary, styles.noteColumn]}>Note</Text>
@@ -372,24 +588,26 @@ export default function PlantEvidenceWorkspace({
       </View>}
       {recentLogs.map(log => {
         const selected = log.id === selectedLog?.id;
-        const expanded = phone && selected && expandedDay === log.dateString;
+        const expanded = expandedDay === log.dateString;
         const EntryChevron = expanded ? ChevronDown : ChevronRight;
         return <View key={log.id}>
           <PressableScale accessibilityRole="button" accessibilityLabel={'View log for ' + dateLabel(log.dateString)}
-            accessibilityState={phone ? { expanded } : { selected }} onPress={() => {
+            accessibilityState={{ expanded, selected }} onPress={() => {
               setSelectedDate(log.dateString);
-              if (phone) setExpandedDay(expanded ? null : log.dateString);
-            }} style={[styles.entryRow, (phone ? expanded : selected) && styles.selectedEntry]}>
+              setExpandedDay(expanded ? null : log.dateString);
+            }} style={[styles.entryRow, selected && styles.selectedEntry]}>
             <Text style={[styles.reading, styles.dateColumn]}>{dateLabel(log.dateString)}</Text>
             <Text numberOfLines={1} style={[styles.note, styles.noteColumn]}>{log.notes || (log.photos?.length ? 'Photo log' : 'Sensor record')}</Text>
             {desktop && <><View style={styles.stageColumn}><Text numberOfLines={1} style={[styles.secondary, !!log.stage && styles.stageChip]}>{log.stage || '—'}</Text></View>
               {summaryMetrics.map(item => <Text key={item.key} style={[styles.reading, styles.metricColumn]}>{formatReading(log.readings?.[item.key], item)}</Text>)}</>}
             <EntryChevron size={16} color={theme.primary} />
           </PressableScale>
-          {expanded && recordPanel}
+          {expanded && renderDayDetail(log)}
         </View>;
       })}
     </View>
+    </>}
+    </PlantLogViewBody>
   </View>;
 }
 
@@ -399,6 +617,7 @@ function createStyles(theme, desktop) {
   const serif = Platform.select({ web: 'Fraunces, Georgia, serif', ios: 'Georgia', android: 'serif' });
   return StyleSheet.create({
     workspace: { gap: spacing.md },
+    catalogLink: { minHeight: 44, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     heading: { gap: spacing.xs },
     title: { fontFamily: serif, fontSize: desktop ? 54 : 34, lineHeight: desktop ? 60 : 42, color: theme.text, fontWeight: '700' },
     secondary: { ...typography.bodySmall, color: theme.textSecondary },
@@ -412,15 +631,26 @@ function createStyles(theme, desktop) {
     centerAction: { justifyContent: 'center' },
     hero: { ...edge, borderRadius: borderRadius.xl, overflow: 'hidden' },
     heroImage: { aspectRatio: 1.8, overflow: 'hidden', backgroundColor: theme.surfaceLight },
+    fillImage: { ...StyleSheet.absoluteFillObject, width: '100%', height: '100%' },
     heroSelectors: { flexDirection: 'row', backgroundColor: theme.surface },
     heroControl: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', gap: spacing.xs, alignItems: 'center', paddingHorizontal: spacing.sm },
-    heroDevice: { borderLeftWidth: 1, borderLeftColor: theme.border },
+    pickerOverlay: { flex: 1, backgroundColor: theme.overlay, alignItems: 'center', justifyContent: 'center', padding: spacing.md },
+    pickerPanel: { ...edge, width: '100%', maxWidth: 440, maxHeight: '78%', borderRadius: borderRadius.xl, padding: spacing.md, gap: spacing.sm },
+    pickerHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+    pickerClose: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+    pickerList: { flexGrow: 0, flexShrink: 1 },
+    pickerOption: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+      paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, borderRadius: borderRadius.sm, gap: spacing.sm },
+    pickerCopy: { flex: 1, minWidth: 0 },
     heroStage: { ...typography.bodySmall, color: theme.textSecondary, paddingHorizontal: spacing.md, paddingBottom: spacing.sm },
     primaryAction: { backgroundColor: theme.primary, borderColor: theme.primary },
     primaryLabel: { ...typography.bodySmall, fontWeight: '700', color: theme.adapt('#111914', '#FFFFFF') },
     periodOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
     option: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.sm, borderRadius: borderRadius.md },
     selected: { backgroundColor: theme.activeTint },
+    viewSwitch: { ...edge, borderRadius: borderRadius.md, flexDirection: 'row', paddingHorizontal: spacing.xs, gap: spacing.xs },
+    viewOption: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.sm, borderRadius: borderRadius.sm },
+    mobileViewSwitch: { alignSelf: 'flex-end', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
     evidence: { gap: spacing.md },
     evidenceWide: { flexDirection: 'row', alignItems: 'stretch' },
     panel: { ...edge, padding: desktop ? spacing.lg : spacing.md, borderRadius: borderRadius.xl, gap: spacing.sm, minWidth: 0 },
@@ -432,7 +662,7 @@ function createStyles(theme, desktop) {
     metricScroller: { flexGrow: 0, flexShrink: 1, marginLeft: desktop ? 'auto' : 0 },
     metricTrack: { borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.full, paddingHorizontal: spacing.xs },
     metrics: { flexDirection: 'row', gap: spacing.xs },
-    metricPicker: { ...button, flex: 1, minWidth: 0 },
+    metricPicker: { ...button, flex: 1, minWidth: 0, paddingHorizontal: 12 },
     photo: { height: desktop ? 175 : 178, overflow: 'hidden', borderRadius: borderRadius.md, backgroundColor: theme.surfaceLight },
     cropReference: { gap: spacing.xs },
     thumbnail: { width: 64, height: 48, overflow: 'hidden', borderRadius: borderRadius.sm, backgroundColor: theme.surfaceLight },
@@ -441,7 +671,12 @@ function createStyles(theme, desktop) {
     recordLine: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm, borderTopWidth: 1, borderTopColor: theme.border, paddingTop: spacing.sm },
     recordLabel: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     recordStage: { flexShrink: 1, textAlign: 'right' },
-    expandedRecord: { gap: spacing.sm, padding: spacing.sm, paddingTop: spacing.md },
+    dayDetail: { padding: spacing.sm, paddingBottom: spacing.md, gap: spacing.sm },
+    dayHeading: { flex: 1, gap: spacing.xs },
+    dayReadings: { backgroundColor: theme.surfaceLight, borderRadius: borderRadius.md, padding: spacing.sm, gap: spacing.sm },
+    dayMetrics: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
+    dayMetric: { ...edge, minWidth: 98, padding: spacing.sm, borderRadius: borderRadius.sm, gap: spacing.xs },
+    dayPhoto: { width: 100, height: 70, overflow: 'hidden', borderRadius: borderRadius.md },
     stageChip: { alignSelf: 'flex-start', backgroundColor: theme.activeTint, borderRadius: borderRadius.full, overflow: 'hidden', paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
     reading: { ...typography.bodySmall, color: theme.text, fontWeight: '700' },
     textAction: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },

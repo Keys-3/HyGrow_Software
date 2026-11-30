@@ -86,7 +86,7 @@ test('secondary routes can open while the app uses its own navigation menu', () 
   const tabs = mountTabs('web');
   const screens = tabs.children.flatMap(child => child.type === 'Protected' ? child.props.children : [child]);
   assert.equal(tabs.screenOptions.tabBarStyle.display, 'none');
-  for (const name of ['plant-start', 'plant-photo', 'inventory', 'orders', 'analytics']) {
+  for (const name of ['plant-log', 'plant-start', 'plant-photo', 'inventory', 'orders', 'analytics']) {
     const screen = screens.find(child => child.props.name === name);
     assert.ok(screen, name);
     assert.notEqual(screen.props.options?.href, null, name);
@@ -107,6 +107,7 @@ test('desktop and mobile navigation share primary order and keep secondary route
   }
   assert.equal(items.find(item => isPrimaryDestinationActive(item, '/ai/disease')).name, 'AI Tools');
   assert.equal(items.find(item => isPrimaryDestinationActive(item, '/plant-photo')).name, 'Plant Logs');
+  assert.equal(items.find(item => isPrimaryDestinationActive(item, '/plant-log')).name, 'Plant Logs');
   assert.equal(items.find(item => isPrimaryDestinationActive(item, '/plant-start')).name, 'Plant Logs');
   assert.equal(canOpenMarketInventory('farmer', features), true);
   assert.equal(canOpenMarketInventory('customer', features), false);

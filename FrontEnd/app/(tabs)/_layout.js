@@ -71,7 +71,7 @@ export default function TabLayout() {
 
   const canManageFarm = isAuthenticated && (user?.role === 'farmer' || user?.role === 'admin');
   const route = pathname.split('/')[1];
-  const farmerRoute = ['dashboard', 'plants', 'plant-start', 'plant-photo', 'ai', 'inventory', 'analytics'].includes(route);
+  const farmerRoute = ['dashboard', 'plants', 'plant-log', 'plant-start', 'plant-photo', 'ai', 'inventory', 'analytics'].includes(route);
   const signedInRoute = farmerRoute || route === 'orders' || route === 'settings';
   if (!isAuthenticated && signedInRoute) return <Redirect href="/login" />;
   if (farmerRoute && !canManageFarm) return <Redirect href="/market" />;
@@ -127,6 +127,7 @@ export default function TabLayout() {
             <Tabs.Screen name="dashboard" options={{ title: 'Dashboard' }} />
             <Tabs.Screen name="ai" options={{ title: 'AI Tools' }} />
             <Tabs.Screen name="plants" options={{ title: 'Plant Logs' }} />
+            <Tabs.Screen name="plant-log" options={{ title: 'Crop log' }} />
             <Tabs.Screen name="plant-start" options={{ title: 'Start a crop' }} />
             <Tabs.Screen name="plant-photo" options={{ title: 'Add plant photo' }} />
           </Tabs.Protected>

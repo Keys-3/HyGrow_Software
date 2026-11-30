@@ -1,6 +1,21 @@
 type Reading = { timeMs: number; value: number | null; breakBefore?: boolean };
 type Point = { x: number; y: number };
 
+export function findTrendPointAtX<T extends Point>(segments: readonly (readonly T[])[], x: number, edgeSlop: number) {
+  let closest: T | undefined;
+  let distance = Infinity;
+  for (const segment of segments) {
+    if (!segment.length || x < segment[0].x - edgeSlop || x > segment[segment.length - 1].x + edgeSlop) continue;
+    for (const point of segment) {
+      const nextDistance = Math.abs(point.x - x);
+      if (nextDistance >= distance) continue;
+      closest = point;
+      distance = nextDistance;
+    }
+  }
+  return closest;
+}
+
 export function buildSensorTrend(readings: readonly Reading[]) {
   const values = readings.flatMap(({ value }) =>
     typeof value === 'number' && Number.isFinite(value) ? [value] : [],

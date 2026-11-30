@@ -24,7 +24,7 @@ export function getPrimaryNavigation(role: UserRole, features?: Features) {
 export function isPrimaryDestinationActive(destination: PrimaryDestination, pathname: string) {
   const path = pathname.split('/')[1];
   if (destination.key === 'market') return ['market', 'inventory', 'orders'].includes(path);
-  if (destination.key === 'plants') return ['plants', 'plant-start', 'plant-photo', 'analytics'].includes(path);
+  if (destination.key === 'plants') return ['plants', 'plant-log', 'plant-start', 'plant-photo', 'analytics'].includes(path);
   return path === destination.key;
 }
 

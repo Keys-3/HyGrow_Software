@@ -657,7 +657,7 @@ export default function SettingsScreen() {
 
       {!isCustomer && !hasPairedDevices && (
         <View style={styles.section}>
-          {sensorError && !setModalVisible && <Text accessibilityRole="alert" style={{ color: themeColors.danger }}>{sensorError}</Text>}
+          {sensorError && !setModalVisible ? <Text accessibilityRole="alert" style={{ color: themeColors.danger }}>{sensorError}</Text> : null}
           <View style={styles.sectionHeaderRow}>
             <View style={styles.sectionTitleBlock}>
               <Radio size={16} color={themeColors.primary} />

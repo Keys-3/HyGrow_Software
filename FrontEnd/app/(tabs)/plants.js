@@ -1,4 +1,3 @@
-import SkeletonLoader from '../../src/components/SkeletonLoader';
 import { SENSOR_CONFIG } from '../../src/utils/constants';
 import { downloadLogCsv, downloadLogArchive } from '../../src/services/logCsvDownload';
 import { getCropPresetKey, getPlantTargets, validateThresholdPolicy, getFarmDateString } from '../../src/utils/plantThresholds';
@@ -7,11 +6,13 @@ import { resolveSensorDeviceId } from '../../src/utils/deviceAssignment';
 import { exportLogPhotoDataUri } from '../../src/services/plantLogPhotos';
 import CustomAlert from '../../src/components/CustomAlert';
 import SafeImage from '../../src/components/SafeImage';
-import PlantEvidenceWorkspace, { PlantLogsHeading } from '../../src/components/PlantEvidenceWorkspace';
+import PlantEvidenceWorkspace from '../../src/components/PlantEvidenceWorkspace';
+import PlantLogsCatalog from '../../src/components/PlantLogsCatalog';
+import { AssignedDeviceCard, DailySensorLoggerCard } from '../../src/components/PlantLogDetailCards';
 import CropPicker from '../../src/components/CropPicker';
 import { DeviceCropWorkspace } from '../../src/components/DeviceCropWorkspace';
-import React, { useCallback, useEffect, useRef, useState, useMemo } from 'react';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useEffect, useState, useMemo } from 'react';
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -50,12 +51,10 @@ import {
   ArrowUpDown,
   Check,
   Sprout,
-  ChevronRight,
   AlertTriangle,
   Download,
   RefreshCw,
   Sliders,
-  Cpu,
   FileText,
   Share2,
   Edit3,
@@ -65,7 +64,7 @@ import { useThemeColors, borderRadius, spacing } from '../../src/theme/theme';
 import AtmosphericBackground from '../../src/components/AtmosphericBackground';
 import { PressableScale } from '../../src/components/PressableScale';
 import { getSeasonForDate } from '../../src/utils/season';
-import { filterPlantDailyLogs } from '../../src/utils/plantProfileData';
+import { plantLogsInWindow } from '../../src/utils/plantLogWindow';
 import { DEFAULT_SENSOR_SETS, getAssignedSensorSetForPlant } from '../../src/utils/sensorSets';
 import { getLocalDateString } from '../../src/utils/dailySensorAveraging';
 import { getVisibleSensorKeys } from '../../src/utils/telemetry';
@@ -93,25 +92,23 @@ const formatLogRange = (min, max, metric) => isMeasured(min) && isMeasured(max)
   : '—';
 const GROWTH_STAGES = ['Seedling', 'Vegetative', 'Flowering', 'Fruiting', 'Harvest Ready'];
 
-const TIME_RANGES = [
-  { id: '7d', label: 'Past 7 Days' },
-  { id: '30d', label: 'Past 30 Days' },
-  { id: '90d', label: 'Past 90 Days' },
-  { id: '180d', label: 'Past 6 Months' },
-  { id: '365d', label: 'All records' },
-];
-
-export default function PlantLogsRoute() {
-  return <DeviceCropWorkspace fallback={<PlantPhotosScreen />} />;
+export default function PlantLogsRoute({ isDetail = false }) {
+  const { mode, plantId, deviceId, cycleId, view } = useLocalSearchParams();
+  if (!isDetail && (plantId !== undefined || deviceId !== undefined || cycleId !== undefined || mode === 'paired')) {
+    return <Redirect href={{ pathname: '/plant-log', params: { mode, plantId, deviceId, cycleId, view } }} />;
+  }
+  return <DeviceCropWorkspace isDetail={isDetail}
+    renderLegacy={props => <PlantPhotosScreen isDetail={isDetail} {...props} />} />;
 }
 
-function PlantPhotosScreen() {
+function PlantPhotosScreen({ isDetail, managedCatalog }) {
   const { width } = useWindowDimensions();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors, width), [themeColors, width]);
-  const { view, mode, plantId: startedPlantId } = useLocalSearchParams();
+  const { view, plantId } = useLocalSearchParams();
+  const showingDetail = isDetail || plantId !== undefined || view === 'trends';
 
   const sensorPreferences = useAppStore(state => state.farmerFeatures.sensors);
   const trendsEnabled = useAppStore(state => state.user?.role === 'admin' || state.farmerFeatures.analytics.enabled);
@@ -126,9 +123,6 @@ function PlantPhotosScreen() {
     })),
   });
 
-  const [selectedPlantId, setSelectedPlantId] = useState(null);
-  const [showCropList, setShowCropList] = useState(false);
-  const [cropPickerOpen, setCropPickerOpen] = useState(false);
   const [showDetailedRecords, setShowDetailedRecords] = useState(false);
   const [evidencePeriod, setEvidencePeriod] = useState(view === 'trends' ? 'live' : '7d');
   const [savedEvidenceDate, setSavedEvidenceDate] = useState(null);
@@ -157,21 +151,16 @@ function PlantPhotosScreen() {
     seedProfilesToDatabase,
   } = usePlantProfiles();
 
-  useEffect(() => {
-    if (view === 'trends' && trendsEnabled) setEvidencePeriod('live');
-  }, [view, trendsEnabled]);
+  const selectedPlantId = typeof plantId === 'string' ? plantId :
+    plantId === undefined && view === 'trends' && !isDetail
+      ? (profiles.find(profile => profile.id === activePlantId) || profiles[0])?.id : undefined;
+  const backToCatalog = () => router.navigate('/plants');
 
   useEffect(() => {
-    if (showCropList || profiles.some(profile => profile.id === selectedPlantId)) return;
-    const initial = profiles.find(profile => profile.id === activePlantId) || profiles[0];
-    if (!initial) return;
-    if (activePlantId !== initial.id) setActivePlantId(initial.id);
-    setSelectedPlantId(initial.id);
-  }, [activePlantId, profiles, selectedPlantId, setActivePlantId, showCropList]);
-
-  // Search query for the main list of plant items
-  const [plantListSearch, setPlantListSearch] = useState('');
-  const [plantGridWidth, setPlantGridWidth] = useState(0);
+    if (selectedPlantId !== activePlantId && profiles.some(profile => profile.id === selectedPlantId)) {
+      setActivePlantId(selectedPlantId);
+    }
+  }, [activePlantId, profiles, selectedPlantId, setActivePlantId]);
 
   const [formAutoTargets, setFormAutoTargets] = useState(true);
   const [formDayStart, setFormDayStart] = useState('6');
@@ -187,8 +176,6 @@ function PlantPhotosScreen() {
   const [formCropChoice, setFormCropChoice] = useState(null);
   const [formVariety, setFormVariety] = useState('');
   const [formCategory, setFormCategory] = useState('Leafy Greens');
-  const [formZone, setFormZone] = useState('Zone A (Bench 1-4)');
-  const [formZoneId, setFormZoneId] = useState('zone-a');
   const [formGrowingSystem, setFormGrowingSystem] = useState('Hydroponic System');
   const [formSensorSetId, setFormSensorSetId] = useState('');
   const [formCurrentStage, setFormCurrentStage] = useState('Seedling');
@@ -227,13 +214,9 @@ function PlantPhotosScreen() {
   const showCompliance = visibleMetrics.length === LOG_METRICS.length;
   const getExportKeys = () => getVisibleSensorKeys(hardware, useAppStore.getState().farmerFeatures.sensors);
 
-  const recent7Days = useMemo(() => {
-    return activePlantDailyLogs.slice(0, 7).reverse();
-  }, [activePlantDailyLogs]);
-
-  // Reassign sensor set modal
+  // Reassign device modal
   const [reassignModalVisible, setReassignModalVisible] = useState(false);
-  const [selectedSetToAssign, setSelectedSetToAssign] = useState('set-main');
+  const [selectedSetToAssign, setSelectedSetToAssign] = useState('');
   const [isAssigningSet, setIsAssigningSet] = useState(false);
 
   // CSV Export Modal
@@ -255,7 +238,6 @@ function PlantPhotosScreen() {
   const [isFetchingSinglePlant, setIsFetchingSinglePlant] = useState(false);
 
   // Day-wise filtering state
-  const [dayTimeRange, setDayTimeRange] = useState('365d');
   const [onlyDaysWithPhotos, setOnlyDaysWithPhotos] = useState(false);
   const [dayStageFilter, setDayStageFilter] = useState('All');
   const [daySearchQuery, setDaySearchQuery] = useState('');
@@ -276,33 +258,21 @@ function PlantPhotosScreen() {
   const [downloadingDay, setDownloadingDay] = useState(null);
 
   // Open the dedicated day-wise log record page for a specific plant item
-  const handleOpenPlantRecord = useCallback((plantId) => {
-    setShowCropList(false);
-    setCropPickerOpen(false);
+  function handleOpenPlantRecord(id) {
+    const target = { pathname: '/plant-log', params: { mode: 'legacy', plantId: id } };
+    if (isDetail) router.replace(target);
+    else router.push(target);
+  }
+
+  useEffect(() => {
     setShowDetailedRecords(false);
     setSavedEvidenceDate(null);
-    setActivePlantId(plantId);
-    setSelectedPlantId(plantId);
+    setEvidencePeriod(view === 'trends' && trendsEnabled ? 'live' : '7d');
     setVisibleDaysCount(30);
     setOnlyDaysWithPhotos(false);
     setDayStageFilter('All');
     setDaySearchQuery('');
-  }, [setActivePlantId]);
-
-  const openedNewCrop = useRef(null);
-  useEffect(() => {
-    if (mode !== 'legacy' || typeof startedPlantId !== 'string' || openedNewCrop.current === startedPlantId ||
-        !profiles.some(plant => plant.id === startedPlantId)) return;
-    openedNewCrop.current = startedPlantId;
-    handleOpenPlantRecord(startedPlantId);
-  }, [handleOpenPlantRecord, mode, profiles, startedPlantId]);
-
-  // Back button to return to all plant items
-  const handleBackToPlantsList = () => {
-    setShowCropList(true);
-    setShowDetailedRecords(false);
-    setSelectedPlantId(null);
-  };
+  }, [selectedPlantId, view, trendsEnabled]);
 
   // Open upload modal for a plant, optionally pre-binding to a specific day/date
   const handleOpenUploadModal = (plantId, dateStr = null, initialStage = 'Vegetative') => {
@@ -493,7 +463,7 @@ function PlantPhotosScreen() {
     if (!openedPlant) return;
     try {
       setIsFetchingSinglePlant(true);
-      if (openedPlant.id !== sensorPlant.id) throw new Error('Wait for this plant’s sensor set to load.');
+      if (openedPlant.id !== sensorPlant.id) throw new Error('Wait for this crop’s device to load.');
       const record = await dailyLogger.syncTodayToFirestore();
       const msg = record.isFirestoreSynced
         ? `Readings for ${openedPlant.name} synced for ${record.dateString}.`
@@ -511,22 +481,17 @@ function PlantPhotosScreen() {
     }
   };
 
-  // 3. Reassign sensor set to plant with historical immutability notice
-  const handleConfirmReassignSensorSet = async () => {
-    if (!openedPlant) return;
+  const handleConfirmReassignDevice = async () => {
+    const device = assignableSets.find((set) => set.id === selectedSetToAssign);
+    if (!openedPlant || !device) return;
     try {
       setIsAssigningSet(true);
-      const ok = await assignSensorSetToPlant(openedPlant.id, selectedSetToAssign);
-      if (ok) {
-        const newSet = sensorSets.find((s) => s.id === selectedSetToAssign);
-        const msg = `${openedPlant.name} reassigned to ${newSet?.name} (${newSet?.zone}).\n\nNotice: Historical daily records permanently preserve their original recorded sensor sets.`;
-
-          showAlert('Sensor Set Reassigned', msg);
-
-        setReassignModalVisible(false);
-      }
+      const ok = await assignSensorSetToPlant(openedPlant.id, device.id);
+      if (!ok) throw new Error('The selected device is unavailable.');
+      setReassignModalVisible(false);
+      showAlert('Device reassigned', `${openedPlant.name} will use ${device.name} for future readings.`);
     } catch (err) {
-      showAlert('Reassignment Failed', err?.message || 'Could not reassign sensor set.');
+      showAlert('Reassignment failed', err?.message || 'Could not reassign the device.');
     } finally {
       setIsAssigningSet(false);
     }
@@ -566,9 +531,8 @@ function PlantPhotosScreen() {
         await deleteEntirePlantHistory(openedPlant.id);
         const msg = `All recorded daily logs and canopy photos for ${openedPlant.name} have been deleted from the database.`;
 
-          showAlert('Crop History Wiped', msg);
-
-        setSelectedPlantId(null);
+        showAlert('Crop History Wiped', msg);
+        setShowDetailedRecords(false);
       } catch (err) {
         showAlert('Wipe Failed', err?.message || 'Could not delete crop history.');
       }
@@ -599,8 +563,6 @@ function PlantPhotosScreen() {
     setFormCropChoice(getCropPresetKey(plant.name || '') ?? 'custom');
     setFormVariety(plant.variety || '');
     setFormCategory(plant.category || 'Leafy Greens');
-    setFormZone(plant.zone || 'Zone A');
-    setFormZoneId(plant.zoneId || 'zone-a');
     setFormGrowingSystem(plant.growingSystem || 'Hydroponic System');
     setFormSensorSetId(plant.sensorSetId || '');
     setFormCurrentStage(plant.currentStage || 'Seedling');
@@ -621,8 +583,6 @@ function PlantPhotosScreen() {
 
   const selectFormSensorSet = (set) => {
     setFormSensorSetId(set?.id || '');
-    setFormZone(set?.zone || '');
-    setFormZoneId(set?.zoneId || '');
     setFormGrowingSystem(set?.growingSystem || 'Hydroponic System');
   };
 
@@ -645,7 +605,7 @@ function PlantPhotosScreen() {
     const state = useAppStore.getState();
     const assigned = state.sensorSets.find(set => set.id === formSensorSetId);
     if (!assigned) {
-      showAlert('Choose a device', 'Assign this crop to a sensor set connected to a device.');
+      showAlert('Choose a device', 'Select the device that will record readings for this crop.');
       return;
     }
     const cycle = parseInt(formHarvestCycleDays, 10);
@@ -675,8 +635,6 @@ function PlantPhotosScreen() {
         name: formPlantName.trim(),
         variety: formVariety.trim(),
         category: formCategory.trim() || 'Leafy Greens',
-        zone: formZone.trim() || assigned.zone,
-        zoneId: formZoneId || assigned.zoneId || '',
         growingSystem: formGrowingSystem.trim() || assigned.growingSystem || 'Hydroponic System',
         sensorSetId: assigned.id,
         ...(assigned.sensorIds && { sensorIds: assigned.sensorIds }),
@@ -708,11 +666,7 @@ function PlantPhotosScreen() {
         await deletePlantProfileEntirely(plant.id);
         const msg = `Crop "${plant.name}" and all its historical daily logs, sensor data, and photos have been permanently deleted from the database.`;
 
-          showAlert('Plant Deleted', msg);
-
-        if (selectedPlantId === plant.id) {
-          setSelectedPlantId(null);
-        }
+        showAlert('Plant Deleted', msg, [{ text: 'OK', onPress: backToCatalog }]);
       } catch (err) {
         console.warn('[plants] Error deleting plant entirely:', err);
         showAlert('Delete Failed', err?.message || 'Could not delete plant profile.');
@@ -749,11 +703,11 @@ function PlantPhotosScreen() {
   };
 
   // 6. Export all daily records to CSV
-  const handleOpenExportCsv = async () => {
-    if (!openedPlant || exportingCsv) return;
+  const handleOpenExportCsv = async (records) => {
+    if (!openedPlant || exportingCsv || !records.length) return;
     setExportingCsv(true);
     try {
-      const references = [...new Set(activePlantDailyLogs.flatMap((record) => (record.photos || []).map((photo) => photo.imageUrl).filter(Boolean)))];
+      const references = [...new Set(records.flatMap((record) => (record.photos || []).map((photo) => photo.imageUrl).filter(Boolean)))];
       const photos = {};
       // Sequential reads bound memory usage on phones when several photos are attached.
       for (const reference of references) {
@@ -761,7 +715,7 @@ function PlantPhotosScreen() {
       }
       const { buildPlantLogExport } = await loadPlantLogExport();
       const exportKeys = getExportKeys();
-      const exported = buildPlantLogExport(openedPlant, activePlantDailyLogs, photos, exportKeys);
+      const exported = buildPlantLogExport(openedPlant, records, photos, exportKeys);
       setCsvTextContent(exported.csv);
       setCsvArchive(exported.archive);
       setCsvSensorScope(exportKeys.join(','));
@@ -769,35 +723,21 @@ function PlantPhotosScreen() {
     finally { setExportingCsv(false); }
   };
 
-  // Filtered plant items for the main list
-  const filteredPlantList = useMemo(() => {
-    if (!plantListSearch.trim()) return profiles;
-    const q = plantListSearch.toLowerCase().trim();
-    return profiles.filter((p) => {
-      return (
-        p.name.toLowerCase().includes(q) ||
-        p.variety.toLowerCase().includes(q) ||
-        p.zone.toLowerCase().includes(q) ||
-        p.category.toLowerCase().includes(q) ||
-        p.currentStage.toLowerCase().includes(q)
-      );
-    });
-  }, [profiles, plantListSearch]);
-
-  // Filtered day-wise logs for the opened plant
-  const filteredDailyLogs = useMemo(() => {
-    return filterPlantDailyLogs(activePlantDailyLogs, {
-      timeRange: dayTimeRange,
-      onlyWithPhotos: onlyDaysWithPhotos,
-      stageFilter: dayStageFilter,
-      searchQuery: daySearchQuery,
-    });
-  }, [activePlantDailyLogs, dayTimeRange, onlyDaysWithPhotos, dayStageFilter, daySearchQuery]);
-
   const activeEvidencePeriod = evidencePeriod === 'live' && !trendsEnabled ? '7d' : evidencePeriod;
-  const evidenceLogs = useMemo(() => filterPlantDailyLogs(activePlantDailyLogs.filter(log => log.plantId === selectedPlantId), {
-    timeRange: activeEvidencePeriod === 'live' ? '7d' : activeEvidencePeriod,
-  }), [activePlantDailyLogs, activeEvidencePeriod, selectedPlantId]);
+  const evidenceLastDay = getFarmDateString(new Date(), openedPlant?.thresholdPolicy?.timeZone);
+  const evidenceLogs = useMemo(() => plantLogsInWindow(
+    activePlantDailyLogs.filter(log => log.plantId === selectedPlantId), activeEvidencePeriod, evidenceLastDay,
+  ), [activePlantDailyLogs, activeEvidencePeriod, evidenceLastDay, selectedPlantId]);
+
+  const filteredDailyLogs = useMemo(() => {
+    const query = daySearchQuery.trim().toLowerCase();
+    return evidenceLogs.filter(log => {
+      if (onlyDaysWithPhotos && !log.photos?.length) return false;
+      if (dayStageFilter !== 'All' && log.stage !== dayStageFilter) return false;
+      return !query || [log.formattedDate, log.dateString, 'day ' + log.dayNumber, log.stage, log.notes, log.season]
+        .some(value => typeof value === 'string' && value.toLowerCase().includes(query));
+    });
+  }, [evidenceLogs, onlyDaysWithPhotos, dayStageFilter, daySearchQuery]);
 
   // Paginated daily logs
   const paginatedDailyLogs = useMemo(() => {
@@ -809,103 +749,45 @@ function PlantPhotosScreen() {
     return activePlantDailyLogs.filter((d) => d.photos && d.photos.length > 0).length;
   }, [activePlantDailyLogs]);
 
-  const plantGridGap = 16;
-  const plantGridColumns = plantGridWidth > 0
-    ? Math.max(1, Math.floor((plantGridWidth + plantGridGap) / (320 + plantGridGap)))
-    : 1;
-  const plantCardWidth = plantGridWidth > 0
-    ? (plantGridWidth - (plantGridColumns - 1) * plantGridGap) / plantGridColumns
-    : '100%';
+  if (!showingDetail) {
+    const legacyCrops = profiles.map(plant => {
+      const device = sensorSets.find(set => set.id === plant.sensorSetId);
+      return { key: 'legacy:' + plant.id, plantId: plant.id, name: plant.name, variety: plant.variety, category: plant.category,
+        stage: plant.currentStage, deviceName: device?.name, deviceLabel: device?.id,
+        growingSystem: plant.growingSystem, imageUrl: plant.imageUrl };
+    });
+    const summary = [
+      { label: 'Active crops', value: legacyCrops.length, description: 'Monitored daily' },
+      { label: 'Sensor sets', value: assignableSets.length, description: assignableSets.map(set => set.name).join(', ') || 'No linked devices' },
+    ];
+    if (visibleMetrics.length) summary.push(
+      { label: 'Today’s readings', value: `${dailyLogger.sampleCount} ${dailyLogger.sampleCount === 1 ? 'sample' : 'samples'}`,
+        description: 'Recorded from your sensors' },
+      { label: 'Telemetry source', value: dailyLogger.isOffline ? 'Waiting for data' : 'Live hardware',
+        description: dailyLogger.isOffline ? 'Waiting for the assigned device' : 'Receiving device readings',
+        tone: dailyLogger.isOffline ? 'warning' : 'success' },
+    );
+    return <PlantLogsCatalog crops={[...(managedCatalog?.crops ?? []), ...legacyCrops]}
+      summary={managedCatalog?.summary?.length ? managedCatalog.summary : summary}
+      loading={loading || managedCatalog?.loading} footer={managedCatalog?.footer}
+      onOpen={crop => {
+        if (crop.plantId) handleOpenPlantRecord(crop.plantId);
+        else managedCatalog.onOpen(crop);
+      }} emptyMessage="No plant records yet." />;
+  }
 
   // =========================================================================
   // VIEW 1: DEDICATED DAY-WISE LOG RECORD PAGE (WHEN AN ITEM IS OPENED)
   // =========================================================================
-  if (openedPlant && !showCropList && !showDetailedRecords) {
-    return (
-      <AtmosphericBackground style={styles.container} decorations={false}>
-        <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-          <PlantEvidenceWorkspace key={openedPlant.id}
-            plant={openedPlant} sensorSet={assignedSensorSet} logs={evidenceLogs} allLogs={activePlantDailyLogs}
-            metrics={visibleMetrics} period={activeEvidencePeriod} onPeriod={setEvidencePeriod} savedDate={savedEvidenceDate}
-            trendsEnabled={trendsEnabled} exporting={exportingCsv}
-            onCrops={() => setCropPickerOpen(open => !open)}
-            onZone={() => { setSelectedSetToAssign(assignedSensorSet?.id || ''); setReassignModalVisible(true); }}
-            onAdd={() => router.push({ pathname: '/plant-photo', params: { plantId: openedPlant.id } })}
-            onExport={handleOpenExportCsv} onDetails={() => setShowDetailedRecords(true)}
-            onInspectPhoto={(photo, log) => setInspectItem({ type: 'photo', title: openedPlant.name + ' · ' + log.formattedDate, data: photo })}
-            onDownload={handleDownloadDay}
-            controls={cropPickerOpen && <View style={styles.headerActions}>
-              {profiles.map(profile => <PressableScale key={profile.id} accessibilityRole="button"
-                accessibilityState={{ selected: profile.id === openedPlant.id }} style={styles.restoreBtn}
-                onPress={() => handleOpenPlantRecord(profile.id)}>
-                <Text style={styles.restoreBtnText}>{profile.name}</Text>
-              </PressableScale>)}
-              <PressableScale accessibilityRole="button" style={styles.restoreBtn} onPress={() => {
-                setCropPickerOpen(false);
-                handleBackToPlantsList();
-              }}>
-                <Text style={styles.restoreBtnText}>Manage crops</Text>
-              </PressableScale>
-            </View>}
-          />
-        </ScrollView>
-        {renderModalHost()}
-      </AtmosphericBackground>
-    );
-  }
-
-  if (openedPlant && !showCropList && showDetailedRecords) {
-    return (
-      <AtmosphericBackground style={styles.container}>
-        <ScrollView
-          style={styles.scrollView}
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Back Navigation Bar */}
-          <View style={styles.backNavRow}>
-            <PressableScale
-              style={styles.backButton}
-              onPress={() => setShowDetailedRecords(false)}
-              activeScale={0.97}
-            >
-              <ArrowLeft size={16} color={themeColors.text} strokeWidth={2.4} />
-              <Text style={styles.backButtonText}>Back to Plant logs</Text>
-            </PressableScale>
-
-            <View style={styles.topRightActions}>
-              <PressableScale
-                style={styles.addBtn}
-                onPress={() => router.push({ pathname: '/plant-photo', params: { plantId: openedPlant.id } })}
-                activeScale={0.96}
-              >
-                <Camera size={15} color="#FFFFFF" strokeWidth={2.4} />
-                <Text style={styles.addBtnText}>
-                  {width >= 600 ? "+ Log Today's Entry" : '+ Log Entry'}
-                </Text>
-              </PressableScale>
-
-              <PressableScale
-                style={[styles.syncBtn, syncing && styles.syncBtnDisabled]}
-                onPress={handleSyncDatabaseClick}
-                disabled={syncing}
-                activeScale={0.96}
-              >
-                {syncing ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <Database size={14} color="#FFFFFF" strokeWidth={2.2} />
-                )}
-                <Text style={styles.syncBtnText}>{syncing ? 'Syncing...' : 'Sync Database'}</Text>
-              </PressableScale>
-            </View>
-          </View>
-
+  const detailReady = openedPlant && openedPlant.id === activePlantId;
+  if (detailReady) {
+    const detailedContent = showDetailedRecords ? (
+      <>
           {/* Plant Hero Header Banner */}
           <View style={styles.openedPlantHero}>
             <View style={styles.openedPlantHeroTop}>
               <SafeImage
-                source={{ uri: openedPlant.imageUrl }}
+                source={getCropImage(openedPlant.name) ?? (openedPlant.imageUrl ? { uri: openedPlant.imageUrl } : undefined)}
                 style={styles.openedPlantHeroImage}
                 resizeMode="cover"
               />
@@ -925,20 +807,8 @@ function PlantPhotosScreen() {
                   </View>
                 </View>
 
-                <View style={styles.heroTitleRow}>
-                  <Text style={styles.openedPlantHeroTitle}>{openedPlant.name}</Text>
-                  <PressableScale
-                    style={styles.heroEditPill}
-                    onPress={() => handleOpenEditPlantModal(openedPlant)}
-                    activeScale={0.95}
-                  >
-                    <Edit3 size={12} color={themeColors.primary} />
-                    <Text style={styles.heroEditPillText}>Edit Crop</Text>
-                  </PressableScale>
-                </View>
-                <Text style={styles.openedPlantHeroVariety}>
-                  {openedPlant.variety} • <Text style={styles.highlightText}>📍 {openedPlant.zone}</Text>
-                </Text>
+                <Text style={styles.openedPlantHeroTitle}>Crop details</Text>
+                {!!openedPlant.variety && <Text style={styles.openedPlantHeroVariety}>{openedPlant.variety}</Text>}
 
                 <View style={styles.openedPlantMetaRow}>
                   <View style={styles.metaRowItem}>
@@ -992,247 +862,49 @@ function PlantPhotosScreen() {
             </View>
           </View>
 
-          {/* SENSOR SET MAPPING & INTEGRATION CONTROL PANEL */}
-          <View style={styles.sensorSetAssignmentCard}>
-            <View style={styles.sensorSetCardHeader}>
-              <View style={styles.sensorSetHeaderLeft}>
-                <Cpu size={16} color={themeColors.primary} />
-                <Text style={styles.sensorSetCardTitle}>ASSIGNED SENSOR SET & ZONE</Text>
-              </View>
-              <View style={styles.sensorSetBadge}>
-                <Text style={styles.sensorSetBadgeText}>{assignedSensorSet.id.toUpperCase()}</Text>
-              </View>
-            </View>
-
-            <View style={styles.sensorSetDetailsRow}>
-              <View style={styles.sensorSetDetailCol}>
-                <Text style={styles.sensorSetDetailLabel}>Sensor Set Name</Text>
-                <Text style={styles.sensorSetDetailVal}>{assignedSensorSet.name}</Text>
-              </View>
-              <View style={styles.sensorSetDetailCol}>
-                <Text style={styles.sensorSetDetailLabel}>Assigned Zone</Text>
-                <Text style={styles.sensorSetDetailVal}>📍 {assignedSensorSet.zone}</Text>
-              </View>
-              <View style={styles.sensorSetDetailCol}>
-                <Text style={styles.sensorSetDetailLabel}>Growing System</Text>
-                <Text style={styles.sensorSetDetailVal}>{assignedSensorSet.growingSystem}</Text>
-              </View>
-            </View>
-
-            {/* Actions for this specific plant and sensor set */}
-            <View style={styles.sensorSetActionsRow}>
-              <PressableScale
-                style={[styles.fetchSensorLogBtn, isFetchingSinglePlant && styles.actionBtnDisabled]}
-                onPress={handleFetchTodayLogForOpenedPlant}
-                disabled={isFetchingSinglePlant || dailyLogger.isSyncing || openedPlant.id !== sensorPlant.id}
-                activeScale={0.97}
-              >
-                {isFetchingSinglePlant ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <RefreshCw size={14} color="#FFFFFF" strokeWidth={2.2} />
-                )}
-                <Text style={styles.fetchSensorLogBtnText}>
-                  {isFetchingSinglePlant ? 'Fetching Sensor Data...' : "Fetch Sensor Data & Create Today's Log"}
-                </Text>
-              </PressableScale>
-
-              <PressableScale
-                style={styles.editCropDetailsBtn}
-                onPress={() => handleOpenEditPlantModal(openedPlant)}
-                activeScale={0.97}
-              >
-                <Edit3 size={13} color={themeColors.primary} strokeWidth={2.2} />
-                <Text style={styles.editCropDetailsBtnText}>Edit Crop Details</Text>
-              </PressableScale>
-
-              <PressableScale
-                style={styles.reassignSetBtn}
-                onPress={() => {
-                  setSelectedSetToAssign(openedPlant.sensorSetId || 'set-main');
+          <AssignedDeviceCard
+            deviceName={sensorSets.find(set => set.id === openedPlant.sensorSetId)?.name}
+            growingSystem={openedPlant.growingSystem || assignedSensorSet.growingSystem}
+            groups={[
+              { title: 'Crop', actions: [
+                { label: 'Edit crop', Icon: Edit3, onPress: () => handleOpenEditPlantModal(openedPlant) },
+                { label: 'Change device', Icon: Sliders, onPress: () => {
+                  setSelectedSetToAssign(openedPlant.sensorSetId || '');
                   setReassignModalVisible(true);
-                }}
-                activeScale={0.97}
-              >
-                <Sliders size={13} color={themeColors.primary} strokeWidth={2.2} />
-                <Text style={styles.reassignSetBtnText}>Reassign Sensor Set</Text>
-              </PressableScale>
+                } },
+              ] },
+              { title: 'Records', actions: [
+                { label: 'Create today’s log', busyLabel: 'Fetching readings…', Icon: RefreshCw,
+                  onPress: handleFetchTodayLogForOpenedPlant, busy: isFetchingSinglePlant,
+                  disabled: dailyLogger.isSyncing || openedPlant.id !== sensorPlant.id },
+                { label: 'Sync records', busyLabel: 'Syncing…', Icon: Database,
+                  onPress: handleSyncDatabaseClick, busy: syncing },
+                { label: 'Restore records', busyLabel: 'Restoring…', Icon: Download,
+                  onPress: () => handleRestoreLogsFromDatabase(openedPlant.id), busy: isRestoringDatabase },
+              ] },
+              { title: 'Delete records', actions: [
+                { label: 'Clear daily logs', Icon: Trash2, onPress: handleDeleteEntireCropHistory, danger: true },
+                { label: 'Delete crop', Icon: Trash2, onPress: () => handleConfirmDeletePlantEntirely(openedPlant), danger: true },
+              ] },
+            ]}
+          />
 
-              <PressableScale
-                style={[styles.fetchDbBtn, isRestoringDatabase && styles.actionBtnDisabled]}
-                onPress={() => handleRestoreLogsFromDatabase(openedPlant.id)}
-                disabled={isRestoringDatabase}
-                activeScale={0.97}
-              >
-                {isRestoringDatabase ? (
-                  <ActivityIndicator size="small" color="#3B82F6" />
-                ) : (
-                  <Download size={13} color="#3B82F6" strokeWidth={2.2} />
-                )}
-                <Text style={styles.fetchDbBtnText}>
-                  {isRestoringDatabase ? 'Restoring...' : 'Restore From DB'}
-                </Text>
-              </PressableScale>
-
-              <PressableScale
-                style={styles.exportCsvBtn}
-                onPress={handleOpenExportCsv}
-                disabled={exportingCsv}
-                activeScale={0.97}
-              >
-                <Download size={13} color="#10B981" strokeWidth={2.2} />
-                <Text style={styles.exportCsvBtnText}>{exportingCsv ? 'Preparing photos…' : 'Export CSV'}</Text>
-              </PressableScale>
-
-              <PressableScale
-                style={styles.deleteEntirePlantBtn}
-                onPress={() => handleConfirmDeletePlantEntirely(openedPlant)}
-                activeScale={0.97}
-              >
-                <Trash2 size={13} color="#EF4444" strokeWidth={2.2} />
-                <Text style={styles.deleteEntirePlantBtnText}>Delete Plant Entirely</Text>
-              </PressableScale>
-
-              <PressableScale
-                style={styles.wipeCropHistoryBtn}
-                onPress={handleDeleteEntireCropHistory}
-                activeScale={0.97}
-              >
-                <Trash2 size={13} color="#F59E0B" strokeWidth={2.2} />
-                <Text style={styles.wipeCropHistoryBtnText}>Clear Daily Logs Only</Text>
-              </PressableScale>
-            </View>
-          </View>
-
-          {visibleMetrics.length > 0 ? (
-            <View style={styles.environmentalTrendsCard}>
-              <View style={styles.trendsHeader}>
-                <View style={styles.trendsHeaderLeft}>
-                  <Activity size={15} color={themeColors.primary} />
-                  <Text style={styles.trendsTitle}>7-DAY ENVIRONMENTAL TRENDS</Text>
-                </View>
-                <Text style={styles.trendsSubtitle}>Historical readings from {assignedSensorSet.name}</Text>
-              </View>
-              <View style={styles.trendsGrid}>
-                {visibleMetrics.map(metric => {
-                  const values = recent7Days.map(record => record.readings?.[metric.key]).filter(isMeasured);
-                  const average = values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
-                  const Icon = metric.icon;
-                  return (
-                    <View key={metric.key} style={styles.trendTile}>
-                      <View style={styles.trendTileTop}>
-                        <Icon size={12} color={metric.color} />
-                        <Text style={styles.trendTileLabel}>{metric.short}</Text>
-                        <Text style={styles.trendTileAvg}>{formatLogReading(average, metric)}</Text>
-                      </View>
-                      {values.length > 0 && (
-                        <View style={styles.barsContainer}>
-                          {recent7Days.map(record => {
-                            const value = record.readings?.[metric.key];
-                            return (
-                              <View key={record.id} style={styles.barCol}>
-                                {isMeasured(value) && <View style={[styles.barFill, {
-                                  height: Math.max(10, Math.min(36, (value - metric.offset) * metric.scale)),
-                                  backgroundColor: metric.color,
-                                }]} />}
-                                <Text style={styles.barDayText}>{record.dateString.slice(8)}</Text>
-                              </View>
-                            );
-                          })}
-                        </View>
-                      )}
-                    </View>
-                  );
-                })}
-              </View>
-            </View>
-          ) : (
-            <Text style={styles.trendsSubtitle}>No sensors are enabled in Settings.</Text>
-          )}
-
-          {visibleMetrics.length > 0 && openedPlant.id === sensorPlant.id && <View style={styles.dailyLoggerPanel}>
-            <View style={styles.dailyLoggerTopRow}>
-              <View style={styles.dailyLoggerTitleGroup}>
-                <View style={styles.dailyLoggerPulseDot} />
-                <Activity size={15} color={themeColors.primary} />
-                <Text style={styles.dailyLoggerTitle}>AUTOMATED DAILY SENSOR LOGGER</Text>
-              </View>
-              <View style={styles.dailyLoggerBadgeRow}>
-                <View style={styles.sampleCountPill}>
-                  <Text style={styles.sampleCountPillText}>
-                    {dailyLogger.sampleCount} Readings Averaged Today
-                  </Text>
-                </View>
-                <View
-                  style={[
-                    styles.firestoreStatusPill,
-                    dailyLogger.lastSyncedAt && styles.firestoreStatusPillActive,
-                  ]}
-                >
-                  <Database
-                    size={11}
-                    color={dailyLogger.lastSyncedAt ? '#10B981' : themeColors.textMuted}
-                  />
-                  <Text
-                    style={[
-                      styles.firestoreStatusText,
-                      dailyLogger.lastSyncedAt && styles.firestoreStatusTextActive,
-                    ]}
-                  >
-                    {dailyLogger.isSyncing
-                      ? 'Syncing to Firestore...'
-                      : dailyLogger.lastSyncedAt
-                      ? 'Firestore Synced'
-                      : 'Firestore Auto-Sync Ready'}
-                  </Text>
-                </View>
-              </View>
-            </View>
-
-            <Text style={styles.dailyLoggerDesc}>
-              {openedPlant.name} readings for {dailyLogger.todayDateString} are averaged and synced to Firestore. {dailyLogger.isOffline ? dailyLogger.connectionError || (dailyLogger.connectionStatus === 'connected' ? 'Device connected. Waiting for a fresh sensor sample.' : 'Waiting for the assigned device.') : 'Receiving sensor readings.'}
-            </Text>
-
-            {dailyLogger.syncError ? <Text style={styles.dailyLoggerDesc}>{dailyLogger.syncError}</Text> : null}
-            {dailyLogger.sampleCount > 0 && (
-              <View style={styles.dailyLoggerAveragesRow}>
-                {visibleMetrics.map(metric => (
-                  <View key={metric.key} style={styles.dailyAvgChip}>
-                    <Text style={styles.dailyAvgChipLabel}>{metric.short} average</Text>
-                    <Text style={styles.dailyAvgChipVal}>{formatLogReading(dailyLogger.todayRecord.readings?.[metric.key], metric)}</Text>
-                    <Text style={styles.dailyAvgChipRange}>
-                      {formatLogRange(dailyLogger.todayRecord.minReadings?.[metric.key], dailyLogger.todayRecord.maxReadings?.[metric.key], metric)}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-            )}
-
-            {/* Action Buttons Row */}
-            <View style={styles.dailyLoggerActionRow}>
-              <PressableScale
-                style={[
-                  styles.dailyLoggerSyncBtn,
-                  dailyLogger.isSyncing && styles.dailyLoggerSyncBtnDisabled,
-                ]}
-                onPress={handleSyncTodayAverage}
-                disabled={dailyLogger.isSyncing}
-                activeScale={0.97}
-              >
-                {dailyLogger.isSyncing ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <CheckCircle2 size={14} color="#FFFFFF" strokeWidth={2.2} />
-                )}
-                <Text style={styles.dailyLoggerSyncBtnText}>
-                  {dailyLogger.isSyncing
-                    ? 'Syncing to Firestore...'
-                    : "Store Today's Average in Firestore"}
-                </Text>
-              </PressableScale>
-
-            </View>
-          </View>}
+          {visibleMetrics.length > 0 && openedPlant.id === sensorPlant.id && <DailySensorLoggerCard
+            sampleCount={dailyLogger.sampleCount}
+            syncing={dailyLogger.isSyncing}
+            synced={!!dailyLogger.lastSyncedAt}
+            connectionMessage={dailyLogger.isOffline
+              ? dailyLogger.connectionError || (dailyLogger.connectionStatus === 'connected' ? 'Device connected. Waiting for a fresh reading.' : 'Waiting for the assigned device.')
+              : 'Receiving sensor readings.'}
+            error={dailyLogger.syncError}
+            averages={dailyLogger.sampleCount > 0 ? visibleMetrics.map(metric => ({
+              key: metric.key,
+              label: metric.short,
+              value: formatLogReading(dailyLogger.todayRecord.readings?.[metric.key], metric),
+              range: formatLogRange(dailyLogger.todayRecord.minReadings?.[metric.key], dailyLogger.todayRecord.maxReadings?.[metric.key], metric),
+            })) : []}
+            onSave={handleSyncTodayAverage}
+          />}
 
           {/* DAY-WISE FILTER & TIMELINE CONTROLS */}
           <View style={styles.filterCard}>
@@ -1250,23 +922,6 @@ function PlantPhotosScreen() {
                   <X size={15} color={themeColors.textMuted} />
                 </Pressable>
               ) : null}
-            </View>
-
-            <View style={styles.filterSubRow}>
-              <Text style={styles.filterRowLabel}>Timeframe:</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterScrollRow}>
-                {TIME_RANGES.map((tr) => (
-                  <Pressable
-                    key={tr.id}
-                    style={[styles.filterPill, dayTimeRange === tr.id && styles.filterPillActive]}
-                    onPress={() => setDayTimeRange(tr.id)}
-                  >
-                    <Text style={[styles.filterPillText, dayTimeRange === tr.id && styles.filterPillTextActive]}>
-                      {tr.label}
-                    </Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
             </View>
 
             <View style={styles.filterSubRow}>
@@ -1334,7 +989,7 @@ function PlantPhotosScreen() {
               <PressableScale
                 style={styles.emptyActionBtn}
                 onPress={() => {
-                  setDayTimeRange('365d');
+                  setEvidencePeriod('365d');
                   setOnlyDaysWithPhotos(false);
                   setDayStageFilter('All');
                   setDaySearchQuery('');
@@ -1349,7 +1004,6 @@ function PlantPhotosScreen() {
                 <DayLogRecordCard
                   key={dayLog.id}
                   dayLog={dayLog}
-                  plantProfile={openedPlant}
                   colors={themeColors}
                   windowWidth={width}
                   visibleMetrics={visibleMetrics}
@@ -1362,7 +1016,7 @@ function PlantPhotosScreen() {
                         plantName: openedPlant.name,
                         stage: dayLog.stage,
                         timestamp: dayLog.timestamp,
-                        notes: dayLog.notes || `Day ${dayLog.dayNumber} database log record for ${openedPlant.name} (${openedPlant.zone}).`,
+                        notes: dayLog.notes || `Day ${dayLog.dayNumber} log for ${openedPlant.name}.`,
                         imageUrl: dayLog.photos.length > 0 ? dayLog.photos[0].imageUrl : openedPlant.imageUrl,
                         readings: dayLog.readings,
                         isAutomatedDailyAvg: dayLog.isAutomatedDailyAvg,
@@ -1404,6 +1058,32 @@ function PlantPhotosScreen() {
               )}
             </View>
           )}
+      </>
+    ) : null;
+
+    return (
+      <AtmosphericBackground style={styles.container} decorations={false}>
+        <ScrollView
+          style={styles.scrollView}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+        >
+          <PlantEvidenceWorkspace key={openedPlant.id}
+            plant={openedPlant} sensorSet={assignedSensorSet} logs={evidenceLogs} allLogs={activePlantDailyLogs}
+            metrics={visibleMetrics} period={activeEvidencePeriod} onPeriod={setEvidencePeriod} savedDate={savedEvidenceDate}
+            trendsEnabled={trendsEnabled} exporting={exportingCsv}
+            onBack={backToCatalog} detailed={showDetailedRecords} detailedContent={detailedContent}
+            logOptions={profiles.map(profile => {
+              const device = sensorSets.find(set => set.id === profile.sensorSetId);
+              return { id: profile.id, label: (device?.name || 'Unassigned device') + ' · ' + profile.name,
+                detail: profile.plantingDate?.slice(0, 10), selected: profile.id === openedPlant.id,
+                onPress: () => handleOpenPlantRecord(profile.id) };
+            })}
+            onAdd={() => router.push({ pathname: '/plant-photo', params: { plantId: openedPlant.id } })}
+            onExport={() => handleOpenExportCsv(evidenceLogs)} onDetails={setShowDetailedRecords}
+            onInspectPhoto={(photo, log) => setInspectItem({ type: 'photo', title: openedPlant.name + ' · ' + log.formattedDate, data: photo })}
+            onDownload={handleDownloadDay}
+          />
         </ScrollView>
 
         {renderModalHost()}
@@ -1414,226 +1094,36 @@ function PlantPhotosScreen() {
   // =========================================================================
   // VIEW 2: EMPTY OR LOADING WORKSPACE
   // =========================================================================
-  if (!showCropList && !profiles.length) {
-    return (
-      <AtmosphericBackground style={styles.container} decorations={false}>
-        <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-          <PlantEvidenceWorkspace
-            plant={null} sensorSet={null} logs={[]} allLogs={[]} metrics={visibleMetrics}
-            period={activeEvidencePeriod === 'live' ? '7d' : activeEvidencePeriod} onPeriod={setEvidencePeriod}
-            trendsEnabled={trendsEnabled} liveEnabled={false} canAdd={false}
-            emptyMessage={loading ? 'Loading plant records…' : 'Add a plant to start recording readings and photos.'}
-            controls={<View style={styles.headerActions}>
-              <PressableScale accessibilityRole="button" style={styles.newCropBtn} onPress={handleOpenCropStart}>
-                <Plus size={15} color={themeColors.adapt('#111914', '#FFFFFF')} />
-                <Text style={{ color: themeColors.adapt('#111914', '#FFFFFF'), fontWeight: '700' }}>Add plant</Text>
-              </PressableScale>
-              <PressableScale accessibilityRole="button" style={styles.restoreBtn}
-                onPress={() => handleRestoreLogsFromDatabase()} disabled={isRestoringDatabase}>
-                <Download size={15} color={themeColors.primary} />
-                <Text style={styles.restoreBtnText}>{isRestoringDatabase ? 'Restoring…' : 'Restore records'}</Text>
-              </PressableScale>
-            </View>}
-          />
-        </ScrollView>
-        {renderModalHost()}
-      </AtmosphericBackground>
-    );
-  }
-
-  // VIEW 3: MANAGE LEGACY CROPS
   return (
-    <AtmosphericBackground style={styles.container}>
-      <ScrollView
-        style={styles.scrollView}
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Top Header Banner */}
-        <View style={styles.header}>
-          <View style={styles.headerTextWrap}>
-            <PlantLogsHeading />
-          </View>
-
-          <View style={styles.headerActions}>
-            <PressableScale
-              style={styles.newCropBtn}
-              onPress={handleOpenCropStart}
-              activeScale={0.96}
-            >
-              <Plus size={15} color="#FFFFFF" strokeWidth={2.4} />
-              <Text style={styles.newCropBtnText}>+ Add Plant</Text>
-            </PressableScale>
-
-            {profiles.length > 0 && <PressableScale
-              style={styles.addBtn}
-              onPress={() => router.push({ pathname: '/plant-photo', params: { plantId: activePlantId || profiles[0].id } })}
-              activeScale={0.96}
-            >
-              <Camera size={15} color="#FFFFFF" strokeWidth={2.4} />
-              <Text style={styles.addBtnText}>Record plant log</Text>
-            </PressableScale>}
-
-            <PressableScale
-              style={[styles.restoreBtn, isRestoringDatabase && styles.syncBtnDisabled]}
-              onPress={() => handleRestoreLogsFromDatabase()}
-              disabled={isRestoringDatabase}
-              activeScale={0.96}
-            >
-              {isRestoringDatabase ? (
-                <ActivityIndicator size="small" color={themeColors.primary} />
-              ) : (
-                <Download size={14} color={themeColors.primary} strokeWidth={2.2} />
-              )}
-              <Text style={styles.restoreBtnText}>
-                {isRestoringDatabase ? 'Restoring...' : 'Restore DB'}
-              </Text>
-            </PressableScale>
-
-            <PressableScale
-              style={[styles.syncBtn, syncing && styles.syncBtnDisabled]}
-              onPress={handleSyncDatabaseClick}
-              disabled={syncing}
-              activeScale={0.96}
-            >
-              {syncing ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                <Database size={15} color="#FFFFFF" strokeWidth={2.2} />
-              )}
-              <Text style={styles.syncBtnText}>{syncing ? 'Syncing...' : 'Sync Database'}</Text>
-            </PressableScale>
-          </View>
-        </View>
-
-        {/* OVERVIEW DASHBOARD: ACTIVE CROPS, SENSOR SETS, & REAL-TIME TELEMETRY PROVENANCE */}
-        <View style={styles.dashboardStatsOverview}>
-          <View style={styles.dashStatCard}>
-            <Text style={styles.dashStatLabel}>ACTIVE CROPS</Text>
-            <Text style={styles.dashStatVal}>{profiles.length} Crops</Text>
-            <Text style={styles.dashStatSub}>Monitored Daily</Text>
-          </View>
-          <View style={styles.dashStatCard}>
-            <Text style={styles.dashStatLabel}>SENSOR SETS</Text>
-            <Text style={styles.dashStatVal}>{sensorSets.length} Sensor Sets</Text>
-            <Text style={styles.dashStatSub} numberOfLines={1}>{[...new Set(sensorSets.map(set => set.zone).filter(Boolean))].join(', ') || 'No zones configured'}</Text>
-          </View>
-          {visibleMetrics.length > 0 && <>
-          <View style={styles.dashStatCard}>
-            <Text style={styles.dashStatLabel}>TODAY'S READINGS</Text>
-            <Text style={styles.dashStatVal}>{dailyLogger.sampleCount} Samples</Text>
-            <Text style={styles.dashStatSub}>Recorded from your sensors</Text>
-          </View>
-          <View style={styles.dashStatCard}>
-            <Text style={styles.dashStatLabel}>TELEMETRY PROVENANCE</Text>
-            <View style={styles.sourcePillWrap}>
-              <View
-                style={[
-                  styles.sourceDot,
-                  dailyLogger.isOffline
-                    ? styles.sourceDotSim
-                    : styles.sourceDotLive,
-                ]}
-              />
-              <Text
-                style={[
-                  styles.dashStatVal,
-                  { fontSize: 13 },
-                  dailyLogger.isOffline
-                    ? { color: '#F59E0B' }
-                    : { color: '#10B981' },
-                ]}
-              >
-                {dailyLogger.isOffline ? 'WAITING FOR DATA' : 'LIVE HARDWARE'}
-              </Text>
-            </View>
-            <Text style={styles.dashStatSub}>
-              {dailyLogger.isOffline
-                ? 'Waiting for the assigned device'
-                : 'ESP32 Probes Connected'}
-            </Text>
-          </View>
-          </>}
-        </View>
-
-        {visibleMetrics.length > 0 && (
-        <View style={styles.catalogAutoLogBar}>
-          <View style={styles.catalogAutoLogLeft}>
-            <View style={styles.dailyLoggerPulseDot} />
-            <Activity size={14} color={themeColors.primary} />
-            <Text style={styles.catalogAutoLogTitle}>
-              {sensorPlant?.name || "Sensor log"}: {dailyLogger.sampleCount} samples today ({dailyLogger.todayDateString})
-            </Text>
-          </View>
-          <View style={styles.catalogAutoLogPill}>
-            <Database size={11} color="#10B981" />
-            <Text style={styles.catalogAutoLogPillText}>
-              {dailyLogger.lastSyncedAt ? 'SYNCED' : dailyLogger.sampleCount ? 'SAVED ON DEVICE' : 'AWAITING READINGS'}
-            </Text>
-          </View>
-        </View>
-        )}
-
-        {/* Search Plants Catalog */}
-        <View style={styles.catalogSearchCard}>
-          <View style={styles.searchBar}>
-            <Search size={16} color={themeColors.textMuted} />
-            <TextInput
-              style={styles.searchInput}
-              placeholder="Search plants by crop name, variety, system, zone, or stage..."
-              placeholderTextColor={themeColors.textMuted}
-              value={plantListSearch}
-              onChangeText={setPlantListSearch}
-            />
-            {plantListSearch ? (
-              <Pressable onPress={() => setPlantListSearch('')}>
-                <X size={16} color={themeColors.textMuted} />
-              </Pressable>
-            ) : null}
-          </View>
-
-          <Text style={styles.catalogCountText}>
-            Showing {filteredPlantList.length} crops with recorded log history
-          </Text>
-        </View>
-
-        {/* Grid of Plant Items Listed in Logs */}
-        <View
-          style={styles.plantItemsGrid}
-          onLayout={(event) => {
-            const nextWidth = Math.floor(event.nativeEvent.layout.width);
-            if (nextWidth !== plantGridWidth) setPlantGridWidth(nextWidth);
-          }}
-        >
-          {loading && profiles.length === 0 ? (
-            <View accessibilityLabel="Loading plant records" accessibilityState={{ busy: true }} style={{ width: '100%', gap: spacing.sm }}>
-              <SkeletonLoader width="60%" height={24} />
-              <SkeletonLoader height={130} />
-              <SkeletonLoader height={130} />
-            </View>
-          ) : profiles.length === 0 ? (
-            <View style={{ alignItems: 'flex-start', gap: spacing.sm, paddingVertical: spacing.lg }}>
-              <Text style={{ color: themeColors.text, fontSize: 18, fontWeight: '600' }}>No plant records yet</Text>
-              <Text style={{ color: themeColors.textSecondary }}>Add a plant to start recording readings and photos.</Text>
-            </View>
-          ) : filteredPlantList.map((plant) => (
-            <PlantItemCatalogCard
-              key={plant.id}
-              plant={plant}
-              colors={themeColors}
-              cardWidth={plantCardWidth}
-              showPh={visibleSensorKeys.includes('ph')}
-              onOpenRecord={() => handleOpenPlantRecord(plant.id)}
-              onEdit={() => handleOpenEditPlantModal(plant)}
-              onDelete={() => handleConfirmDeletePlantEntirely(plant)}
-            />
-          ))}
-        </View>
+    <AtmosphericBackground style={styles.container} decorations={false}>
+      <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        <PlantEvidenceWorkspace
+          plant={null} sensorSet={null} logs={[]} allLogs={[]} metrics={visibleMetrics}
+          period={activeEvidencePeriod === 'live' ? '7d' : activeEvidencePeriod} onPeriod={setEvidencePeriod}
+          trendsEnabled={trendsEnabled} liveEnabled={false} canAdd={false}
+          onBack={backToCatalog}
+          emptyMessage={loading || openedPlant ? 'Loading plant records…' :
+            selectedPlantId || isDetail ? 'This plant record is unavailable.' : 'Add a plant to start recording readings and photos.'}
+          controls={!selectedPlantId && !isDetail && <View style={styles.headerActions}>{renderRecordActions()}</View>}
+        />
       </ScrollView>
-
       {renderModalHost()}
-      </AtmosphericBackground>
+    </AtmosphericBackground>
   );
+
+  function renderRecordActions() {
+    return <>
+      <PressableScale accessibilityRole="button" style={styles.newCropBtn} onPress={handleOpenCropStart}>
+        <Plus size={15} color={themeColors.adapt('#111914', '#FFFFFF')} />
+        <Text style={styles.newCropBtnText}>Add plant</Text>
+      </PressableScale>
+      <PressableScale accessibilityRole="button" style={styles.restoreBtn}
+        onPress={() => handleRestoreLogsFromDatabase()} disabled={isRestoringDatabase}>
+        <Download size={15} color={themeColors.primary} />
+        <Text style={styles.restoreBtnText}>{isRestoringDatabase ? 'Restoring…' : 'Restore records'}</Text>
+      </PressableScale>
+    </>;
+  }
 
   // =========================================================================
   // MODAL RENDERERS
@@ -1649,7 +1139,7 @@ function PlantPhotosScreen() {
         <KeyboardAvoidingView style={{ flex: 1, paddingTop: insets.top, paddingBottom: insets.bottom }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           {appAlert.visible ? <CustomAlert {...appAlert} embedded onDismiss={dismissAlert} /> :
             modalVisible ? renderUploadModal() : inspectItem ? renderInspectModal() :
-            reassignModalVisible ? renderReassignSensorSetModal() : csvModalVisible ? renderCsvExportModal() : editPlantModalVisible ? renderEditPlantModal() : null}
+            reassignModalVisible ? renderReassignDeviceModal() : csvModalVisible ? renderCsvExportModal() : editPlantModalVisible ? renderEditPlantModal() : null}
         </KeyboardAvoidingView>
       </Modal>
     );
@@ -1776,7 +1266,7 @@ function PlantPhotosScreen() {
                 <Text style={styles.inputLabel}>Foliar Notes & Observations</Text>
                 <TextInput
                   style={[styles.textInput, styles.textArea]}
-                  placeholder="e.g. Robust leaf expansion, vibrant chlorophyll, clean root zone"
+                  placeholder="e.g. New leaves and healthy roots"
                   placeholderTextColor={themeColors.textMuted}
                   value={notes}
                   onChangeText={setNotes}
@@ -1932,8 +1422,9 @@ function PlantPhotosScreen() {
     );
   }
 
-  function renderReassignSensorSetModal() {
+  function renderReassignDeviceModal() {
     if (!reassignModalVisible || !openedPlant) return null;
+    const canConfirm = assignableSets.some(set => set.id === selectedSetToAssign && set.id !== openedPlant.sensorSetId);
 
     return (
       <React.Fragment>
@@ -1941,64 +1432,53 @@ function PlantPhotosScreen() {
           <View style={[styles.modalCard, { maxWidth: 540 }]}>
             <View style={styles.modalHeader}>
               <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={styles.modalTitle}>Reassign Sensor Set</Text>
+                <Text style={styles.modalTitle}>Change device</Text>
                 <Text style={styles.modalSubtitle}>
-                  Select telemetry sensor set for {openedPlant.name}
+                  Choose where to record future readings for {openedPlant.name}.
                 </Text>
               </View>
-              <Pressable onPress={() => setReassignModalVisible(false)} style={styles.closeBtn}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Close device picker"
+                onPress={() => setReassignModalVisible(false)} disabled={isAssigningSet} style={styles.closeBtn}>
                 <X size={20} color={themeColors.text} />
               </Pressable>
             </View>
 
             <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" nestedScrollEnabled style={styles.modalBody} contentContainerStyle={styles.modalBodyContent}>
-              {/* Notice regarding historical immutability */}
               <View style={styles.immutabilityNotice}>
                 <Info size={16} color={themeColors.primary} />
                 <View style={styles.immutabilityNoticeTextWrap}>
-                  <Text style={styles.immutabilityNoticeTitle}>Historical Sensor Immutability</Text>
                   <Text style={styles.immutabilityNoticeDesc}>
-                    Reassigning this sensor set applies to future daily records. All past historical records permanently preserve the sensor set and zone that recorded them.
+                    Existing readings stay linked to the device that recorded them.
                   </Text>
                 </View>
               </View>
 
-              <Text style={styles.reassignListLabel}>AVAILABLE SENSOR SETS:</Text>
+              {assignableSets.length ? <Text style={styles.reassignListLabel}>AVAILABLE DEVICES</Text> : (
+                <PressableScale accessibilityRole="button" onPress={() => {
+                  setReassignModalVisible(false);
+                  router.push('/settings');
+                }} style={[styles.filterPill, { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }]}>
+                  <Text style={styles.filterPillText}>Set up a device in Settings</Text>
+                </PressableScale>
+              )}
 
-              {sensorSets.map((s) => {
+              {assignableSets.map((s) => {
                 const isSelected = selectedSetToAssign === s.id;
                 return (
                   <PressableScale
                     key={s.id}
-                    style={[styles.sensorSetOptionCard, isSelected && styles.sensorSetOptionCardActive]}
+                    accessibilityRole="radio"
+                    accessibilityLabel={s.name}
+                    accessibilityState={{ checked: isSelected }}
+                    disabled={isAssigningSet}
+                    style={[styles.sensorSetOptionCard, styles.sensorSetOptionTitleGroup, isSelected && styles.sensorSetOptionCardActive]}
                     onPress={() => setSelectedSetToAssign(s.id)}
                     activeScale={0.98}
                   >
-                    <View style={styles.sensorSetOptionHeader}>
-                      <View style={styles.sensorSetOptionTitleGroup}>
-                        <View style={[styles.sensorOptionRadio, isSelected && styles.sensorOptionRadioActive]}>
-                          {isSelected && <View style={styles.sensorOptionRadioInner} />}
-                        </View>
-                        <View>
-                          <Text style={[styles.sensorOptionName, isSelected && styles.sensorOptionNameActive]}>
-                            {s.name}
-                          </Text>
-                          <Text style={styles.sensorOptionZone}>📍 {s.zone}</Text>
-                        </View>
-                      </View>
-                      <View style={styles.sensorOptionBadge}>
-                        <Text style={styles.sensorOptionBadgeText}>{s.id.toUpperCase()}</Text>
-                      </View>
+                    <View style={[styles.sensorOptionRadio, isSelected && styles.sensorOptionRadioActive]}>
+                      {isSelected && <View style={styles.sensorOptionRadioInner} />}
                     </View>
-
-                    <Text style={styles.sensorOptionSystem}>{s.growingSystem}</Text>
-
-                    <View style={styles.sensorOptionProbesRow}>
-                      <Text style={styles.sensorOptionProbesLabel}>Probes: </Text>
-                      <Text style={styles.sensorOptionProbesText}>
-                        {(s.sensorTypes || []).slice(0, 3).join(', ')}...
-                      </Text>
-                    </View>
+                    <Text style={[styles.sensorOptionName, isSelected && styles.sensorOptionNameActive]}>{s.name}</Text>
                   </PressableScale>
                 );
               })}
@@ -2014,16 +1494,16 @@ function PlantPhotosScreen() {
               </Pressable>
 
               <PressableScale
-                style={[styles.submitBtn, isAssigningSet && styles.submitBtnDisabled]}
-                onPress={handleConfirmReassignSensorSet}
-                disabled={isAssigningSet}
+                style={[styles.submitBtn, (!canConfirm || isAssigningSet) && styles.submitBtnDisabled]}
+                onPress={handleConfirmReassignDevice}
+                disabled={!canConfirm || isAssigningSet}
               >
                 {isAssigningSet ? (
                   <ActivityIndicator size="small" color="#FFFFFF" />
                 ) : (
                   <>
                     <Check size={16} color="#FFFFFF" strokeWidth={2.2} />
-                    <Text style={styles.submitBtnText}>Confirm Sensor Set</Text>
+                    <Text style={styles.submitBtnText}>Save device</Text>
                   </>
                 )}
               </PressableScale>
@@ -2108,7 +1588,7 @@ function PlantPhotosScreen() {
                   {`Edit Crop: ${formPlantName || 'Plant'}`}
                 </Text>
                 <Text style={styles.modalSubtitle}>
-                  Edit crop name, variety, zone, assigned sensor set, stage, and optimal environmental thresholds.
+                  Edit crop details, assigned device, and sensor targets.
                 </Text>
               </View>
               <Pressable onPress={() => setEditPlantModalVisible(false)} style={styles.closeBtn}>
@@ -2140,7 +1620,7 @@ function PlantPhotosScreen() {
                 </PressableScale>}
               </View>
 
-              {/* Row 2: Category & Growing Zone */}
+              {/* Category and growing system */}
               <View style={styles.formRow}>
                 <View style={styles.formField}>
                   <Text style={styles.fieldLabel}>Category</Text>
@@ -2153,20 +1633,6 @@ function PlantPhotosScreen() {
                   />
                 </View>
                 <View style={styles.formField}>
-                  <Text style={styles.fieldLabel}>Growing Zone</Text>
-                  <TextInput
-                    style={styles.formInput}
-                    placeholder="e.g. Zone A (Bench 1-4)"
-                    placeholderTextColor={themeColors.textMuted}
-                    value={formZone}
-                    onChangeText={setFormZone}
-                  />
-                </View>
-              </View>
-
-              {/* Growing system & variety */}
-              <View style={styles.formRow}>
-                <View style={styles.formField}>
                   <Text style={styles.fieldLabel}>Growing System</Text>
                   <TextInput
                     style={styles.formInput}
@@ -2176,6 +1642,9 @@ function PlantPhotosScreen() {
                     onChangeText={setFormGrowingSystem}
                   />
                 </View>
+              </View>
+
+              <View style={styles.formRow}>
                 <View style={styles.formField}>
                   <Text style={styles.fieldLabel}>Variety (optional)</Text>
                   <TextInput style={styles.formInput} placeholder="Variety" placeholderTextColor={themeColors.textMuted}
@@ -2431,113 +1900,9 @@ function PlantPhotosScreen() {
 // SUBCOMPONENTS
 // =========================================================================
 
-// 1. Plant Item Catalog Card (for the main list of plant items)
-function PlantItemCatalogCard({ plant, colors, cardWidth, showPh, onOpenRecord, onEdit, onDelete }) {
-  const styles = stylesItemCard(colors, cardWidth);
-
-  return (
-    <View style={styles.card}>
-      <PressableScale onPress={onOpenRecord} activeScale={0.99}>
-        <View style={styles.imageWrap}>
-          <SafeImage source={getCropImage(plant.name) ?? (plant.imageUrl ? { uri: plant.imageUrl } : undefined)} style={styles.image} resizeMode="cover" />
-          <View style={styles.imageTopRow}>
-            <View style={styles.stageBadge}>
-              <Text style={styles.stageText}>{plant.currentStage}</Text>
-            </View>
-            <View style={styles.categoryBadge}>
-              <Text style={styles.categoryText} numberOfLines={1}>{plant.category}</Text>
-            </View>
-          </View>
-        </View>
-
-        <View style={styles.content}>
-          <Text style={styles.plantTitle} numberOfLines={1}>{plant.name}</Text>
-          <Text style={styles.plantVariety} numberOfLines={1}>
-            {plant.variety} • <Text style={styles.plantZone}>📍 {plant.zone}</Text>
-          </Text>
-
-          {/* Assigned Sensor Set & Growing System Badge */}
-          <View style={styles.sensorSetTagRow}>
-            <View style={styles.systemTag}>
-              <Cpu size={10} color={colors.primary} />
-              <Text style={styles.systemTagText} numberOfLines={1}>
-                {plant.growingSystem || 'Hydroponic System'}
-              </Text>
-            </View>
-            <View style={styles.sensorSetIdTag}>
-              <Text style={styles.sensorSetIdText}>{(plant.sensorSetId || 'set-main').toUpperCase()}</Text>
-            </View>
-          </View>
-
-          <Text style={styles.plantNotes} numberOfLines={2}>
-            {plant.notes}
-          </Text>
-
-          {/* Telemetry Summary Stats Badges */}
-          <View style={styles.statsRow}>
-            <View style={styles.statChip}>
-              <Calendar size={11} color={colors.primary} />
-              <Text style={styles.statChipText}>Daily Logs</Text>
-            </View>
-            <View style={styles.statChip}>
-              <Camera size={11} color="#3B82F6" />
-              <Text style={styles.statChipText}>Photos</Text>
-            </View>
-            {showPh && plant.optimalThresholds?.ph && (
-            <View style={styles.statChip}>
-              <Sparkles size={11} color="#10B981" />
-              <Text style={styles.statChipText}>pH {plant.optimalThresholds?.ph?.min}–{plant.optimalThresholds?.ph?.max}</Text>
-            </View>
-            )}
-          </View>
-        </View>
-      </PressableScale>
-
-      {/* Action Buttons Row: Open Record + Edit + Delete Item Entirely */}
-      <View style={styles.cardBottomActionRow}>
-        <PressableScale
-          style={styles.openBtnRow}
-          onPress={onOpenRecord}
-          activeScale={0.96}
-        >
-          <Text style={styles.openBtnText}>Open Record</Text>
-          <ChevronRight size={15} color={colors.primary} />
-        </PressableScale>
-
-        <View style={styles.cardRightActionButtons}>
-          <PressableScale
-            style={styles.editCardBtn}
-            onPress={(e) => {
-              e?.stopPropagation?.();
-              onEdit?.();
-            }}
-            activeScale={0.92}
-          >
-            <Edit3 size={12} color={colors.primary} />
-            <Text style={styles.editCardBtnText}>Edit</Text>
-          </PressableScale>
-
-          <PressableScale
-            style={styles.deleteCardBtn}
-            onPress={(e) => {
-              e?.stopPropagation?.();
-              onDelete?.();
-            }}
-            activeScale={0.92}
-          >
-            <Trash2 size={12} color="#EF4444" />
-            <Text style={styles.deleteCardBtnText}>Delete</Text>
-          </PressableScale>
-        </View>
-      </View>
-    </View>
-  );
-}
-
-// 2. Day-Wise Log Record Card (showing day date, database sensor readings, and attached photos)
+// Day-Wise Log Record Card (showing day date, database sensor readings, and attached photos)
 function DayLogRecordCard({
   dayLog,
-  plantProfile,
   colors,
   windowWidth,
   visibleMetrics,
@@ -2569,13 +1934,6 @@ function DayLogRecordCard({
           <View style={styles.stagePill}>
             <Text style={styles.stagePillText}>
               {seasonEmoji} {dayLog.stage}
-            </Text>
-          </View>
-
-          {/* Assigned Sensor Set & Zone */}
-          <View style={styles.sensorSetDayBadge}>
-            <Text style={styles.sensorSetDayBadgeText}>
-              📍 {dayLog.zone || plantProfile?.zone || 'Zone A'}
             </Text>
           </View>
 
@@ -2771,268 +2129,6 @@ const stylesMetric = (colors) =>
       fontWeight: '700',
       color: colors.text,
       marginTop: 2,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-  });
-
-const stylesItemCard = (colors, cardWidth) =>
-  StyleSheet.create({
-    card: {
-      width: cardWidth,
-      minWidth: 0,
-      flexGrow: 0,
-      flexShrink: 0,
-      borderRadius: borderRadius.xl,
-      backgroundColor: colors.surface,
-      borderWidth: 1.5,
-      borderColor: colors.border,
-      overflow: 'hidden',
-      ...Platform.select({
-        web: {
-          boxShadow: '0 4px 18px rgba(0, 0, 0, 0.05)',
-          cursor: 'pointer',
-        },
-      }),
-    },
-    imageWrap: {
-      width: '100%',
-      height: 180,
-      position: 'relative',
-      backgroundColor: colors.surfaceLight,
-    },
-    image: {
-      width: '100%',
-      height: '100%',
-    },
-    imageTopRow: {
-      position: 'absolute',
-      top: 10,
-      left: 10,
-      right: 10,
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      gap: 6,
-    },
-    stageBadge: {
-      minWidth: 0, maxWidth: '100%', flexShrink: 1,
-      paddingHorizontal: 9,
-      paddingVertical: 4,
-      borderRadius: borderRadius.sm,
-      backgroundColor: 'rgba(16, 185, 129, 0.92)',
-    },
-    stageText: {
-      fontSize: 12,
-      fontWeight: '800',
-      color: '#FFFFFF',
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    categoryBadge: {
-      paddingHorizontal: 8,
-      paddingVertical: 4,
-      borderRadius: borderRadius.sm,
-      backgroundColor: 'rgba(0, 0, 0, 0.65)',
-      maxWidth: '55%',
-    },
-    categoryText: {
-      fontSize: 12,
-      fontWeight: '700',
-      color: '#FFFFFF',
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    content: {
-      padding: 16,
-      gap: 6,
-    },
-    plantTitle: {
-      fontSize: 18,
-      fontWeight: '800',
-      color: colors.text,
-      letterSpacing: -0.3,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    plantVariety: {
-      fontSize: 14,
-      fontWeight: '600',
-      color: colors.textSecondary,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    plantZone: {
-      color: colors.primary,
-      fontWeight: '700',
-    },
-    plantNotes: {
-      fontSize: 14,
-      color: colors.textSecondary,
-      lineHeight: 18,
-      marginTop: 2,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    statsRow: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: 6,
-      marginTop: 6,
-      marginBottom: 6,
-    },
-    statChip: {
-      minWidth: 0, maxWidth: '100%', flexShrink: 1,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      paddingHorizontal: 8,
-      paddingVertical: 3.5,
-      borderRadius: borderRadius.sm,
-      backgroundColor: colors.surfaceLight,
-      borderWidth: 1,
-      borderColor: colors.border,
-    },
-    statChipText: {
-      fontSize: 12,
-      fontWeight: '600',
-      color: colors.textSecondary,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    sensorSetTagRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-      marginTop: 4,
-      marginBottom: 2,
-
-      minWidth: 0,
-      maxWidth: '100%',
-      flexWrap: 'wrap'
-    },
-    systemTag: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      paddingHorizontal: 8,
-      paddingVertical: 2,
-      borderRadius: borderRadius.sm,
-      backgroundColor: colors.surfaceLight,
-      borderWidth: 1,
-      borderColor: colors.border,
-      maxWidth: '75%',
-    },
-    systemTagText: {
-      fontSize: 11,
-      fontWeight: '600',
-      color: colors.textSecondary,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    sensorSetIdTag: {
-      minWidth: 0, maxWidth: '100%', flexShrink: 1,
-      paddingHorizontal: 6,
-      paddingVertical: 2,
-      borderRadius: borderRadius.sm,
-      backgroundColor: colors.primary + '15',
-    },
-    sensorSetIdText: {
-      fontSize: 10,
-      fontWeight: '800',
-      color: colors.primary,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    cardBottomActionRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingHorizontal: 16,
-      paddingBottom: 14,
-      paddingTop: 8,
-      borderTopWidth: 1,
-      borderTopColor: colors.border,
-      gap: 8,
-      flexWrap: 'wrap',
-    },
-    openBtnRow: {
-      minWidth: 0, maxWidth: '100%', flexShrink: 1,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-    },
-    openBtnText: {
-      fontSize: 13,
-      fontWeight: '800',
-      color: colors.primary,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    cardRightActionButtons: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-
-      minWidth: 0,
-      maxWidth: '100%',
-      flexWrap: 'wrap'
-    },
-    editCardBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      paddingHorizontal: 8,
-      paddingVertical: 4.5,
-      borderRadius: borderRadius.sm,
-      backgroundColor: colors.primary + '18',
-      borderWidth: 1,
-      borderColor: colors.primary + '30',
-    },
-    editCardBtnText: {
-      fontSize: 12,
-      fontWeight: '700',
-      color: colors.primary,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    deleteCardBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      paddingHorizontal: 8,
-      paddingVertical: 4.5,
-      borderRadius: borderRadius.sm,
-      backgroundColor: '#EF444415',
-      borderWidth: 1,
-      borderColor: '#EF444430',
-    },
-    deleteCardBtnText: {
-      fontSize: 12,
-      fontWeight: '700',
-      color: '#EF4444',
 
       flexShrink: 1,
       minWidth: 0,
@@ -3550,19 +2646,6 @@ const createStyles = (colors, windowWidth) =>
       maxWidth: '100%',
       width: '100%'
     },
-    header: {
-      flexDirection: windowWidth >= 768 ? 'row' : 'column',
-      justifyContent: 'space-between',
-      alignItems: windowWidth >= 768 ? 'flex-start' : 'stretch',
-      gap: 16,
-      marginBottom: 20,
-    },
-    headerTextWrap: {
-      flex: 1,
-
-      minWidth: 0,
-      maxWidth: '100%'
-    },
     headerActions: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -3614,7 +2697,7 @@ const createStyles = (colors, windowWidth) =>
       }),
     },
     newCropBtnText: {
-      color: '#FFFFFF',
+      color: colors.adapt('#111914', '#FFFFFF'),
       fontSize: 14,
       fontWeight: '700',
 
@@ -3649,43 +2732,6 @@ const createStyles = (colors, windowWidth) =>
       minWidth: 0,
       maxWidth: '100%'
     },
-    syncBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 7,
-      paddingHorizontal: 14,
-      paddingVertical: 11,
-      borderRadius: borderRadius.md,
-      backgroundColor: colors.adapt('#059669', colors.primary),
-      ...Platform.select({
-        web: {
-          boxShadow: '0 4px 14px rgba(5, 150, 105, 0.25)',
-          cursor: 'pointer',
-        },
-      }),
-    },
-    syncBtnDisabled: {
-      opacity: 0.6,
-    },
-    syncBtnText: {
-      color: '#FFFFFF',
-      fontSize: 14,
-      fontWeight: '700',
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    catalogSearchCard: {
-      backgroundColor: colors.surface,
-      borderRadius: borderRadius.lg,
-      borderWidth: 1,
-      borderColor: colors.border,
-      padding: 14,
-      gap: 10,
-      marginBottom: 20,
-    },
     searchBar: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -3709,21 +2755,6 @@ const createStyles = (colors, windowWidth) =>
       flexShrink: 1,
       minWidth: 0,
       maxWidth: '100%'
-    },
-    catalogCountText: {
-      fontSize: 13,
-      fontWeight: '600',
-      color: colors.textSecondary,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    plantItemsGrid: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      justifyContent: 'flex-start',
-      gap: 16,
     },
     // Opened Plant Page Styles
     backNavRow: {
@@ -3854,37 +2885,11 @@ const createStyles = (colors, windowWidth) =>
       minWidth: 0,
       maxWidth: '100%'
     },
-    heroTitleRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 10,
-      flexWrap: 'wrap',
-    },
     openedPlantHeroTitle: {
       fontSize: 22,
       fontWeight: '800',
       color: colors.text,
       letterSpacing: -0.4,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    heroEditPill: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      paddingHorizontal: 8,
-      paddingVertical: 3.5,
-      borderRadius: borderRadius.sm,
-      backgroundColor: colors.primary + '18',
-      borderWidth: 1,
-      borderColor: colors.primary + '35',
-    },
-    heroEditPillText: {
-      fontSize: 12,
-      fontWeight: '700',
-      color: colors.primary,
 
       flexShrink: 1,
       minWidth: 0,
@@ -4650,273 +3655,6 @@ const createStyles = (colors, windowWidth) =>
     // =========================================================================
     // AUTOMATED DAILY SENSOR LOGGER STYLES
     // =========================================================================
-    dailyLoggerPanel: {
-      borderRadius: borderRadius.lg,
-      backgroundColor: colors.surface,
-      borderWidth: 1.5,
-      borderColor: colors.isDarkMode ? '#10B98133' : '#10B98126',
-      padding: 16,
-      marginBottom: 16,
-      gap: 12,
-      ...Platform.select({
-        web: {
-          boxShadow: '0 4px 16px rgba(16, 185, 129, 0.06)',
-        },
-      }),
-    },
-    dailyLoggerTopRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      flexWrap: 'wrap',
-      gap: 10,
-    },
-    dailyLoggerTitleGroup: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-
-      minWidth: 0,
-      maxWidth: '100%',
-      flex: 1
-    },
-    dailyLoggerPulseDot: {
-      width: 8,
-      height: 8,
-      borderRadius: 4,
-      backgroundColor: '#10B981',
-    },
-    dailyLoggerTitle: {
-      fontSize: 13,
-      fontWeight: '800',
-      color: colors.primary,
-      letterSpacing: 0.8,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    dailyLoggerBadgeRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-      flexWrap: 'wrap',
-    },
-    sampleCountPill: {
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: borderRadius.sm,
-      backgroundColor: colors.surfaceLight,
-      borderWidth: 1,
-      borderColor: colors.border,
-    },
-    sampleCountPillText: {
-      fontSize: 11.5,
-      fontWeight: '700',
-      color: colors.textSecondary,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    firestoreStatusPill: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: borderRadius.sm,
-      backgroundColor: colors.surfaceLight,
-      borderWidth: 1,
-      borderColor: colors.border,
-    },
-    firestoreStatusPillActive: {
-      backgroundColor: '#10B98114',
-      borderColor: '#10B98133',
-    },
-    firestoreStatusText: {
-      fontSize: 11.5,
-      fontWeight: '700',
-      color: colors.textMuted,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    firestoreStatusTextActive: {
-      color: '#10B981',
-      fontWeight: '800',
-    },
-    dailyLoggerDesc: {
-      fontSize: 13,
-      color: colors.textSecondary,
-      lineHeight: 18,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    dailyLoggerAveragesRow: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: 8,
-    },
-    dailyAvgChip: {
-      flex: 1,
-      minWidth: windowWidth >= 768 ? 100 : 80,
-      backgroundColor: colors.surfaceLight,
-      borderRadius: borderRadius.md,
-      borderWidth: 1,
-      borderColor: colors.border,
-      padding: 10,
-      gap: 2,
-    },
-    dailyAvgChipLabel: {
-      fontSize: 10,
-      fontWeight: '800',
-      color: colors.textMuted,
-      letterSpacing: 0.6,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    dailyAvgChipVal: {
-      fontSize: 14,
-      fontWeight: '800',
-      color: colors.text,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    dailyAvgChipRange: {
-      fontSize: 10.5,
-      fontWeight: '600',
-      color: colors.textMuted,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    dailyLoggerActionRow: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: 8,
-      marginTop: 4,
-
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    dailyLoggerSyncBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      paddingHorizontal: 14,
-      paddingVertical: 8,
-      borderRadius: borderRadius.md,
-      backgroundColor: colors.primary,
-      ...Platform.select({
-        web: { cursor: 'pointer' },
-      }),
-
-      maxWidth: '100%', minWidth: 0
-    },
-    dailyLoggerSyncBtnDisabled: {
-      opacity: 0.6,
-    },
-    dailyLoggerSyncBtnText: {
-      fontSize: 12.5,
-      fontWeight: '800',
-      color: '#FFFFFF',
-
-      flexShrink: 1, textAlign: 'center'
-    ,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    dailyLoggerBatchBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      paddingHorizontal: 14,
-      paddingVertical: 8,
-      borderRadius: borderRadius.md,
-      backgroundColor: colors.surfaceLight,
-      borderWidth: 1,
-      borderColor: colors.border,
-      ...Platform.select({
-        web: { cursor: 'pointer' },
-      }),
-
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    dailyLoggerBatchBtnText: {
-      fontSize: 12.5,
-      fontWeight: '700',
-      color: colors.text,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    catalogAutoLogBar: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      flexWrap: 'wrap',
-      gap: 8,
-      paddingHorizontal: 14,
-      paddingVertical: 10,
-      borderRadius: borderRadius.md,
-      backgroundColor: colors.surface,
-      borderWidth: 1,
-      borderColor: colors.isDarkMode ? '#10B98133' : '#10B98126',
-      marginBottom: 16,
-    },
-    catalogAutoLogLeft: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-
-      minWidth: 0,
-      maxWidth: '100%',
-      flex: 1
-    },
-    catalogAutoLogTitle: {
-      fontSize: 13,
-      fontWeight: '700',
-      color: colors.text,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    catalogAutoLogPill: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      paddingHorizontal: 7,
-      paddingVertical: 3,
-      borderRadius: 4,
-      backgroundColor: '#10B98114',
-      borderWidth: 1,
-      borderColor: '#10B98133',
-
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    catalogAutoLogPillText: {
-      fontSize: 10.5,
-      fontWeight: '800',
-      color: '#10B981',
-      letterSpacing: 0.5,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
     autoDailyModalBadge: {
       padding: 12,
       borderRadius: borderRadius.md,
@@ -4982,268 +3720,6 @@ const createStyles = (colors, windowWidth) =>
       fontWeight: '700',
       color: colors.text,
       marginTop: 1,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    sensorSetAssignmentCard: {
-      backgroundColor: colors.surface,
-      borderRadius: borderRadius.lg,
-      borderWidth: 1.5,
-      borderColor: colors.border,
-      padding: 16,
-      marginBottom: 16,
-      gap: 12,
-      ...Platform.select({
-        web: {
-          boxShadow: '0 4px 16px rgba(0, 0, 0, 0.04)',
-        },
-      }),
-    },
-    sensorSetCardHeader: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-
-      gap: 8, flexWrap: 'wrap'
-    ,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    sensorSetHeaderLeft: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-
-      flex: 1, minWidth: 0
-    ,
-      maxWidth: '100%'
-    },
-    sensorSetCardTitle: {
-      fontSize: 13,
-      fontWeight: '800',
-      color: colors.primary,
-      letterSpacing: 0.8,
-
-      flexShrink: 1
-    ,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    sensorSetBadge: {
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: borderRadius.sm,
-      backgroundColor: colors.primary + '18',
-    },
-    sensorSetBadgeText: {
-      fontSize: 11,
-      fontWeight: '800',
-      color: colors.primary,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    sensorSetDetailsRow: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: 12,
-      paddingVertical: 4,
-    },
-    sensorSetDetailCol: {
-      flex: 1,
-      minWidth: windowWidth < 380 ? 0 : 140,
-
-      flexBasis: windowWidth < 380 ? '100%' : 140
-    },
-    sensorSetDetailLabel: {
-      fontSize: 11,
-      fontWeight: '700',
-      color: colors.textMuted,
-      marginBottom: 2,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    sensorSetDetailVal: {
-      fontSize: 13.5,
-      fontWeight: '700',
-      color: colors.text,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    sensorSetActionsRow: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      alignItems: 'center',
-      gap: 8,
-      paddingTop: 10,
-      borderTopWidth: 1,
-      borderTopColor: colors.border,
-
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    fetchSensorLogBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      paddingHorizontal: 14,
-      paddingVertical: 9,
-      borderRadius: borderRadius.md,
-      backgroundColor: colors.primary,
-
-      maxWidth: '100%', minWidth: 0
-    },
-    fetchSensorLogBtnText: {
-      fontSize: 13,
-      fontWeight: '700',
-      color: '#FFFFFF',
-
-      flexShrink: 1
-    ,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    reassignSetBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      paddingHorizontal: 12,
-      paddingVertical: 9,
-      borderRadius: borderRadius.md,
-      backgroundColor: colors.surfaceLight,
-      borderWidth: 1,
-      borderColor: colors.border,
-
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    reassignSetBtnText: {
-      fontSize: 13,
-      fontWeight: '700',
-      color: colors.text,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    exportCsvBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      paddingHorizontal: 12,
-      paddingVertical: 9,
-      borderRadius: borderRadius.md,
-      backgroundColor: '#10B98118',
-      borderWidth: 1,
-      borderColor: '#10B98140',
-
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    exportCsvBtnText: {
-      fontSize: 13,
-      fontWeight: '700',
-      color: '#10B981',
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    editCropDetailsBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      paddingHorizontal: 12,
-      paddingVertical: 9,
-      borderRadius: borderRadius.md,
-      backgroundColor: colors.primary + '18',
-      borderWidth: 1,
-      borderColor: colors.primary + '30',
-
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    editCropDetailsBtnText: {
-      fontSize: 13,
-      fontWeight: '700',
-      color: colors.primary,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    fetchDbBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      paddingHorizontal: 12,
-      paddingVertical: 9,
-      borderRadius: borderRadius.md,
-      backgroundColor: '#3B82F618',
-      borderWidth: 1,
-      borderColor: '#3B82F635',
-
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    fetchDbBtnText: {
-      fontSize: 13,
-      fontWeight: '700',
-      color: '#3B82F6',
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    deleteEntirePlantBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      paddingHorizontal: 12,
-      paddingVertical: 9,
-      borderRadius: borderRadius.md,
-      backgroundColor: '#EF444418',
-      borderWidth: 1,
-      borderColor: '#EF444440',
-
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    deleteEntirePlantBtnText: {
-      fontSize: 13,
-      fontWeight: '700',
-      color: '#EF4444',
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    wipeCropHistoryBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      paddingHorizontal: 12,
-      paddingVertical: 9,
-      borderRadius: borderRadius.md,
-      backgroundColor: '#EF444415',
-      borderWidth: 1,
-      borderColor: '#EF444430',
-      marginLeft: 0,
-
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    wipeCropHistoryBtnText: {
-      fontSize: 12.5,
-      fontWeight: '700',
-      color: '#EF4444',
 
       flexShrink: 1,
       minWidth: 0,
@@ -5470,71 +3946,6 @@ const createStyles = (colors, windowWidth) =>
       flexShrink: 1,
       minWidth: 0,
       maxWidth: '100%'
-    },
-    dashboardStatsOverview: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: 10,
-      marginBottom: 16,
-    },
-    dashStatCard: {
-      flex: 1,
-      minWidth: windowWidth < 380 ? 0 : 140,
-      backgroundColor: colors.surface,
-      borderRadius: borderRadius.md,
-      padding: 12,
-      borderWidth: 1,
-      borderColor: colors.border,
-      gap: 4,
-
-      flexBasis: windowWidth < 380 ? '100%' : 140
-    },
-    dashStatLabel: {
-      fontSize: 10.5,
-      fontWeight: '800',
-      color: colors.textMuted,
-      letterSpacing: 0.7,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    dashStatVal: {
-      fontSize: 15,
-      fontWeight: '800',
-      color: colors.text,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    dashStatSub: {
-      fontSize: 11,
-      color: colors.textSecondary,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    sourcePillWrap: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-
-      minWidth: 0,
-      maxWidth: '100%',
-      flexWrap: 'wrap'
-    },
-    sourceDot: {
-      width: 8,
-      height: 8,
-      borderRadius: 4,
-    },
-    sourceDotLive: {
-      backgroundColor: '#10B981',
-    },
-    sourceDotSim: {
-      backgroundColor: '#F59E0B',
     },
     bulkActionRow: {
       marginBottom: 16,
