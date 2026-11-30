@@ -13,7 +13,7 @@ class ReleaseVersionTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('release_version', Path(__file__).with_name('release_version.py'))
         self.module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.module)
-        self.config = {'expo': {'version': '1.0.0', 'android': {'package': 'app.hygrow.mobile'}, 'ios': {'bundleIdentifier': 'com.farmhelp.app'}}}
+        self.config = {'expo': {'version': '1.0.0', 'android': {'package': 'app.hygrow.mobile'}, 'ios': {'bundleIdentifier': 'com.hygrow.app'}}}
 
     def test_each_reserved_tag_gets_next_patch_and_build(self):
         first = self.module.next_release(self.config, {})
@@ -44,7 +44,7 @@ class ReleaseVersionTests(unittest.TestCase):
         self.assertEqual(expo['version'], '1.0.2')
         self.assertEqual(expo['ios']['buildNumber'], '3')
         self.assertEqual(expo['android']['versionCode'], 3)
-        self.assertEqual(expo['ios']['bundleIdentifier'], 'com.farmhelp.app')
+        self.assertEqual(expo['ios']['bundleIdentifier'], 'com.hygrow.app')
         self.assertEqual(expo['android']['package'], 'app.hygrow.mobile')
 
     def test_reservation_pushes_unique_annotated_tags_on_same_commit(self):

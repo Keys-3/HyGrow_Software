@@ -13,7 +13,7 @@ class SourceTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.ipa = Path(self.temp.name) / 'HyGrow-v1.0.0.ipa'
         self.info = {
-            'CFBundleIdentifier': 'com.farmhelp.app',
+            'CFBundleIdentifier': 'com.hygrow.app',
             'CFBundleShortVersionString': '1.0.0',
             'CFBundleVersion': '7',
             'CFBundleSupportedPlatforms': ['iPhoneOS'],

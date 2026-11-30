@@ -151,6 +151,8 @@ jobs:
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
       APP_VERSION: ${{ needs.prepare.outputs.version }}
       BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+      EXPO_PUBLIC_HYGROW_DATA_BACKEND: postgres
+      EXPO_PUBLIC_BACKEND_URL: https://hygrow-india.duckdns.org
     runs-on: macos-latest
     timeout-minutes: 45
 
@@ -264,19 +266,17 @@ jobs:
           fi
           python3 - "$APP_BUNDLE/Info.plist" <<'PY'
           import json
-          import os
           import plistlib
           import sys
           from pathlib import Path
 
-          config = json.loads(Path('Frontend/googleOAuth.json').read_text())
-          client_id = os.environ.get('EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID', '').strip() or config['iosClientId']
-          expected = 'com.googleusercontent.apps.' + client_id.removesuffix('.apps.googleusercontent.com')
+          config = json.loads(Path('Frontend/app.json').read_text())['expo']
           with open(sys.argv[1], 'rb') as file:
               bundle = plistlib.load(file)
-          schemes = {scheme for entry in bundle.get('CFBundleURLTypes', []) for scheme in entry.get('CFBundleURLSchemes', [])}
-          if expected not in schemes:
-              raise SystemExit('The iOS bundle is missing its Google sign-in callback scheme.')
+          if bundle.get('CFBundleIdentifier') != config['ios']['bundleIdentifier']:
+              raise SystemExit('The iOS bundle identifier does not match the release configuration.')
+          if not bundle.get('NSBluetoothAlwaysUsageDescription') or '_hygrow._tcp' not in bundle.get('NSBonjourServices', []):
+              raise SystemExit('The iOS bundle is missing HyGrow device discovery configuration.')
           PY
           echo "Packaging app bundle: $APP_BUNDLE"
           cp -R "$APP_BUNDLE" "Payload/$(basename "$APP_BUNDLE")"
@@ -333,7 +333,7 @@ jobs:
             echo "${{ env.APP_NAME }} Android APK + iOS IPA (unsigned) - ${{ env.RELEASE_TAG }}"
             echo ""
             echo '- **Android**: privately signed release APK with Google sign-in. If your installed version used the old debug key, back up any local-only data and uninstall it before installing this APK. Your HyGrow account and cloud data carry over.'
-            echo '- **iOS**: unsigned device `.ipa` for LiveContainer or external signing with Sideloadly/AltStore. LiveContainer device operation is not verified by CI.'
+            echo '- **iOS**: unsigned `com.hygrow.app` IPA for LiveContainer or external signing. Use a Coolify Farmer account with email and password to pair a Bluetooth board.'
             echo "- **LiveContainer source**: [apps.json](https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/apps.json). Add this URL in LiveContainer Sources; it updates with each release."
           } > "$RUNNER_TEMP/release-notes.md"
 

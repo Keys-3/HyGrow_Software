@@ -31,7 +31,7 @@
     ],
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.farmhelp.app",
+      "bundleIdentifier": "com.hygrow.app",
       "icon": {
         "light": "./assets/branding/hygrow-icon-light.png",
         "dark": "./assets/branding/hygrow-icon-dark.png"

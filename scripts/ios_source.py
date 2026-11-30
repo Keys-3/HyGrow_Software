@@ -10,6 +10,8 @@ import re
 from urllib.parse import quote
 import zipfile
 
+APP_CONFIG = Path(__file__).resolve().parents[1] / 'Frontend' / 'app.json'
+
 
 def create_source(ipa: Path, repo: str, tag: str, ref: str) -> dict:
     if not re.fullmatch(r'[\w.-]+/[\w.-]+', repo):
@@ -22,7 +24,8 @@ def create_source(ipa: Path, repo: str, tag: str, ref: str) -> dict:
         info = plistlib.loads(archive.read(entries[0]))
     if info.get('CFBundleSupportedPlatforms') != ['iPhoneOS']:
         raise ValueError('Expected an iPhoneOS device build')
-    if info.get('CFBundleIdentifier') != 'com.farmhelp.app':
+    expected_bundle = json.loads(APP_CONFIG.read_text(encoding='utf-8'))['expo']['ios']['bundleIdentifier']
+    if info.get('CFBundleIdentifier') != expected_bundle:
         raise ValueError('Unexpected iOS bundle identifier')
     required = ('CFBundleShortVersionString', 'CFBundleVersion', 'MinimumOSVersion')
     if any(not isinstance(info.get(key), str) or not info[key] for key in required):
