@@ -205,7 +205,8 @@ function TrendChart({ points, metric, selectedDate, onDate, target, live = false
         const next = Math.round(event.nativeEvent.layout.width);
         if (next > 0) setLayoutWidth(next);
       }} style={[{ width: '100%', minHeight: height, borderRadius: borderRadius.sm }, web && { outlineColor: theme.primary, outlineOffset: 2 }]}>
-      <Svg width="100%" height={height} viewBox={'0 0 ' + width + ' ' + height} accessible={false} pointerEvents="none">
+      <Svg width="100%" height={height} viewBox={'0 0 ' + width + ' ' + height} pointerEvents="none"
+        {...(web ? { 'aria-hidden': true } : { accessible: false })}>
         {visibleTarget && <Rect x={xStart} y={y(Math.min(target.max, maximum))} width={xEnd - xStart}
           height={Math.max(1, y(Math.max(target.min, minimum)) - y(Math.min(target.max, maximum)))} fill={theme.successLight} />}
         {visibleTarget && [target.min, target.max].filter(value => value >= minimum && value <= maximum).map(value => <Line key={value} x1={xStart} x2={xEnd} y1={y(value)} y2={y(value)}
