@@ -39,7 +39,7 @@ Firestore emulator and rules tests.
 | PATCH /api/orders/:id/status | `{status,notes?,location?}`; checks actor and transition and writes tracking atomically |
 | POST /api/payment/refund | Administrator only; responds 409 directing the operator to manual gateway reconciliation. |
 
-Chat requires `GEMINI_API_KEY` and an available `GEMINI_MODEL`. History contains at most 20 alternating `{role:'user'|'model',text}` messages, starting with user and ending with model. Send complete pairs; the new user message is separate. Individual messages are limited to 4000 characters. The backend calls the fixed Google Generative Language host and aborts chat after 30 seconds.
+Chat requires `GEMINI_API_KEY` and an available `GEMINI_MODEL` for crop-care replies. History contains at most 20 alternating `{role:'user'|'model',text}` messages, starting with user and ending with model. Send complete pairs and keep the new user message separate. Individual messages are limited to 4000 characters. The backend gives scope classification up to 6.5 seconds and allowed answer generation up to 30 seconds. Both stages call the fixed Google Generative Language host.
 
 Images accept PNG, JPEG and WebP signatures, at most 5 MiB decoded, inside a 7 MiB JSON request. Original filenames never choose server paths. Temporary images use random names under the OS temporary directory and are removed in a finally block; inference times out after 45 seconds. Signature checks identify supported image types; the model still validates image contents.
 

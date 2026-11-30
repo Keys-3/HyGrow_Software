@@ -58,7 +58,9 @@ export function chatRequestHistory(messages) {
     if (typeof message?.text !== 'string' || !message.text.trim()) continue;
     if (message.role === 'user') pending = { role: 'user', text: message.text.slice(0, 4000) };
     else if (message.role === 'assistant' && pending) {
-      pairs.push(pending, { role: 'model', text: message.text.slice(0, 4000) });
+      if (typeof message.id !== 'string' || !message.id.endsWith('-error')) {
+        pairs.push(pending, { role: 'model', text: message.text.slice(0, 4000) });
+      }
       pending = null;
     }
   }

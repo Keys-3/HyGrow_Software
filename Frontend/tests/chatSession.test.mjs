@@ -54,3 +54,15 @@ test('request history contains complete alternating pairs with bounded text', ()
  assert.equal(history[1].role, 'model');
  assert.equal(history[1].text.length, 4000);
 });
+
+test('previous unavailable messages and their failed requests are omitted from model history', () => {
+  const nutrients = { role: 'user', text: 'How should I plan nutrients?' };
+  const hello = { role: 'user', text: 'hello' };
+  assert.deepEqual(chatRequestHistory([
+    nutrients, { id: '1-assistant', role: 'assistant', text: 'Start with the crop and growth stage.' },
+    { role: 'user', text: 'generate me python code' },
+    { id: '2-error', role: 'assistant', text: 'The assistant is unavailable. Please try again later.' },
+    hello, { id: '3-assistant', role: 'assistant', text: 'Hello! What are you growing?' },
+  ]), [nutrients, { role: 'model', text: 'Start with the crop and growth stage.' },
+    hello, { role: 'model', text: 'Hello! What are you growing?' }]);
+});

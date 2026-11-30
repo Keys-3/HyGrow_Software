@@ -85,10 +85,12 @@ test('Settings opens focused sections and no longer exposes manual device assign
   const state = { user, sensorSets: [set], activeSensorSetId: set.id };
   const store = Object.assign(selector => selector(state), { getState: () => state });
   let section;
+  let width = 390;
   const navigation = [];
   const Settings = loadRoute('(tabs)/settings.js', {
+    'react-native': { ...native, useWindowDimensions: () => ({ width, height: 800, fontScale: 1 }) },
     'expo-router': { useRouter: () => ({ push: path => navigation.push(path) }), useLocalSearchParams: () => ({ section }) },
-    'expo-constants': { __esModule: true, default: { expoConfig: { version: '1.2.3' } } },
+    '../../app.json': { __esModule: true, default: { expo: { version: '1.2.3' } } },
     'expo-application': { nativeApplicationVersion: '2.3.4' },
     '../../src/store/useAppStore': { __esModule: true, default: store },
     '../../src/store/deviceDirectory': { useDeviceDirectory: select => select({ uid: user.id, devices: [], confirmed: true }) },
@@ -124,6 +126,35 @@ test('Settings opens focused sections and no longer exposes manual device assign
   const empty = JSON.stringify(Settings());
   assert.match(empty, /No paired devices/);
   assert.doesNotMatch(empty, /Previous device assignments|Previous device settings|Verified test sensor set|Enter the Firebase device ID/);
+
+  width = 1440;
+  section = undefined;
+  const desktop = Settings();
+  const desktopOverview = collect(desktop, node => node.testID === 'settings-desktop-overview')[0];
+  assert.ok(desktopOverview);
+  assert.equal(collect(desktop, node => node.testID === 'account-details').length, 0);
+  collect(desktopOverview, node => node.testID === 'open-manage-devices')[0].onPress();
+  assert.equal(navigation.at(-1), '/manage-devices');
+  collect(desktopOverview, node => node.accessibilityLabel === 'Account')[0].onPress();
+  assert.equal(navigation.at(-1).params.section, 'account');
+
+  section = 'account';
+  const desktopAccount = Settings();
+  const rail = collect(desktopAccount, node => node.testID === 'settings-section-nav')[0];
+  const accountPanel = collect(desktopAccount, node => node.testID === 'settings-section-panel')[0];
+  assert.ok(rail);
+  assert.ok(collect(accountPanel, node => node.testID === 'account-details').length);
+  assert.equal(collect(rail, node => node.accessibilityLabel === 'Account')[0].accessibilityState.selected, true);
+  collect(rail, node => node.accessibilityLabel === 'Sign-in and security')[0].onPress();
+  assert.equal(navigation.at(-1).params.section, 'security');
+
+  section = 'security';
+  const security = Settings();
+  const securityRail = collect(security, node => node.testID === 'settings-section-nav')[0];
+  const securityPanel = collect(security, node => node.testID === 'settings-section-panel')[0];
+  assert.equal(collect(securityRail, node => node.accessibilityLabel === 'Sign-in and security')[0].accessibilityState.selected, true);
+  assert.match(JSON.stringify(securityPanel), /Change password/);
+  assert.equal(collect(securityPanel, node => node.testID === 'account-details').length, 0);
 });
 
 test('Manage devices exposes paired boards and opens crop logs by device', () => {

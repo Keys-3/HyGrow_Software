@@ -31,6 +31,7 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
   const { width } = useWindowDimensions();
   const { bottom } = useSafeAreaInsets();
   const narrow = width < 760;
+  const desktopLayout = Platform.OS === 'web' && width >= 1024;
   const styles = createStyles(theme, !narrow);
   const { uid, devices, loading, confirmed, error: listError } = useDeviceDirectory();
   const direct = useAppStore(state => state.connectionMode === 'local') && Platform.OS !== 'web';
@@ -62,6 +63,10 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
   const pairingActive = nearby !== null || pairing !== null;
   const scanning = busy && activeScan.current !== null;
   const checkingDevices = !devices.length && (loading || (!confirmed && !listError));
+  const twoColumnDevices = desktopLayout ? width >= 1180 && devices.length > 1 : !narrow;
+  const webPairingHelp = desktopLayout
+    ? 'In the mobile app, open Manage devices and tap Add device.'
+    : 'Pair a device in the mobile app.';
   const wifiOptions = networks.length ? networks : connectedSsid ? [connectedSsid] : [];
   const readyToSubmit = Boolean(adminPassword && (changeFor ? newAdminPassword.length >= 8 : ssid.trim()));
 
@@ -241,15 +246,15 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
     setActionsView(view);
   }
 
-  return <View style={styles.section} testID="managed-devices">
-    <View style={styles.card} testID="new-devices-card">
+  const newDevices = (
+    <View style={[styles.card, desktopLayout && styles.desktopPairingCard]} testID="new-devices-card">
       <View style={styles.header}>
         <View style={[styles.headerMain, styles.newDeviceHeader]}>
           <View style={styles.iconTile}><Bluetooth size={19} color={theme.primary} /></View>
           <View style={styles.itemCopy}>
             <Text role="heading" aria-level={2} style={styles.title}>New devices</Text>
             <Text style={styles.secondary}>{canPair ? 'Pair over Bluetooth.'
-              : Platform.OS === 'web' ? 'Pair a device in the mobile app.'
+              : Platform.OS === 'web' ? webPairingHelp
                 : 'Pairing requires a HyGrow mobile build with Bluetooth support.'}</Text>
           </View>
         </View>
@@ -302,8 +307,10 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
       </View>}
       {pairingActive && !dialog && error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     </View>
+  );
 
-    <View style={styles.pairedSection} testID="paired-devices-card">
+  const pairedDevices = (
+    <View style={[styles.pairedSection, desktopLayout && styles.desktopPairedSection]} testID="paired-devices-card">
       <View style={styles.headerMain}>
         <View style={styles.iconTile}><Cpu size={19} color={theme.primary} /></View>
         <View style={styles.itemCopy}>
@@ -320,10 +327,11 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
         {devices.length > 0 && <Text style={styles.secondary}>Showing your last saved device list.</Text>}
         <Button label="Retry device list" onPress={() => { void refreshOwnedDevices(); }} theme={theme} styles={styles} disabled={loading} />
       </View>}
-      <View style={[styles.deviceGrid, !narrow && styles.deviceGridWide]}>
-        {devices.map(device => <View key={device.deviceId} style={[styles.deviceSlot, !narrow && styles.deviceSlotWide]}>
+      <View style={[styles.deviceGrid, twoColumnDevices && styles.deviceGridWide]}>
+        {devices.map(device => <View key={device.deviceId} style={[styles.deviceSlot,
+          twoColumnDevices && (desktopLayout ? styles.desktopDeviceSlot : styles.deviceSlotWide)]}>
           <OptionCard title={device.name} description={device.activeCrop || 'No active crop'} icon={Cpu}
-            accessibilityLabel={`Actions for ${device.name}`} disabled={busy} styles={styles} theme={theme}
+            accessibilityLabel={`Actions for ${device.name}`} desktopDevice={desktopLayout} disabled={busy} styles={styles} theme={theme}
             indicator={direct ? <DirectDeviceStatus deviceId={device.deviceId} styles={styles} theme={theme} />
               : <DeviceStatus status={reportStatus(device.deviceId, device.ownershipEpoch)} styles={styles} theme={theme} />}
             onPress={() => showDeviceActions(device)} />
@@ -333,7 +341,12 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
       {!actionDevice && !pairingActive && error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       {feedback ? <Text accessibilityLiveRegion="polite" style={styles.secondary}>{feedback}</Text> : null}
     </View>
+  );
 
+  return <View testID="managed-devices">
+    <View style={[styles.section, desktopLayout && styles.desktopWorkspace]} testID="manage-devices-layout">
+      {desktopLayout ? <>{pairedDevices}{newDevices}</> : <>{newDevices}{pairedDevices}</>}
+    </View>
     {actionDevice && <Modal visible transparent animationType="fade" onRequestClose={closeDeviceActions}>
       <View style={styles.sheetOverlay}>
         <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={closeDeviceActions} />
@@ -454,19 +467,21 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
 type ThemedStyles = ReturnType<typeof createStyles>;
 type DeviceTheme = ReturnType<typeof useThemeColors>;
 
-function OptionCard({ title, description, icon: Icon, accessibilityLabel, disabled, indicator, onPress, styles, theme }: {
+function OptionCard({ title, description, icon: Icon, accessibilityLabel, desktopDevice, disabled, indicator, onPress, styles, theme }: {
   title: string; description?: string; icon: typeof Cpu; accessibilityLabel?: string; disabled?: boolean;
+  desktopDevice?: boolean;
   indicator?: React.ReactNode;
   onPress: () => void; styles: ThemedStyles; theme: DeviceTheme;
 }) {
   return <PressableScale accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled }} disabled={disabled}
-    onPress={onPress} style={[styles.optionCard, disabled && styles.disabled]}>
+    onPress={onPress} style={[styles.optionCard, desktopDevice && styles.desktopDeviceCard, disabled && styles.disabled]}>
     <View style={styles.iconTile}><Icon size={18} color={theme.primary} /></View>
     <View style={styles.itemCopy}>
       <Text style={styles.itemTitle}>{title}</Text>
       {description && <Text style={styles.secondary}>{description}</Text>}
-      {indicator}
+      {!desktopDevice && indicator}
     </View>
+    {desktopDevice && indicator}
     <ChevronRight size={17} color={theme.textSecondary} />
   </PressableScale>;
 }
@@ -532,8 +547,12 @@ function Button({ label, onPress, styles, theme, disabled, primary, danger }: {
 
 const createStyles = (theme: ReturnType<typeof useThemeColors>, desktop: boolean) => StyleSheet.create({
   section: { gap: spacing.lg },
+  desktopWorkspace: { flexDirection: 'row', alignItems: 'flex-start' },
   card: { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.xl, padding: spacing.md, gap: spacing.md },
+  desktopPairingCard: { width: 320, padding: spacing.lg },
   pairedSection: { gap: spacing.md },
+  desktopPairedSection: { flex: 1, minWidth: 0, padding: spacing.lg, backgroundColor: theme.surface,
+    borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.xl },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md, flexWrap: 'wrap' },
   headerMain: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minWidth: 0 },
   newDeviceHeader: { flexGrow: 1, flexShrink: 1, flexBasis: 156 },
@@ -547,10 +566,12 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>, desktop: boolean
   itemCopy: { flex: 1, minWidth: 0, gap: spacing.xs },
   optionList: { gap: spacing.sm },
   optionCard: { minHeight: 58, paddingVertical: spacing.sm, paddingHorizontal: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderWidth: 1, borderColor: theme.border, backgroundColor: theme.surface, borderRadius: borderRadius.lg },
+  desktopDeviceCard: { minHeight: 80, gap: spacing.md, backgroundColor: theme.surfaceLight },
   deviceGrid: { gap: spacing.sm },
   deviceGridWide: { flexDirection: 'row', flexWrap: 'wrap' },
   deviceSlot: { minWidth: 0 },
   deviceSlotWide: { width: '48%' },
+  desktopDeviceSlot: { flexBasis: '47%', flexGrow: 1 },
   subpanel: { gap: spacing.md, paddingTop: spacing.md, borderTopWidth: 1, borderTopColor: theme.border },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   action: { minHeight: 44, maxWidth: '100%', alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.md },

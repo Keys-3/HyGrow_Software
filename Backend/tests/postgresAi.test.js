@@ -37,9 +37,10 @@ function fixture({ count = 1 } = {}) {
     },
     chat: {
       apiKey: () => 'fake-key', model: () => 'fake-model',
-      fetch: async () => {
-        calls.push('chat');
-        return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: 'Try a consistent schedule.' }] } }] }) };
+      fetch: async (_url, options) => {
+        const classify = Boolean(JSON.parse(options.body).generationConfig.responseJsonSchema);
+        calls.push(classify ? 'scope' : 'chat');
+        return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: classify ? '{"allowed":true}' : 'Try a consistent schedule.' }] } }] }) };
       },
     },
   } }));
@@ -71,7 +72,7 @@ test('Coolify routes reuse the existing AI request and response formats', async 
   assert.equal(responses[1].body.prediction.harvestTime, 24);
   assert.equal(responses[2].body.reply, 'Try a consistent schedule.');
   assert.deepEqual(responses[3].body, responses[2].body);
-  assert.deepEqual(calls.filter(call => !call.includes(':')), ['disease', 'growth', 'chat', 'chat']);
+  assert.deepEqual(calls.filter(call => !call.includes(':')), ['disease', 'growth', 'scope', 'chat', 'scope', 'chat']);
   const limits = calls.filter(call => call.startsWith('hygrow:limits:'));
   assert.equal(limits.length, 4);
   assert.equal(limits[2], limits[3]);

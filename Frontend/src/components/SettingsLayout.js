@@ -42,13 +42,13 @@ export function SettingsCard({ children, style, testID }) {
   return <View testID={testID} style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }, style]}>{children}</View>;
 }
 
-export function SettingsRow({ title, description, icon: Icon, onPress, first = false, stacked = false, children, testID }) {
+export function SettingsRow({ title, description, icon: Icon, onPress, first = false, stacked = false, children, testID, style }) {
   const theme = useThemeColors();
   const Row = onPress ? PressableScale : View;
   return (
     <Row testID={testID} accessibilityRole={onPress ? 'button' : undefined} onPress={onPress}
       activeScale={onPress ? 0.995 : undefined}
-      style={[styles.row, stacked && styles.stackedRow, !first && { borderTopWidth: 1, borderTopColor: theme.border }]}>
+      style={[styles.row, stacked && styles.stackedRow, !first && { borderTopWidth: 1, borderTopColor: theme.border }, style]}>
       {Icon && <View style={[styles.iconTile, { backgroundColor: theme.activeTint }]}>
         <Icon size={19} color={theme.primary} strokeWidth={1.8} />
       </View>}

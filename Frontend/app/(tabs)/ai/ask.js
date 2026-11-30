@@ -10,13 +10,15 @@ import {
   FlatList, 
   KeyboardAvoidingView, 
   Platform,
-  ActivityIndicator,
+  Animated,
+  Easing,
   Keyboard,
   useWindowDimensions,
 } from 'react-native';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { ArrowLeft, ArrowUp, Sparkles } from 'lucide-react-native';
 import Markdown from 'react-native-markdown-display';
+import { useReducedMotion } from 'react-native-reanimated';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useThemeColors, spacing, borderRadius, typography } from '../../../src/theme/theme';
 import useAppStore from '../../../src/store/useAppStore';
@@ -26,6 +28,35 @@ const starterQuestions = [
   { label: 'Plan nutrients', question: 'How should I plan nutrients for my crop?' },
   { label: 'Check wilting', question: 'What should I check first if my plants are wilting?' },
 ];
+
+function TypingDots({ color, styles }) {
+  const reducedMotion = useReducedMotion();
+  const [progress] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    if (reducedMotion) return;
+    const wave = Animated.loop(Animated.timing(progress, {
+      toValue: 1,
+      duration: 1200,
+      easing: Easing.linear,
+      useNativeDriver: Platform.OS !== 'web',
+      isInteraction: false,
+    }));
+    wave.start();
+    return () => wave.stop();
+  }, [progress, reducedMotion]);
+
+  return <View role="status" accessibilityLabel="HyGrow is typing" accessibilityLiveRegion="polite"
+    testID="ask-hygrow-typing" style={[styles.messageContent, styles.aiMessageContent, styles.typingBubble]}>
+    {[0, 0.14, 0.28].map(delay => <Animated.View key={delay} style={[styles.typingDot, {
+      backgroundColor: color,
+      opacity: reducedMotion ? 0.65 : progress.interpolate({
+        inputRange: [0, 0.08 + delay, 0.24 + delay, 0.4 + delay, 1],
+        outputRange: [0.35, 0.35, 1, 0.35, 0.35],
+      }),
+    }]} />)}
+  </View>;
+}
 
 export default function AskAIScreen() {
   const router = useRouter();
@@ -171,15 +202,9 @@ export default function AskAIScreen() {
             </TouchableOpacity>)}
           </View>}
         </View>}
-        ListFooterComponent={() => 
-          isLoading ? (
-            <View style={styles.typingIndicatorContainer}>
-              <View style={[styles.messageContent, styles.aiMessageContent, styles.typingBubble]}>
-                <ActivityIndicator size="small" color={themeColors.primary} accessibilityLabel="Waiting for a reply" />
-              </View>
-            </View>
-          ) : null
-        }
+        ListFooterComponent={isLoading ? <View style={styles.typingIndicatorContainer}>
+          <TypingDots color={themeColors.primary} styles={styles} />
+        </View> : null}
       />
 
       <View style={styles.inputContainer}>
@@ -408,9 +433,12 @@ const createStyles = (theme) => StyleSheet.create({
   typingBubble: {
     paddingVertical: 12,
     paddingHorizontal: 16,
+    flexDirection: 'row',
+    gap: spacing.xs,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  typingDot: { width: 6, height: 6, borderRadius: 3 },
   inputContainer: {
     width: '100%',
     maxWidth: 820,
