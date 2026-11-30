@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="https://hygrow-virid.vercel.app/">Open web app</a> ·
+  <a href="https://hygrow-india.duckdns.org/">Open web app</a> ·
   <a href="https://github.com/Keys-3/HyGrow_Software/releases/latest">Android and iOS releases</a> ·
   <a href="https://github.com/Keys-3/HyGrow_Software/releases/latest/download/apps.json">LiveContainer source</a> ·
   <a href="#run-locally">Local setup</a>
