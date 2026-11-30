@@ -21,8 +21,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$frontend = Join-Path $PSScriptRoot 'FrontEnd'
-$backend = Join-Path $PSScriptRoot 'BackEnd'
+$frontend = Join-Path $PSScriptRoot 'Frontend'
+$backend = Join-Path $PSScriptRoot 'Backend'
 $packages = @($frontend, $backend)
 
 function Select-DevAction {

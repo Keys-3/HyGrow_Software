@@ -17,6 +17,8 @@ The new stack starts with a clean database. The current Render application and F
 5. During a WAN outage, a phone with the cached owner key can read the board over a shared LAN. The board queues measured readings for upload after reconnecting. If neither transport is available, the app displays the last known reading with its timestamp. The existing first claim needs internet.
 6. BOOT held for 3 seconds opens the setup window. BOOT held for 30 seconds resets saved pairing, Wi-Fi, and the Web Doctor password. The hardware identity stays fixed. The backend changes the ownership period once it verifies the board's newer reset state.
 
+For each board, pipe its 64-character hexadecimal bootstrap key into `node scripts/enrollDevice.js DEVICE_ID HARDWARE_ID [NAME]` from the running backend container using its PostgreSQL environment. Match both identifiers to the board's pairing status. Enrollment preserves an existing registration for the same device ID.
+
 ## Research measurements
 
 Study how local access and store-and-forward affect measurement loss and timeliness during network failures. Compare cloud-only operation with local access and buffered replay using the same boards, sensors, sample interval, and outage schedule.

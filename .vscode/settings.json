@@ -7,7 +7,7 @@
   "gradle.nestedProjects": false,
   "java.import.exclusions": [
     "**/node_modules/**",
-    "**/FrontEnd/modules/**",
+    "**/Frontend/modules/**",
     "**/native/modules/**",
     "**/.gradle/**",
     "**/.expo/**",
@@ -19,11 +19,11 @@
     "**/.gradle": true,
     "**/.kotlin": true,
     "**/.cxx": true,
-    "FrontEnd/.expo": true,
-    "FrontEnd/.idea": true,
-    "FrontEnd/dist": true,
-    "FrontEnd/dist-final": true,
-    "FrontEnd/dist-native": true,
-    "FrontEnd/**/android/**/build": true
+    "Frontend/.expo": true,
+    "Frontend/.idea": true,
+    "Frontend/dist": true,
+    "Frontend/dist-final": true,
+    "Frontend/dist-native": true,
+    "Frontend/**/android/**/build": true
   }
 }

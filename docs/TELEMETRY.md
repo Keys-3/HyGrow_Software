@@ -8,7 +8,7 @@ separately.
 ## Pair and select an enrolled device
 
 1. Have an operator enroll and flash the board. Follow the
-   [backend enrollment instructions](../BackEnd/README.md#device-pairing-and-crop-history).
+   [backend enrollment instructions](../Backend/README.md#device-pairing-and-crop-history).
 2. Sign in to the mobile app. Open **Settings → Devices → Add device**.
    Select the board, enter the current Web Doctor admin password, and supply
    the 2.4 GHz Wi-Fi network details. First pairing requires internet.
@@ -92,9 +92,9 @@ contain public configuration.
 Run the frontend checks from the software root:
 
 ```powershell
-npm --prefix FrontEnd run typecheck
-npm --prefix FrontEnd test
-npm --prefix FrontEnd run build:web
+npm --prefix Frontend run typecheck
+npm --prefix Frontend test
+npm --prefix Frontend run build:web
 ```
 
 On signed iOS and Android builds, verify first pairing, Wi-Fi recovery after

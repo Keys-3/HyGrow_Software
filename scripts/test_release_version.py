@@ -57,7 +57,7 @@ class ReleaseVersionTests(unittest.TestCase):
             git('init', str(checkout))
             git('config', 'user.name', 'Release test', cwd=checkout)
             git('config', 'user.email', 'test@example.invalid', cwd=checkout)
-            app = checkout / 'FrontEnd/app.json'
+            app = checkout / 'Frontend/app.json'
             app.parent.mkdir()
             app.write_text(json.dumps(self.config), encoding='utf-8')
             git('add', '.', cwd=checkout)

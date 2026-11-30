@@ -1,8 +1,8 @@
 {
   "framework": null,
-  "installCommand": "npm --prefix FrontEnd ci",
-  "buildCommand": "npm --prefix FrontEnd run build:web",
-  "outputDirectory": "FrontEnd/dist",
+  "installCommand": "npm --prefix Frontend ci",
+  "buildCommand": "npm --prefix Frontend run build:web",
+  "outputDirectory": "Frontend/dist",
   "cleanUrls": true,
   "rewrites": [
     {

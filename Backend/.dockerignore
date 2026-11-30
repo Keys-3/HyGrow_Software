@@ -1,0 +1,15 @@
+**
+!*.js
+!package*.json
+!config/
+!controllers/
+!middleware/
+!routes/
+!scripts/
+!services/
+!utils/
+**/.env*
+**/*-firebase-adminsdk-*.json
+**/serviceAccountKey.json
+**/*.pem
+**/*.p12

@@ -1,0 +1,202 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import vm from 'node:vm';
+import ts from 'typescript';
+
+async function compile(file) {
+  const source = await readFile(new URL(`../src/services/${file}`, import.meta.url), 'utf8');
+  return ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+}
+
+const [clientCode, webCode, nativeCode] = await Promise.all([
+  compile('coolifyAccount.ts'), compile('coolifyAccountPlatform.ts'), compile('coolifyAccountPlatform.native.ts'),
+]);
+const token = 'A'.repeat(43);
+const expiresAt = '2100-01-01T01:00:00.000Z';
+const coolifyOrigin = 'https://hygrow-india.duckdns.org';
+const legacyOrigin = 'https://hygrow.onrender.com';
+const user = {
+  uid: 'test-grower', name: 'Grower', role: 'farmer', email: 'grower@example.test', phone: null,
+  createdAt: '2026-11-30T06:00:00.000Z', preferences: { isDarkMode: true, farmerFeatures: { sensors: { ph: false } } },
+};
+
+function client(nextResponse, values = new Map(), { native = false, origin = coolifyOrigin, resolvedOrigin = origin, beforeWrite = async () => {}, beforeRead = async () => {} } = {}) {
+  const calls = [];
+  const writes = [];
+  const sessionStorage = { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) };
+  async function fetch(url, options) {
+    calls.push({ url, options });
+    const { status = 200, body } = await nextResponse(url, options);
+    return { status, ok: status >= 200 && status < 300, json: async () => body };
+  }
+  const platform = {};
+  const modules = {
+    '../utils/sensorPreferences': { SENSOR_CHANNELS: { ph: 'pH' } },
+    './coolifyAccountPlatform': platform,
+    '../utils/apiConfig': { PRODUCTION_BACKEND_URL: legacyOrigin, getBackendUrl: () => resolvedOrigin },
+    '../utils/securityPolicy': { requireBackendUrl: value => {
+      if (!value || new URL(value).protocol !== 'https:') throw new Error('The backend must use HTTPS.');
+      return value;
+    } },
+    'expo/fetch': { fetch },
+    'expo-secure-store': {
+      WHEN_UNLOCKED_THIS_DEVICE_ONLY: 7,
+      async getItemAsync(key) { await beforeRead(); return values.get(key) ?? null; },
+      async setItemAsync(key, value, options) {
+        await beforeWrite(key, value);
+        writes.push({ key, value, options });
+        values.set(key, value);
+      },
+      async deleteItemAsync(key) { values.delete(key); },
+    },
+  };
+  const sandbox = {
+    process: { env: { EXPO_PUBLIC_HYGROW_DATA_BACKEND: 'postgres', EXPO_PUBLIC_BACKEND_URL: origin } },
+    require: name => modules[name], AbortController, URL, setTimeout, clearTimeout,
+    ...(native ? {} : { window: { sessionStorage }, fetch }),
+  };
+  vm.runInNewContext(native ? nativeCode : webCode, { ...sandbox, exports: platform });
+  const api = {};
+  vm.runInNewContext(clientCode, { ...sandbox, exports: api });
+  return { api, calls, values, writes };
+}
+
+test('Coolify uses only its same-origin account API and exposes a verified account and token', async () => {
+  const first = client(async () => ({ body: { token, expiresAt, user } }));
+  const profile = await first.api.loginCoolifyAccount(user.email, 'a sufficient password');
+  assert.equal(first.api.usesCoolifyAccounts, true);
+  assert.equal(profile.id, user.uid);
+  assert.equal(profile.preferences.isDarkMode, true);
+  assert.equal(profile.preferences.farmerFeatures.sensors.ph, false);
+  assert.equal(first.api.getCoolifySessionUid(), user.uid);
+  assert.equal(first.api.getCoolifyToken(), token);
+  assert.equal(first.calls[0].url, '/api/account/login');
+  assert.equal(first.calls[0].options.redirect, 'error');
+  assert.equal(first.values.size, 1);
+  assert.deepEqual(JSON.parse([...first.values.values()][0]), { token, expiresAt });
+
+  const second = client(async () => ({ body: { user } }), first.values);
+  assert.equal(second.api.getCoolifySessionUid(), null);
+  assert.equal(second.api.getCoolifyToken(), null);
+  assert.equal((await second.api.restoreCoolifyAccount()).id, user.uid);
+  assert.equal(second.calls[0].url, '/api/account');
+  assert.equal(second.calls[0].options.headers.Authorization, `Bearer ${token}`);
+});
+
+test('temporary errors preserve stored credentials and a rejected session removes them', async () => {
+  const first = client(async () => ({ body: { token, expiresAt, user } }));
+  await first.api.loginCoolifyAccount(user.email, 'a sufficient password');
+  let unavailable = true;
+  const second = client(async () => unavailable ? { status: 503, body: { message: 'Try again soon.' } } : { status: 401 }, first.values);
+  await assert.rejects(second.api.restoreCoolifyAccount(), /Try again soon/);
+  assert.equal(second.values.size, 1);
+  assert.equal(second.api.getCoolifyToken(), null);
+  unavailable = false;
+  assert.equal(await second.api.restoreCoolifyAccount(), null);
+  assert.equal(second.values.size, 0);
+});
+
+test('sign-out revokes the current token and discards a profile response from the previous session', async () => {
+  let finishPatch;
+  const pendingPatch = new Promise(resolve => { finishPatch = resolve; });
+  const { api, values, calls } = client(async (url, options) => {
+    if (url.endsWith('/logout')) return { body: { success: true } };
+    if (options.method === 'PATCH') return pendingPatch;
+    return { body: { token, expiresAt, user } };
+  });
+  await api.registerCoolifyAccount({ role: 'farmer', name: user.name, email: user.email, password: 'a sufficient password' });
+  await assert.rejects(api.updateCoolifyProfile('different-user', { name: 'A change' }), /Sign in/);
+  const update = api.updateCoolifyProfile(user.uid, { name: 'Updated' });
+  await api.logoutCoolifyAccount();
+  assert.equal(calls.at(-1).options.headers.Authorization, `Bearer ${token}`);
+  assert.equal(api.getCoolifySessionUid(), null);
+  assert.equal(values.size, 0);
+  finishPatch({ body: { user: { ...user, name: 'Updated' } } });
+  await assert.rejects(update, /session changed/);
+});
+
+test('native writes an origin-scoped secure credential and verifies it after startup', async () => {
+  const first = client(async () => ({ body: { user, token, expiresAt } }), new Map(), { native: true });
+  await first.api.loginCoolifyAccount(user.email, 'a sufficient password');
+  assert.equal(first.calls[0].url, `${coolifyOrigin}/api/account/login`);
+  assert.equal(first.calls[0].options.redirect, 'error');
+  assert.equal(first.calls[0].options.credentials, 'omit');
+  assert.equal(first.writes[0].options.keychainAccessible, 7);
+  assert.deepEqual(JSON.parse(first.writes[0].value), { token, expiresAt });
+
+  const different = client(async () => { assert.fail('another origin cannot read this credential'); }, first.values, {
+    native: true, origin: 'https://preview.example.test',
+  });
+  assert.equal(await different.api.restoreCoolifyAccount(), null);
+
+  const restarted = client(async () => ({ body: { user } }), first.values, { native: true });
+  assert.equal(restarted.api.getCoolifyToken(), null);
+  assert.equal((await restarted.api.restoreCoolifyAccount()).id, user.uid);
+  assert.equal(restarted.calls[0].options.headers.Authorization, `Bearer ${token}`);
+  await restarted.api.logoutCoolifyAccount();
+  assert.equal(first.values.size, 0);
+});
+
+test('native requires an explicit isolated HTTPS deployment before sending account credentials', async () => {
+  for (const [origin, resolvedOrigin] of [
+    ['', legacyOrigin], ['http://example.test', 'http://example.test'],
+    [legacyOrigin, legacyOrigin], [coolifyOrigin, legacyOrigin],
+  ]) {
+    const { api, calls } = client(async () => { assert.fail('invalid deployments cannot receive credentials'); }, new Map(), { native: true, origin, resolvedOrigin });
+    await assert.rejects(api.loginCoolifyAccount(user.email, 'a sufficient password'), /HTTPS/);
+    assert.equal(calls.length, 0);
+  }
+});
+
+test('a signed-out native session cannot be restored by a pending secure-storage read', async () => {
+  const first = client(async () => ({ body: { user, token, expiresAt } }), new Map(), { native: true });
+  await first.api.loginCoolifyAccount(user.email, 'a sufficient password');
+  let releaseRead, startedRead;
+  const readGate = new Promise(resolve => { releaseRead = resolve; });
+  const readStarted = new Promise(resolve => { startedRead = resolve; });
+  let reads = 0;
+  const { api, calls } = client(async () => ({ body: { success: true } }), first.values, {
+    native: true,
+    async beforeRead() {
+      if (reads++ !== 0) return;
+      startedRead();
+      await readGate;
+    },
+  });
+  const restore = api.restoreCoolifyAccount();
+  const stale = assert.rejects(restore, /session changed/);
+  await readStarted;
+  await api.logoutCoolifyAccount();
+  releaseRead();
+  await stale;
+  assert.equal(api.getCoolifyToken(), null);
+  assert.equal(first.values.size, 0);
+  assert.deepEqual(calls.map(call => call.url), [`${coolifyOrigin}/api/account/logout`]);
+});
+
+test('native secure writes finish in order and only the latest login publishes a token', async () => {
+  let releaseWrite, startedWrite;
+  const writeGate = new Promise(resolve => { releaseWrite = resolve; });
+  const writeStarted = new Promise(resolve => { startedWrite = resolve; });
+  const secondToken = 'B'.repeat(43);
+  const second = { ...user, uid: 'test-buyer', email: 'buyer@example.test', role: 'customer' };
+  const { api, values } = client(async (_url, options) => {
+    const email = JSON.parse(options.body).email;
+    return { body: email === second.email ? { user: second, token: secondToken, expiresAt } : { user, token, expiresAt } };
+  }, new Map(), { native: true, async beforeWrite(_key, value) {
+    if (JSON.parse(value).token === token) {
+      startedWrite();
+      await writeGate;
+    }
+  } });
+  const oldRequest = api.loginCoolifyAccount(user.email, 'a sufficient password');
+  const stale = assert.rejects(oldRequest, /session changed/);
+  await writeStarted;
+  const newRequest = api.loginCoolifyAccount(second.email, 'another sufficient password');
+  releaseWrite();
+  await stale;
+  assert.equal((await newRequest).id, second.uid);
+  assert.equal(api.getCoolifyToken(), secondToken);
+  assert.deepEqual(JSON.parse([...values.values()][0]), { token: secondToken, expiresAt });
+});

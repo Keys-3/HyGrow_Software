@@ -1,0 +1,85 @@
+{
+  "expo": {
+    "name": "HyGrow",
+    "slug": "hygrow-root",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/branding/hygrow-icon-light.png",
+    "scheme": "farmhelp",
+    "userInterfaceStyle": "automatic",
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      "expo-web-browser",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/branding/hygrow-icon-light.png",
+          "imageWidth": 144,
+          "resizeMode": "contain",
+          "backgroundColor": "#F0F1ED",
+          "dark": {
+            "image": "./assets/branding/hygrow-icon-dark.png",
+            "backgroundColor": "#121212"
+          }
+        }
+      ],
+      "expo-status-bar",
+      ["expo-secure-store", { "faceIDPermission": false }],
+      "./native/plugins/withLocalTelemetry",
+      "./native/plugins/withAndroidMemory"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.farmhelp.app",
+      "icon": {
+        "light": "./assets/branding/hygrow-icon-light.png",
+        "dark": "./assets/branding/hygrow-icon-dark.png"
+      },
+      "userInterfaceStyle": "automatic",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSBluetoothAlwaysUsageDescription": "HyGrow connects to nearby boards during device setup.",
+        "NSLocalNetworkUsageDescription": "HyGrow reads sensor measurements from your hydroponics device on your local network.",
+        "NSBonjourServices": ["_hygrow._tcp"],
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        },
+        "NSCameraUsageDescription": "HyGrow uses the camera when you choose to attach a photo to a plant log.",
+        "NSPhotoLibraryUsageDescription": "HyGrow accesses selected photos so you can attach them to plant logs."
+      }
+    },
+    "android": {
+      "package": "app.hygrow.mobile",
+      "permissions": [
+        "INTERNET",
+        "ACCESS_NETWORK_STATE"
+      ],
+      "softwareKeyboardLayoutMode": "resize",
+      "adaptiveIcon": {
+        "backgroundColor": "#F0F1ED",
+        "foregroundImage": "./assets/branding/hygrow-adaptive-foreground.png",
+        "monochromeImage": "./assets/branding/hygrow-monochrome.png"
+      }
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "cf94f005-a95e-4186-bac2-65e639a12229"
+      }
+    },
+    "updates": {
+      "url": "https://u.expo.dev/cf94f005-a95e-4186-bac2-65e639a12229"
+    },
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    }
+  }
+}

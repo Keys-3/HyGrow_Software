@@ -1,0 +1,18 @@
+import { json, Router } from 'express';
+import { createRateLimit } from '../middleware/rateLimit.js';
+
+const bearer = req => /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(req.get('Authorization') || '')?.[1];
+
+export function createPostgresGoogleAccountsRouter({ google, authLimits }) {
+  const router = Router();
+  router.use('/google', (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  }, json({ limit: '16kb', strict: true }));
+  const limits = authLimits ?? [createRateLimit({ max: 30, windowMs: 300000 })];
+  router.get('/google', ...limits, async (req, res) => res.json(await google.challenge()));
+  router.post('/google', ...limits, async (req, res) => res.json(await google.signIn(req.body)));
+  router.post('/google/link', ...limits, async (req, res) => res.json({ user: await google.link(bearer(req), req.body) }));
+  router.delete('/google/link', ...limits, async (req, res) => res.json({ user: await google.unlink(bearer(req)) }));
+  return router;
+}

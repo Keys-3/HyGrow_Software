@@ -141,7 +141,7 @@ dist
 .expo/
 .idea/
 web-build/
-BackEnd/uploads/
+Backend/uploads/
 
 # Credentials and local generated state
 .env*
@@ -159,7 +159,7 @@ client_secret*.json
 *.pfx
 *.jks
 *.keystore
-!FrontEnd/android/app/debug.keystore
+!Frontend/android/app/debug.keystore
 *.mobileprovision
 credentials.json
 google-services.json
@@ -172,19 +172,19 @@ __pycache__/
 .firebase/
 *-debug.log
 
-/BackEnd/uploads/
+/Backend/uploads/
 /android/
 /.retired-workspace-dependencies/
-/FrontEnd/.agents/
-/FrontEnd/skills-lock.json
-/FrontEnd/**/android/.gradle/
-/FrontEnd/**/android/.cxx/
-/FrontEnd/**/android/**/build/
-/FrontEnd/**/android/local.properties
-/FrontEnd/**/ios/build/
+/Frontend/.agents/
+/Frontend/skills-lock.json
+/Frontend/**/android/.gradle/
+/Frontend/**/android/.cxx/
+/Frontend/**/android/**/build/
+/Frontend/**/android/local.properties
+/Frontend/**/ios/build/
 *.class
-/FrontEnd/.expo/
-/FrontEnd/.idea/
+/Frontend/.expo/
+/Frontend/.idea/
 
 # Encrypted environment backup (public recipient; plaintext remains ignored)
 !.env.age
@@ -196,5 +196,5 @@ __pycache__/
 **/.kotlin/
 **/.kotlin/**
 *.salive
-FrontEnd/.expo/
-FrontEnd/android/.kotlin/
+Frontend/.expo/
+Frontend/android/.kotlin/

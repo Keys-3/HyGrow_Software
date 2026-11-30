@@ -9,7 +9,7 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-APP = ROOT / 'FrontEnd/app.json'
+APP = ROOT / 'Frontend/app.json'
 
 
 def next_release(config: dict, tags: dict) -> tuple[str, int]:

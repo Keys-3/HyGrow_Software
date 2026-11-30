@@ -7,7 +7,7 @@ name: Build Mobile Releases
 #   - iOS: an unsigned iPhoneOS IPA for LiveContainer or external signing.
 #   - apps.json: a LiveContainer/AltStore source generated from that IPA.
 #
-# The app lives in FrontEnd/, not the repo root.
+# The app lives in Frontend/, not the repo root.
 
 on:
   push:
@@ -25,7 +25,7 @@ permissions:
 
 env:
   APP_NAME: HyGrow
-  FRONTEND_DIR: FrontEnd
+  FRONTEND_DIR: Frontend
   EXPO_PUBLIC_BACKEND_URL: ${{ vars.EXPO_PUBLIC_BACKEND_URL || 'https://hygrow.onrender.com' }}
   EXPO_PUBLIC_CONTACT_BACKEND_URL: ${{ vars.EXPO_PUBLIC_BACKEND_URL || 'https://hygrow.onrender.com' }}
   EXPO_PUBLIC_RAZORPAY_KEY_ID: ${{ vars.EXPO_PUBLIC_RAZORPAY_KEY_ID || 'rzp_test_TOnbUVLiX5gQi8' }}
@@ -192,7 +192,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ${{ env.FRONTEND_DIR }}/ios/Pods
-          key: ${{ runner.os }}-pods-${{ hashFiles('FrontEnd/package-lock.json') }}
+          key: ${{ runner.os }}-pods-${{ hashFiles('Frontend/package-lock.json') }}
           restore-keys: |
             ${{ runner.os }}-pods-
 
@@ -269,7 +269,7 @@ jobs:
           import sys
           from pathlib import Path
 
-          config = json.loads(Path('FrontEnd/googleOAuth.json').read_text())
+          config = json.loads(Path('Frontend/googleOAuth.json').read_text())
           client_id = os.environ.get('EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID', '').strip() or config['iosClientId']
           expected = 'com.googleusercontent.apps.' + client_id.removesuffix('.apps.googleusercontent.com')
           with open(sys.argv[1], 'rb') as file:

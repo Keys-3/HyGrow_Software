@@ -50,9 +50,9 @@ For a fresh clone, choose **1**, then **2** if you have the private age key, the
 
 | Path | Purpose |
 | --- | --- |
-| [`FrontEnd/`](FrontEnd/README.md) | Expo app, local Android/iOS bridge, and frontend checks |
-| [`BackEnd/`](BackEnd/README.md) | Express API, permissions, and provider settings |
-| [`BackEnd/firebase/`](BackEnd/README.md#firebase-configuration-and-cloud-functions) | Firestore rules, indexes, and optional Cloud Function |
+| [`Frontend/`](Frontend/README.md) | Expo app, local Android/iOS bridge, and frontend checks |
+| [`Backend/`](Backend/README.md) | Express API, permissions, and provider settings |
+| [`Backend/firebase/`](Backend/README.md#firebase-configuration-and-cloud-functions) | Firestore rules, indexes, and optional Cloud Function |
 | [`docs/`](docs/TELEMETRY.md) | Device setup, telemetry, and crop cycle guide |
 | [`deploy/`](docs/DOCKER.md) | Optional Docker deployment |
 
@@ -73,6 +73,6 @@ document. An unenrolled legacy board can write its cloud reading directly.
 For paired devices, Plant Logs requests historical sensor summaries through
 Express. Android and iOS can also read from a paired board on the same Wi-Fi.
 
-For account setup, sensor visibility, and native builds, see the [frontend guide](FrontEnd/README.md). For Bluetooth provisioning, crop records, and offline behavior, see the [telemetry guide](docs/TELEMETRY.md).
+For account setup, sensor visibility, and native builds, see the [frontend guide](Frontend/README.md). For Bluetooth provisioning, crop records, and offline behavior, see the [telemetry guide](docs/TELEMETRY.md).
 
 If HyGrow helps with your project, [star the software repository](https://github.com/Keys-3/HyGrow_Software).

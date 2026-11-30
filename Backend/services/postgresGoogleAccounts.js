@@ -1,0 +1,147 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { OAuth2Client } from 'google-auth-library';
+import { HttpError } from '../utils/errors.js';
+import { accountColumns, accountSessionResult, createAccountSession, normalizeEmail, publicAccount, requireToken } from './postgresAccounts.js';
+
+const clientIdPattern = /^[0-9]+-[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/;
+const noncePattern = /^[A-Za-z0-9_-]{43}$/;
+const jwtPattern = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+const subjectPattern = /^[A-Za-z0-9_-]{1,255}$/;
+const nonceTtlSeconds = 300;
+const nonceKey = nonce => 'hygrow:google:nonce:' + nonce;
+
+function credentials(body, registerAllowed) {
+  const allowed = registerAllowed ? ['credential', 'nonce', 'role'] : ['credential', 'nonce'];
+  if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !allowed.includes(key)) ||
+      typeof body.nonce !== 'string' || !noncePattern.test(body.nonce) || typeof body.credential !== 'string' ||
+      body.credential.length > 8192 || !jwtPattern.test(body.credential)) {
+    throw new HttpError(400, 'Invalid Google sign-in request.');
+  }
+  if (Object.hasOwn(body, 'role') && !['farmer', 'customer'].includes(body.role)) {
+    throw new HttpError(400, 'Choose Farmer or Customer.');
+  }
+  return body;
+}
+
+function accountName(name, email) {
+  return (typeof name === 'string' ? name.replace(/[\u0000-\u001F\u007F]/gu, '').trim().slice(0, 100) : '')
+    || email.split('@')[0].slice(0, 100);
+}
+
+export function createPostgresGoogleAccounts({ pool, getRedis, accounts, clientId, verifier = new OAuth2Client(), now = () => new Date() }) {
+  if (typeof clientId !== 'string' || !clientIdPattern.test(clientId)) throw new Error('Configure a valid Google web client ID.');
+
+  async function useRedis(action) {
+    try { return await action(await getRedis()); }
+    catch { throw new HttpError(503, 'Google sign-in is temporarily unavailable.'); }
+  }
+
+  async function verify(body) {
+    let payload, email;
+    try {
+      const ticket = await verifier.verifyIdToken({ idToken: body.credential, audience: clientId });
+      payload = ticket.getPayload();
+      if (!payload || payload.email_verified !== true || payload.nonce !== body.nonce ||
+          typeof payload.sub !== 'string' || !subjectPattern.test(payload.sub)) throw new Error('Invalid Google identity.');
+      email = normalizeEmail(payload.email);
+    } catch {
+      throw new HttpError(401, 'Google could not verify this sign-in. Try again.');
+    }
+    const used = await useRedis(redis => redis.getDel(nonceKey(body.nonce)));
+    if (used !== 'pending') throw new HttpError(401, 'Your Google sign-in expired. Start again.');
+    return { subject: payload.sub, email, name: accountName(payload.name, email) };
+  }
+
+  async function existingSession(subject) {
+    const session = createAccountSession(now);
+    const { rows } = await pool.query({
+      name: 'hygrow-google-login-session',
+      text: `WITH account AS (
+          SELECT ${accountColumns} FROM hygrow_accounts WHERE google_subject = $1 FOR UPDATE
+        ), session AS (
+          INSERT INTO hygrow_account_sessions (token_hash, account_uid, created_at, expires_at)
+          SELECT $2, uid, $3, $4 FROM account RETURNING account_uid
+        ) SELECT ${accountColumns} FROM account JOIN session ON account.uid = session.account_uid`,
+      values: [subject, session.tokenHash, session.createdAt, session.expiresAt],
+    });
+    return rows[0] ? accountSessionResult(rows[0], session) : null;
+  }
+
+  return {
+    async challenge() {
+      const nonce = randomBytes(32).toString('base64url');
+      const result = await useRedis(redis => redis.set(nonceKey(nonce), 'pending', {
+        expiration: { type: 'EX', value: nonceTtlSeconds }, condition: 'NX',
+      }));
+      if (result !== 'OK') throw new HttpError(503, 'Google sign-in is temporarily unavailable.');
+      return { clientId, nonce };
+    },
+
+    async signIn(input) {
+      const body = credentials(input, true);
+      const identity = await verify(body);
+      const existing = await existingSession(identity.subject);
+      if (existing) return existing;
+      const emailAccount = await pool.query({
+        name: 'hygrow-google-email-exists', text: 'SELECT 1 FROM hygrow_accounts WHERE email = $1', values: [identity.email],
+      });
+      if (emailAccount.rows.length) throw new HttpError(409, 'Google is not linked to this email. Sign in with your current method and link Google in Settings.');
+      if (!body.role) throw new HttpError(404, 'No account is linked to this Google account. Create an account first.');
+
+      const session = createAccountSession(now);
+      const { rows } = await pool.query({
+        name: 'hygrow-google-register-session',
+        text: `WITH account AS (
+          INSERT INTO hygrow_accounts (uid, email, name, role, google_subject, created_at)
+          VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING RETURNING ${accountColumns}
+        ), session AS (
+          INSERT INTO hygrow_account_sessions (token_hash, account_uid, created_at, expires_at)
+          SELECT $7, uid, $6, $8 FROM account RETURNING account_uid
+        ) SELECT ${accountColumns} FROM account JOIN session ON account.uid = session.account_uid`,
+        values: [randomUUID(), identity.email, identity.name, body.role, identity.subject,
+          session.createdAt, session.tokenHash, session.expiresAt],
+      });
+      if (rows[0]) return accountSessionResult(rows[0], session);
+      const concurrent = await existingSession(identity.subject);
+      if (concurrent) return concurrent;
+      throw new HttpError(409, 'An account already exists for this email. Sign in with your current method.');
+    },
+
+    async link(token, input) {
+      const body = credentials(input, false);
+      const account = await accounts.verifyToken(token);
+      const identity = await verify(body);
+      if (identity.email !== account.email) throw new HttpError(409, 'Choose the Google account with your HyGrow email.');
+      let rows;
+      try {
+        ({ rows } = await pool.query({
+          name: 'hygrow-google-link',
+          text: `UPDATE hygrow_accounts SET google_subject = $3 WHERE uid = $1 AND email = $2
+            AND (google_subject IS NULL OR google_subject = $3)
+            AND EXISTS (SELECT 1 FROM hygrow_account_sessions WHERE account_uid = $1 AND token_hash = $4 AND expires_at > $5)
+            RETURNING ${accountColumns}`,
+          values: [account.uid, identity.email, identity.subject, requireToken(token), now()],
+        }));
+      } catch (error) {
+        if (error.code === '23505') throw new HttpError(409, 'This Google account is already linked.');
+        throw error;
+      }
+      if (!rows[0]) throw new HttpError(409, 'Google could not be linked. Verify your sign-in and any existing Google link.');
+      return publicAccount(rows[0]);
+    },
+
+    async unlink(token) {
+      const account = await accounts.verifyToken(token);
+      if (!account.hasPassword) throw new HttpError(409, 'Set a password before unlinking Google.');
+      const { rows } = await pool.query({
+        name: 'hygrow-google-unlink',
+        text: `UPDATE hygrow_accounts SET google_subject = NULL WHERE uid = $1 AND password_hash IS NOT NULL
+          AND EXISTS (SELECT 1 FROM hygrow_account_sessions WHERE account_uid = $1 AND token_hash = $2 AND expires_at > $3)
+          RETURNING ${accountColumns}`,
+        values: [account.uid, requireToken(token), now()],
+      });
+      if (!rows[0]) throw new HttpError(409, 'Google could not be unlinked. Verify your sign-in and password.');
+      return publicAccount(rows[0]);
+    },
+  };
+}

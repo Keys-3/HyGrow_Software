@@ -18,19 +18,19 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: |
-            FrontEnd/package-lock.json
-            BackEnd/package-lock.json
-      - run: npm --prefix FrontEnd ci
-      - run: npm --prefix BackEnd ci
-      - run: npm --prefix FrontEnd run typecheck
-      - run: npm --prefix FrontEnd test
-      - run: npm --prefix BackEnd test
+            Frontend/package-lock.json
+            Backend/package-lock.json
+      - run: npm --prefix Frontend ci
+      - run: npm --prefix Backend ci
+      - run: npm --prefix Frontend run typecheck
+      - run: npm --prefix Frontend test
+      - run: npm --prefix Backend test
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: python scripts/test_ios_source.py
       - run: python scripts/test_release_version.py
-      - run: npm --prefix FrontEnd run build:web
+      - run: npm --prefix Frontend run build:web
         env:
           EXPO_PUBLIC_BACKEND_URL: https://example.invalid
           EXPO_PUBLIC_DEVICE_ID: ci-device

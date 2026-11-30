@@ -1,8 +1,8 @@
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
-COPY FrontEnd/package*.json ./
+COPY Frontend/package*.json ./
 RUN npm ci
-COPY FrontEnd/ ./
+COPY Frontend/ ./
 ENV EXPO_NO_TELEMETRY=1
 ARG EXPO_PUBLIC_BACKEND_URL=https://hygrow.onrender.com
 ARG EXPO_PUBLIC_CONTACT_BACKEND_URL

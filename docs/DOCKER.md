@@ -3,7 +3,7 @@
 Deploy two Dockerfile applications from `main` in the HyGrow production environment
 in Coolify. Use the Volcanica destination shared by HyGrow PostgreSQL and Redis.
 
-- **HyGrow Backend** uses `BackEnd/Dockerfile` with build context `BackEnd`. It has
+- **HyGrow Backend** uses `Backend/Dockerfile` with build context `Backend`. It has
   no public domain. Set its Docker network alias to `hygrow-api`, expose internal
   port 3000, and set its health check to `/readyz`.
 - **HyGrow Frontend** uses `deploy/web.coolify.Dockerfile` with the repository root

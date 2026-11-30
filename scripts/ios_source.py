@@ -35,7 +35,7 @@ def create_source(ipa: Path, repo: str, tag: str, ref: str) -> dict:
             digest.update(chunk)
     source_url = f'https://github.com/{repo}/releases/latest/download/apps.json'
     download_url = f'https://github.com/{repo}/releases/download/{quote(tag, safe="")}/{quote(ipa.name)}'
-    icon_url = f'https://raw.githubusercontent.com/{repo}/{quote(ref, safe="")}/FrontEnd/public/icons/hygrow-512.png'
+    icon_url = f'https://raw.githubusercontent.com/{repo}/{quote(ref, safe="")}/Frontend/public/icons/hygrow-512.png'
     version = {
         'version': info['CFBundleShortVersionString'],
         'buildVersion': info['CFBundleVersion'],

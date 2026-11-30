@@ -1,0 +1,134 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import test from 'node:test';
+import express from 'express';
+import { createPostgresAccounts } from '../services/postgresAccounts.js';
+import { createPostgresAccountsRouter } from '../routes/postgresAccounts.js';
+import { errorHandler } from '../utils/errors.js';
+import { request } from './helpers.js';
+
+const defaultAccount = {
+  email: 'Grower@Example.test', password: 'A long account passphrase', name: 'Grower', role: 'farmer', phone: '+91 55501',
+};
+
+function fixture() {
+  let now = new Date('2026-11-30T02:00:00.000Z');
+  const accounts = new Map();
+  const sessions = new Map();
+  const pool = {
+    async query({ name, values }) {
+      let account;
+      let session;
+      const [first, second, third, fourth, fifth, sixth, seventh, eighth] = values;
+      switch (name) {
+        case 'hygrow-account-register':
+          if (accounts.has(second)) return { rows: [] };
+          account = { uid: first, email: second, name: third, phone: fourth, role: fifth, password_hash: sixth, created_at: seventh };
+          accounts.set(account.email, account);
+          sessions.set(eighth, { uid: account.uid, expiresAt: values[8] });
+          break;
+        case 'hygrow-account-login-lookup':
+          account = accounts.get(first);
+          break;
+        case 'hygrow-account-login-session':
+          account = [...accounts.values()].find(row => row.uid === first && row.password_hash === second);
+          if (account) sessions.set(third, { uid: first, expiresAt: fifth });
+          break;
+        case 'hygrow-account-verify':
+        case 'hygrow-account-update':
+          session = sessions.get(first);
+          if (session?.expiresAt > second) account = [...accounts.values()].find(row => row.uid === session.uid);
+          if (account && name === 'hygrow-account-update') {
+            if (third) account.name = fourth;
+            if (fifth) account.phone = sixth;
+          }
+          break;
+        case 'hygrow-account-logout':
+          sessions.delete(first);
+          break;
+        default:
+          throw new Error(`Unexpected query ${name}`);
+      }
+      return { rows: account ? [{ ...account }] : [] };
+    },
+  };
+  const service = createPostgresAccounts(pool, { now: () => now, sessionLifetimeMs: 60_000 });
+  const app = express();
+  app.use(createPostgresAccountsRouter({ accounts: service }));
+  app.use(errorHandler);
+  const send = (path, body, { method = 'POST', token } = {}) =>
+    request(app, path, body, { method, headers: token ? { authorization: `Bearer ${token}` } : {} });
+  return { send, service, accounts, sessions, expire: () => { now = new Date(now.getTime() + 60_000); } };
+}
+
+test('registration creates an empty account and stores password and session digests only', async () => {
+  const { send, accounts, sessions } = fixture();
+  const response = await send('/register', defaultAccount);
+  assert.equal(response.status, 201);
+  const { user, token, expiresAt } = response.body;
+  assert.deepEqual(user, {
+    uid: user.uid, email: 'grower@example.test', name: 'Grower', phone: '+91 55501', role: 'farmer', createdAt: '2026-11-30T02:00:00.000Z',
+    hasPassword: true, googleLinked: false,
+  });
+  assert.match(user.uid, /^[\da-f-]{36}$/);
+  assert.match(token, /^[\w-]{43}$/);
+  assert.equal(expiresAt, '2026-11-30T02:01:00.000Z');
+  assert.match(accounts.get(user.email).password_hash, /^scrypt-v1\$[\da-f]{32}\$[\da-f]{128}$/);
+  assert.equal(sessions.has(token), false);
+  assert.equal(sessions.get(createHash('sha256').update(token).digest('hex')).uid, user.uid);
+  assert.equal(JSON.stringify(response.body).includes(defaultAccount.password), false);
+});
+
+test('duplicates and unsupported roles cannot create competing accounts', async () => {
+  const { send, accounts, sessions } = fixture();
+  const results = await Promise.all([
+    send('/register', defaultAccount),
+    send('/register', { ...defaultAccount, email: defaultAccount.email.toLowerCase(), role: 'customer' }),
+  ]);
+  assert.deepEqual(results.map(response => response.status).sort(), [201, 409]);
+  assert.equal(accounts.size, 1);
+  assert.equal(sessions.size, 1);
+  assert.equal((await send('/register', { ...defaultAccount, role: 'admin' })).status, 400);
+  assert.equal((await send('/register', { ...defaultAccount, uid: 'chosen-id' })).status, 400);
+});
+
+test('login uses the same response for wrong credentials and unknown email', async () => {
+  const { send } = fixture();
+  const { body: first } = await send('/register', defaultAccount);
+  const wrong = await send('/login', { email: defaultAccount.email, password: 'incorrect' });
+  const unknown = await send('/login', { email: 'unknown@example.test', password: 'incorrect' });
+  assert.deepEqual(wrong, unknown);
+  assert.equal(wrong.status, 401);
+  const { status, body: next } = await send('/login', { email: defaultAccount.email, password: defaultAccount.password });
+  assert.equal(status, 200);
+  assert.equal(next.user.uid, first.user.uid);
+  assert.notEqual(next.token, first.token);
+});
+
+test('account updates are scoped to the session with immutable email, UID, and role', async () => {
+  const { send, service } = fixture();
+  const { body: first } = await send('/register', defaultAccount);
+  const { body: other } = await send('/register', { ...defaultAccount, email: 'buyer@example.test', role: 'customer' });
+  const access = { method: 'PATCH', token: first.token };
+  assert.equal((await send('/', { name: 'Move', role: 'customer', uid: other.user.uid }, access)).status, 400);
+  assert.equal((await send('/', { email: 'changed@example.test' }, access)).status, 400);
+  const { status, body } = await send('/', { name: ' Renamed ', phone: null }, access);
+  assert.equal(status, 200);
+  assert.deepEqual(body.user, { ...first.user, name: 'Renamed', phone: null });
+  assert.equal((await service.verifyToken(first.token)).name, 'Renamed');
+  assert.deepEqual((await send('/', {}, { method: 'GET', token: other.token })).body.user, other.user);
+});
+
+test('logout revokes only the current session and an expired token cannot access the account', async () => {
+  const { send, expire } = fixture();
+  const { body: first } = await send('/register', defaultAccount);
+  const { body: later } = await send('/login', { email: defaultAccount.email, password: defaultAccount.password });
+  assert.equal((await send('/logout', {}, { token: first.token })).status, 200);
+  assert.equal((await send('/logout', {}, { token: first.token })).status, 200);
+  assert.equal((await send('/', {}, { method: 'GET', token: first.token })).status, 401);
+  assert.equal((await send('/', {}, { method: 'GET', token: later.token })).status, 200);
+  expire();
+  assert.equal((await send('/', {}, { method: 'GET', token: later.token })).status, 401);
+  assert.equal((await send('/', { name: 'Late' }, { method: 'PATCH', token: later.token })).status, 401);
+  assert.equal((await send('/', {}, { method: 'GET', token: 'not-a-valid-format' })).status, 401);
+});
