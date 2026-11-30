@@ -9,7 +9,7 @@ const code = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 
-function harness({ signOutError, resetError, cachedFarmer } = {}) {
+function harness({ signOutError, resetError, cachedFarmer, coolifyAccounts } = {}) {
   let authObserver, profileObserver, profileError;
   const timers = new Set();
   const auth = { currentUser: null };
@@ -20,6 +20,8 @@ function harness({ signOutError, resetError, cachedFarmer } = {}) {
     logout() { this.logoutCount++; Object.assign(this, { authInitialized: true, user: null, authRestoreError: null }); },
     beginAuthRestore() { Object.assign(this, { authInitialized: false, user: null, authRestoreError: null }); },
     login(profile) { Object.assign(this, { user: profile, authInitialized: true, authRestoreError: null }); },
+    setLoading(loading) { this.loading = loading; },
+    updateUser(fields) { Object.assign(this.user, fields); },
     syncPendingSensorFlags() {},
   };
   const store = Object.assign(selector => selector(state), {
@@ -42,10 +44,11 @@ function harness({ signOutError, resetError, cachedFarmer } = {}) {
       },
     },
     'firebase/firestore': { doc: () => ({}), onSnapshot: (_, __, observer, error) => { profileObserver = observer; profileError = error; return () => {}; } },
-    '../../firebase': { auth, db: {} },
+    '../../firebase': { get auth() { assert.equal(coolifyAccounts, undefined, 'Coolify must not read Firebase auth'); return auth; }, db: {} },
     '../store/useAppStore': { default: store, __esModule: true },
     '@react-native-async-storage/async-storage': { default: { getItem: async () => cachedFarmer ? JSON.stringify(cachedFarmer) : null, removeItem: async () => {}, setItem: async () => {} }, __esModule: true },
     '../services/googleAccountProfile': { googleAccountEmail: identity => identity.email || identity.providerData?.[0]?.email || null },
+    '../services/coolifyAccount': { usesCoolifyAccounts: Boolean(coolifyAccounts), ...coolifyAccounts },
     '../utils/offlineProfile': {
       offlineFarmer: (profile, uid, email) => profile?.id === uid && profile?.email === email ? profile : null,
       isOfflineFailure: error => error.code === 'unavailable',
@@ -147,4 +150,37 @@ test('password recovery uses the same confirmation for known and unknown email a
     await session.hook().resetPassword('  grower@example.test  ');
     assert.deepEqual(session.resetRequests, [{ email: 'grower@example.test', url: 'https://hygrow-virid.vercel.app/login' }]);
   }
+});
+
+test('Coolify restores and edits only its server profile and routes customers to Settings', async () => {
+  const profile = { id: 'new-buyer', email: 'buyer@example.test', name: 'Buyer', role: 'customer' };
+  let uid = null;
+  let unavailable = true;
+  const session = harness({ coolifyAccounts: {
+    getCoolifySessionUid: () => uid,
+    async restoreCoolifyAccount() {
+      if (unavailable) throw new Error('Try again soon.');
+      uid = profile.id;
+      return profile;
+    },
+    async updateCoolifyProfile(accountUid, fields) {
+      assert.equal(accountUid, uid);
+      assert.deepEqual(Object.keys(fields), ['name', 'phone']);
+      return { ...profile, ...fields };
+    },
+    async logoutCoolifyAccount() { uid = null; },
+  } });
+  await session.settle();
+  assert.equal(session.hook().isAuthenticated, false);
+  assert.equal(session.hook().authRestoreError, 'Try again soon.');
+  unavailable = false;
+  session.hook().retryAuthRestore();
+  await session.settle();
+  assert.equal(session.hook().isAuthenticated, true);
+  assert.equal(session.signedInHomePath('customer'), '/(tabs)/settings');
+  await session.hook().updateProfile({ name: 'Updated', phone: '+91 55501', address: 'Legacy field' });
+  assert.equal(session.state.user.name, 'Updated');
+  await assert.rejects(session.hook().resetPassword(profile.email), /unavailable/);
+  await session.hook().logout();
+  assert.equal(session.hook().isAuthenticated, false);
 });

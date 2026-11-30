@@ -36,6 +36,8 @@ function harness({deviceId='grow-01',localUrl='',hardwareId=localUrl ? 'esp32-aa
       loadDeviceKey: async () => managed ? 'a'.repeat(64) : null,
       readOwnedStatus: async () => sample(),
     },
+    '../services/coolifyAccount': { usesCoolifyAccounts: false },
+    '../services/ownedDevices': {},
     '../utils/telemetry':telemetry,
     './telemetry.ts':telemetry,
     './sensorSets.ts':sensorSets,

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createDecipheriv, createHmac } from 'node:crypto';
 import test from 'node:test';
 import { createDeviceSetupService } from '../services/deviceSetup.js';
+import { createDeviceCredentials } from '../services/deviceCredentials.js';
 
 const boardId = 'grow-01';
 const bootstrapKey = 'c4'.repeat(32);
@@ -104,6 +105,25 @@ async function pair(service, uid, counter = 0, nonce = 'ab') {
 const cycleInput = { crop: 'Methi', plantingDate: '2026-11-29', timeZone: 'Asia/Kolkata', targets: { ph: { min: 5.5, max: 6.5 } } };
 const deviceUser = identity => JSON.parse(identity.customToken);
 const rejected = status => error => error.status === status;
+
+test('a direct board renews without Firebase and cannot renew after release', async () => {
+  let now = startTime;
+  const { db } = fixture();
+  const credentials = createDeviceCredentials('a1'.repeat(32), () => now);
+  const service = createDeviceSetupService(db, { now: () => now, deviceCredentials: credentials, authProvider: () => assert.fail() });
+  const board = await pair(service, 'farmer');
+  assert.equal(credentials.verify(board.backendToken).uid, board.firebaseUid);
+  assert.equal(Object.hasOwn(board, 'customToken'), false);
+  assert.equal((await service.devices('farmer'))[0].deviceId, boardId);
+  await assert.rejects(service.latest('other-farmer', boardId), rejected(404));
+  now += board.expiresIn * 1000 + 1;
+  assert.throws(() => credentials.verify(board.backendToken), rejected(401));
+  const request = { deviceId: boardId, ownershipEpoch: 1, timestamp: now, proof: proof('token-v1\n' + boardId + '\n1\n' + now) };
+  const renewed = await service.renew(request);
+  assert.equal(credentials.verify(renewed.backendToken).ownershipEpoch, 1);
+  await service.release('farmer', boardId);
+  await assert.rejects(service.renew(request), rejected(403));
+});
 
 test('an enrolled board has one active claim and completes with a scoped Firebase identity', async () => {
   const { service, users } = fixture();

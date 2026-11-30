@@ -69,7 +69,7 @@ async function createAuthDevice(auth, uid) {
   }
 }
 
-export function createDeviceSetupService(db, { now = Date.now, authProvider = getAuth } = {}) {
+export function createDeviceSetupService(db, { now = Date.now, authProvider = getAuth, deviceCredentials } = {}) {
   const cycles = createCycleService(db, { now });
   const telemetry = createDeviceTelemetryService(db, { now, verifyBootstrapProof });
   const latestRef = id => db.collection('devices').doc(id);
@@ -242,7 +242,39 @@ export function createDeviceSetupService(db, { now = Date.now, authProvider = ge
       const deviceId = identifier(input?.deviceId);
       const { claimId, proof } = input;
       if (typeof claimId !== 'string' || !claimPattern.test(claimId)) throw new HttpError(400, 'Invalid setup attempt.');
-      return issueCredentials(deviceId, claimId, await finalize(deviceId, claimId, proof));
+      const device = await finalize(deviceId, claimId, proof);
+      if (!deviceCredentials) return issueCredentials(deviceId, claimId, device);
+      const { firebaseUid, ownershipEpoch } = device;
+      await db.runTransaction(async transaction => {
+        const ref = registryRef(db, deviceId);
+        const current = (await transaction.get(ref)).data();
+        currentClaim(current, claimId);
+        if (current.ownershipEpoch !== ownershipEpoch) throw new HttpError(409, 'Device ownership changed.');
+        transaction.update(ref, { authReadyEpoch: ownershipEpoch, requiresRevocation: false, authLease: null });
+      });
+      return { deviceId, ownershipEpoch, firebaseUid, ...deviceCredentials.issue(deviceId, ownershipEpoch, firebaseUid) };
+    },
+    async renew(input) {
+      if (!deviceCredentials) throw new HttpError(404, 'Device credential endpoint unavailable.');
+      const deviceId = identifier(input?.deviceId);
+      const { ownershipEpoch, timestamp, proof } = input;
+      if (!Number.isSafeInteger(ownershipEpoch) || ownershipEpoch < 1 || !Number.isSafeInteger(timestamp)
+        || Math.abs(now() - timestamp) > 120_000) throw new HttpError(401, 'Invalid device credential request.');
+      const device = (await registryRef(db, deviceId).get()).data();
+      verifyBootstrapProof(device, proof, 'token-v1\n' + deviceId + '\n' + ownershipEpoch + '\n' + timestamp);
+      if (!device.ownerUid || device.ownershipEpoch !== ownershipEpoch || device.authReadyEpoch !== ownershipEpoch) {
+        throw new HttpError(403, 'Device ownership is no longer current.');
+      }
+      return deviceCredentials.issue(deviceId, ownershipEpoch, device.firebaseUid);
+    },
+    async latest(uid, id) {
+      const deviceId = identifier(id);
+      return db.runTransaction(async transaction => {
+        const device = (await transaction.get(registryRef(db, deviceId))).data();
+        assertOwner(device, uid);
+        const latest = (await transaction.get(latestRef(deviceId))).data();
+        return latest?.ownershipEpoch === device.ownershipEpoch && latest?.owner_uid === uid ? latest : null;
+      });
     },
     async devices(uid) {
       const snapshot = await db.collection('deviceRegistry').where('ownerUid', '==', uid).limit(100).get();

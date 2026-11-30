@@ -15,6 +15,10 @@ import { type User, type UserRole } from '../store/slices/authSlice';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { offlineFarmer, isOfflineFailure, profileDeadline } from '../utils/offlineProfile';
 import { googleAccountEmail } from '../services/googleAccountProfile';
+import {
+  usesCoolifyAccounts, getCoolifySessionUid, loginCoolifyAccount, logoutCoolifyAccount,
+  registerCoolifyAccount, restoreCoolifyAccount, updateCoolifyProfile,
+} from '../services/coolifyAccount';
 
 export interface SignupData {
   name: string;
@@ -34,10 +38,12 @@ export interface SignupData {
 const AUTH_INIT_TIMEOUT_MS = 8000;
 
 export function signedInHomePath(role: UserRole) {
-  return role === 'customer' ? '/(tabs)/market' : '/(tabs)/dashboard';
+  if (role === 'customer') return usesCoolifyAccounts ? '/(tabs)/settings' : '/(tabs)/market';
+  return '/(tabs)/dashboard';
 }
 
 let registration: Promise<void> | undefined;
+let coolifyRestore: Promise<void> | undefined;
 let activeProfile: {
   user: FirebaseUser;
   ready: Promise<FirebaseUser>;
@@ -153,7 +159,26 @@ function connectProfile(firebaseUser: FirebaseUser) {
   return ready;
 }
 
+function restoreCoolifySession() {
+  const store = useAppStore.getState();
+  if (store.authInitialized || coolifyRestore) return;
+  useAppStore.setState({ authRestoreError: null, loading: true });
+  coolifyRestore = restoreCoolifyAccount().then(profile => {
+    if (useAppStore.getState().authInitialized) return;
+    if (profile) store.login(profile);
+    else store.logout();
+  }).catch(error => {
+    if (!useAppStore.getState().authInitialized) {
+      useAppStore.setState({ authRestoreError: error.message || 'Could not restore your session. Try again.', loading: false });
+    }
+  }).finally(() => { coolifyRestore = undefined; });
+}
+
 function retryAuthRestore() {
+  if (usesCoolifyAccounts) {
+    restoreCoolifySession();
+    return;
+  }
   const user = auth.currentUser;
   if (!useAppStore.getState().authRestoreError || !user || user.isAnonymous) return;
   closeProfile();
@@ -162,6 +187,10 @@ function retryAuthRestore() {
 
 export function AuthBootstrap() {
   useEffect(() => {
+    if (usesCoolifyAccounts) {
+      restoreCoolifySession();
+      return;
+    }
     const deadline = setTimeout(() => {
       if (!useAppStore.getState().authInitialized) {
         useAppStore.setState({ authRestoreError: 'Still restoring your session. Check your connection.' });
@@ -216,13 +245,24 @@ export default function useAuth() {
   const loading = useAppStore(state => state.loading);
   const authInitialized = useAppStore(state => state.authInitialized);
   const authRestoreError = useAppStore(state => state.authRestoreError);
-  const firebaseUser = auth.currentUser;
-  const isAuthenticated = Boolean(authInitialized && user && firebaseUser && !firebaseUser.isAnonymous && firebaseUser.uid === user.id);
+  const firebaseUser = usesCoolifyAccounts ? null : auth.currentUser;
+  const uid = usesCoolifyAccounts ? getCoolifySessionUid() : !firebaseUser?.isAnonymous ? firebaseUser?.uid : null;
+  const isAuthenticated = Boolean(authInitialized && user && uid === user.id);
 
   const signup = useCallback(async (data: SignupData) => {
     if (data.role !== 'farmer' && data.role !== 'customer') throw new Error('Select a farmer or buyer account.');
     const store = useAppStore.getState();
     store.setLoading(true);
+    if (usesCoolifyAccounts) {
+      const { name, email, role, phone, password } = data;
+      try {
+        const profile = await registerCoolifyAccount({ name, email, role, phone, password });
+        store.login(profile);
+        return profile;
+      } finally {
+        store.setLoading(false);
+      }
+    }
     let firebaseUser: FirebaseUser | undefined;
     let profileCreated = false;
     try {
@@ -259,6 +299,15 @@ export default function useAuth() {
   const login = useCallback(async (email: string, password: string) => {
     const store = useAppStore.getState();
     store.setLoading(true);
+    if (usesCoolifyAccounts) {
+      try {
+        const profile = await loginCoolifyAccount(email, password);
+        store.login(profile);
+        return profile;
+      } finally {
+        store.setLoading(false);
+      }
+    }
     try {
       const credential = await signInWithEmailAndPassword(auth, email, password);
       return await connectProfile(credential.user);
@@ -269,6 +318,7 @@ export default function useAuth() {
   }, []);
 
   const resetPassword = useCallback(async (email: string) => {
+    if (usesCoolifyAccounts) throw new Error('Password recovery is unavailable on this deployment.');
     try {
       await sendPasswordResetEmail(auth, email.trim(), {
         url: 'https://hygrow-virid.vercel.app/login',
@@ -282,9 +332,26 @@ export default function useAuth() {
     }
   }, []);
 
-  const logout = useCallback(() => signOut(auth), []);
+  const logout = useCallback(async () => {
+    if (!usesCoolifyAccounts) return signOut(auth);
+    await logoutCoolifyAccount();
+    useAppStore.getState().logout();
+  }, []);
 
   const updateProfile = useCallback(async (updates: Partial<User>) => {
+    if (usesCoolifyAccounts) {
+      if (!user || getCoolifySessionUid() !== user.id) throw new Error('Sign in to edit your profile.');
+      try {
+        const profile = await updateCoolifyProfile(user.id, { name: updates.name, phone: updates.phone });
+        if (useAppStore.getState().user?.id === profile.id) {
+          useAppStore.getState().updateUser({ name: profile.name, phone: profile.phone });
+        }
+      } catch (error) {
+        if (!getCoolifySessionUid() && useAppStore.getState().user?.id === user.id) useAppStore.getState().logout();
+        throw error;
+      }
+      return;
+    }
     if (!user || auth.currentUser?.uid !== user.id) throw new Error('Sign in to edit your profile.');
     const session = auth.currentUser;
     const allowed = ['name', 'phone', 'address', 'city', 'state', 'pincode', 'farm_name', 'farm_location', 'farm_size', 'crops', 'experience', 'upi_id', 'avatar_url', 'preferences'];

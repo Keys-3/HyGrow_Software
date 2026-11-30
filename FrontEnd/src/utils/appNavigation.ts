@@ -2,6 +2,7 @@ import type { UserRole } from '../store/slices/authSlice';
 import type { SettingsSlice } from '../store/slices/settingsSlice';
 
 type Features = SettingsSlice['farmerFeatures'] | undefined;
+const usesCoolifyAccounts = process.env.EXPO_PUBLIC_HYGROW_DATA_BACKEND === 'postgres';
 
 const primaryNavigation = [
   { key: 'dashboard', name: 'Dashboard', href: '/dashboard', description: 'Live sensor readings and device status' },
@@ -15,6 +16,7 @@ type PrimaryDestination = (typeof primaryNavigation)[number];
 
 export function getPrimaryNavigation(role: UserRole, features?: Features) {
   return primaryNavigation.filter(({ key }) => {
+    if (usesCoolifyAccounts) return key === 'settings' || (role === 'farmer' && (key === 'dashboard' || key === 'plants'));
     if (role === 'admin') return true;
     if (role === 'customer') return key === 'market' || key === 'settings';
     return role === 'farmer' && (key !== 'ai' || features?.aiTools?.enabled);

@@ -32,6 +32,7 @@ import {
 } from 'lucide-react-native';
 import useAuth, { signedInHomePath } from '../../src/hooks/useAuth';
 import { googleAccountError, useGoogleAccount } from '../../src/hooks/useGoogleAccount';
+import { coolifyMinimumPasswordLength, usesCoolifyAccounts } from '../../src/services/coolifyAccount';
 import { borderRadius, useThemeColors, spacing, typography, shadows } from '../../src/theme/theme';
 import { PressableScale } from '../../src/components/PressableScale';
 import AtmosphericBackground from '../../src/components/AtmosphericBackground';
@@ -82,6 +83,7 @@ export default function AuthScreen() {
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState('');
+  const minimumPasswordLength = usesCoolifyAccounts ? coolifyMinimumPasswordLength : 6;
 
   // Redirect if already authenticated
   useEffect(() => {
@@ -150,7 +152,7 @@ export default function AuthScreen() {
     }
   };
 
-  const renderGoogleButton = () => (
+  const renderGoogleButton = () => usesCoolifyAccounts ? null : (
     <PressableScale
       style={styles.googleButton}
       onPress={handleGoogleLogin}
@@ -164,11 +166,16 @@ export default function AuthScreen() {
     </PressableScale>
   );
 
+  const validateSignup = () => {
+    const message = !name.trim() || !email.trim() ? 'Enter your full name and email address.'
+      : password.length < minimumPasswordLength ? `Choose a password with at least ${minimumPasswordLength} characters.`
+      : password !== confirmPassword ? 'Passwords must match.' : '';
+    setError(message);
+    return !message;
+  };
+
   const handleSignup = async () => {
-    if (!name.trim() || !email.trim() || password.length < 6 || password !== confirmPassword) {
-      setError('Please ensure password has at least 6 characters and matches confirmation');
-      return;
-    }
+    if (loading || !validateSignup()) return;
     try {
       setLoading(true);
       setError('');
@@ -389,14 +396,16 @@ export default function AuthScreen() {
                     </Pressable>
                   </View>
 
-                  <Pressable
-                    onPress={() => { setError(''); setResetOpen(true); }}
-                    disabled={loading || googleLoading}
-                    style={[styles.resetAction, styles.forgotAction]}
-                    accessibilityRole="button"
-                  >
-                    <Text style={styles.switchModeHighlight}>Forgot password?</Text>
-                  </Pressable>
+                  {!usesCoolifyAccounts && (
+                    <Pressable
+                      onPress={() => { setError(''); setResetOpen(true); }}
+                      disabled={loading || googleLoading}
+                      style={[styles.resetAction, styles.forgotAction]}
+                      accessibilityRole="button"
+                    >
+                      <Text style={styles.switchModeHighlight}>Forgot password?</Text>
+                    </Pressable>
+                  )}
 
                   {/* Sign In Button */}
                   <PressableScale
@@ -440,15 +449,17 @@ export default function AuthScreen() {
                   <Text style={styles.title}>
                     {signupStep === 1 ? 'Create Account' : 'Complete Setup'}
                   </Text>
-                  <Text style={styles.subtitle}>
-                    {signupStep === 1 ? 'Step 1 of 2: Basic credentials' : 'Step 2 of 2: Profile settings'}
-                  </Text>
+                  {!usesCoolifyAccounts && (
+                    <Text style={styles.subtitle}>
+                      {signupStep === 1 ? 'Step 1 of 2: Basic credentials' : 'Step 2 of 2: Profile settings'}
+                    </Text>
+                  )}
                 </View>
 
                 {/* Error Banner */}
                 {!!error && !isLoginState && (
                   <View style={styles.errorContainer}>
-                    <Text style={styles.errorText}>{error}</Text>
+                    <Text style={styles.errorText} accessibilityRole="alert">{error}</Text>
                   </View>
                 )}
 
@@ -503,47 +514,69 @@ export default function AuthScreen() {
                         />
                       </View>
 
+                      {usesCoolifyAccounts && (
+                        <View style={styles.inputWrapper}>
+                          <Phone size={18} color={themeColors.textMuted} style={styles.inputIcon} />
+                          <TextInput
+                            style={styles.inputWithIcon}
+                            accessibilityLabel="Phone (optional)"
+                            placeholder="Phone (optional)"
+                            placeholderTextColor={themeColors.textMuted}
+                            value={phone}
+                            onChangeText={setPhone}
+                            keyboardType="phone-pad"
+                            autoComplete="tel"
+                            maxLength={30}
+                          />
+                        </View>
+                      )}
+
                       <View style={styles.row}>
                         <View style={[styles.inputWrapper, { flex: isMobile ? undefined : 1, flexGrow: isMobile ? 0 : 1, flexShrink: isMobile ? 0 : 1, flexBasis: isMobile ? 'auto' : 0, marginRight: isMobile ? 0 : spacing.sm }]}>
                           <Lock size={16} color={themeColors.textMuted} style={styles.inputIcon} />
                           <TextInput
                             style={styles.inputWithIcon}
-                            placeholder="Password (6+)"
+                            accessibilityLabel="New password"
+                            placeholder={`Password (${minimumPasswordLength}+)`}
                             placeholderTextColor={themeColors.textMuted}
                             value={password}
                             onChangeText={setPassword}
                             secureTextEntry={!showSignupPassword}
+                            autoComplete="new-password"
+                            maxLength={usesCoolifyAccounts ? 128 : undefined}
                           />
                         </View>
                         <View style={[styles.inputWrapper, { flex: 1 }]}>
                           <Lock size={16} color={themeColors.textMuted} style={styles.inputIcon} />
                           <TextInput
                             style={styles.inputWithIcon}
+                            accessibilityLabel="Confirm password"
                             placeholder="Confirm"
                             placeholderTextColor={themeColors.textMuted}
                             value={confirmPassword}
                             onChangeText={setConfirmPassword}
                             secureTextEntry={!showSignupPassword}
+                            autoComplete="new-password"
+                            maxLength={usesCoolifyAccounts ? 128 : undefined}
                           />
                         </View>
                       </View>
 
                       <PressableScale
                         style={styles.primaryButton}
-                        onPress={() => {
-                          if (!name.trim() || !email.trim() || password.length < 6 || password !== confirmPassword) {
-                            setError('Please provide valid details (min 6-character password matching confirm)');
-                            return;
-                          }
-                          setError('');
-                          setSignupStep(2);
+                        onPress={usesCoolifyAccounts ? handleSignup : () => {
+                          if (validateSignup()) setSignupStep(2);
                         }}
+                        disabled={loading}
+                        accessibilityRole="button"
                         activeScale={0.97}
                       >
-                        <View style={styles.buttonInner}>
-                          <Text style={styles.primaryButtonText}>Continue to Step 2</Text>
-                          <ArrowRight size={16} color="#090D16" />
-                        </View>
+                        {loading ? <ActivityIndicator color={themeColors.actionText} /> : (
+                          <View style={styles.buttonInner}>
+                            <Text style={styles.primaryButtonText}>{usesCoolifyAccounts ? 'Create account' : 'Continue to Step 2'}</Text>
+                            <ArrowRight size={16} color="#090D16" />
+                          </View>
+                        )}
                       </PressableScale>
                     </>
                   ) : (

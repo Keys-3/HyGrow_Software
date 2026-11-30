@@ -17,7 +17,7 @@ function store(updateDoc) {
     'firebase/firestore': { updateDoc, doc: (_db, ...path) => path },
     '../../utils/sensorSets': sensorSets,
     '../../utils/sensorPreferences': preferences,
-    '../../utils/deviceAssignment': { isRetiredDemoDeviceId: () => false },
+    '../../services/coolifyAccount': { usesCoolifyAccounts: false },
   };
   runInNewContext(outputText, { exports, require: name => modules[name], console: { warn() {} } });
   const state = { user: { id: 'farmer', role: 'farmer' } };

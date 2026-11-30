@@ -22,6 +22,7 @@ function service(statuses) {
     } } },
     '../utils/apiConfig': { getBackendUrl: () => 'https://devices.example.test' },
     '../utils/securityPolicy': { requireBackendUrl: url => url },
+    './coolifyAccount': { usesCoolifyAccounts: false },
   };
   vm.runInNewContext(outputText, {
     exports, require: name => modules[name], __DEV__: false, AbortController, setTimeout, clearTimeout,

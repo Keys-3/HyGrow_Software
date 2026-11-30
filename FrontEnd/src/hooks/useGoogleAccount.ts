@@ -15,6 +15,7 @@ import useAppStore from '../store/useAppStore';
 import { googleConfigured, linkGoogle, onGoogleAccountUpdated, startGoogleAccount, reauthenticateGoogle, signInWithGoogle } from '../services/googleProvider';
 import { ensureGoogleProfile, googleAccountEmail, UNLINKED_GOOGLE, type GoogleSignupRole } from '../services/googleAccountProfile';
 import { completeAuthRegistration } from './useAuth';
+import { usesCoolifyAccounts } from '../services/coolifyAccount';
 
 const GOOGLE = 'google.com';
 const PASSWORD = 'password';
@@ -60,7 +61,7 @@ export function googleAccountError(error: unknown, fallback = 'Unable to complet
 export function useGoogleAccount() {
   const sessionUid = useAppStore(state => state.user?.id);
   const [, refresh] = useState(0);
-  const user = auth.currentUser?.uid === sessionUid ? auth.currentUser : null;
+  const user = !usesCoolifyAccounts && auth.currentUser?.uid === sessionUid ? auth.currentUser : null;
   useEffect(() => {
     if (Platform.OS !== 'web' || !user) return;
     return onGoogleAccountUpdated(() => {
@@ -75,10 +76,11 @@ export function useGoogleAccount() {
   }
 
   return {
-    configured: googleConfigured,
+    configured: !usesCoolifyAccounts && googleConfigured,
     linked: hasProvider(user, GOOGLE),
     hasPassword: hasProvider(user, PASSWORD),
     async signIn(createRole?: GoogleSignupRole) {
+      if (usesCoolifyAccounts) throw new Error('Google sign-in is unavailable on this deployment.');
       if (Platform.OS === 'web') return startGoogleAccount('sign-in', createRole);
       return completeAuthRegistration(async () => {
         const credential = await signInWithGoogle();

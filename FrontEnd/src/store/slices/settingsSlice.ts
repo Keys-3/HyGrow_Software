@@ -4,6 +4,7 @@ import { db } from '../../../firebase';
 import { doc, FieldPath, updateDoc } from 'firebase/firestore';
 import { applySensorSetThresholds, SensorSet, SensorSetThresholds, withoutRetiredSensorFields } from '../../utils/sensorSets';
 import { normalizeSensorPreferences, SENSOR_CHANNELS, type SensorPreferences } from '../../utils/sensorPreferences';
+import { saveCoolifyPreferences, usesCoolifyAccounts } from '../../services/coolifyAccount';
 
 export interface SettingsSlice {
   deviceIds: Record<string, string>;
@@ -84,7 +85,8 @@ export const createSettingsSlice: SettingsCreator = (set, get) => ({
           typeof value === 'boolean' && Object.hasOwn(SENSOR_CHANNELS, key));
         if (!flags.length) break;
         const updates = Object.fromEntries(flags.map(([key, value]) => [`preferences.farmerFeatures.sensors.${key}`, value]));
-        await updateDoc(doc(db, 'users', uid), updates);
+        if (usesCoolifyAccounts) await saveCoolifyPreferences(uid, { sensors: Object.fromEntries(flags) as Record<string, boolean> });
+        else await updateDoc(doc(db, 'users', uid), updates);
         set(state => {
           const pending = { ...state.pendingSensorFlagsByUid[uid] };
           for (const [key, value] of flags) {
@@ -161,9 +163,8 @@ export const createSettingsSlice: SettingsCreator = (set, get) => ({
     if (!userId) return;
 
     try {
-      await updateDoc(doc(db, 'users', userId), {
-        'preferences.isDarkMode': nextIsDarkMode,
-      });
+      if (usesCoolifyAccounts) await saveCoolifyPreferences(userId, { isDarkMode: nextIsDarkMode });
+      else await updateDoc(doc(db, 'users', userId), { 'preferences.isDarkMode': nextIsDarkMode });
     } catch (err) {
       console.warn('Theme changed locally but could not sync the account preference:', err);
     }

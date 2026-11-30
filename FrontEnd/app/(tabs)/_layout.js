@@ -18,6 +18,7 @@ import { useMultiSensorSets } from '../../src/hooks/useMultiSensorSets';
 import { useThemeColors, borderRadius } from '../../src/theme/theme';
 import useAppStore from '../../src/store/useAppStore';
 import { DeviceDirectoryBootstrap } from '../../src/store/deviceDirectory';
+import { usesCoolifyAccounts } from '../../src/services/coolifyAccount';
 
 function LiveSensorConnection() {
   const { activeSet, activeSetAlerts, usingManagedDevices } = useMultiSensorSets();
@@ -69,6 +70,9 @@ export default function TabLayout() {
 
   const canManageFarm = isAuthenticated && (user?.role === 'farmer' || user?.role === 'admin');
   const route = pathname.split('/')[1];
+  if (usesCoolifyAccounts && ['market', 'orders', 'inventory', 'ai', 'plant-photo'].includes(route)) {
+    return <Redirect href={isAuthenticated ? (canManageFarm ? '/dashboard' : '/settings') : '/login'} />;
+  }
   const farmerRoute = ['dashboard', 'plants', 'plant-log', 'plant-start', 'plant-photo', 'ai', 'inventory', 'analytics', 'manage-devices'].includes(route);
   const signedInRoute = farmerRoute || route === 'orders' || route === 'settings';
   if (!isAuthenticated && signedInRoute) return <Redirect href="/login" />;

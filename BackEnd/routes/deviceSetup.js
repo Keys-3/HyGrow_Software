@@ -3,8 +3,9 @@ import { requireAccount, requireAuth } from '../middleware/auth.js';
 import { createRateLimit } from '../middleware/rateLimit.js';
 import { getDatabase } from '../services/firebase.js';
 import { createDeviceSetupService } from '../services/deviceSetup.js';
+import { HttpError } from '../utils/errors.js';
 
-export function createDeviceSetupRouter({ database = getDatabase, authenticate = requireAuth, service = createDeviceSetupService } = {}) {
+export function createDeviceSetupRouter({ database = getDatabase, authenticate = requireAuth, service = createDeviceSetupService, directCredentials = false } = {}) {
   const router = Router();
   const humanLimit = createRateLimit();
   router.use((req, res, next) => {
@@ -17,12 +18,26 @@ export function createDeviceSetupRouter({ database = getDatabase, authenticate =
   // board-signed proof and a current reservation to bootstrap that session.
   router.post('/complete', createRateLimit({ max: 120 }), route(async (devices, req, res) =>
     res.json(await devices.complete(req.body))));
+  if (directCredentials) {
+    router.post('/token', createRateLimit({ max: 120 }), route(async (devices, req, res) =>
+      res.json(await devices.renew(req.body))));
+  }
   router.post('/telemetry', authenticate, createRateLimit({ max: 120 }), route(async (devices, req, res) =>
     res.json(await devices.telemetry(req.user, req.body))));
 
   router.use(authenticate, requireAccount, humanLimit);
+  if (directCredentials) {
+    router.use((req, _res, next) => {
+      if (req.user.role !== 'farmer') throw new HttpError(403, 'A farmer account is required to manage devices.');
+      next();
+    });
+  }
   router.post('/claim', route(async (devices, req, res) => res.json(await devices.claim(req.user.uid, req.body))));
   router.get('/devices', route(async (devices, req, res) => res.json({ devices: await devices.devices(req.user.uid) })));
+  if (directCredentials) {
+    router.get('/devices/:deviceId/latest', route(async (devices, req, res) =>
+      res.json({ latest: await devices.latest(req.user.uid, req.params.deviceId) })));
+  }
   router.patch('/devices/:deviceId', route(async (devices, req, res) =>
     res.json({ device: await devices.rename(req.user.uid, req.params.deviceId, req.body) })));
   router.delete('/devices/:deviceId', route(async (devices, req, res) =>

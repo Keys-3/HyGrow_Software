@@ -41,6 +41,7 @@ import permissionManager from '../../src/services/permissionManager';
 import PressableScale from '../../src/components/PressableScale';
 import { SettingsCard, SettingsPage, SettingsRow } from '../../src/components/SettingsLayout';
 import SensorCustomization from '../../src/components/SensorCustomization';
+import { usesCoolifyAccounts } from '../../src/services/coolifyAccount';
 import { useNavigationTransition } from '../../src/components/transitions/ScreenTransitionProvider';
 
 export default function SettingsScreen() {
@@ -358,9 +359,9 @@ export default function SettingsScreen() {
           <SettingsRow title="Account ID">
             <Text selectable style={styles.accountId}>{user?.id || 'Unavailable'}</Text>
           </SettingsRow>
-          {isEditingProfile && isFarmer && <SettingsRow title={showFarmFields ? 'Hide farm details' : 'Edit farm details'}
+          {isEditingProfile && isFarmer && !usesCoolifyAccounts && <SettingsRow title={showFarmFields ? 'Hide farm details' : 'Edit farm details'}
             onPress={() => setShowFarmFields(visible => !visible)} />}
-          {isEditingProfile && isFarmer && showFarmFields && [
+          {isEditingProfile && isFarmer && !usesCoolifyAccounts && showFarmFields && [
             ['farm_name', 'Farm name'], ['farm_location', 'Farm location'], ['farm_size', 'Size (acres)', 'numeric'],
             ['experience', 'Experience (years)', 'numeric'], ['crops', 'Crops'],
           ].map(([field, label, keyboardType]) => (
@@ -373,7 +374,7 @@ export default function SettingsScreen() {
 
       {section === 'security' && (
         <View style={styles.overview}>
-          <SettingsCard>
+          {!usesCoolifyAccounts && <SettingsCard>
             <SettingsRow first icon={ShieldCheck} title="Google"
               description={google.linked ? (google.hasPassword ? 'Linked' : 'Linked · Set a password to unlink') : google.configured ? 'Unlinked' : 'Unavailable in this build'}>
               <PressableScale accessibilityRole="button" style={styles.grantBtn}
@@ -384,7 +385,7 @@ export default function SettingsScreen() {
             </SettingsRow>
             <SettingsRow icon={KeyRound} title={google.hasPassword ? 'Change password' : 'Set a password'}
               onPress={googleBusy || (!google.hasPassword && !google.configured) ? undefined : openPassword} />
-          </SettingsCard>
+          </SettingsCard>}
           {accountFeedback && <Text accessibilityLiveRegion="polite" accessibilityRole={accountFeedback.error ? 'alert' : undefined}
             style={[styles.overviewRole, accountFeedback.error && { color: themeColors.danger }]}>{accountFeedback.text}</Text>}
           <SettingsCard>

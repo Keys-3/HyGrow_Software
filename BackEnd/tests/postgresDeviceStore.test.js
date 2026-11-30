@@ -1,0 +1,164 @@
+import assert from 'node:assert/strict';
+import { createHmac, randomUUID } from 'node:crypto';
+import test from 'node:test';
+import { createDeviceSetupService } from '../services/deviceSetup.js';
+import { createPostgresDeviceStore } from '../services/postgresDeviceStore.js';
+
+function fixturePool(handle = () => ({ rows: [], rowCount: 0 })) {
+  const calls = [];
+  let lastClient = 0;
+  const query = client => async (sql, parameters) => {
+    calls.push({ client, sql, parameters });
+    return handle(sql, parameters, client);
+  };
+  const pool = {
+    query: query(0),
+    async connect() {
+      const client = ++lastClient;
+      return { query: query(client), release: error => calls.push({ client, sql: 'RELEASE', error }) };
+    },
+  };
+  return { pool, calls };
+}
+
+test('the device store initializes once and binds document fields, values, and query limits', async () => {
+  const { pool, calls } = fixturePool(sql => sql.includes('SELECT document_id')
+    ? { rows: [{ document_id: 'cycle-a', payload: { crop: 'Methi', startedAt: 20 } }] }
+    : { rows: [], rowCount: 0 });
+  const db = createPostgresDeviceStore(pool);
+  const cycles = db.collection('users').doc('farmer1').collection('deviceCycles');
+  await Promise.all([db.initialize(), db.initialize()]);
+  const query = cycles.where('deviceId', '==', "grow'quoted").where('startedAt', '<=', 25).orderBy('startedAt', 'desc').limit(1);
+  const [cycle] = (await query.get()).docs;
+  assert.equal(cycle.ref.path, 'users/farmer1/deviceCycles/cycle-a');
+  cycle.data().crop = 'Changed';
+  assert.equal(cycle.data().crop, 'Methi');
+  assert.equal(calls.filter(({ sql }) => sql.includes('CREATE TABLE')).length, 1);
+  const { sql, parameters } = calls.find(call => call.sql.includes('SELECT document_id'));
+  assert.ok(!sql.includes("grow'quoted"));
+  assert.deepEqual(parameters, ['users/farmer1/deviceCycles', '"grow\'quoted"', '25', 1]);
+  await assert.rejects(db.collection('users').doc('farmer1').get(), /device collection/i);
+  assert.throws(() => cycles.where('unknown', '==', 'value'), /field/i);
+});
+
+test('a serialization failure retries every transaction operation and releases both clients', async () => {
+  let conflict = true;
+  const { pool, calls } = fixturePool((sql, _parameters, client) => {
+    if (sql === 'COMMIT' && client > 1 && conflict) {
+      conflict = false;
+      throw Object.assign(new Error('serialization failure'), { code: '40001' });
+    }
+    if (sql.includes('SELECT payload')) return { rows: [{ payload: { ownershipEpoch: 2 } }] };
+    return { rows: [], rowCount: 1 };
+  });
+  const db = createPostgresDeviceStore(pool);
+  const board = db.collection('deviceRegistry').doc('board');
+  let attempts = 0;
+  const result = await db.runTransaction(async tx => {
+    attempts += 1;
+    const snapshot = await tx.get(board);
+    tx.update(board, { ownershipEpoch: snapshot.data().ownershipEpoch + 1 });
+    return snapshot.id;
+  });
+  assert.equal(result, 'board');
+  assert.equal(attempts, 2);
+  for (const client of [2, 3]) {
+    const transactionCalls = calls.filter(call => call.client === client).map(call => call.sql);
+    assert.match(transactionCalls[0], /BEGIN.*SERIALIZABLE/);
+    assert.equal(transactionCalls.at(-1), 'RELEASE');
+    assert.equal(transactionCalls.includes('ROLLBACK'), client === 2);
+  }
+});
+
+test('PostgreSQL preserves concurrent writes, dedupe expiry, and the enrolled device lifecycle', {
+  skip: !process.env.HYGROW_TEST_POSTGRES_URL,
+}, async () => {
+  const { Pool } = await import('pg');
+  const connectionString = process.env.HYGROW_TEST_POSTGRES_URL;
+  const schema = `device_test_${randomUUID().replaceAll('-', '')}`;
+  const admin = new Pool({ connectionString });
+  const pool = new Pool({ connectionString, options: `-c search_path=${schema}` });
+  let schemaCreated = false;
+  try {
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    schemaCreated = true;
+    const db = createPostgresDeviceStore(pool);
+    const registry = db.collection('deviceRegistry');
+    const board = registry.doc('board-1');
+    const now = new Date('2026-11-30T12:00:00Z');
+    await board.create({ deviceId: 'board-1', ownerUid: 'farmer1', ownershipEpoch: 0, createdAt: now });
+    await assert.rejects(board.create({ deviceId: 'board-1' }), { code: 'already-exists' });
+    assert.equal((await registry.where('ownerUid', '==', 'farmer1').limit(100).get()).docs.length, 1);
+    assert.deepEqual((await board.get()).data().createdAt, now);
+    await Promise.all(Array.from({ length: 3 }, () => db.runTransaction(async tx => {
+      const { ownershipEpoch } = (await tx.get(board)).data();
+      tx.update(board, { ownershipEpoch: ownershipEpoch + 1 });
+    })));
+    assert.equal((await board.get()).data().ownershipEpoch, 3);
+
+    const cycles = db.collection('users').doc('farmer1').collection('deviceCycles');
+    const oldCycle = cycles.doc('cycle-old');
+    const newCycle = cycles.doc('cycle-new');
+    await oldCycle.create({ deviceId: 'board-1', ownershipEpoch: 3, startedAt: 15 });
+    await newCycle.create({ deviceId: 'board-1', ownershipEpoch: 3, startedAt: 20 });
+    const results = await cycles.where('deviceId', '==', 'board-1').where('ownershipEpoch', '==', 3)
+      .orderBy('startedAt', 'desc').where('startedAt', '<=', 19).limit(1).get();
+    assert.deepEqual(results.docs.map(snapshot => snapshot.id), ['cycle-old']);
+
+    const latest = db.collection('devices').doc('board-1');
+    await db.runTransaction(async tx => {
+      tx.set(latest, { sampleSequence: 1 });
+      tx.create(board.collection('deviceSamples').doc('expired'), { expiresAt: new Date('2026-11-29T12:00:00Z') });
+      tx.create(board.collection('deviceSamples').doc('recent'), { expiresAt: new Date('2026-12-01T12:00:00Z') });
+    });
+    await assert.rejects(db.runTransaction(async tx => {
+      tx.set(latest, { sampleSequence: 2 });
+      tx.update(registry.doc('missing'), { ownershipEpoch: 1 });
+    }), { code: 'not-found' });
+    assert.equal((await latest.get()).data().sampleSequence, 1);
+    assert.equal(await db.pruneExpiredSamples({ now }), 1);
+    assert.equal((await board.collection('deviceSamples').doc('expired').get()).exists, false);
+    assert.equal((await board.collection('deviceSamples').doc('recent').get()).exists, true);
+
+    const deviceId = 'physical-board';
+    const hardwareId = 'esp32-board';
+    const owner = 'grower-2';
+    const bootstrapKey = 'a1'.repeat(32);
+    const sign = message => createHmac('sha256', Buffer.from(bootstrapKey, 'hex')).update(message).digest('hex');
+    await registry.doc(deviceId).create({ deviceId, hardwareId, bootstrapKey, ownerUid: null, ownershipEpoch: 0, resetCounter: -1 });
+    const authProvider = async () => ({
+      async getUser() { throw Object.assign(new Error('Missing fixture user.'), { code: 'auth/user-not-found' }); },
+      async createUser() {},
+      async setCustomUserClaims() {},
+      async createCustomToken() { return 'fixture-token'; },
+    });
+    const service = createDeviceSetupService(db, { now: () => now.getTime(), authProvider });
+    const challenge = 'b1'.repeat(16);
+    const { claimId } = await service.claim(owner, { deviceId, resetCounter: 0, challenge, proof: sign(`pair-v1\n${deviceId}\n0\n${challenge}`) });
+    const { firebaseUid, ownershipEpoch } = await service.complete({ deviceId, claimId, proof: sign(`complete-v1\n${deviceId}\n${claimId}`) });
+    const cycle = await service.startCycle(owner, deviceId, { crop: 'Methi', plantingDate: '2026-11-30' });
+    const sensorStatus = Object.fromEntries(['dht', 'ph', 'tds', 'water_temp', 'water_level', 'light']
+      .map(key => [key, { enabled: true, simulated: false, state: 'healthy' }]));
+    const payload = JSON.stringify({
+      deviceId, ownershipEpoch, capturedAt: now.getTime(), status: {
+        schemaVersion: 1, deviceId, hardwareId, bootId: 'boot-1', sampleSequence: 1,
+        sampledUptimeMs: 100, readIntervalMs: 1000, sensorStatus, temp_c: 22,
+      },
+    });
+    const principal = { uid: firebaseUid, hygrowDevice: true, deviceId, ownershipEpoch };
+    const reading = { deviceId, payload, proof: sign('telemetry-v1\n' + payload) };
+    await Promise.all([service.telemetry(principal, reading), service.telemetry(principal, reading)]);
+    const [day] = await service.logs(owner, deviceId, cycle.id);
+    assert.equal(day.sampleCount, 1);
+    assert.equal(day.readings.temperature, 22);
+    assert.deepEqual((await db.collection('devices').doc(deviceId).get()).data().lastUpdated, now);
+    assert.equal((await service.harvestCycle(owner, deviceId, cycle.id)).status, 'harvested');
+  } finally {
+    await pool.end();
+    try {
+      if (schemaCreated) await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+    } finally {
+      await admin.end();
+    }
+  }
+});

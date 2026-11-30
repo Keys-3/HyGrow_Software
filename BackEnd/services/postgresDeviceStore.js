@@ -1,0 +1,231 @@
+import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const schema = `
+  CREATE TABLE IF NOT EXISTS hygrow_device_records (
+    collection_path text NOT NULL,
+    document_id text NOT NULL,
+    payload jsonb NOT NULL CHECK (jsonb_typeof(payload) = 'object'),
+    expires_at timestamptz,
+    PRIMARY KEY (collection_path, document_id)
+  );
+  CREATE INDEX IF NOT EXISTS hygrow_device_records_owner_idx
+    ON hygrow_device_records ((payload -> 'ownerUid'), document_id)
+    WHERE collection_path = 'deviceRegistry';
+  CREATE INDEX IF NOT EXISTS hygrow_device_records_cycle_idx
+    ON hygrow_device_records (collection_path, (payload -> 'deviceId'), (payload -> 'ownershipEpoch'), (payload -> 'startedAt') DESC)
+    WHERE (payload -> 'startedAt') IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS hygrow_device_records_expiry_idx
+    ON hygrow_device_records (expires_at) WHERE expires_at IS NOT NULL;
+`;
+
+const deviceCollections = /^(?:devices|deviceRegistry(?:\/[^/]+\/deviceSamples)?|users\/[^/]+\/deviceCycles(?:\/[^/]+\/days)?)$/;
+const fields = { ownerUid: 'string', deviceId: 'string', ownershipEpoch: 'number', startedAt: 'number', dateString: 'string' };
+const comparison = { '==': '=', '<=': '<=', '<': '<', '>=': '>=', '>': '>' };
+const retryable = new Set(['40001', '40P01']);
+
+function segment(value) {
+  if (typeof value !== 'string' || !value || value.length > 128 || /[\/\\]/.test(value) || value === '.' || value === '..') {
+    throw new TypeError('Invalid device store path segment.');
+  }
+  return value;
+}
+
+function requireDeviceCollection(path) {
+  if (typeof path !== 'string' || /[\u0000\r\n]/.test(path) || !deviceCollections.test(path)) {
+    throw new TypeError('The path is outside a device collection.');
+  }
+}
+
+function requireField(field) {
+  if (!Object.hasOwn(fields, field)) throw new TypeError('Unsupported device query field.');
+}
+
+function snapshot(ref, payload) {
+  return {
+    ref, id: ref.id, exists: payload !== undefined,
+    data() {
+      if (payload === undefined) return undefined;
+      const value = structuredClone(payload);
+      for (const key of ['createdAt', 'lastUpdated', 'expiresAt']) {
+        if (typeof value[key] === 'string') value[key] = new Date(value[key]);
+      }
+      return value;
+    },
+  };
+}
+
+async function withTransaction(pool, begin, callback) {
+  const client = await pool.connect();
+  let releaseError;
+  try {
+    await client.query(begin);
+    const result = await callback(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    try { await client.query('ROLLBACK'); } catch (rollbackError) { releaseError = rollbackError; }
+    throw error;
+  } finally {
+    client.release(releaseError);
+  }
+}
+
+export function createPostgresDeviceStore(pool) {
+  const references = new WeakMap();
+  let initialized;
+
+  function initialize() {
+    if (!initialized) {
+      initialized = withTransaction(pool, 'BEGIN', async client => {
+        await client.query("SELECT pg_advisory_xact_lock(hashtextextended('hygrow_device_records.schema', 0))");
+        await client.query(schema);
+      }).catch(error => {
+        initialized = undefined;
+        throw error;
+      });
+    }
+    return initialized;
+  }
+
+  function checkedReference(reference) {
+    const spec = references.get(reference);
+    if (!spec) throw new TypeError('Expected a reference from this device store.');
+    requireDeviceCollection(spec.path);
+    return spec;
+  }
+
+  async function read(client, reference) {
+    const spec = checkedReference(reference);
+    if (spec.id !== undefined) {
+      const { rows } = await client.query(
+        'SELECT payload FROM hygrow_device_records WHERE collection_path = $1 AND document_id = $2',
+        [spec.path, spec.id],
+      );
+      return snapshot(reference, rows[0]?.payload);
+    }
+
+    const parameters = [spec.path];
+    const conditions = ['collection_path = $1'];
+    for (const { field, operator, value } of spec.filters) {
+      parameters.push(JSON.stringify(value));
+      conditions.push(`(payload -> '${field}') ${comparison[operator]} $${parameters.length}::jsonb`);
+    }
+    const sort = spec.order ? `(payload -> '${spec.order.field}') ${spec.order.direction}, ` : '';
+    if (spec.order) conditions.push(`(payload -> '${spec.order.field}') IS NOT NULL`);
+    let sql = 'SELECT document_id, payload FROM hygrow_device_records WHERE ' + conditions.join(' AND ') + ` ORDER BY ${sort}document_id`;
+    if (spec.max !== undefined) {
+      parameters.push(spec.max);
+      sql += ` LIMIT $${parameters.length}`;
+    }
+    const { rows } = await client.query(sql, parameters);
+    return { docs: rows.map(row => snapshot(document(spec.path, row.document_id), row.payload)) };
+  }
+
+  function prepareWrite(operation, reference, value) {
+    const { path, id } = checkedReference(reference);
+    if (id === undefined || !value || typeof value !== 'object' || Array.isArray(value) || value instanceof Date) {
+      throw new TypeError('Expected an object and a device document reference.');
+    }
+    let expiry = null;
+    if (path.endsWith('/deviceSamples') && (operation !== 'update' || Object.hasOwn(value, 'expiresAt'))) {
+      expiry = value.expiresAt;
+      if (!(expiry instanceof Date) || !Number.isFinite(expiry.getTime())) throw new TypeError('A device sample expiry is required.');
+      expiry = expiry.toISOString();
+    }
+    return { operation, parameters: [path, id, JSON.stringify(value), expiry] };
+  }
+
+  async function write(client, { operation, parameters }) {
+    if (operation === 'update') {
+      const result = await client.query(`UPDATE hygrow_device_records
+        SET payload = payload || $3::jsonb, expires_at = COALESCE($4::timestamptz, expires_at)
+        WHERE collection_path = $1 AND document_id = $2`, parameters);
+      if (!result.rowCount) throw Object.assign(new Error('The device document does not exist.'), { code: 'not-found' });
+      return;
+    }
+    const conflict = operation === 'create' ? 'DO NOTHING' : 'DO UPDATE SET payload = EXCLUDED.payload, expires_at = EXCLUDED.expires_at';
+    const result = await client.query(`INSERT INTO hygrow_device_records (collection_path, document_id, payload, expires_at)
+      VALUES ($1, $2, $3::jsonb, $4::timestamptz)
+      ON CONFLICT (collection_path, document_id) ${conflict}`, parameters);
+    if (!result.rowCount) throw Object.assign(new Error('The device document already exists.'), { code: 'already-exists' });
+  }
+
+  function document(path, id) {
+    segment(id);
+    const ref = {
+      id, path: `${path}/${id}`,
+      collection(name) { return collection(`${ref.path}/${segment(name)}`); },
+      async get() { await initialize(); return read(pool, ref); },
+      async create(value) { await initialize(); return write(pool, prepareWrite('create', ref, value)); },
+    };
+    references.set(ref, { path, id });
+    return ref;
+  }
+
+  function collection(path, filters = [], order, max) {
+    if (path !== 'users') requireDeviceCollection(path);
+    const query = {
+      doc(id = randomUUID()) { return document(path, id); },
+      where(field, operator, value) {
+        requireField(field);
+        if (!Object.hasOwn(comparison, operator) || (fields[field] !== typeof value && !(operator === '==' && value === null)) ||
+            (typeof value === 'number' && !Number.isFinite(value))) throw new TypeError('Unsupported device query comparison.');
+        return collection(path, [...filters, { field, operator, value }], order, max);
+      },
+      orderBy(field, direction = 'asc') {
+        requireField(field);
+        if (!['asc', 'desc'].includes(direction)) throw new TypeError('Unsupported device query order.');
+        return collection(path, filters, { field, direction }, max);
+      },
+      limit(count) {
+        if (!Number.isSafeInteger(count) || count < 1) throw new TypeError('Invalid device query limit.');
+        return collection(path, filters, order, count);
+      },
+      async get() { await initialize(); return read(pool, query); },
+    };
+    references.set(query, { path, filters, order, max });
+    return query;
+  }
+
+  async function runTransaction(callback) {
+    await initialize();
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await withTransaction(pool, 'BEGIN ISOLATION LEVEL SERIALIZABLE', async client => {
+          const writes = [];
+          const transaction = {
+            async get(reference) {
+              if (writes.length) throw new Error('Transaction reads must precede writes.');
+              return read(client, reference);
+            },
+            create(ref, value) { writes.push(prepareWrite('create', ref, value)); },
+            set(ref, value) { writes.push(prepareWrite('set', ref, value)); },
+            update(ref, value) { writes.push(prepareWrite('update', ref, value)); },
+          };
+          const result = await callback(transaction);
+          for (const pending of writes) await write(client, pending);
+          return result;
+        });
+      } catch (error) {
+        if (attempt >= 4 || !retryable.has(error?.code)) throw error;
+        await delay((1 + Math.random()) * (10 << attempt));
+      }
+    }
+  }
+
+  async function pruneExpiredSamples({ limit = 1000, now = new Date() } = {}) {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 10_000 || !(now instanceof Date) || !Number.isFinite(now.getTime())) {
+      throw new TypeError('Invalid device sample cleanup bounds.');
+    }
+    await initialize();
+    const result = await pool.query(`WITH expired AS (
+      SELECT collection_path, document_id FROM hygrow_device_records
+      WHERE expires_at <= $1 ORDER BY expires_at LIMIT $2 FOR UPDATE SKIP LOCKED
+    ) DELETE FROM hygrow_device_records AS records USING expired
+    WHERE records.collection_path = expired.collection_path AND records.document_id = expired.document_id`, [now, limit]);
+    return result.rowCount;
+  }
+
+  return { collection, initialize, runTransaction, pruneExpiredSamples };
+}

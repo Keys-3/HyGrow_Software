@@ -1,27 +1,41 @@
+# Enable Connect to Predefined Network in Coolify and choose the same
+# destination as the standalone PostgreSQL and Redis resources.
+# Assign the HTTPS domain to web on internal port 80 only.
 services:
   api:
-    build: BackEnd
-    env_file: BackEnd/.env
+    build: ./BackEnd
     environment:
-      PORT: "3000"
-    ports:
-      - "127.0.0.1:${HYGROW_API_PORT:-3000}:3000"
+      PORT: '3000'
+      HYGROW_DATA_BACKEND: postgres
+      DATABASE_URL: ${DATABASE_URL:?}
+      REDIS_URL: ${REDIS_URL:?}
+      HYGROW_DEVICE_TOKEN_KEY: ${HYGROW_DEVICE_TOKEN_KEY:?}
+      ALLOWED_ORIGINS: ${HYGROW_PUBLIC_ORIGIN:?}
+    expose:
+      - '3000'
     healthcheck:
-      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.ok ? 0 : 1))"]
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/readyz').then(response => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 10s
-      timeout: 3s
-      retries: 5
+      timeout: 5s
+      retries: 6
+      start_period: 20s
     restart: unless-stopped
+
   web:
     build:
       context: .
-      dockerfile: deploy/web.Dockerfile
+      dockerfile: deploy/web.coolify.Dockerfile
       args:
-        EXPO_PUBLIC_BACKEND_URL: ${EXPO_PUBLIC_BACKEND_URL:-https://hygrow.onrender.com}
-        EXPO_PUBLIC_CONTACT_BACKEND_URL: ${EXPO_PUBLIC_CONTACT_BACKEND_URL:-}
-        EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: ${EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID:-}
-        EXPO_PUBLIC_DEVICE_ID: ${EXPO_PUBLIC_DEVICE_ID:-}
-        EXPO_PUBLIC_RAZORPAY_KEY_ID: ${EXPO_PUBLIC_RAZORPAY_KEY_ID:-}
-    ports:
-      - "${HYGROW_WEB_PORT:-8081}:80"
+        EXPO_PUBLIC_BACKEND_URL: ${HYGROW_PUBLIC_ORIGIN:?}
+        EXPO_PUBLIC_HYGROW_DATA_BACKEND: postgres
+    depends_on:
+      api:
+        condition: service_healthy
+    expose:
+      - '80'
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1/healthz']
+      interval: 10s
+      timeout: 5s
+      retries: 3
     restart: unless-stopped

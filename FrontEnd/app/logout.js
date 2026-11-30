@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { auth } from '../firebase';
 import PressableScale from '../src/components/PressableScale';
 import useAuth from '../src/hooks/useAuth';
+import { usesCoolifyAccounts, getCoolifySessionUid } from '../src/services/coolifyAccount';
 import { borderRadius, spacing, useThemeColors } from '../src/theme/theme';
 
 export default function LogoutScreen() {
@@ -16,9 +17,9 @@ export default function LogoutScreen() {
 
   useEffect(() => {
     let active = true;
-    pending.current ??= auth.authStateReady().then(async () => {
+    pending.current ??= (usesCoolifyAccounts ? Promise.resolve() : auth.authStateReady()).then(async () => {
       await logout();
-      if (auth.currentUser) throw new Error('Sign-out did not complete.');
+      if (usesCoolifyAccounts ? getCoolifySessionUid() : auth.currentUser) throw new Error('Sign-out did not complete.');
     });
     pending.current.then(() => {
       if (active) router.replace('/');

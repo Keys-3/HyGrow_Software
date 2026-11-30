@@ -130,7 +130,7 @@ test('iOS Google sign-in exchanges a verified browser callback with PKCE', async
   assert.deepEqual(exchanges, [['issued-code', redirectUri, 'request-verifier']]);
 });
 
-function fixture({ existing = false, hasPassword = false, linked = true, platform = 'ios', signInError, missingEmail = false } = {}) {
+function fixture({ existing = false, hasPassword = false, linked = true, platform = 'ios', signInError, missingEmail = false, coolify = false } = {}) {
   const user = {
     uid: 'test-uid', email: missingEmail ? null : 'user@example.test', displayName: 'Grower',
     providerData: [
@@ -177,6 +177,7 @@ function fixture({ existing = false, hasPassword = false, linked = true, platfor
       startGoogleAccount: (action, role) => changes.push([action, role]),
     },
     './useAuth': { completeAuthRegistration: register => register() },
+    '../services/coolifyAccount': { usesCoolifyAccounts: coolify },
   };
   const profile = {};
   vm.runInNewContext(profileCode, { exports: profile, require: name => modules[name] });
@@ -264,4 +265,13 @@ test('web settings starts Google linking and Google-only password setup', async 
   const googleOnly = fixture({ platform: 'web', existing: true });
   googleOnly.account.openPasswordSetup();
   assert.deepEqual(googleOnly.changes, [['set-password', undefined]]);
+});
+
+test('Coolify neither signs in nor starts an OAuth link through the legacy project', async () => {
+  const { account, changes } = fixture({ platform: 'web', existing: true, coolify: true });
+  assert.equal(account.configured, false);
+  assert.equal(account.linked, false);
+  await assert.rejects(account.signIn('farmer'), /unavailable/);
+  await assert.rejects(account.link(), /Sign in again/);
+  assert.deepEqual(changes, []);
 });

@@ -4,6 +4,8 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { useEffect, useSyncExternalStore } from 'react';
 import { AppState, Platform } from 'react-native';
 import { auth, db } from '../../firebase';
+import { getCoolifySessionUid, usesCoolifyAccounts } from '../services/coolifyAccount';
+import { fetchOwnedDeviceLatest } from '../services/ownedDevices';
 import useAppStore from '../store/useAppStore';
 import { parseManagedSetId, useDeviceDirectory } from '../store/deviceDirectory';
 import { loadDeviceKey, readOwnedStatus } from '../services/deviceTransport';
@@ -16,11 +18,13 @@ import type { HistoryPoint, Telemetry } from '../utils/telemetry';
 type TelemetryState = { current: Telemetry | null; history: HistoryPoint[]; weekly: HistoryPoint[]; loading: boolean; error: string | null;
   stale: boolean; source: 'local' | 'cloud' | null; localAvailable: boolean; cloudAvailable: boolean; localError: string | null; cloudError: string | null; trustedHardwareId: string };
 
+const currentDeviceOwner = () => (usesCoolifyAccounts ? getCoolifySessionUid() : auth?.currentUser?.uid) ?? undefined;
+
 function getManagedDevice(sensorSetId?: string) {
   const deviceId = sensorSetId && parseManagedSetId(sensorSetId);
   if (!deviceId) return undefined;
   const directory = useDeviceDirectory.getState();
-  return directory.uid === auth.currentUser?.uid ? directory.devices.find(device => device.deviceId === deviceId) : undefined;
+  return directory.uid === currentDeviceOwner() ? directory.devices.find(device => device.deviceId === deviceId) : undefined;
 }
 
 function createSensorStream(sensorSetId?: string) {
@@ -48,7 +52,7 @@ function createSensorStream(sensorSetId?: string) {
 
   function getActiveDeviceId(): string {
     if (enrolledId) return getManagedDevice(sensorSetId)?.deviceId ?? '';
-    return resolveSensorDeviceId(useAppStore.getState(), auth.currentUser?.uid, sensorSetId);
+    return resolveSensorDeviceId(useAppStore.getState(), currentDeviceOwner(), sensorSetId);
   }
 
   function safeClearSensorData() {
@@ -100,7 +104,7 @@ function createSensorStream(sensorSetId?: string) {
     let ticker: ReturnType<typeof setInterval> | null = null;
     let controller: AbortController | null = null;
     let failures = 0;
-    let identity = auth.currentUser?.uid ?? null;
+    let identity = currentDeviceOwner() ?? null;
     let localUrl: string | null = null;
     let currentDeviceId = getActiveDeviceId();
 
@@ -211,12 +215,44 @@ function createSensorStream(sensorSetId?: string) {
       }
     }
 
+    async function pollBackendTelemetry(subscriptionGeneration: number, deviceId: string) {
+      const isCurrent = () => !disposed && subscriptionGeneration === generation && currentDeviceOwner() === identity;
+      try {
+        const { latest } = await fetchOwnedDeviceLatest(deviceId);
+        if (!isCurrent()) return;
+        if (latest && managed && latest.owner_uid === identity && latest.ownershipEpoch === managed.ownershipEpoch && latest.bootId) {
+          const data = normalizeTelemetry(latest, deviceId, 'cloud', Date.now());
+          if (!cloud || cloud.bootId !== data.bootId || data.sampleSequence >= cloud.sampleSequence) cloud = data;
+          verifiedHardwareId = data.hardwareId;
+        } else {
+          cloud = null;
+        }
+        cloudError = null;
+        cloudFailures = 0;
+      } catch (error) {
+        if (!isCurrent()) return;
+        cloudError = message(error);
+        cloudFailures++;
+      } finally {
+        if (isCurrent()) {
+          state = { ...state, loading: false };
+          publish();
+          const delay = Math.min(30_000, 5_000 * 2 ** Math.min(cloudFailures, 3));
+          cloudRetry = setTimeout(() => { void pollBackendTelemetry(subscriptionGeneration, deviceId); }, delay);
+        }
+      }
+    }
+
     function subscribeCloud() {
       if (disposed || mode === 'local' || !identity) return;
       const subscriptionGeneration = generation;
       const deviceId = currentDeviceId;
+      if (usesCoolifyAccounts) {
+        if (enrolledId) void pollBackendTelemetry(subscriptionGeneration, deviceId);
+        return;
+      }
       cloudUnsubscribe = onSnapshot(doc(db, 'devices', deviceId), { includeMetadataChanges: true }, snapshot => {
-        if (disposed || subscriptionGeneration !== generation || auth.currentUser?.uid !== identity) return;
+        if (disposed || subscriptionGeneration !== generation || currentDeviceOwner() !== identity) return;
         try {
           if (snapshot.metadata.hasPendingWrites) return;
           if (snapshot.metadata.fromCache) {
@@ -260,7 +296,7 @@ function createSensorStream(sensorSetId?: string) {
           publish();
         }
       }, error => {
-        if (disposed || subscriptionGeneration !== generation || auth.currentUser?.uid !== identity) return;
+        if (disposed || subscriptionGeneration !== generation || currentDeviceOwner() !== identity) return;
         cloudError = 'Cloud telemetry: ' + error.message;
         state = { ...state, loading: false };
         publish();
@@ -294,9 +330,8 @@ function createSensorStream(sensorSetId?: string) {
       subscribeCloud();
     }
 
-    const authUnsubscribe = onAuthStateChanged(auth, user => {
+    function switchIdentity(next: string | null) {
       if (disposed) return;
-      const next = user?.uid ?? null;
       if (identity !== next) {
         deviceReadings.clear();
         identity = next;
@@ -312,7 +347,10 @@ function createSensorStream(sensorSetId?: string) {
         verifiedHardwareId = '';
         resume();
       }
-    });
+    }
+    const authUnsubscribe = usesCoolifyAccounts
+      ? useAppStore.subscribe(() => switchIdentity(currentDeviceOwner() ?? null))
+      : onAuthStateChanged(auth, user => switchIdentity(user?.uid ?? null));
 
     const appSubscription = AppState.addEventListener('change', next => {
       foreground = next === 'active';
@@ -430,6 +468,6 @@ export default function useSensorData(sensorSetId?: string) {
   useEffect(() => stream.retain(), [stream]);
   const deviceId = sensorSetId && parseManagedSetId(sensorSetId)
     ? getManagedDevice(sensorSetId)?.deviceId ?? ''
-    : resolveSensorDeviceId(useAppStore.getState(), auth.currentUser?.uid, sensorSetId);
+    : resolveSensorDeviceId(useAppStore.getState(), currentDeviceOwner(), sensorSetId);
   return { ...snapshot, deviceId, refresh: stream.refresh };
 }

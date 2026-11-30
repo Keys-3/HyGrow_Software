@@ -5,6 +5,7 @@ import * as ImagePicker from 'expo-image-picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { auth, db } from '../../firebase';
+import { getCoolifySessionUid, usesCoolifyAccounts } from '../services/coolifyAccount';
 import useAppStore from '../store/useAppStore';
 import { managedSetId, refreshOwnedDevices, selectManagedDevice, useDeviceDirectory } from '../store/deviceDirectory';
 import { harvestDeviceCycle, listAllDeviceCycles, listDeviceCycleLogs } from '../services/ownedDevices';
@@ -29,6 +30,7 @@ const metrics = [
   ['vpd', 'kPa', 2], ['waterLevel', '%', 1], ['lightIntensity', 'lux', 0], ['waterTemp', '°C', 1],
 ].map(([key, unit, decimals]) => ({ key, unit, decimals, short: key === 'ph' ? 'pH' : key === 'temperature' ? 'Temperature' : SENSOR_CHANNELS[key] }));
 const stages = ['Seedling', 'Vegetative', 'Flowering', 'Fruiting', 'Harvest Ready'];
+const currentDeviceOwner = () => usesCoolifyAccounts ? getCoolifySessionUid() : auth?.currentUser?.uid;
 export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
   const { view, mode, plantId, deviceId: requestedDeviceId, cycleId: requestedCycleId } = useLocalSearchParams();
   const router = useRouter();
@@ -57,7 +59,7 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
 
   const cycles = catalog.uid === uid ? catalog.items : [];
   const catalogLoading = catalog.uid !== uid || !catalog.settled;
-  const explicitLegacy = mode === 'legacy' || (mode !== 'paired' && plantId !== undefined);
+  const explicitLegacy = !usesCoolifyAccounts && (mode === 'legacy' || (mode !== 'paired' && plantId !== undefined));
   const hasDeviceId = typeof requestedDeviceId === 'string' && requestedDeviceId.length > 0;
   const hasCycleId = typeof requestedCycleId === 'string' && requestedCycleId.length > 0;
   const hasPairedRequest = mode === 'paired' || requestedDeviceId !== undefined || requestedCycleId !== undefined;
@@ -103,7 +105,7 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
   const refreshCycles = useCallback(async () => {
     if (!uid) return;
     const response = await listAllDeviceCycles();
-    if (auth.currentUser?.uid !== uid || useAppStore.getState().user?.id !== uid) return;
+    if (currentDeviceOwner() !== uid || useAppStore.getState().user?.id !== uid) return;
     setCatalog({ uid, items: response.cycles, settled: true });
     void AsyncStorage.setItem('hygrow-crop-cycles:' + uid, JSON.stringify(response.cycles)).catch(() => {});
   }, [uid]);
@@ -112,7 +114,7 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
     if (!uid || !focused || explicitLegacy) return;
     let active = true;
     let fetched = false;
-    const currentAccount = () => active && auth.currentUser?.uid === uid && useAppStore.getState().user?.id === uid;
+    const currentAccount = () => active && currentDeviceOwner() === uid && useAppStore.getState().user?.id === uid;
     const cached = AsyncStorage.getItem('hygrow-crop-cycles:' + uid).then(value => {
       if (!value || !currentAccount() || fetched) return;
       const items = JSON.parse(value);
@@ -142,12 +144,12 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
     let active = true;
     let fetched = false;
     const update = change => {
-      if (active && auth.currentUser?.uid === uid && useAppStore.getState().user?.id === uid) setRecords(previous => ({
+      if (active && currentDeviceOwner() === uid && useAppStore.getState().user?.id === uid) setRecords(previous => ({
         ...(previous.scope === recordScope ? previous : { scope: recordScope, days: [], notes: [] }), ...change,
       }));
     };
     let notesFetched = false;
-    const unsubscribe = onSnapshot(query(collection(db, 'plant_logs'), where('userId', '==', uid), where('cycleId', '==', cycleId)), { includeMetadataChanges: true },
+    const unsubscribe = usesCoolifyAccounts ? undefined : onSnapshot(query(collection(db, 'plant_logs'), where('userId', '==', uid), where('cycleId', '==', cycleId)), { includeMetadataChanges: true },
       snapshot => {
         if (snapshot.metadata.fromCache || !active || auth.currentUser?.uid !== uid) return;
         notesFetched = true;
@@ -157,11 +159,11 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
         void AsyncStorage.setItem(noteCache, JSON.stringify(notes)).catch(() => {});
       },
       () => {});
-    void AsyncStorage.getItem(noteCache).then(value => { if (!notesFetched && value) update({ notes: JSON.parse(value) }); }).catch(() => {});
+    if (!usesCoolifyAccounts) void AsyncStorage.getItem(noteCache).then(value => { if (!notesFetched && value) update({ notes: JSON.parse(value) }); }).catch(() => {});
     const fetchDays = () => listDeviceCycleLogs(cycle.deviceId, cycleId).then(({ logs }) => {
       fetched = true;
       update({ days: logs });
-      if (active && auth.currentUser?.uid === uid) void AsyncStorage.setItem(cache, JSON.stringify(logs)).catch(() => {});
+      if (active && currentDeviceOwner() === uid) void AsyncStorage.setItem(cache, JSON.stringify(logs)).catch(() => {});
     }).catch(() => {});
     void AsyncStorage.getItem(cache).then(value => { if (!fetched && value) update({ days: JSON.parse(value) }); }).catch(() => {});
     void fetchDays();
@@ -169,9 +171,9 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
     const refreshDrafts = () => listCycleDrafts(uid, cycleId).then(items => {
       if (active && auth.currentUser?.uid === uid && useAppStore.getState().user?.id === uid) setPending({ scope: recordScope, items });
     }).catch(() => {});
-    void refreshDrafts();
-    const unsubscribeDrafts = onCycleDraftsUpdated(refreshDrafts);
-    return () => { active = false; unsubscribe(); unsubscribeDrafts(); clearInterval(timer); };
+    if (!usesCoolifyAccounts) void refreshDrafts();
+    const unsubscribeDrafts = usesCoolifyAccounts ? undefined : onCycleDraftsUpdated(refreshDrafts);
+    return () => { active = false; unsubscribe?.(); unsubscribeDrafts?.(); clearInterval(timer); };
   }, [uid, focused, recordScope, cycle?.id, cycle?.deviceId, cycle?.ownershipEpoch]);
 
   const allLogs = useMemo(() => {
@@ -388,7 +390,7 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
         ...(cycle && { thresholdPolicy: { mode: 'manual', timeZone, day: cycle.targets, night: cycle.targets } }) }}
       logs={filtered} allLogs={allLogs} metrics={visibleMetrics} period={actualPeriod} onPeriod={setPeriod}
       liveEnabled={isCurrent} trendsEnabled={trendsEnabled} canAdd={isCurrent} logOptions={logOptions}
-      onAdd={() => router.push({ pathname: '/plant-photo', params: { deviceId: cycle.deviceId, cycleId: cycle.id } })}
+      onAdd={usesCoolifyAccounts ? undefined : () => router.push({ pathname: '/plant-photo', params: { deviceId: cycle.deviceId, cycleId: cycle.id } })}
       onExport={() => exportDays(filtered)} onDetails={setAllEntries} detailed={allEntries}
       onInspectPhoto={openLog} onDownload={day => exportDays([day])} exporting={busy}
       controls={controls} onBack={backToCatalog} emptyMessage={cycle ? undefined : device?.activeCycleId

@@ -2,6 +2,11 @@ import { initializeApp, getApps, getApp } from "firebase/app";
 import { createFirebaseAuth } from "./src/services/firebaseAuth";
 import { getFirestore, initializeFirestore, memoryLocalCache } from "firebase/firestore";
 import { getStorage } from "firebase/storage";
+import type { FirebaseApp } from "firebase/app";
+import type { Auth } from "firebase/auth";
+import type { Firestore } from "firebase/firestore";
+import type { FirebaseStorage } from "firebase/storage";
+import { Platform } from "react-native";
 
 const firebaseConfig = {
   apiKey: "AIzaSyAsW3UdiapN41zCfAd5Wi_kQNzLzojeORk",
@@ -13,13 +18,14 @@ const firebaseConfig = {
   measurementId: "G-45ERXPGKTZ"
 };
 
-const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
+const isolatedWeb = Platform.OS === 'web' && process.env.EXPO_PUBLIC_HYGROW_DATA_BACKEND === 'postgres';
+const app = (isolatedWeb ? null : getApps().length === 0 ? initializeApp(firebaseConfig) : getApp()) as FirebaseApp;
 
-const auth = createFirebaseAuth(app);
+const auth = (app ? createFirebaseAuth(app) : null) as Auth;
 
 export { auth };
-let firestoreDb;
-try {
+let firestoreDb = null as unknown as Firestore;
+if (app) try {
   firestoreDb = initializeFirestore(app, {
     localCache: memoryLocalCache(),
     experimentalAutoDetectLongPolling: true
@@ -28,6 +34,6 @@ try {
   firestoreDb = getFirestore(app);
 }
 export const db = firestoreDb;
-export const storage = getStorage(app);
+export const storage = (app ? getStorage(app) : null) as FirebaseStorage;
 
 export default app;

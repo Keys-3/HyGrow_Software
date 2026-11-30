@@ -8,6 +8,7 @@ import CustomAlert from '../../src/components/CustomAlert';
 import SafeImage from '../../src/components/SafeImage';
 import PlantEvidenceWorkspace from '../../src/components/PlantEvidenceWorkspace';
 import PlantLogsCatalog from '../../src/components/PlantLogsCatalog';
+import { usesCoolifyAccounts } from '../../src/services/coolifyAccount';
 import { AssignedDeviceCard, DailySensorLoggerCard } from '../../src/components/PlantLogDetailCards';
 import CropPicker from '../../src/components/CropPicker';
 import { DeviceCropWorkspace } from '../../src/components/DeviceCropWorkspace';
@@ -98,7 +99,9 @@ export default function PlantLogsRoute({ isDetail = false }) {
     return <Redirect href={{ pathname: '/plant-log', params: { mode, plantId, deviceId, cycleId, view } }} />;
   }
   return <DeviceCropWorkspace isDetail={isDetail}
-    renderLegacy={props => <PlantPhotosScreen isDetail={isDetail} {...props} />} />;
+    renderLegacy={props => usesCoolifyAccounts
+      ? <PlantLogsCatalog crops={[]} emptyMessage="Pair a device to start tracking a crop." {...props?.managedCatalog} />
+      : <PlantPhotosScreen isDetail={isDetail} {...props} />} />;
 }
 
 function PlantPhotosScreen({ isDetail, managedCatalog }) {

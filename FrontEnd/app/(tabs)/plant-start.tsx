@@ -3,6 +3,7 @@ import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, TextInput, V
 import { useIsFocused, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { ArrowLeft, Check, ChevronDown, Cpu, Sprout } from 'lucide-react-native';
 import { auth } from '../../firebase';
+import { getCoolifySessionUid, usesCoolifyAccounts } from '../../src/services/coolifyAccount';
 import CropPicker, { type CropChoice } from '../../src/components/CropPicker';
 import { PressableScale } from '../../src/components/PressableScale';
 import { usePlantProfiles } from '../../src/hooks/usePlantProfiles';
@@ -24,7 +25,7 @@ export default function PlantStartRoute() {
   const focused = useIsFocused();
   const uid = useAppStore(state => state.user?.id);
   if (!focused || !uid) return null;
-  return mode === 'legacy' ? <LegacyCropStart key={uid} uid={uid} />
+  return mode === 'legacy' && !usesCoolifyAccounts ? <LegacyCropStart key={uid} uid={uid} />
     : <PairedCropStart key={uid} uid={uid} requestedDevice={typeof deviceId === 'string' ? deviceId : undefined} />;
 }
 
@@ -48,7 +49,7 @@ function PairedCropStart({ uid, requestedDevice }: { uid: string; requestedDevic
       }]));
       const { cycle } = await startDeviceCycle(owned.deviceId, { ...draft, targets });
       await refreshOwnedDevices(uid);
-      if (auth.currentUser?.uid !== uid) return;
+      if ((usesCoolifyAccounts ? getCoolifySessionUid() : auth?.currentUser?.uid) !== uid) return;
       selectManagedDevice(owned.deviceId);
       if (navigation.isFocused()) router.navigate({ pathname: '/plants', params: { mode: 'paired', deviceId: owned.deviceId, cycleId: cycle.id } });
     }} />;

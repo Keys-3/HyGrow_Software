@@ -3,10 +3,13 @@ import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { auth } from '../../firebase';
+import { getCoolifySessionUid, usesCoolifyAccounts } from '../services/coolifyAccount';
 import { fetchOwnedDevices, type OwnedDevice } from '../services/ownedDevices';
 import { storeDeviceKey } from '../services/deviceTransport';
 import { flushCycleDrafts } from '../services/deviceCycleDrafts';
 import useAppStore from './useAppStore';
+
+const currentDeviceOwner = () => usesCoolifyAccounts ? getCoolifySessionUid() : auth?.currentUser?.uid;
 
 const key = (uid: string) => 'hygrow-owned-devices:' + uid;
 const NO_DEVICES: OwnedDevice[] = [];
@@ -26,10 +29,10 @@ const empty: DeviceDirectory = { uid: null, devices: NO_DEVICES, activeDeviceId:
 export const useDeviceDirectory = create<DeviceDirectory>(() => empty);
 let pending: { uid: string; promise: Promise<void> } | undefined;
 
-export function refreshOwnedDevices(uid = auth.currentUser?.uid): Promise<void> {
-  if (!uid || auth.currentUser?.uid !== uid) return Promise.resolve();
+export function refreshOwnedDevices(uid = currentDeviceOwner()): Promise<void> {
+  if (!uid || currentDeviceOwner() !== uid) return Promise.resolve();
   if (pending?.uid === uid) return pending.promise;
-  const current = () => auth.currentUser?.uid === uid && useDeviceDirectory.getState().uid === uid;
+  const current = () => currentDeviceOwner() === uid && useDeviceDirectory.getState().uid === uid;
   if (current()) useDeviceDirectory.setState({ loading: true, error: null });
   const promise = (async () => {
     try {
@@ -73,7 +76,7 @@ export function DeviceDirectoryBootstrap() {
       });
     }).catch(() => {});
     void refreshOwnedDevices(uid);
-    const syncDrafts = () => { if (AppState.currentState === 'active' || !AppState.currentState) void flushCycleDrafts(uid).catch(() => {}); };
+    const syncDrafts = () => { if (!usesCoolifyAccounts && (AppState.currentState === 'active' || !AppState.currentState)) void flushCycleDrafts(uid).catch(() => {}); };
     syncDrafts();
     const timer = setInterval(syncDrafts, 30_000);
     const resume = AppState.addEventListener('change', state => {
@@ -91,7 +94,7 @@ export function DeviceDirectoryBootstrap() {
 
 export function selectManagedDevice(deviceId: string) {
   const { uid, devices } = useDeviceDirectory.getState();
-  if (!uid || uid !== auth.currentUser?.uid || !devices.some(device => device.deviceId === deviceId)) return;
+  if (!uid || uid !== currentDeviceOwner() || !devices.some(device => device.deviceId === deviceId)) return;
   useDeviceDirectory.setState({ activeDeviceId: deviceId });
   void AsyncStorage.setItem(key(uid), JSON.stringify({ devices, activeDeviceId: deviceId })).catch(() => {});
 }
