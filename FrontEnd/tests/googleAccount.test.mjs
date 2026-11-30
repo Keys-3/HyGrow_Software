@@ -56,7 +56,7 @@ test('Google can return to the same request URL without replaying the initial re
     'firebase/app': { getApps: () => [], initializeApp: () => ({}) },
     'firebase/firestore': { getFirestore: () => ({}) },
     'firebase/auth': {
-      GoogleAuthProvider: class { setCustomParameters() {} },
+      GoogleAuthProvider: class { addScope(scope) { assert.equal(scope, 'email'); } setCustomParameters() {} },
       initializeAuth: () => tabAuth,
       signInWithRedirect: () => {
         changes.push('start');
@@ -130,10 +130,15 @@ test('iOS Google sign-in exchanges a verified browser callback with PKCE', async
   assert.deepEqual(exchanges, [['issued-code', redirectUri, 'request-verifier']]);
 });
 
-function fixture({ existing = false, hasPassword = false, linked = true, platform = 'ios', signInError } = {}) {
-  const user = { uid: 'test-uid', email: 'user@example.test', displayName: 'Grower', providerData: [
-    ...(linked ? [{ providerId: 'google.com' }] : []), ...(hasPassword ? [{ providerId: 'password' }] : []),
-  ] };
+function fixture({ existing = false, hasPassword = false, linked = true, platform = 'ios', signInError, missingEmail = false } = {}) {
+  const user = {
+    uid: 'test-uid', email: missingEmail ? null : 'user@example.test', displayName: 'Grower',
+    getIdToken: async () => 'fixture-identity-token',
+    providerData: [
+      ...(linked ? [{ providerId: 'google.com', email: 'user@example.test' }] : []),
+      ...(hasPassword ? [{ providerId: 'password' }] : []),
+    ],
+  };
   const auth = { currentUser: existing ? user : null };
   const changes = [];
   const modules = {
@@ -159,6 +164,8 @@ function fixture({ existing = false, hasPassword = false, linked = true, platfor
     },
     '../../firebase': { auth, db: {} },
     '../store/useAppStore': { __esModule: true, default: selector => selector({ user: auth.currentUser ? { id: user.uid } : null }) },
+    '../utils/apiConfig': { getBackendUrl: () => 'https://backend.example.test' },
+    '../utils/securityPolicy': { requireBackendUrl: url => url },
     '../services/googleProvider': {
       googleConfigured: true,
       signInWithGoogle: async () => {
@@ -175,7 +182,16 @@ function fixture({ existing = false, hasPassword = false, linked = true, platfor
     './useAuth': { completeAuthRegistration: register => register() },
   };
   const profile = {};
-  vm.runInNewContext(profileCode, { exports: profile, require: name => modules[name] });
+  vm.runInNewContext(profileCode, {
+    exports: profile, require: name => modules[name], __DEV__: false,
+    AbortController, setTimeout, clearTimeout,
+    fetch: async (url, options) => {
+      assert.equal(url, 'https://backend.example.test/api/account/google-profile');
+      assert.equal(options.headers.Authorization, 'Bearer fixture-identity-token');
+      changes.push(['provision-profile', JSON.parse(options.body)]);
+      return { ok: true };
+    },
+  });
   modules['../services/googleAccountProfile'] = profile;
   const exports = {};
   vm.runInNewContext(hookCode, { exports, require: name => modules[name] });
@@ -212,6 +228,18 @@ test('Google sign-in keeps the existing account while explicit signup can create
   assert.deepEqual(signup.changes, [{ path: 'users/test-uid', role: 'customer' }]);
 });
 
+test('Google can sign in or provision a profile when Firebase omits its primary email', async () => {
+  const linked = fixture({ existing: true, missingEmail: true });
+  await linked.account.signIn();
+  assert.deepEqual(linked.changes, []);
+
+  const newAccount = fixture({ missingEmail: true });
+  await assert.rejects(newAccount.account.signIn(), { code: 'hygrow/google-unlinked' });
+  assert.deepEqual(newAccount.changes, ['sign-out']);
+  await newAccount.account.signIn('customer');
+  assert.deepEqual(newAccount.changes, ['sign-out', ['provision-profile', { role: 'customer' }]]);
+});
+
 test('the app keeps Google connected if it is the only sign-in method', async () => {
   const googleOnly = fixture({ existing: true });
   await assert.rejects(googleOnly.account.unlink(), /Set a password/);
@@ -222,8 +250,8 @@ test('the app keeps Google connected if it is the only sign-in method', async ()
   assert.deepEqual(both.changes, ['google.com']);
 });
 
-test('a Google-only account adds a password to the same UID after confirming Google sign-in', async () => {
-  const { account, changes } = fixture({ existing: true });
+test('a Google-only account adds a password to the same UID using its provider email', async () => {
+  const { account, changes } = fixture({ existing: true, missingEmail: true });
   await account.changePassword('', 'example-password');
   await account.unlink();
   assert.deepEqual(changes, [

@@ -9,7 +9,7 @@ const code = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 
-function harness({ signOutError, resetError } = {}) {
+function harness({ signOutError, resetError, cachedFarmer } = {}) {
   let authObserver, profileObserver, profileError;
   const timers = new Set();
   const auth = { currentUser: null };
@@ -44,8 +44,13 @@ function harness({ signOutError, resetError } = {}) {
     'firebase/firestore': { doc: () => ({}), onSnapshot: (_, __, observer, error) => { profileObserver = observer; profileError = error; return () => {}; } },
     '../../firebase': { auth, db: {} },
     '../store/useAppStore': { default: store, __esModule: true },
-    '@react-native-async-storage/async-storage': { default: { getItem: async () => null, removeItem: async () => {} }, __esModule: true },
-    '../utils/offlineProfile': { offlineFarmer: () => null, isOfflineFailure: error => error.code === 'unavailable', profileDeadline: result => result },
+    '@react-native-async-storage/async-storage': { default: { getItem: async () => cachedFarmer ? JSON.stringify(cachedFarmer) : null, removeItem: async () => {}, setItem: async () => {} }, __esModule: true },
+    '../services/googleAccountProfile': { googleAccountEmail: identity => identity.email || identity.providerData?.[0]?.email || null },
+    '../utils/offlineProfile': {
+      offlineFarmer: (profile, uid, email) => profile?.id === uid && profile?.email === email ? profile : null,
+      isOfflineFailure: error => error.code === 'unavailable',
+      profileDeadline: result => result,
+    },
   };
   const module = { exports: {} };
   vm.runInNewContext(code, {
@@ -110,6 +115,19 @@ test('confirmed Firebase sign-out ends restoration and leaves the screen signed 
   assert.equal(session.state.logoutCount, 1);
   assert.equal(session.hook().authRestoreError, null);
   assert.equal(session.hook().isAuthenticated, false);
+});
+
+test('a persisted Google session can restore its matching farmer profile offline without a primary email', async () => {
+  const cachedFarmer = { id: 'buyer', email: 'grower@example.test', role: 'farmer', name: 'Grower' };
+  const session = harness({ cachedFarmer });
+  session.user.email = null;
+  session.user.providerData = [{ providerId: 'google.com', email: cachedFarmer.email }];
+  session.restoreUser();
+  await session.settle();
+  session.profileOffline();
+  await session.settle();
+  assert.equal(session.hook().isAuthenticated, true);
+  assert.equal(session.state.user.email, cachedFarmer.email);
 });
 
 test('failed Firebase sign-out keeps the active account and reports the failure', async () => {

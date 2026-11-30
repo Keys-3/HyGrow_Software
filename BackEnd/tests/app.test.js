@@ -7,7 +7,7 @@ test('application exposes health and requires authentication on every sensitive 
   assert.equal(typeof module?.createApp, 'function');
   const app = module.createApp();
   assert.equal((await request(app, '/', {}, { method: 'GET' })).status, 200);
-  for (const path of ['/chat', '/api/chat', '/growth', '/api/disease-detect', '/api/email/send', '/api/payment/create-order', '/api/orders']) {
+  for (const path of ['/chat', '/api/chat', '/growth', '/api/disease-detect', '/api/email/send', '/api/payment/create-order', '/api/orders', '/api/account/google-profile']) {
     assert.equal((await request(app, path)).status, 401, path);
   }
 });

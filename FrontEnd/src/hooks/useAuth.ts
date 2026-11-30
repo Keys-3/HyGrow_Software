@@ -14,6 +14,7 @@ import { auth, db } from '../../firebase';
 import { type User, type UserRole } from '../store/slices/authSlice';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { offlineFarmer, isOfflineFailure, profileDeadline } from '../utils/offlineProfile';
+import { googleAccountEmail } from '../services/googleAccountProfile';
 
 export interface SignupData {
   name: string;
@@ -59,13 +60,14 @@ function connectProfile(firebaseUser: FirebaseUser) {
   let unsubscribe = () => {};
   const isCurrent = () => active && auth.currentUser === firebaseUser;
   const offlineKey = `hygrow-offline-farmer:${firebaseUser.uid}`;
+  const accountEmail = googleAccountEmail(firebaseUser);
 
   function publish(snapshot: DocumentSnapshot, adminClaim: boolean) {
     if (!isCurrent()) return;
     const data = snapshot.data();
     const user: User = {
       id: firebaseUser.uid,
-      email: data?.email || firebaseUser.email || '',
+      email: data?.email || accountEmail || '',
       name: data?.name || firebaseUser.displayName || 'User',
       role: adminClaim || data?.role === 'admin' ? 'admin' : data?.role === 'customer' ? 'customer' : 'farmer',
       phone: data?.phone,
@@ -85,7 +87,7 @@ function connectProfile(firebaseUser: FirebaseUser) {
     };
     useAppStore.getState().login(user);
     void useAppStore.getState().syncPendingSensorFlags();
-    const cachedFarmer = offlineFarmer(user, firebaseUser.uid, firebaseUser.email);
+    const cachedFarmer = offlineFarmer(user, firebaseUser.uid, accountEmail);
     void (cachedFarmer
       ? AsyncStorage.setItem(offlineKey, JSON.stringify(cachedFarmer))
       : AsyncStorage.removeItem(offlineKey)).catch(() => {});
@@ -123,7 +125,7 @@ function connectProfile(firebaseUser: FirebaseUser) {
       if (isOfflineFailure(error)) {
         try {
           const stored = await AsyncStorage.getItem(offlineKey);
-          cached = offlineFarmer(stored ? JSON.parse(stored) : null, firebaseUser.uid, firebaseUser.email);
+          cached = offlineFarmer(stored ? JSON.parse(stored) : null, firebaseUser.uid, accountEmail);
         } catch { /* A missing or damaged profile cannot restore a session. */ }
       }
       if (!isCurrent()) throw new Error('The sign-in session changed.');

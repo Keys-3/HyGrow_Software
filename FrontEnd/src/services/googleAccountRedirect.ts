@@ -17,13 +17,14 @@ import {
 } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 import firebaseApp, { auth } from '../../firebase';
-import { ensureGoogleProfile } from './googleAccountProfile';
+import { ensureGoogleProfile, googleAccountEmail } from './googleAccountProfile';
 import { GOOGLE_ACCOUNT_UPDATED, GOOGLE_TAB_LIFETIME, googleTabKey, type GoogleTabRequest } from './googleProvider';
 
 const TAB_APP = 'hygrow-google-tab';
 const CALLBACK_KEY = 'hygrow:google-tab-callback';
 const PRODUCTION_HOST = 'hygrow-virid.vercel.app';
 const provider = new GoogleAuthProvider();
+provider.addScope('email');
 provider.setCustomParameters({ prompt: 'select_account' });
 
 function readRequest(raw: string | null): GoogleTabRequest {
@@ -112,8 +113,11 @@ export async function finishGoogleAccountTab(): Promise<GoogleTabResult> {
       return { action: 'link' };
     }
 
-    const email = user.email;
-    if (!email || result.operationType !== 'reauthenticate') throw new Error('Google did not verify this account.');
+    if (result.operationType !== 'reauthenticate') throw new Error('Google did not verify this account.');
+    const email = googleAccountEmail(user);
+    if (!email) {
+      throw Object.assign(new Error('Google did not share an email address.'), { code: 'hygrow/google-email-required' });
+    }
     return {
       action: 'set-password',
       async save(password) {

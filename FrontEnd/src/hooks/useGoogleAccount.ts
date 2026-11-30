@@ -13,7 +13,7 @@ import {
 import { auth, db } from '../../firebase';
 import useAppStore from '../store/useAppStore';
 import { googleConfigured, linkGoogle, onGoogleAccountUpdated, startGoogleAccount, reauthenticateGoogle, signInWithGoogle } from '../services/googleProvider';
-import { ensureGoogleProfile, UNLINKED_GOOGLE, type GoogleSignupRole } from '../services/googleAccountProfile';
+import { ensureGoogleProfile, googleAccountEmail, UNLINKED_GOOGLE, type GoogleSignupRole } from '../services/googleAccountProfile';
 import { completeAuthRegistration } from './useAuth';
 
 const GOOGLE = 'google.com';
@@ -32,6 +32,8 @@ const messages: Record<string, string> = {
   'hygrow/google-session-changed': 'Your sign-in session changed. Return to HyGrow and try again.',
   'hygrow/google-callback-failed': 'Google could not return to HyGrow. Try again and keep the sign-in window open.',
   'hygrow/google-token-exchange': 'HyGrow could not verify the response from Google. Check your connection and try again.',
+  'hygrow/google-email-required': 'Google did not share an email address. Try another Google account.',
+  'hygrow/google-profile-unavailable': 'HyGrow could not finish creating your account. Try again.',
   'hygrow/google-tab-expired': 'This Google session expired or was canceled. Return to HyGrow to start again.',
   'auth/unauthorized-domain': 'Google sign-in is unavailable on this website address.',
   'auth/operation-not-allowed': 'This sign-in method is unavailable.',
@@ -108,15 +110,20 @@ export function useGoogleAccount() {
     },
     async changePassword(currentPassword: string, newPassword: string) {
       const current = requireUser();
-      if (!current.email || newPassword.length < 6) throw new Error('Enter a new password with at least 6 characters.');
+      if (newPassword.length < 6) throw new Error('Enter a new password with at least 6 characters.');
       if (hasProvider(current, PASSWORD)) {
+        if (!current.email) throw new Error('Your account is missing an email address.');
         await reauthenticateWithCredential(current, EmailAuthProvider.credential(current.email, currentPassword));
         sameSession(current);
         await updatePassword(current, newPassword);
       } else {
         await reauthenticateGoogle(current);
         sameSession(current);
-        await linkWithCredential(current, EmailAuthProvider.credential(current.email, newPassword));
+        const email = googleAccountEmail(current);
+        if (!email) {
+          throw Object.assign(new Error('Google did not share an email address.'), { code: 'hygrow/google-email-required' });
+        }
+        await linkWithCredential(current, EmailAuthProvider.credential(email, newPassword));
       }
       refresh(value => value + 1);
     },
