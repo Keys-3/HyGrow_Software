@@ -26,10 +26,9 @@ permissions:
 env:
   APP_NAME: HyGrow
   FRONTEND_DIR: Frontend
-  EXPO_PUBLIC_BACKEND_URL: ${{ vars.EXPO_PUBLIC_BACKEND_URL || 'https://hygrow.onrender.com' }}
-  EXPO_PUBLIC_CONTACT_BACKEND_URL: ${{ vars.EXPO_PUBLIC_BACKEND_URL || 'https://hygrow.onrender.com' }}
-  EXPO_PUBLIC_RAZORPAY_KEY_ID: ${{ vars.EXPO_PUBLIC_RAZORPAY_KEY_ID || 'rzp_test_TOnbUVLiX5gQi8' }}
-  EXPO_PUBLIC_DEVICE_ID: ${{ vars.EXPO_PUBLIC_DEVICE_ID || 'JjPBqTxqgGdhSRmquUBLUhOWg4E2' }}
+  EXPO_PUBLIC_HYGROW_DATA_BACKEND: postgres
+  EXPO_PUBLIC_BACKEND_URL: https://hygrow-india.duckdns.org
+  EXPO_PUBLIC_CONTACT_BACKEND_URL: https://hygrow-india.duckdns.org
 
   EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: ${{ vars.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID }}
   EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: ${{ vars.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID }}
@@ -151,8 +150,6 @@ jobs:
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
       APP_VERSION: ${{ needs.prepare.outputs.version }}
       BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
-      EXPO_PUBLIC_HYGROW_DATA_BACKEND: postgres
-      EXPO_PUBLIC_BACKEND_URL: https://hygrow-india.duckdns.org
     runs-on: macos-latest
     timeout-minutes: 45
 
@@ -332,8 +329,9 @@ jobs:
           {
             echo "${{ env.APP_NAME }} Android APK + iOS IPA (unsigned) - ${{ env.RELEASE_TAG }}"
             echo ""
-            echo '- **Android**: privately signed release APK with Google sign-in. If your installed version used the old debug key, back up any local-only data and uninstall it before installing this APK. Your HyGrow account and cloud data carry over.'
-            echo '- **iOS**: unsigned `com.hygrow.app` IPA for LiveContainer or external signing. Use a Coolify Farmer account with email and password to pair a Bluetooth board.'
+            echo '- **HyGrow Cloud** uses the same account and devices on the website, Android, and iPhone. Use email and password in the mobile app to sign in and pair a board as a Farmer. If you registered with Google, set a password under Sign-in and security on the website first.'
+            echo '- **Android**: signed release APK for direct installation.'
+            echo '- **iOS**: unsigned `com.hygrow.app` IPA for LiveContainer or external signing. LiveContainer lists this bundle separately from `com.farmhelp.app`.'
             echo "- **LiveContainer source**: [apps.json](https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/apps.json). Add this URL in LiveContainer Sources; it updates with each release."
           } > "$RUNNER_TEMP/release-notes.md"
 

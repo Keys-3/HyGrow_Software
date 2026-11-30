@@ -33,7 +33,8 @@ class ReleaseVersionTests(unittest.TestCase):
         self.config['expo']['version'] = '2.0.0'
         self.config['expo']['android']['versionCode'] = 70
         self.config['expo']['ios']['buildNumber'] = '80'
-        self.assertEqual(self.module.next_release(self.config, {'v1.9.9': {}}), ('2.0.1', 81))
+        self.assertEqual(self.module.next_release(self.config, {'v1.9.9': {}}), ('2.0.0', 81))
+        self.assertEqual(self.module.next_release(self.config, {'v2.0.0': {'build_number': 81}}), ('2.0.1', 82))
 
     def test_apply_updates_both_platforms_and_preserves_identity(self):
         with tempfile.TemporaryDirectory() as temp:

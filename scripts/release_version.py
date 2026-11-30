@@ -14,7 +14,8 @@ APP = ROOT / 'Frontend/app.json'
 
 def next_release(config: dict, tags: dict) -> tuple[str, int]:
     expo = config['expo']
-    versions = [tuple(map(int, expo['version'].split('.')))]
+    source_version = tuple(map(int, expo['version'].split('.')))
+    versions = []
     builds = [int(expo.get('android', {}).get('versionCode', 1)),
               int(expo.get('ios', {}).get('buildNumber', '1'))]
     release_count = 0
@@ -25,8 +26,9 @@ def next_release(config: dict, tags: dict) -> tuple[str, int]:
             versions.append(tuple(map(int, match.groups())))
             if isinstance(metadata, dict) and isinstance(metadata.get('build_number'), int):
                 builds.append(metadata['build_number'])
-    major, minor, patch = max(versions)
-    return f'{major}.{minor}.{patch + 1}', max(*builds, release_count + 1) + 1
+    major, minor, patch = max(versions, default=source_version)
+    version = max(source_version, (major, minor, patch + 1))
+    return '.'.join(map(str, version)), max(*builds, release_count + 1) + 1
 
 
 def apply_version(path: Path, version: str, build_number: int) -> None:

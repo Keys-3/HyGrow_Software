@@ -40,9 +40,9 @@ jobs:
         run: eas update --branch production --non-interactive --message "Automated OTA update from GitHub Actions"
         working-directory: ./Frontend
         env:
-          EXPO_PUBLIC_BACKEND_URL: https://hygrow.onrender.com
-          EXPO_PUBLIC_CONTACT_BACKEND_URL: https://hygrow.onrender.com
-          EXPO_PUBLIC_RAZORPAY_KEY_ID: rzp_test_TOnbUVLiX5gQi8
+          EXPO_PUBLIC_HYGROW_DATA_BACKEND: postgres
+          EXPO_PUBLIC_BACKEND_URL: https://hygrow-india.duckdns.org
+          EXPO_PUBLIC_CONTACT_BACKEND_URL: https://hygrow-india.duckdns.org
 
       - name: Notice when EXPO_TOKEN is missing
         if: ${{ env.EXPO_TOKEN == '' }}
