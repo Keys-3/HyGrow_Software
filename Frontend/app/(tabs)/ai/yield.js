@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
-import { ArrowLeft, Check, ChevronDown, Cpu, Sprout } from 'lucide-react-native';
-import { ActivityIndicator, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ArrowLeft, Check, ChevronDown, Cpu, Sprout, X } from 'lucide-react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PageScrollView } from '../../../src/components/layout/PageScrollView';
 import { PressableScale } from '../../../src/components/PressableScale';
 import useSensorData from '../../../src/hooks/useSensorData';
@@ -21,12 +22,16 @@ export default function YieldScreen() {
   const devices = directory.uid === uid ? directory.devices : [];
   const [selection, setSelection] = useState(null);
   const [choosing, setChoosing] = useState(false);
+  const closePicker = useRef(null);
   const preferred = selection?.uid === uid ? selection.deviceId : directory.activeDeviceId;
   const device = devices.find(item => item.deviceId === preferred) ?? devices[0];
   const theme = useThemeColors();
   const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const styles = makeStyles(theme, width >= 900);
   const loading = !device && (!directory.error && (!directory.confirmed || directory.loading));
+
+  const dismissPicker = () => setChoosing(false);
 
   return <PageScrollView testID="yield-prediction-page" contentContainerStyle={styles.page}>
     <View style={styles.intro}>
@@ -38,22 +43,14 @@ export default function YieldScreen() {
     </View>
     <View style={styles.card}>
       <Text role="heading" aria-level={2} style={styles.heading}>Device</Text>
-      {device ? <>
+      {device ? (
         <PressableScale accessibilityRole="button" accessibilityLabel="Select device" accessibilityState={{ expanded: choosing }}
-          onPress={() => setChoosing(open => !open)} style={styles.deviceRow}>
+          onPress={() => setChoosing(true)} style={styles.deviceRow}>
           <View style={styles.icon}><Cpu size={19} color={theme.primary} /></View>
           <View style={styles.copy}><Text style={styles.bold}>{device.name}</Text><Text style={styles.secondary}>{device.activeCrop || 'No active crop'}</Text></View>
           <ChevronDown size={17} color={theme.primary} />
         </PressableScale>
-        {choosing && <View style={styles.options}>
-          {devices.map(item => <PressableScale key={item.deviceId} accessibilityRole="button"
-            accessibilityState={{ selected: device.deviceId === item.deviceId }} style={styles.option}
-            onPress={() => { setSelection({ uid, deviceId: item.deviceId }); setChoosing(false); }}>
-            <View style={styles.copy}><Text style={styles.bold}>{item.name}</Text><Text style={styles.secondary}>{item.activeCrop || 'No active crop'}</Text></View>
-            {device.deviceId === item.deviceId && <Check size={18} color={theme.primary} />}
-          </PressableScale>)}
-        </View>}
-      </> : loading ? <ActivityIndicator accessibilityLabel="Loading devices" color={theme.primary} /> : <>
+      ) : loading ? <ActivityIndicator accessibilityLabel="Loading devices" color={theme.primary} /> : <>
         <Text accessibilityRole={directory.error ? 'alert' : undefined} style={styles.secondary}>{directory.error || 'Pair a device to estimate a harvest.'}</Text>
         <Action label={directory.error ? 'Retry device list' : 'Manage devices'} styles={styles}
           onPress={() => directory.error ? refreshOwnedDevices() : router.push('/manage-devices')} />
@@ -65,6 +62,40 @@ export default function YieldScreen() {
       <Text style={styles.secondary}>Assign a crop to {device.name} to load its growing targets.</Text>
       <Action label="Start a crop" styles={styles} onPress={() => router.push({ pathname: '/plant-start', params: { deviceId: device.deviceId } })} />
     </View>)}
+    <Modal visible={choosing && Boolean(device)} transparent statusBarTranslucent navigationBarTranslucent animationType="fade"
+      accessibilityLabel="Select device" onShow={() => closePicker.current?.focus?.()} onRequestClose={dismissPicker}>
+      <View style={[styles.pickerOverlay, {
+        paddingTop: Math.max(spacing.md, insets.top), paddingRight: Math.max(spacing.md, insets.right),
+        paddingBottom: Math.max(spacing.md, insets.bottom), paddingLeft: Math.max(spacing.md, insets.left),
+      }]}>
+        <Pressable style={StyleSheet.absoluteFill} accessible={false} accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants" tabIndex={-1} onPress={dismissPicker} />
+        <View accessibilityViewIsModal onAccessibilityEscape={dismissPicker} testID="yield-device-picker" style={styles.picker}>
+          <View style={styles.pickerHeader}>
+            <Text role="heading" aria-level={2} style={styles.pickerTitle}>Select device</Text>
+            <Pressable ref={closePicker} accessibilityRole="button" accessibilityLabel="Close picker"
+              onPress={dismissPicker} style={styles.pickerClose}>
+              <X size={20} color={theme.textSecondary} />
+            </Pressable>
+          </View>
+          <ScrollView style={styles.pickerList} contentContainerStyle={styles.pickerItems} keyboardShouldPersistTaps="handled">
+            {devices.map(item => {
+              const selected = device?.deviceId === item.deviceId;
+              return <PressableScale key={item.deviceId} accessibilityRole="button" accessibilityState={{ selected }}
+                style={[styles.option, selected && styles.optionSelected]}
+                onPress={() => { setSelection({ uid, deviceId: item.deviceId }); dismissPicker(); }}>
+                <View style={styles.icon}><Cpu size={19} color={theme.primary} /></View>
+                <View style={styles.copy}>
+                  <Text style={styles.bold}>{item.name}</Text>
+                  <Text style={styles.secondary}>{item.activeCrop || 'No active crop'}</Text>
+                </View>
+                {selected && <Check size={18} color={theme.primary} />}
+              </PressableScale>;
+            })}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
   </PageScrollView>;
 }
 
@@ -161,8 +192,15 @@ const makeStyles = (theme, wide) => StyleSheet.create({
   card: { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.xl, padding: wide ? spacing.lg : spacing.md, gap: spacing.md },
   deviceRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.lg, backgroundColor: theme.surfaceLight, padding: spacing.sm },
   icon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: borderRadius.md, backgroundColor: theme.activeTint },
-  options: { borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.md, paddingHorizontal: spacing.sm },
-  option: { minHeight: 48, flexDirection: 'row', alignItems: 'center', padding: spacing.sm, gap: spacing.sm },
+  pickerOverlay: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: theme.overlay },
+  picker: { width: '100%', maxWidth: 460, maxHeight: '80%', backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.xl },
+  pickerHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, paddingTop: spacing.xs, paddingLeft: spacing.md, paddingRight: spacing.xs },
+  pickerTitle: { ...typography.h2, flex: 1, color: theme.text },
+  pickerClose: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: borderRadius.md },
+  pickerList: { flexGrow: 0, flexShrink: 1 },
+  pickerItems: { gap: spacing.sm, padding: spacing.md, paddingTop: spacing.sm },
+  option: { minHeight: 56, flexDirection: 'row', alignItems: 'center', padding: spacing.sm, gap: spacing.sm, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.md },
+  optionSelected: { borderColor: theme.primary, backgroundColor: theme.activeTint },
   workspace: { flexDirection: wide ? 'row' : 'column', gap: spacing.md, alignItems: wide ? 'flex-start' : 'stretch' },
   readingsCard: wide ? { flex: 1.6, minWidth: 0 } : undefined,
   estimateCard: wide ? { flex: 1, minWidth: 0 } : undefined,

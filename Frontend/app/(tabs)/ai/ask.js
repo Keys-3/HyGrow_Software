@@ -196,6 +196,7 @@ export default function AskAIScreen() {
             onFocus={() => setComposerFocused(true)}
             onBlur={() => setComposerFocused(false)}
             multiline
+            rows={Platform.OS === 'web' ? 1 : undefined}
             editable={ready}
             maxLength={1000}
             blurOnSubmit={false}
@@ -419,7 +420,7 @@ const createStyles = (theme) => StyleSheet.create({
   },
   inputWrapper: {
     flexDirection: 'row',
-    alignItems: 'flex-end',
+    alignItems: 'center',
     backgroundColor: theme.card,
     borderRadius: borderRadius.lg,
     paddingHorizontal: 4,
@@ -430,17 +431,20 @@ const createStyles = (theme) => StyleSheet.create({
   inputWrapperFocused: { borderColor: theme.primary },
   textInput: {
     flex: 1,
+    minWidth: 0,
     minHeight: 44,
     maxHeight: 100,
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 12,
     color: theme.text,
     ...typography.body,
+    includeFontPadding: false,
     textAlignVertical: 'center',
   },
   sendButton: {
     width: 44,
     height: 44,
+    flexShrink: 0,
     borderRadius: borderRadius.md,
     backgroundColor: theme.primary,
     justifyContent: 'center',

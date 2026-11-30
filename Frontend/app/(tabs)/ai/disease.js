@@ -1,7 +1,7 @@
 import * as ImagePicker from 'expo-image-picker';
-import { useRouter } from 'expo-router';
+import { useIsFocused, useRouter } from 'expo-router';
 import { ArrowLeft, Camera, Check, CircleAlert, Focus, ImagePlus, Leaf, ScanLine, Sun } from 'lucide-react-native';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import DiseaseCamera from '../../../src/components/ai/DiseaseCamera';
@@ -22,6 +22,7 @@ const tips = [
 
 export default function DiseaseScreen() {
   const router = useRouter();
+  const focused = useIsFocused();
   const theme = useThemeColors();
   const { width } = useWindowDimensions();
   const wide = width >= 1000;
@@ -50,6 +51,25 @@ export default function DiseaseScreen() {
     setPickerError('');
     setPicking(false);
   }, [uid]);
+
+  const openCamera = useCallback(() => {
+    const isCurrent = captureAuthSession(uid);
+    if (workPending.current || !isCurrent()) return;
+    setPickerError('');
+    cameraSession.current = isCurrent;
+    setCameraStatus('loading');
+    setCameraOpen(true);
+  }, [uid]);
+
+  const closeCamera = useCallback(() => {
+    cameraSession.current = null;
+    setCameraOpen(false);
+  }, []);
+
+  useEffect(() => {
+    if (focused) openCamera();
+    else closeCamera();
+  }, [focused, openCamera, closeCamera]);
 
   async function analyzeImage(asset, isCurrent) {
     setAnalysis({ status: 'loading' });
@@ -86,17 +106,7 @@ export default function DiseaseScreen() {
 
   function takePhoto() {
     if (cameraOpen) { captureRef.current?.(); return; }
-    const isCurrent = captureAuthSession(uid);
-    if (workPending.current || !isCurrent()) return;
-    setPickerError('');
-    cameraSession.current = isCurrent;
-    setCameraStatus('loading');
-    setCameraOpen(true);
-  }
-
-  function closeCamera() {
-    cameraSession.current = null;
-    setCameraOpen(false);
+    openCamera();
   }
 
   async function acceptCameraPhoto(asset) {
