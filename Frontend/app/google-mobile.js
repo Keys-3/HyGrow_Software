@@ -8,7 +8,7 @@ import { authorizeCoolifyGoogleMobile, usesCoolifyAccounts } from '../src/servic
 import { borderRadius, spacing, typography, useThemeColors } from '../src/theme/theme';
 
 const handoffValue = /^[A-Za-z0-9_-]{43}$/;
-const hasHandoffValue = value => typeof value === 'string' && handoffValue.test(value);
+const hasHandoffValue = value => typeof value === 'string' && value.length === 43 && handoffValue.test(value);
 
 function openApp(callback) {
   try {
