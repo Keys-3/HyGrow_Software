@@ -364,10 +364,11 @@ jobs:
               --title "HyGrow $RELEASE_TAG" \
               --notes-file "$RUNNER_TEMP/release-notes.md" --latest
           else
+            # The prepare job already pushed the tag. Verify it without targeting a commit.
             gh release create "${{ env.RELEASE_TAG }}" \
               --repo "${{ github.repository }}" \
               "$APK" "$IPA" "$SOURCE" \
-              --target "$GITHUB_SHA" \
+              --verify-tag \
               --title "HyGrow $RELEASE_TAG" \
               --notes-file "$RUNNER_TEMP/release-notes.md" --latest
           fi
