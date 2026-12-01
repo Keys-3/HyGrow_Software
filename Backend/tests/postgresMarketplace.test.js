@@ -121,3 +121,12 @@ test('PostgreSQL publishes Farmer-owned inventory and keeps stock and COD orders
     }
   }
 });
+
+test('publishing rejects sold-out inventory and public queries exclude zero stock', async () => {
+ const farmer = { uid: randomUUID(), role: 'farmer' };
+ const calls = [];
+ const marketplace = createPostgresMarketplace({ query: async (sql, args) => { calls.push({sql,args}); return { rows: sql.startsWith('SELECT quantity') ? [{quantity:0}] : [] }; } });
+ await assert.rejects(marketplace.publishListing(farmer,randomUUID()), {status:409});
+ assert.equal(calls.length,1); assert.equal(calls[0].args[1],farmer.uid);
+ await marketplace.listings(); assert.match(calls[1].sql,/item.quantity > 0/);
+});

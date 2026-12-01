@@ -15,6 +15,8 @@ import {
   House,
   Bot,
   ShoppingCart,
+  Boxes,
+  ClipboardList,
   Settings,
   Sun,
   Moon,
@@ -30,7 +32,7 @@ import { playSelectionHaptic } from '../utils/touchFeedback';
 import { PressableScale } from './PressableScale';
 import { useNavigationTransition } from './transitions/ScreenTransitionProvider';
 
-const navIcons = { dashboard: House, ai: Bot, plants: Camera, market: ShoppingCart, settings: Settings };
+const navIcons = { dashboard: House, ai: Bot, plants: Camera, inventory: Boxes, market: ShoppingCart, orders: ClipboardList, settings: Settings };
 
 interface MobileNavDrawerProps {
   width: number;
@@ -113,7 +115,7 @@ export function MobileNavDrawer({ width, progress, closeButtonRef, onClose }: Mo
           <View style={styles.navGroup} testID="mobile-primary-navigation">
             {navItems.map((item) => {
               const Icon = navIcons[item.key];
-              const isActive = isPrimaryDestinationActive(item, pathname);
+              const isActive = isPrimaryDestinationActive(item, pathname, user.role);
               const isHovered = hoveredItem === item.name;
 
               return (

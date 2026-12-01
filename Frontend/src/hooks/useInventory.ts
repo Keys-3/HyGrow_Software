@@ -123,7 +123,7 @@ function useCoolifyInventory() {
     setError(null);
     try {
       const result = await requestCoolifyMarketplace<{ listings: MarketListing[] }>('/listings', { signal: controller.signal });
-      if (!controller.signal.aborted) setListings(result.listings);
+      if (!controller.signal.aborted) setListings(result.listings.filter(listing => Number.isFinite(listing.stock) && listing.stock > 0));
     } catch (failure) {
       if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Could not load market listings.');
     } finally {
@@ -406,53 +406,27 @@ function useFirebaseInventory() {
   ): Promise<void> => {
     if (!user) throw new Error('Not authenticated');
 
-    const targetFarmerId = (user.role === 'admin' && adminSelectedFarmerId) ? adminSelectedFarmerId : user.id;
+    const saved = await getDoc(doc(db, INVENTORY_COLLECTION, itemId));
+    if (!saved.exists()) throw new Error('Inventory item was not found.');
+    const targetFarmerId = saved.data().farmer_id;
+    if (user.role !== 'admin' && targetFarmerId !== user.id) throw new Error('You can manage only your own inventory.');
     const imageUrl = updates.image_url === undefined ? undefined : getPublicProducePhotoUrl(updates.image_url);
-
-    await updateDoc(doc(db, INVENTORY_COLLECTION, itemId), {
-      ...updates,
-      ...(imageUrl !== undefined && { image_url: imageUrl }),
-      updated_at: serverTimestamp(),
+    const batch = writeBatch(db);
+    batch.update(doc(db, INVENTORY_COLLECTION, itemId), { ...updates, ...(imageUrl !== undefined && { image_url: imageUrl }), updated_at: serverTimestamp() });
+    const snapshot = await getDocs(query(collection(db, MARKET_LISTINGS_COLLECTION), where('farmer_id', '==', targetFarmerId)));
+    const marketUpdates: any = {};
+    if (updates.quantity !== undefined) marketUpdates.stock = updates.quantity;
+    if (updates.price_per_unit !== undefined) marketUpdates.price = updates.price_per_unit;
+    if (updates.name !== undefined) marketUpdates.title = updates.name;
+    if (updates.category !== undefined) marketUpdates.category = updates.category;
+    if (updates.unit !== undefined) marketUpdates.unit = `per ${updates.unit}`;
+    if (updates.description !== undefined) marketUpdates.description = updates.description;
+    if (imageUrl !== undefined) marketUpdates.image_url = imageUrl;
+    if (Object.keys(marketUpdates).length) snapshot.docs.forEach(listing => {
+      const data = listing.data();
+      if (data.is_active === true && data.inventory_id === itemId) batch.update(listing.ref, { ...marketUpdates, updated_at: serverTimestamp() });
     });
-
-    // Sync updates to active market listings
-    if (updates.quantity !== undefined || updates.price_per_unit !== undefined || updates.name !== undefined || updates.category !== undefined || updates.unit !== undefined || updates.description !== undefined || updates.image_url !== undefined) {
-      try {
-        // Avoid composite index issues by querying by farmer_id and filtering in memory
-        const listingsQuery = query(
-          collection(db, MARKET_LISTINGS_COLLECTION),
-          where('farmer_id', '==', targetFarmerId)
-        );
-        const snapshot = await getDocs(listingsQuery);
-        
-        // Update only listings linked to this inventory item.
-        const activeListings = snapshot.docs.filter((d) => {
-          const data = d.data();
-          return data.is_active === true && data.inventory_id === itemId;
-        });
-
-        const marketUpdates: any = {};
-        if (updates.quantity !== undefined) marketUpdates.stock = updates.quantity;
-        if (updates.price_per_unit !== undefined) marketUpdates.price = updates.price_per_unit;
-        if (updates.name !== undefined) marketUpdates.title = updates.name;
-        if (updates.category !== undefined) marketUpdates.category = updates.category;
-        if (updates.unit !== undefined) marketUpdates.unit = `per ${updates.unit}`;
-        if (updates.description !== undefined) marketUpdates.description = updates.description;
-        if (imageUrl !== undefined) marketUpdates.image_url = imageUrl;
-
-        if (Object.keys(marketUpdates).length > 0) {
-          const updatePromises = activeListings.map((listingDoc) =>
-            updateDoc(doc(db, MARKET_LISTINGS_COLLECTION, listingDoc.id), {
-              ...marketUpdates,
-              updated_at: serverTimestamp(),
-            })
-          );
-          await Promise.all(updatePromises);
-        }
-      } catch (err) {
-        console.warn('Could not sync updates to market listings:', err);
-      }
-    }
+    await batch.commit();
   }, [user, adminSelectedFarmerId]);
 
   // Delete inventory item and associated market listings
@@ -475,7 +449,9 @@ function useFirebaseInventory() {
     const savedInventory = await getDoc(doc(db, INVENTORY_COLLECTION, inventoryItem.id));
     if (!savedInventory.exists()) throw new Error('Create an inventory item before listing it for sale.');
     inventoryItem = { ...savedInventory.data(), id: savedInventory.id } as InventoryItem;
+    if (!Number.isFinite(inventoryItem.quantity) || inventoryItem.quantity <= 0) throw new Error('Add stock before listing this item.');
     const targetFarmerId = inventoryItem.farmer_id;
+    if (user.role !== 'admin' && targetFarmerId !== user.id) throw new Error('You can list only your own inventory.');
     // We should ideally fetch the farmer's actual name/location if admin is doing this, 
     // but for now we fallback to 'Unknown Farm' if it's admin, or their profile if it's the farmer.
     const farmerName = user.role === 'admin' ? 'Unknown Farm' : (user.farm_name || user.name || 'Unknown Farm');

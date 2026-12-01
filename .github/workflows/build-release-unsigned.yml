@@ -20,6 +20,7 @@ on:
       - '!Frontend/vercel.json'
       - 'scripts/release_version.py'
       - 'scripts/ios_source.py'
+      - 'scripts/gradle_release.py'
       - '.github/workflows/build-release-unsigned.yml'
   workflow_dispatch:
 
@@ -109,17 +110,28 @@ jobs:
       - name: Make Gradle executable
         run: chmod +x ${{ env.FRONTEND_DIR }}/android/gradlew
 
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
       - name: Build release APK
         working-directory: ${{ env.FRONTEND_DIR }}/android
         env:
           GRADLE_OPTS: "-Dorg.gradle.jvmargs='-Xmx4096m -XX:MaxMetaspaceSize=2048m' -Dorg.gradle.daemon=false"
-        run: ./gradlew assembleRelease --build-cache --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=2048m"
+        run: python "$GITHUB_WORKSPACE/scripts/gradle_release.py" "$RUNNER_TEMP/gradle-release.log" ./gradlew assembleRelease --build-cache --no-daemon --stacktrace --info -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=2048m"
 
       - name: Print Gradle errors on failure
         if: failure()
         run: |
           echo "=== GRADLE FAILURE LOGS ==="
           find ${{ env.FRONTEND_DIR }}/android -name "*.log" | xargs cat 2>/dev/null | tail -n 100 || true
+      - name: Upload Gradle build log
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v5
+        with:
+          name: gradle-release-log
+          path: ${{ runner.temp }}/gradle-release.log
+          if-no-files-found: warn
       - name: Sign and verify Android APK
         working-directory: ${{ env.FRONTEND_DIR }}
         env:

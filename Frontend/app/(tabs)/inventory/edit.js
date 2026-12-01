@@ -28,8 +28,8 @@ const UNITS = ['kg', 'g', 'piece', 'bundle', 'tray', 'pack', 'set', 'L'];
 
 export default function EditInventoryScreen() {
   const router = useRouter();
-  const goBack = () => router.canGoBack() ? router.back() : router.replace('/inventory');
-  const { inventoryId } = useLocalSearchParams();
+  const { inventoryId, returnTo } = useLocalSearchParams();
+  const goBack = () => router.canGoBack() ? router.back() : router.replace(returnTo === 'listed' ? '/inventory/listed' : '/inventory');
   const {
     inventory,
     loading: inventoryLoading,
@@ -59,7 +59,7 @@ export default function EditInventoryScreen() {
 
   const isEditing = !!inventoryId;
   const editingItem = inventory.find((item) => item.id === inventoryId);
-  const waitingForItem = usesCoolifyAccounts && isEditing && !editingItem;
+  const waitingForItem = isEditing && !editingItem;
   const visibleError = error || (waitingForItem && !inventoryLoading && (inventoryError || 'Inventory item was not found.'));
   const cropKey = getCropPresetKey(name);
 
@@ -94,8 +94,8 @@ export default function EditInventoryScreen() {
       setError('Enter a whole stock quantity from 0 to 1,000,000.');
       return false;
     }
-    if (!usesCoolifyAccounts && (!quantity || parseFloat(quantity) <= 0)) {
-      setError('Quantity must be greater than 0');
+    if (!usesCoolifyAccounts && (!quantity.trim() || !Number.isFinite(stock) || stock < 0)) {
+      setError('Enter a stock quantity of 0 or more.');
       return false;
     }
     const unitPrice = usesCoolifyAccounts ? Number(price) : parseFloat(price);
@@ -110,8 +110,9 @@ export default function EditInventoryScreen() {
     return true;
   };
 
-  const handleSave = async () => {
-    if (waitingForItem || !validateForm()) return;
+  const handleSave = async (publish = false) => {
+    if (loading || waitingForItem || !validateForm()) return;
+    if (publish && Number(quantity) <= 0) { setError('Add stock before listing this item.'); return; }
 
     try {
       setLoading(true);
@@ -127,11 +128,14 @@ export default function EditInventoryScreen() {
         image_url: getPublicProducePhotoUrl(imageUrl),
       };
 
+      let savedItem;
       if (isEditing) {
         await updateInventoryItem(inventoryId, itemData);
+        savedItem = { ...editingItem, ...itemData, id: inventoryId };
       } else {
-        await addInventoryItem(itemData);
+        savedItem = await addInventoryItem(itemData);
       }
+      if (publish) await listItemToMarket(savedItem);
 
       goBack();
     } catch (err) {
@@ -174,20 +178,7 @@ export default function EditInventoryScreen() {
     }
   };
 
-  const handleListToMarket = async () => {
-    if (!editingItem) return;
-
-    try {
-      setLoading(true);
-      setError('');
-      await listItemToMarket(editingItem);
-      Alert.alert('Success', 'Item has been listed to the market!');
-      goBack();
-    } catch (err) {
-      setError(err.message || 'Failed to list item');
-      setLoading(false);
-    }
-  };
+  const handleListToMarket = () => handleSave(true);
 
   const handleUnlistFromMarket = async () => {
     if (!editingItem) return;
@@ -388,7 +379,7 @@ export default function EditInventoryScreen() {
         {/* Save Button */}
         <Pressable
           style={({ pressed }) => [styles.saveBtn, pressed && styles.pressed, (loading || waitingForItem) && styles.disabled]}
-          onPress={handleSave}
+          onPress={() => handleSave()}
           disabled={loading || waitingForItem}
         >
           {loading || (waitingForItem && inventoryLoading) ? (
@@ -400,11 +391,12 @@ export default function EditInventoryScreen() {
           )}
         </Pressable>
 
-        {/* Market Actions - Only for editing */}
-        {isEditing && editingItem && (
+        {/* Publish saved stock or unlist an existing item. */}
+        {(!isEditing || editingItem) && (
           <View style={styles.marketSection}>
-            <Text style={styles.marketSectionTitle}>Market Actions</Text>
-            {editingItem.is_listed ? (
+            <Text style={styles.marketSectionTitle}>Marketplace listing</Text>
+            <Text style={[styles.label, { color: themeColors.textSecondary }]}>{Number(quantity) > 0 ? 'Only listed, in-stock items are available to customers.' : 'Add stock before listing. Sold-out items are hidden from customers.'}</Text>
+            {editingItem?.is_listed ? (
               <Pressable
                 style={({ pressed }) => [styles.unlistBtn, pressed && styles.pressed]}
                 onPress={handleUnlistFromMarket}
@@ -418,14 +410,14 @@ export default function EditInventoryScreen() {
               </Pressable>
             ) : (
               <Pressable
-                style={({ pressed }) => [styles.listBtn, pressed && styles.pressed]}
+                style={({ pressed }) => [styles.listBtn, pressed && styles.pressed, (loading || Number(quantity) <= 0) && styles.disabled]}
                 onPress={handleListToMarket}
-                disabled={loading}
+                disabled={loading || waitingForItem || !Number.isFinite(Number(quantity)) || Number(quantity) <= 0}
               >
                 {loading ? (
                   <ActivityIndicator color={themeColors.background} />
                 ) : (
-                  <Text style={styles.listBtnText}>List to Market</Text>
+                  <Text style={styles.listBtnText}>Save & list on Marketplace</Text>
                 )}
               </Pressable>
             )}

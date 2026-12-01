@@ -52,15 +52,20 @@ export function SettingsRow({ title, description, icon: Icon, onPress, first = f
     <Row testID={testID} accessibilityRole={onPress ? 'button' : undefined} onPress={onPress}
       activeScale={onPress ? 0.995 : undefined}
       style={[styles.row, stacked && styles.stackedRow, !first && { borderTopWidth: 1, borderTopColor: theme.border }, style]}>
-      {Icon && <View style={[styles.iconTile, { backgroundColor: theme.activeTint }]}>
+      {Icon ? <View style={[styles.iconTile, { backgroundColor: theme.activeTint }]}>
         <Icon size={19} color={theme.primary} strokeWidth={1.8} />
-      </View>}
+      </View> : null}
       <View style={[styles.copy, stacked && styles.stackedCopy]}>
         <Text style={[styles.rowTitle, { color: theme.text }]}>{title}</Text>
         {description ? <Text style={[styles.description, { color: theme.textSecondary }]}>{description}</Text> : null}
       </View>
-      {children}
-      {onPress && <ChevronRight size={17} color={theme.textSecondary} />}
+      {React.Children.map(children, child => {
+        if (child === '') return null;
+        return typeof child === 'string' || typeof child === 'number'
+          ? <Text style={[styles.rowValue, { color: theme.textSecondary }]}>{child}</Text>
+          : child;
+      })}
+      {onPress ? <ChevronRight size={17} color={theme.textSecondary} /> : null}
     </Row>
   );
 }
@@ -77,6 +82,7 @@ const styles = StyleSheet.create({
   stackedCopy: { flex: 0 },
   iconTile: { width: 36, height: 36, borderRadius: borderRadius.md, alignItems: 'center', justifyContent: 'center' },
   copy: { flex: 1, minWidth: 0, gap: spacing.xs },
+  rowValue: { ...typography.bodySmall, flexShrink: 1 },
   rowTitle: { ...typography.body, fontWeight: '600' },
   description: { ...typography.bodySmall },
 });

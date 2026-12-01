@@ -431,7 +431,7 @@ export default function SettingsScreen() {
               const rowDetails = desktopRowDetails[destination || link.testID];
               return <SettingsRow key={link.title} {...link} first={index === 0} style={styles.desktopOverviewRow}
                 description={rowDetails?.description || description} onPress={onPress ?? (() => openSection(destination))}>
-                {rowDetails?.value && <Text style={styles.desktopRowValue}>{rowDetails.value}</Text>}
+                {rowDetails?.value != null && rowDetails.value !== '' ? <Text style={styles.desktopRowValue}>{rowDetails.value}</Text> : null}
               </SettingsRow>;
             })}
           </SettingsCard>

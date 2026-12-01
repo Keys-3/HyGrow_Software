@@ -64,7 +64,7 @@ const uuidPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const inventoryColumns = 'id, farmer_id, name, description, category, quantity, unit, price_paise, image_url, listing_id, listed_at, created_at, updated_at';
 const activeListings = `SELECT item.*, farmer.name AS farmer_name FROM hygrow_market_inventory AS item
   JOIN hygrow_accounts AS farmer ON farmer.uid = item.farmer_id AND farmer.role = 'farmer'
-  WHERE item.listed_at IS NOT NULL AND item.archived_at IS NULL`;
+  WHERE item.listed_at IS NOT NULL AND item.archived_at IS NULL AND item.quantity > 0`;
 
 const inventoryFields = {
   name: value => text(value, 'produce name', 100),
@@ -232,9 +232,13 @@ export function createPostgresMarketplace(pool) {
     },
 
     async publishListing(user, id) {
+      const farmerId = userId(user, 'farmer');
+      const inventoryId = uuid(id, 'inventory ID');
+      const available = await pool.query(`SELECT quantity FROM hygrow_market_inventory ${ownedInventory}`, [inventoryId, farmerId]);
+      if (requireRow(available.rows[0], 'Inventory item').quantity <= 0) throw new HttpError(409, 'Add stock before listing this item.');
       const { rows } = await pool.query(`WITH item AS (
           UPDATE hygrow_market_inventory SET listing_id = coalesce(listing_id, $3), listed_at = coalesce(listed_at, now()), updated_at = now()
-          ${ownedInventory} RETURNING ${inventoryColumns}
+          ${ownedInventory} AND quantity > 0 RETURNING ${inventoryColumns}
         ) SELECT item.*, farmer.name AS farmer_name FROM item JOIN hygrow_accounts AS farmer ON farmer.uid = item.farmer_id
           AND farmer.role = 'farmer'`, [uuid(id, 'inventory ID'), userId(user, 'farmer'), randomUUID()]);
       return marketListing(requireRow(rows[0], 'Inventory item'));

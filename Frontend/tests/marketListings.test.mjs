@@ -29,11 +29,11 @@ function harness({ coolify = false, api = async () => { throw new Error('Unexpec
   };
   const module = { exports: {} }; vm.runInNewContext(code, { module, exports: module.exports, require: (name) => { if (!modules[name]) throw new Error(name); return modules[name]; }, console, AbortController });
   const hook = module.exports.default();
-  return { hook, values, writes, records: (records) => { docs = records; }, emit: async () => listener.success(snapshot()), fail: () => listener.error(new Error('Unavailable')), missing: () => { missingInventory = true; }, setPhoto: value => { canonical.image_url = value; }, switchAccount: uid => { activeUser = uid; } };
+  return { hook, values, writes, records: (records) => { docs = records; }, emit: async () => listener.success(snapshot()), fail: () => listener.error(new Error('Unavailable')), missing: () => { missingInventory = true; }, setStock: value => { canonical.quantity = value; }, setPhoto: value => { canonical.image_url = value; }, switchAccount: uid => { activeUser = uid; } };
 }
 test('market stays empty without published inventory and excludes plant records', async () => {
   const h = harness(); h.hook.subscribeToMarketListings(); await h.emit(); assert.equal(h.values[1].length, 0);
-  h.records([{ title: 'Methi', plantId: 'plant-methi', is_active: true }, { title: 'Published Methi', inventory_id: 'stock', farmer_id: 'farmer', is_active: true }, { inventory_id: 'stock', farmer_id: 'farmer', is_active: false }]);
+  h.records([{ title: 'Methi', plantId: 'plant-methi', is_active: true, stock: 5 }, { title: 'Published Methi', inventory_id: 'stock', farmer_id: 'farmer', is_active: true, stock: 5 }, { inventory_id: 'stock', farmer_id: 'farmer', is_active: false }]);
   await h.emit(); assert.equal(h.values[1].length, 1); assert.equal(h.values[1][0].title, 'Published Methi');
   await h.hook.fetchMarketListings(); assert.equal(h.values[1].length, 1);
   h.fail(); assert.equal(h.values[1].length, 1); assert.equal(h.values[3], 'Unavailable');
@@ -70,7 +70,7 @@ test('deleting inventory deactivates its market listings in the same commit', as
 test('Coolify lists produce publicly and manages inventory with only authenticated requests', async () => {
   const requests = [];
   const item = { id: 'crop-id', name: 'Lettuce', category: 'Vegetables', quantity: 0, unit: 'kg', price_per_unit: 9.5, image_url: null };
-  const listing = { id: 'listing-id', title: 'Lettuce', image_url: null };
+  const listing = { id: 'listing-id', title: 'Lettuce', stock: 25, image_url: null };
   const h = harness({ coolify: true, api: async (path, options) => {
     requests.push({ path, ...options });
     return { inventory: [item], listings: [listing], item, listing };
@@ -97,4 +97,18 @@ test('Coolify lists produce publicly and manages inventory with only authenticat
   await assert.rejects(h.hook.deleteInventoryItem(item.id), /session changed/);
   assert.equal(requests.length, 8);
   assert.deepEqual(h.writes, []);
+});
+
+test('sold-out produce is hidden and cannot be published from Firebase inventory', async () => {
+ const h = harness(); h.hook.subscribeToMarketListings();
+ h.records([{ inventory_id: 'stock', farmer_id: 'farmer', is_active: true, stock: 0 }, { inventory_id: 'stock', farmer_id: 'farmer', is_active: true, stock: 3 }]);
+ await h.emit(); assert.equal(h.values[1].length, 1); assert.equal(h.values[1][0].stock, 3);
+ h.setStock(0); await assert.rejects(h.hook.listItemToMarket({id:'stock'}), /Add stock/); assert.equal(h.writes.length, 0);
+});
+test('inventory changes update linked marketplace stock and price in the same batch', async () => {
+ const h = harness(); h.records([{ inventory_id:'stock', farmer_id:'farmer', is_active:true, stock:5 }, { inventory_id:'other', farmer_id:'farmer', is_active:true, stock:9 }]);
+ await h.hook.updateInventoryItem('stock', { quantity:0, price_per_unit:42 });
+ assert.equal(h.writes.length,1); assert.equal(h.writes[0].length,2);
+ assert.equal(h.writes[0][0][1],'inventory/stock'); assert.equal(h.writes[0][0][2].quantity,0);
+ assert.equal(h.writes[0][1][2].stock,0); assert.equal(h.writes[0][1][2].price,42);
 });

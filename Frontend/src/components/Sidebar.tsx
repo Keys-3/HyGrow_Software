@@ -5,6 +5,8 @@ import {
   House,
   Settings,
   ShoppingCart,
+  Boxes,
+  ClipboardList,
   Sun,
   Moon,
   Camera,
@@ -17,7 +19,7 @@ import { useThemeColors } from '../theme/theme';
 import { getPrimaryNavigation, isPrimaryDestinationActive } from '../utils/appNavigation';
 import { useNavigationTransition } from './transitions/ScreenTransitionProvider';
 
-const navIcons = { dashboard: House, ai: Bot, plants: Camera, market: ShoppingCart, settings: Settings };
+const navIcons = { dashboard: House, ai: Bot, plants: Camera, inventory: Boxes, market: ShoppingCart, orders: ClipboardList, settings: Settings };
 const isWeb = Platform.OS === 'web';
 const itemSize = 44;
 
@@ -108,7 +110,7 @@ export function Sidebar() {
   }
 
   const navItems = getPrimaryNavigation(user.role, farmerFeatures);
-  const activeIndex = navItems.findIndex(item => isPrimaryDestinationActive(item, pathname));
+  const activeIndex = navItems.findIndex(item => isPrimaryDestinationActive(item, pathname, user.role));
   const itemGap = isWeb && height <= 700 ? 4 : 8;
   const home = navItems[0];
   const accountHref = '/settings?section=account';

@@ -250,25 +250,28 @@ test('secondary routes can open while the app uses its own navigation menu', () 
   }
 });
 
-test('desktop and mobile navigation share primary order and keep secondary routes under Marketplace', () => {
+test('desktop and mobile separate farmer inventory from admin and customer marketplace', () => {
   const features = { aiTools: { enabled: true }, inventory: { enabled: true } };
-  const expected = ['Dashboard', 'AI Tools', 'Plant Logs', 'Marketplace', 'Settings'];
+  const expected = ['Dashboard', 'AI Tools', 'Plant Logs', 'Inventory', 'Settings'];
   assert.deepEqual(getPrimaryNavigation('farmer', features).map(item => item.name), expected);
-  assert.deepEqual(getPrimaryNavigation('admin').map(item => item.name), expected);
+  assert.deepEqual(getPrimaryNavigation('admin').map(item => item.name), ['Dashboard', 'AI Tools', 'Plant Logs', 'Inventory', 'Marketplace', 'Orders', 'Settings']);
   assert.deepEqual(getPrimaryNavigation('customer').map(item => item.name), ['Marketplace', 'Settings']);
-  assert.deepEqual(getPrimaryNavigation('farmer', { aiTools: { enabled: false } }).map(item => item.name), ['Dashboard', 'Plant Logs', 'Marketplace', 'Settings']);
+  assert.deepEqual(getPrimaryNavigation('farmer', { aiTools: { enabled: false } }).map(item => item.name), ['Dashboard', 'Plant Logs', 'Inventory', 'Settings']);
 
   const items = getPrimaryNavigation('admin');
-  for (const path of ['/market/listing-id', '/inventory/edit', '/orders/order-id']) {
+  for (const path of ['/market/listing-id']) {
     assert.equal(items.find(item => isPrimaryDestinationActive(item, path)).name, 'Marketplace');
   }
+  assert.equal(items.find(item => isPrimaryDestinationActive(item, '/orders/order-id', 'admin')).name, 'Orders');
+  assert.equal(items.find(item => isPrimaryDestinationActive(item, '/inventory/edit')).name, 'Inventory');
+  assert.equal(getPrimaryNavigation('farmer', features).find(item => isPrimaryDestinationActive(item, '/orders', 'farmer')).name, 'Inventory');
   assert.equal(items.find(item => isPrimaryDestinationActive(item, '/ai/disease')).name, 'AI Tools');
   assert.equal(items.find(item => isPrimaryDestinationActive(item, '/plant-photo')).name, 'Plant Logs');
   assert.equal(items.find(item => isPrimaryDestinationActive(item, '/plant-log')).name, 'Plant Logs');
   assert.equal(items.find(item => isPrimaryDestinationActive(item, '/plant-start')).name, 'Plant Logs');
   assert.equal(canOpenMarketInventory('farmer', features), true);
   assert.equal(canOpenMarketInventory('customer', features), false);
-  assert.equal(canOpenMarketInventory('farmer', { inventory: { enabled: false } }), false);
+  assert.equal(canOpenMarketInventory('farmer', { inventory: { enabled: false } }), true);
   assert.equal(canOpenMarketOrders('customer'), true);
   assert.equal(canOpenMarketOrders('admin'), true);
 });

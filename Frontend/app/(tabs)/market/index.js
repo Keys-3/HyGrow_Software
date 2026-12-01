@@ -1,7 +1,7 @@
 import React, { useState, useCallback, useMemo } from 'react';
-import { View, Text, StyleSheet, FlatList, TextInput, RefreshControl, Pressable, ScrollView, Platform, useWindowDimensions } from 'react-native';
+import { View, Text, StyleSheet, FlatList, RefreshControl, Platform, useWindowDimensions } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { Search, AlertCircle, RefreshCw, ClipboardList, PackageOpen, X } from 'lucide-react-native';
+import { AlertCircle, RefreshCw, PackageOpen } from 'lucide-react-native';
 import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment } from '../../../src/theme/theme';
 import MarketListingCard from '../../../src/components/MarketListingCard';
 import SkeletonLoader from '../../../src/components/SkeletonLoader';
@@ -9,12 +9,11 @@ import { PressableScale } from '../../../src/components/PressableScale';
 import useInventory from '../../../src/hooks/useInventory';
 import useAdminUsers from '../../../src/hooks/useAdminUsers';
 import useAppStore from '../../../src/store/useAppStore';
-import { deleteDoc, doc } from 'firebase/firestore';
-import { db } from '../../../firebase';
-import { SagePageHero } from '../../../src/components/SagePageHero';
-import { SageFeatureCards } from '../../../src/components/SageFeatureCards';
+
+
+import { CommercePageHeader, CommerceToolbar } from '../../../src/components/CommercePage';
 import { useNavigationTransition } from '../../../src/components/transitions/ScreenTransitionProvider';
-import { canOpenMarketInventory, canOpenMarketOrders } from '../../../src/utils/appNavigation';
+import { canOpenMarketOrders } from '../../../src/utils/appNavigation';
 import { usesCoolifyAccounts } from '../../../src/services/coolifyAccount';
 
 export default function MarketScreen() {
@@ -30,9 +29,7 @@ export default function MarketScreen() {
   const user = useAppStore((state) => state.user);
   const isAuthenticated = useAppStore((state) => state.isAuthenticated);
   const canBrowse = isAuthenticated || usesCoolifyAccounts;
-  const farmerFeatures = useAppStore((state) => state.farmerFeatures);
-  const showInventory = isAuthenticated && canOpenMarketInventory(user?.role, farmerFeatures);
-  const showOrders = isAuthenticated && canOpenMarketOrders(user?.role);
+  const showOrders = isAuthenticated && user?.role !== 'admin' && canOpenMarketOrders(user?.role);
   const [search, setSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState('All');
   const adminSelectedFarmerId = useAppStore((state) => state.adminSelectedFarmerId);
@@ -89,45 +86,11 @@ export default function MarketScreen() {
         style={styles.list}
         ListHeaderComponent={(
           <View style={styles.webListHeader}>
-            <SagePageHero
-              eyebrow="HYGROW"
-              title="Produce market"
-              subtitle="Find available produce from growers."
-              actionLabel={canBrowse ? 'Refresh listings' : undefined}
-              actionIcon={<RefreshCw color="#0E4F3B" size={21} />}
-              onAction={onRefresh}
-              scene="market"
-              sceneData={availableListings.length ? {
-                priceLabel: `${availableListings[0].currency || '₹'}${availableListings[0].price}/${availableListings[0].unit || 'kg'}`,
-              } : undefined}
-              tickerItems={availableListings.slice(0, 4).map((listing) => listing.title)}
-              chips={availableListings.length ? [`${availableListings.length} active listings`] : []}
-              actions={!isAuthenticated ? (
-                <View style={styles.authActions}>
-                  <PressableScale
-                    style={[styles.authBtn, { marginRight: spacing.sm, backgroundColor: 'transparent', borderWidth: 0 }]}
-                    onPress={() => navigateWithTransition('/home', 'Home', 'section')}
-                    activeScale={0.96}
-                  >
-                    <Text style={styles.authBtnText}>Home</Text>
-                  </PressableScale>
-                  <PressableScale
-                    style={styles.authBtn}
-                    onPress={() => navigateWithTransition('/login', 'Sign In', 'section')}
-                    activeScale={0.96}
-                  >
-                    <Text style={styles.authBtnText}>Sign In</Text>
-                  </PressableScale>
-                </View>
-              ) : null}
-            />
+            <CommercePageHeader title="Marketplace" subtitle="Browse fresh produce available from growers." actionLabel={canBrowse ? 'Refresh' : 'Sign in'} onAction={canBrowse ? onRefresh : () => navigateWithTransition('/login', 'Sign In', 'section')} busy={refreshing} actionIcon={canBrowse ? <RefreshCw size={16} color={themeColors.primary} /> : undefined}>
+              {!isAuthenticated && <PressableScale accessibilityRole="button" style={styles.marketTool} onPress={() => navigateWithTransition('/home', 'Home', 'section')}><Text style={styles.authBtnText}>Home</Text></PressableScale>}
+            </CommercePageHeader>
 
-            {(showInventory || showOrders) && <View style={styles.marketTools}>
-              {showInventory && <PressableScale accessibilityRole="button" style={styles.marketTool}
-                onPress={() => navigateWithTransition('/inventory', 'Inventory', 'section')}>
-                <ClipboardList size={17} color={themeColors.primary} />
-                <Text style={styles.authBtnText}>Inventory</Text>
-              </PressableScale>}
+            {showOrders && <View style={styles.marketTools}>
               {showOrders && <PressableScale accessibilityRole="button" style={styles.marketTool}
                 onPress={() => navigateWithTransition('/orders', 'Orders', 'section')}>
                 <PackageOpen size={17} color={themeColors.primary} />
@@ -135,49 +98,7 @@ export default function MarketScreen() {
               </PressableScale>}
             </View>}
 
-            {isAuthenticated && <SageFeatureCards variant="market" cards={[
-              { tag: 'Fresh produce', title: 'Browse harvests', description: 'Find seasonal hydroponic produce from nearby growers.', graphic: 'market', onPress: () => setActiveCategory('All') },
-              { tag: 'Vegetables', title: 'Browse vegetables', description: 'Filter the market to available vegetables.', graphic: 'inventory', onPress: () => setActiveCategory('Vegetables') },
-            ]} />}
-
-            {canBrowse && <View style={styles.searchContainer}>
-              <Search size={18} color={themeColors.textMuted} style={styles.searchIcon} />
-              <TextInput
-                style={styles.searchInput}
-                placeholder="Search listings"
-                accessibilityLabel="Search listings"
-                placeholderTextColor={themeColors.textMuted}
-                value={search}
-                onChangeText={setSearch}
-              />
-              {search.length > 0 && (
-                <PressableScale accessibilityRole="button" accessibilityLabel="Clear search"
-                  style={styles.clearSearch} onPress={() => setSearch('')}>
-                  <X size={16} color={themeColors.textMuted} />
-                </PressableScale>
-              )}
-            </View>}
-
-            {canBrowse && <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.categoriesRow} contentContainerStyle={styles.categoriesContent}>
-              {['All', 'Vegetables', 'Fruits', 'Herbs', 'Microgreens'].map((cat) => {
-                const isActive = activeCategory === cat;
-                return (
-                  <PressableScale
-                    key={cat}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: isActive }}
-                    onPress={() => setActiveCategory(cat)}
-                    style={[
-                      styles.categoryPill,
-                      isActive && styles.categoryPillActive,
-                    ]}
-                    activeScale={0.96}
-                  >
-                    <Text style={[styles.categoryPillText, isActive && styles.categoryPillTextActive]}>{cat}</Text>
-                  </PressableScale>
-                );
-              })}
-            </ScrollView>}
+            {canBrowse && <CommerceToolbar search={search} onSearch={setSearch} searchLabel="Search produce or grower" filters={['All', 'Vegetables', 'Fruits', 'Herbs', 'Microgreens'].map(category => ({ key: category, label: category }))} selected={activeCategory} onSelect={setActiveCategory} resultLabel={firstLoad ? 'Loading produce…' : filteredListings.length + ' listings'} />}
 
             {firstLoad ? (
               <View style={styles.loadingContainer} accessibilityState={{ busy: true }}>

@@ -1,240 +1,51 @@
-import SafeImage from './SafeImage';
 import React from 'react';
-import { View, Text, StyleSheet, Platform } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import { MapPin, User, Package } from 'lucide-react-native';
-import { useThemeColors, spacing, borderRadius, typography, shadows } from '../theme/theme';
+import { StyleSheet, Text, View } from 'react-native';
+import { ChevronRight } from 'lucide-react-native';
+import SafeImage from './SafeImage';
+import { PressableScale } from './PressableScale';
+import { borderRadius, spacing, useThemeColors } from '../theme/theme';
 import { getProduceImageSource } from '../utils/produceImages';
-import PressableScale from './PressableScale';
 
 export default function MarketListingCard({ listing, onPress }) {
-  const theme = useThemeColors();
-  const styles = createStyles(theme);
-
-  const imageSource = getProduceImageSource(listing.title, listing.category, listing.imageUrl || listing.image_url);
-
-  return (
-    <View style={styles.cardContainer}>
-      <PressableScale onPress={onPress} style={styles.cardPressable}>
-        <View style={styles.card}>
-          {/* Product Image with Gradient Overlay */}
-          <View style={styles.imageContainer}>
-            <SafeImage source={imageSource} style={styles.image} resizeMode="cover" />
-            <LinearGradient
-              colors={['transparent', 'rgba(0, 0, 0, 0.45)']}
-              style={styles.imageGradient}
-            />
-            {listing.category && (
-              <View style={styles.categoryBadge}>
-                <Text style={styles.categoryText}>{listing.category}</Text>
-              </View>
-            )}
-          </View>
-
-          {/* Content Section */}
-          <View style={styles.content}>
-            <Text style={styles.title} numberOfLines={1}>
-              {listing.title}
-            </Text>
-
-            {/* Price */}
-            <View style={styles.priceRow}>
-              <Text style={styles.price}>
-                {listing.currency || '₹'}
-                {listing.price}
-              </Text>
-              <Text style={styles.unit}>/{listing.unit || 'unit'}</Text>
-            </View>
-
-            {/* Seller & Rating */}
-            <View style={styles.sellerRow}>
-              <View style={styles.sellerNameWrap}>
-                <User size={13} color={theme.textMuted} style={styles.sellerIcon} />
-                <Text style={styles.sellerName} numberOfLines={1}>
-                  {listing.seller?.name || 'Local Farm'}
-                </Text>
-              </View>
-
-
-            </View>
-
-            {/* Divider */}
-            <View style={styles.divider} />
-
-            {/* Location & Stock */}
-            <View style={styles.footerRow}>
-              <View style={styles.locationWrap}>
-                <MapPin size={12} color={theme.textMuted} />
-                <Text style={styles.locationText} numberOfLines={1}>
-                  {listing.seller?.location || 'Direct Harvest'}
-                </Text>
-              </View>
-
-              <View style={styles.stockBadge}>
-                <Package size={11} color={theme.primary} />
-                <Text style={styles.stockText}>{listing.stock} in stock</Text>
-              </View>
-            </View>
-          </View>
-        </View>
-      </PressableScale>
+  const colors = useThemeColors();
+  const styles = createStyles(colors);
+  const unit = String(listing.unit || 'unit').replace(/^per\s+/i, '');
+  const currency = !listing.currency || listing.currency === 'INR' ? '₹' : listing.currency;
+  const price = Number.isFinite(listing.price) ? listing.price.toLocaleString('en-IN') : '—';
+  const grower = listing.seller?.name || listing.farmer_name || 'Local farm';
+  return <PressableScale accessibilityRole="button" accessibilityLabel={'View ' + listing.title + ', ' + currency + price + ' per ' + unit} onPress={onPress} style={styles.card}>
+    <View style={styles.imageWrap}><SafeImage source={getProduceImageSource(listing.title, listing.category, listing.imageUrl || listing.image_url)} style={styles.image} resizeMode="cover" /><View style={styles.availability}><Text style={styles.availabilityText}>{listing.stock > 0 ? listing.stock + ' available' : 'Sold out'}</Text></View></View>
+    <View style={styles.content}>
+      {!!listing.category && <Text style={styles.category}>{listing.category}</Text>}
+      <Text style={styles.title} numberOfLines={2}>{listing.title}</Text>
+      <View style={styles.growerRow}><View style={styles.avatar}><Text style={styles.avatarText}>{grower.charAt(0).toUpperCase()}</Text></View><View style={styles.growerCopy}><Text style={styles.grower} numberOfLines={1}>{grower}</Text>{!!(listing.seller?.location || listing.farmer_location) && <Text style={styles.location} numberOfLines={1}>{listing.seller?.location || listing.farmer_location}</Text>}</View></View>
+      <View style={styles.footer}>
+        <View style={styles.priceGroup}><Text style={styles.price}>{currency}{price}</Text><Text style={styles.unit}> / {unit}</Text></View>
+        <View style={styles.viewLink}><Text style={styles.viewLabel}>View produce</Text><ChevronRight size={16} color={colors.primary} /></View>
+      </View>
     </View>
-  );
+  </PressableScale>;
 }
-
-const createStyles = (theme) =>
-  StyleSheet.create({
-    cardContainer: {
-      width: '100%',
-      maxWidth: '100%',
-      alignSelf: 'center',
-      marginBottom: spacing.md,
-    },
-    cardPressable: {
-      width: '100%',
-    },
-    card: {
-      backgroundColor: theme.surface,
-      borderRadius: borderRadius.lg,
-      overflow: 'hidden',
-      borderWidth: 1,
-      borderColor: theme.border,
-      ...Platform.select({
-        web: {
-          boxShadow: '0 4px 16px rgba(0, 0, 0, 0.25)',
-        },
-      }),
-    },
-    imageContainer: {
-      height: 150,
-      width: '100%',
-      position: 'relative',
-      backgroundColor: theme.surfaceLight,
-    },
-    image: {
-      width: '100%',
-      height: '100%',
-    },
-    imageGradient: {
-      position: 'absolute',
-      left: 0,
-      right: 0,
-      bottom: 0,
-      height: 60,
-    },
-    categoryBadge: {
-      position: 'absolute',
-      top: 10,
-      left: 10,
-      backgroundColor: theme.isDarkMode ? '#121212' : '#0E4F3B',
-      paddingHorizontal: 10,
-      paddingVertical: 6,
-      borderRadius: borderRadius.full,
-      borderWidth: 1,
-      borderColor: theme.isDarkMode ? theme.border : '#D9E6E0',
-      ...Platform.select({ web: { boxShadow: '0 4px 12px rgba(0,0,0,.28)' } }),
-    },
-    categoryText: {
-      color: theme.isDarkMode ? '#EAF2EC' : '#F7F5EF',
-      fontSize: 12,
-      fontWeight: '800',
-      textTransform: 'uppercase',
-      letterSpacing: 0.5,
-    },
-    content: {
-      padding: spacing.md,
-    },
-    title: {
-      fontSize: 18,
-      fontWeight: '700',
-      color: theme.text,
-      marginBottom: 6,
-      letterSpacing: -0.2,
-    },
-    priceRow: {
-      flexDirection: 'row',
-      alignItems: 'baseline',
-      marginBottom: spacing.sm,
-    },
-    price: {
-      fontSize: 20,
-      fontWeight: '800',
-      color: theme.primary,
-      letterSpacing: -0.4,
-    },
-    unit: {
-      fontSize: 14,
-      fontWeight: '500',
-      color: theme.textMuted,
-      marginLeft: 3,
-    },
-    sellerRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      marginBottom: spacing.xs,
-    },
-    sellerNameWrap: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      flex: 1,
-      marginRight: 8,
-    },
-    sellerIcon: {
-      marginRight: 5,
-    },
-    sellerName: {
-      fontSize: 13,
-      fontWeight: '500',
-      color: theme.textSecondary,
-    },
-    ratingBadge: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      backgroundColor: theme.warningLight,
-      paddingHorizontal: 6,
-      paddingVertical: 2,
-      borderRadius: borderRadius.xs,
-      gap: 3,
-    },
-    ratingText: {
-      fontSize: 12,
-      fontWeight: '700',
-      color: theme.warningDark,
-    },
-    divider: {
-      height: 1,
-      backgroundColor: theme.border,
-      marginVertical: spacing.sm,
-    },
-    footerRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-    },
-    locationWrap: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      flex: 1,
-      marginRight: 8,
-    },
-    locationText: {
-      fontSize: 12,
-      color: theme.textMuted,
-    },
-    stockBadge: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      backgroundColor: theme.successLight,
-      paddingHorizontal: 8,
-      paddingVertical: 2,
-      borderRadius: borderRadius.full,
-    },
-    stockText: {
-      fontSize: 12,
-      fontWeight: '600',
-      color: theme.primary,
-    },
-  });
+const createStyles = (colors) => StyleSheet.create({
+  card: { width: '100%', minWidth: 0, maxWidth: '100%', marginBottom: spacing.md, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: borderRadius.lg, overflow: 'hidden' },
+  imageWrap: { position: 'relative' },
+  availability: { position: 'absolute', top: 12, right: 12, backgroundColor: colors.surface, borderRadius: borderRadius.full, paddingHorizontal: 10, paddingVertical: 6, borderWidth: 1, borderColor: colors.border },
+  availabilityText: { fontSize: 11, fontWeight: '700', color: colors.primary },
+  image: { width: '100%', height: 180, backgroundColor: colors.surfaceLight },
+  content: { padding: spacing.md, minWidth: 0, gap: 8 },
+  category: { fontSize: 12, color: colors.textMuted },
+  title: { fontSize: 19, lineHeight: 25, fontWeight: '700', color: colors.text, flexShrink: 1 },
+  growerRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minWidth: 0 },
+  avatar: { width: 30, height: 30, borderRadius: 15, backgroundColor: colors.surfaceLight, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { fontSize: 12, fontWeight: '700', color: colors.primary },
+  growerCopy: { flex: 1, minWidth: 0 },
+  location: { fontSize: 11, lineHeight: 16, color: colors.textMuted },
+  viewLink: { flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: colors.surfaceLight, borderRadius: borderRadius.md, paddingHorizontal: 10, paddingVertical: 10, minHeight: 44 },
+  viewLabel: { fontSize: 12, fontWeight: '600', color: colors.primary },
+  grower: { fontSize: 13, color: colors.textSecondary, flexShrink: 1 },
+  footer: { flexDirection: 'row', flexWrap: 'wrap', paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.border, alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, marginTop: spacing.sm, minWidth: 0 },
+  priceGroup: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', flexGrow: 1, flexShrink: 1, flexBasis: 100, minWidth: 0 },
+  price: { fontSize: 20, fontWeight: '700', color: colors.text, flexShrink: 1 },
+  unit: { fontSize: 13, color: colors.textSecondary },
+  stock: { fontSize: 12, color: colors.primary, flexShrink: 1 },
+});

@@ -1,32 +1,8 @@
 import SafeImage from '../../../src/components/SafeImage';
 import React, { useState, useMemo } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  FlatList,
-  RefreshControl,
-  ActivityIndicator,
-  TextInput,
-  Platform,
-  useWindowDimensions,
-} from 'react-native';
+import { View, Text, StyleSheet, FlatList, RefreshControl, ActivityIndicator, Platform, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
-import {
-  Search,
-  Lock,
-  ShoppingBag,
-  CreditCard,
-  Smartphone,
-  Banknote,
-  Clock,
-  User,
-  Store,
-  ChevronRight,
-  PackageCheck,
-  X,
-  AlertCircle,
-} from 'lucide-react-native';
+import { Lock, ShoppingBag, ChevronRight, RefreshCw, AlertCircle, ClipboardList } from 'lucide-react-native';
 
 import useOrders from '../../../src/hooks/useOrders';
 import useCoolifyOrders from '../../../src/hooks/useCoolifyOrders';
@@ -35,12 +11,11 @@ import { useNavigationTransition } from '../../../src/components/transitions/Scr
 import useAdminUsers from '../../../src/hooks/useAdminUsers';
 import useAppStore from '../../../src/store/useAppStore';
 import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment } from '../../../src/theme/theme';
-import { formatDate, formatTime } from '../../../src/utils/helpers';
+import { formatDate } from '../../../src/utils/helpers';
 import { getProduceImageSource } from '../../../src/utils/produceImages';
 import PressableScale from '../../../src/components/PressableScale';
 import StatusBadge from '../../../src/components/StatusBadge';
-import { SagePageHero } from '../../../src/components/SagePageHero';
-import { SageFeatureCards } from '../../../src/components/SageFeatureCards';
+import { CommercePageHeader, CommerceToolbar } from '../../../src/components/CommercePage';
 
 const getStatusBadgeType = (status) => {
   switch (status) {
@@ -64,129 +39,29 @@ function OrderCard({ order, onPress, styles: propStyles }) {
   const themeColors = useThemeColors();
   const fallbackStyles = useMemo(() => createStyles(themeColors), [themeColors]);
   const styles = propStyles || fallbackStyles;
-  const itemCount = order.items?.length || 0;
-  const statusType = getStatusBadgeType(order.status);
-
-  const renderPaymentBadge = () => {
-    if (order.payment_method === 'ONLINE') {
-      return (
-        <View style={styles.paymentBadge}>
-          <CreditCard size={12} color={themeColors.primary} />
-          <Text style={styles.paymentText}>Razorpay ({order.transaction_id ? 'Captured' : 'Online'})</Text>
-        </View>
-      );
-    }
-    if (order.payment_method === 'UPI') {
-      return (
-        <View style={styles.paymentBadge}>
-          <Smartphone size={12} color={themeColors.primary} />
-          <Text style={styles.paymentText}>UPI {order.transaction_id ? `· ${order.transaction_id.slice(-6)}` : 'Pending'}</Text>
-        </View>
-      );
-    }
-    return (
-      <View style={styles.paymentBadge}>
-        <Banknote size={12} color={themeColors.textSecondary} />
-        <Text style={styles.paymentText}>Cash on Delivery</Text>
+  const items = order.items || [];
+  const first = items[0];
+  const payment = order.payment_method === 'ONLINE' ? 'Online payment' : order.payment_method === 'UPI' ? 'UPI' : order.payment_method === 'COD' ? 'Cash on delivery' : 'Payment details in order';
+  return <PressableScale accessibilityRole="button" accessibilityLabel={'View order ' + order.id} style={styles.cardWrap} onPress={onPress}>
+    <View style={styles.compactCard}>
+      <View style={styles.compactTop}>
+        <View style={styles.orderIdentity}><View style={styles.orderMark}><ClipboardList size={20} color={themeColors.primary} /></View><View style={styles.compactHeading}><Text style={styles.compactOrderId}>Order #{order.id?.slice(0, 8).toUpperCase()}</Text><Text style={styles.compactMeta}>{formatDate(order.created_at)}</Text></View></View>
+        <StatusBadge label={(order.status || 'pending').replace(/_/g, ' ')} status={getStatusBadgeType(order.status)} size="sm" />
       </View>
-    );
-  };
-
-  return (
-    <PressableScale style={styles.cardWrap} onPress={onPress}>
-      <View style={styles.card}>
-        {/* Card Header */}
-        <View style={styles.cardHeader}>
-          <View style={styles.orderIdGroup}>
-            <View style={styles.orderPill}>
-              <Text style={styles.orderIdText}>#{order.id.slice(0, 8).toUpperCase()}</Text>
-            </View>
-            <View style={styles.dateRow}>
-              <Clock size={11} color={themeColors.textMuted} />
-              <Text style={styles.orderDate}>
-                {formatDate(order.created_at)} at {formatTime(order.created_at)}
-              </Text>
-            </View>
-          </View>
-
-          <StatusBadge
-            label={(order.status || 'pending').toUpperCase()}
-            status={statusType}
-            size="sm"
-          />
-        </View>
-
-        {/* Buyer & Seller info if present */}
-        {(order.buyer_name || order.seller_name) && (
-          <View style={styles.partiesRow}>
-            {order.buyer_name && (
-              <View style={styles.partyItem}>
-                <User size={12} color={themeColors.textMuted} />
-                <Text style={styles.partyLabel}>Buyer:</Text>
-                <Text style={styles.partyName} numberOfLines={1}>{order.buyer_name}</Text>
-              </View>
-            )}
-            {order.seller_name && (
-              <View style={styles.partyItem}>
-                <Store size={12} color={themeColors.textMuted} />
-                <Text style={styles.partyLabel}>Seller:</Text>
-                <Text style={styles.partyName} numberOfLines={1}>{order.seller_name}</Text>
-              </View>
-            )}
-          </View>
-        )}
-
-        {/* Divider */}
-        <View style={styles.divider} />
-
-        {/* Card Body - Items */}
-        <View style={styles.cardBody}>
-          <View style={styles.itemsSummaryRow}>
-            <PackageCheck size={14} color={themeColors.primary} />
-            <Text style={styles.itemsSummaryText}>
-              {itemCount} item{itemCount !== 1 ? 's' : ''}
-            </Text>
-          </View>
-
-          {order.items?.slice(0, 3).map((item, i) => {
-            const itemImg = getProduceImageSource(item.product_name, item.category, item.image_url);
-            return (
-              <View key={i} style={styles.itemRow}>
-                <SafeImage source={itemImg} style={styles.itemThumb} resizeMode="cover" />
-                <View style={styles.itemInfoWrap}>
-                  <Text style={styles.itemName} numberOfLines={1}>
-                    {item.product_name}
-                  </Text>
-                  <Text style={styles.itemQty}>Qty: {item.quantity} {item.unit ? `· ${item.unit}` : ''}</Text>
-                </View>
-                <Text style={styles.itemPrice}>
-                  ₹{(item.total_price || (item.price_per_unit * item.quantity) || 0).toFixed(2)}
-                </Text>
-              </View>
-            );
-          })}
-
-          {itemCount > 3 && (
-            <Text style={styles.moreItems}>
-              +{itemCount - 3} more item{itemCount - 3 !== 1 ? 's' : ''}
-            </Text>
-          )}
-        </View>
-
-        {/* Card Footer */}
-        <View style={styles.cardFooter}>
-          <View style={styles.footerLeft}>
-            <Text style={styles.paymentMethodLabel}>Payment</Text>
-            {renderPaymentBadge()}
-          </View>
-          <View style={styles.footerRight}>
-            <Text style={styles.totalLabel}>Total Amount</Text>
-            <Text style={styles.totalAmount}>₹{order.total_amount?.toFixed(2) || '0.00'}</Text>
-          </View>
+      <View style={styles.compactItems}>
+        {first && <SafeImage source={getProduceImageSource(first.product_name, first.category, first.image_url)} style={styles.compactThumb} resizeMode="cover" />}
+        <View style={styles.compactHeading}>
+          <Text style={styles.compactItemName} numberOfLines={2}>{first?.product_name || 'Produce order'}{items.length > 1 ? ' + ' + (items.length - 1) + ' more' : ''}</Text>
+          <Text style={styles.compactMeta}>{items.length} item{items.length === 1 ? '' : 's'} · {payment}</Text>
         </View>
       </View>
-    </PressableScale>
-  );
+      {(order.buyer_name || order.seller_name) && <Text style={styles.compactMeta} numberOfLines={2}>{[order.buyer_name && 'Buyer: ' + order.buyer_name, order.seller_name && 'Grower: ' + order.seller_name].filter(Boolean).join(' · ')}</Text>}
+      <View style={styles.compactBottom}>
+        <View style={styles.compactHeading}><Text style={styles.compactMeta}>Order total</Text><Text style={styles.compactTotal}>{Number.isFinite(order.total_amount) ? '₹' + order.total_amount.toFixed(2) : 'Total unavailable'}</Text></View>
+        <View style={styles.compactLink}><Text style={styles.compactLinkText}>View order</Text><ChevronRight size={16} color={themeColors.primary} /></View>
+      </View>
+    </View>
+  </PressableScale>;
 }
 
 function LegacyOrdersScreen() {
@@ -249,7 +124,7 @@ function OrdersScreen({ ordersState, adminUsers = noAdminUsers }) {
         const orderIdMatch = (o.id || '').toLowerCase().includes(searchTerm);
         const buyerNameMatch = (o.buyer_name || '').toLowerCase().includes(searchTerm);
         const sellerNameMatch = (o.seller_name || '').toLowerCase().includes(searchTerm);
-        const itemMatch = usesCoolifyAccounts && o.items?.some(item => item.product_name?.toLowerCase().includes(searchTerm));
+        const itemMatch = o.items?.some(item => item.product_name?.toLowerCase().includes(searchTerm));
         return orderIdMatch || buyerNameMatch || sellerNameMatch || itemMatch;
       });
     }
@@ -315,67 +190,8 @@ function OrdersScreen({ ordersState, adminUsers = noAdminUsers }) {
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
           <>
-            <SagePageHero
-              eyebrow="Commerce & dispatch"
-              title={user?.role === 'admin' ? 'System' : usesCoolifyAccounts && isSeller ? 'Received' : 'My'}
-              titleAccent="Orders"
-              subtitle={usesCoolifyAccounts ? (isSeller ? 'Manage orders for your produce.' : 'Track your produce orders.') : 'Follow fulfillment, payment settlement, and delivery progress from harvest to your door.'}
-              actionLabel="Refresh orders"
-              actionIcon={<PackageCheck color="#0E4F3B" size={21} />}
-              onAction={refreshOrders}
-              scene="orders"
-              tickerItems={['Pending', 'Confirmed', 'In transit', 'Delivered']}
-              chips={[selectedStatus === 'all' ? 'All order statuses' : `${STATUS_TABS.find(tab => tab.key === selectedStatus)?.label || selectedStatus} orders`, usesCoolifyAccounts ? 'Cash on delivery' : 'Secure payment tracking', `${orders.length} total orders`]}
-            />
-
-            <SageFeatureCards cards={[
-              { tag: 'Dispatch', title: 'Delivery progress', description: 'Follow each parcel from order confirmation through delivery.', graphic: 'orders', onPress: () => setSelectedStatus(dispatchStatus) },
-              { tag: 'Payments', title: usesCoolifyAccounts ? 'Order totals' : 'Order settlement', description: usesCoolifyAccounts ? 'Review order totals for cash on delivery.' : 'Review payment status and order totals in one place.', graphic: 'analytics', onPress: () => setSelectedStatus('all') },
-            ]} />
-
-            {/* Search Input */}
-            <View style={styles.searchContainer}>
-              <Search size={16} color={themeColors.textSecondary} />
-              <TextInput
-                style={styles.searchInput}
-                accessibilityLabel="Search orders"
-                placeholder={usesCoolifyAccounts ? 'Search order ID or produce' : 'Search by order ID, buyer, or seller...'}
-                placeholderTextColor={themeColors.textMuted}
-                value={search}
-                onChangeText={setSearch}
-              />
-              {search.length > 0 && (
-                <PressableScale accessibilityRole="button" accessibilityLabel="Clear search"
-                  style={styles.clearSearch} onPress={() => setSearch('')}>
-                  <X size={16} color={themeColors.textMuted} />
-                </PressableScale>
-              )}
-            </View>
-
-            {/* Filter Tabs */}
-            <View style={styles.filterTabsRow}>
-              {STATUS_TABS.map((tab) => {
-                const isActive = selectedStatus === tab.key;
-                return (
-                  <PressableScale
-                    key={tab.key}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: isActive }}
-                    style={[styles.filterChip, isActive && styles.filterChipActive]}
-                    onPress={() => setSelectedStatus(tab.key)}
-                  >
-                    <Text
-                      style={[
-                        styles.filterChipText,
-                        isActive && styles.filterChipTextActive,
-                      ]}
-                    >
-                      {tab.label}
-                    </Text>
-                  </PressableScale>
-                );
-              })}
-            </View>
+            <CommercePageHeader title="Orders" subtitle={user.role === 'admin' ? 'Review orders and manage fulfillment.' : isSeller ? 'Manage incoming orders for your produce.' : 'Track your purchases and delivery.'} actionLabel="Refresh" onAction={refreshOrders} busy={loading} actionIcon={<RefreshCw size={16} color={themeColors.primary} />} />
+            <CommerceToolbar search={search} onSearch={setSearch} searchLabel="Search orders, produce or people" filters={STATUS_TABS} selected={selectedStatus} onSelect={setSelectedStatus} resultLabel={loading && !orders.length ? 'Loading orders…' : filteredOrders.length + ' orders'} />
 
             {/* Error Message */}
             {error ? (
@@ -440,13 +256,27 @@ function OrdersScreen({ ordersState, adminUsers = noAdminUsers }) {
 
 const createStyles = (theme, isMobile = false) =>
   StyleSheet.create({
+    orderIdentity: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 },
+    orderMark: { width: 40, height: 40, borderRadius: 12, backgroundColor: theme.surfaceLight, alignItems: 'center', justifyContent: 'center' },
+    compactCard: { minWidth: 0, maxWidth: '100%', backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1, borderRadius: borderRadius.lg, padding: spacing.md, gap: 12 },
+    compactTop: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center', minWidth: 0 },
+    compactHeading: { flex: 1, minWidth: 0, gap: 4 },
+    compactOrderId: { fontSize: 14, fontWeight: '700', color: theme.text, flexShrink: 1 },
+    compactMeta: { fontSize: 12, lineHeight: 18, color: theme.textSecondary, flexShrink: 1, minWidth: 0 },
+    compactItems: { flexDirection: 'row', alignItems: 'center', gap: 12, minWidth: 0 },
+    compactThumb: { width: 56, height: 56, borderRadius: borderRadius.sm, backgroundColor: theme.surfaceLight },
+    compactItemName: { fontSize: 15, lineHeight: 21, fontWeight: '600', color: theme.text, flexShrink: 1 },
+    compactBottom: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, minWidth: 0, paddingTop: 12, borderTopWidth: 1, borderTopColor: theme.border },
+    compactTotal: { fontSize: 18, fontWeight: '700', color: theme.text, flexShrink: 1 },
+    compactLink: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, paddingHorizontal: 12, borderRadius: borderRadius.md, backgroundColor: theme.surfaceLight },
+    compactLinkText: { fontSize: 13, fontWeight: '600', color: theme.primary },
     container: {
       flex: 1,
       backgroundColor: theme.background,
     },
     listContent: {
       paddingHorizontal: isMobile ? 16 : spacing.lg,
-      paddingTop: isMobile ? 18 : 36,
+      paddingTop: isMobile ? 16 : spacing.lg,
       paddingBottom: isMobile ? 70 : 48,
       width: '100%',
       maxWidth: 1200,
