@@ -12,11 +12,13 @@ import { createSensorNotificationsRouter } from './routes/sensorNotifications.js
 import { createCoolifyRuntime } from './services/coolifyRuntime.js';
 import { createDeviceCredentials } from './services/deviceCredentials.js';
 import { createDeviceSetupService } from './services/deviceSetup.js';
+import { configuredEmailSender } from './services/mailTransport.js';
 import { createPostgresAccounts, postgresAccountsSchema } from './services/postgresAccounts.js';
 import { createPostgresDeviceStore, postgresCropPhotoSchema } from './services/postgresDeviceStore.js';
 import { createPostgresGoogleAccounts } from './services/postgresGoogleAccounts.js';
 import { createPostgresMarketplace, postgresMarketplaceSchema } from './services/postgresMarketplace.js';
 import { createSensorNotifications, sensorNotificationSchema } from './services/sensorNotifications.js';
+import { welcomeEmail } from './services/transactionalEmails.js';
 const port = Number(process.env.PORT || 3000);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer between 1 and 65535.');
 const runtime = createCoolifyRuntime();
@@ -30,10 +32,18 @@ async function startCoolify() {
     await runtime.pool.query(sensorNotificationSchema);
     await runtime.pool.query(postgresCropPhotoSchema);
     await database.initialize();
-    const accounts = createPostgresAccounts(runtime.pool);
+    const sendEmail = configuredEmailSender();
+    const onRegistered = sendEmail ? account => {
+      // A delivery failure must never undo registration or delay the sign-in response.
+      void Promise.resolve().then(() => {
+        const { subject, text, html } = welcomeEmail(account, process.env.HYGROW_PUBLIC_ORIGIN);
+        return sendEmail(account.email, subject, text, html);
+      }).catch(() => console.warn('Could not deliver the HyGrow welcome email.'));
+    } : undefined;
+    const accounts = createPostgresAccounts(runtime.pool, { onRegistered });
     const { HYGROW_GOOGLE_CLIENT_ID: googleClientId } = process.env;
     const google = googleClientId ? createPostgresGoogleAccounts({
-      pool: runtime.pool, getRedis: runtime.getRedis, accounts, clientId: googleClientId,
+      pool: runtime.pool, getRedis: runtime.getRedis, accounts, clientId: googleClientId, onRegistered,
     }) : null;
     const authLimits = coolifyAuthLimits(runtime);
     const authenticateAccount = createRequireAuth(token => accounts.verifyToken(token));
@@ -47,7 +57,7 @@ async function startCoolify() {
         return new Map(rows.map(({ uid, name }) => [uid, name]));
       },
     });
-    const notifications = createSensorNotifications({ pool: runtime.pool, getRedis: runtime.getRedis, devices });
+    const notifications = createSensorNotifications({ pool: runtime.pool, getRedis: runtime.getRedis, devices, senders: { email: sendEmail } });
     let delivering = false;
     notificationTimer = setInterval(async () => {
       if (delivering) return;

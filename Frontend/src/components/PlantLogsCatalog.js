@@ -15,10 +15,11 @@ function toneColor(theme, tone) {
   return theme.text;
 }
 
-export default function PlantLogsCatalog({ crops, summary = [], onOpen, loading, emptyMessage, footer }) {
+export default function PlantLogsCatalog({ crops, summary = [], compactSummary = summary, onOpen, loading, emptyMessage, footer }) {
   const theme = useThemeColors();
   const { width } = useWindowDimensions();
   const compact = width < 768;
+  const visibleSummary = compact ? compactSummary : summary;
   const styles = useMemo(() => makeStyles(theme, compact), [theme, compact]);
   const [search, setSearch] = useState('');
   const [gridWidth, setGridWidth] = useState(0);
@@ -36,15 +37,15 @@ export default function PlantLogsCatalog({ crops, summary = [], onOpen, loading,
     <AtmosphericBackground style={styles.screen}>
       <ScrollView testID="plant-logs-catalog" contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <PlantLogsHeading />
-        {summary.length > 0 && <View style={styles.summary}>
-          {summary.map(({ label, value, description, tone }) => (
+        {visibleSummary.length > 0 && <View style={styles.summary}>
+          {visibleSummary.map(({ label, value, description, tone }) => (
             <View key={label} style={styles.summaryCard}>
               <Text style={styles.summaryLabel}>{label}</Text>
               <View style={styles.summaryValueRow}>
                 {tone && <View style={[styles.dot, { backgroundColor: toneColor(theme, tone) }]} />}
                 <Text style={[styles.summaryValue, { color: toneColor(theme, tone) }]}>{value}</Text>
               </View>
-              {description ? <Text numberOfLines={compact ? 1 : undefined} style={styles.summaryDescription}>{description}</Text> : null}
+              {!compact && description ? <Text style={styles.summaryDescription}>{description}</Text> : null}
             </View>
           ))}
         </View>}
@@ -143,7 +144,8 @@ function makeStyles(theme, compact) {
       gap: spacing.md,
     },
     summary: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-    summaryCard: { ...panel, flex: 1, flexBasis: 140, minWidth: 0, padding: 12, borderRadius: borderRadius.md, gap: spacing.xs },
+    summaryCard: { ...panel, flex: 1, flexBasis: compact ? 0 : 140, minWidth: 0,
+      padding: compact ? spacing.sm : 12, borderRadius: borderRadius.md, gap: spacing.xs },
     summaryLabel: { ...typography.label, fontSize: 11, color: theme.textMuted },
     summaryValueRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     summaryValue: { ...typography.h4, fontWeight: '800', flexShrink: 1 },
@@ -181,6 +183,7 @@ function makeStyles(theme, compact) {
     device: { ...typography.bodySmall, color: theme.primary, fontWeight: '700', flexShrink: 1 },
     tag: { ...panel, backgroundColor: theme.surfaceLight, borderRadius: borderRadius.xs, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, maxWidth: '100%' },
     tagText: { ...typography.caption, color: theme.textSecondary, flexShrink: 1 },
+    status: { ...typography.caption, color: theme.textSecondary, flexShrink: 1 },
     deviceBadge: { maxWidth: '100%', textTransform: 'uppercase' },
     cropStatus: { maxWidth: '100%', textTransform: 'capitalize' },
   });

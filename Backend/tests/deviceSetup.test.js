@@ -1,14 +1,36 @@
 import assert from 'node:assert/strict';
 import { createDecipheriv, createHmac } from 'node:crypto';
 import test from 'node:test';
+import express from 'express';
+import { createDeviceSetupRouter } from '../routes/deviceSetup.js';
 import { createDeviceSetupService } from '../services/deviceSetup.js';
 import { createDeviceCredentials } from '../services/deviceCredentials.js';
+import { authenticated, request } from './helpers.js';
 
 const boardId = 'grow-01';
 const bootstrapKey = 'c4'.repeat(32);
 const registry = 'deviceRegistry/' + boardId;
 const latest = 'devices/' + boardId;
 const startTime = Date.parse('2026-11-29T12:00:00Z');
+
+test('the latest-reading route reports server time alongside the owned sample', async () => {
+  const app = express();
+  const reading = { deviceId: boardId, sampleSequence: 5, lastUpdated: new Date(startTime) };
+  app.use(createDeviceSetupRouter({
+    database: async () => ({}),
+    authenticate: authenticated,
+    service: () => ({ latest: async (uid, id) => {
+      assert.equal(uid, 'buyer');
+      assert.equal(id, boardId);
+      return reading;
+    } }),
+  }));
+  const requestedAt = Date.now();
+  const response = await request(app, '/devices/' + boardId + '/latest', undefined, { method: 'GET' });
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body.latest, { ...reading, lastUpdated: reading.lastUpdated.toISOString() });
+  assert.ok(response.body.serverTimeMs >= requestedAt && response.body.serverTimeMs <= Date.now());
+});
 const proof = text => createHmac('sha256', Buffer.from(bootstrapKey, 'hex')).update(text).digest('hex');
 
 function store(initial) {

@@ -39,12 +39,13 @@ export default function IotConnectionModal({
   const insets = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(themeColors), [themeColors]);
   const connectionMode = useAppStore(state => state.connectionMode);
+  const cloudFallback = useAppStore(state => state.cloudFallback);
   const web = Platform.OS === 'web';
-  const selectedMode = web ? 'cloud' : connectionMode;
+  const selectedMode = web || cloudFallback ? 'cloud' : connectionMode;
   const switching = switchingTo === selectedMode;
   const sourceName = activeSource === 'local' ? 'Direct' : 'Cloud';
   const modeName = modes.find(mode => mode.value === selectedMode)?.label;
-  const status = switching ? 'Switching to ' + modeName + '…'
+  const status = switching ? selectedMode === 'auto' ? 'Connecting…' : 'Connecting to ' + modeName + '…'
     : activeSource ? 'Connected via ' + sourceName : connecting ? 'Connecting…'
       : selectedMode === 'auto' ? 'No live readings' : modeName + ' unavailable';
   const setConnectionMode = useAppStore(state => state.setConnectionMode);
@@ -95,7 +96,7 @@ export default function IotConnectionModal({
   }
 
   function selectMode(mode: ConnectionMode) {
-    if (!web && !(mode === 'local' && platformError) && mode !== connectionMode) setConnectionMode(mode);
+    if (!web && !(mode === 'local' && platformError) && mode !== selectedMode) setConnectionMode(mode);
   }
 
   async function testAddress() {
@@ -187,7 +188,7 @@ export default function IotConnectionModal({
                       <Text style={[styles.modeOptionTitle, (selected || active) && styles.modeOptionTitleSelected]}>{label}</Text>
                       <Text style={styles.modeOptionDesc}>{description}</Text>
                     </View>
-                    {pendingMode ? <Text style={[styles.modeStatus, styles.modeOptionTitleSelected]}>{switching ? 'Switching…' : 'Connecting…'}</Text>
+                    {pendingMode ? <Text style={[styles.modeStatus, styles.modeOptionTitleSelected]}>Connecting…</Text>
                       : active ? <Text style={[styles.modeStatus, styles.modeOptionTitleSelected]}>Connected</Text>
                         : selected && <Check color={themeColors.primary} size={18} />}
                   </TouchableOpacity>

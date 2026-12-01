@@ -20,6 +20,25 @@ test('delivery uses selected severity and measured, fresh readings', () => {
   assert.equal(sensorAlertsForDelivery(device, reading, preferences, 'email', now + 30_001), null);
 });
 
+test('an OTP request sends the challenge through both email formats', async () => {
+  const account = { uid: 'grower', email: 'grower@example.test' };
+  const deliveries = [];
+  const pool = { async query(sql) {
+    assert.match(sql, /SELECT channel|INSERT INTO hygrow_notification_contacts/);
+    return { rows: [] };
+  } };
+  const redis = { withAbortSignal() { return this; }, async set() { return 'OK'; } };
+  const service = createSensorNotifications({ pool, getRedis: async () => redis,
+    senders: { email: async (...parts) => deliveries.push(parts) },
+  });
+  await service.verify(account, 'email');
+  assert.equal(deliveries.length, 1);
+  const [address, subject, text, html] = deliveries[0];
+  assert.equal(address, account.email);
+  assert.match(subject, /verification/);
+  assert.ok(html.includes(text.match(/\b\d{6}\b/)[0]));
+});
+
 test('email verification, opt-in and duplicate suppression work in PostgreSQL', {
   skip: !process.env.HYGROW_TEST_POSTGRES_URL,
 }, async () => {
@@ -54,6 +73,7 @@ test('email verification, opt-in and duplicate suppression work in PostgreSQL', 
     await service.deliver();
     assert.equal(delivered.length, 2);
     assert.match(delivered[1][2], /Air temperature above limit/);
+    assert.match(delivered[1][3], /Air temperature above limit/);
     assert.doesNotMatch(delivered[1][2], /pH/);
   } finally {
     await pool.end();

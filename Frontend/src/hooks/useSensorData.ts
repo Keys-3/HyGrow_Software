@@ -12,7 +12,7 @@ import { loadDeviceKey, readOwnedStatus } from '../services/deviceTransport';
 import { effectiveConnectionMode, fetchLocalStatus, getConfiguredHardwareId, getConfiguredLocalAddress, getLocalTransportError, resolveLocalEndpoint } from '../services/localIotService';
 import { resolveSensorDeviceId } from '../utils/deviceAssignment';
 import type { ConnectionMode } from '../store/slices/sensorSlice';
-import { appendHistory, freshness, normalizeTelemetry, resolveMigratedDeviceId, selectTelemetry } from '../utils/telemetry';
+import { appendHistory, freshness, normalizeTelemetry, resolveMigratedDeviceId, selectTelemetry, telemetryIsEarlier } from '../utils/telemetry';
 import type { HistoryPoint, Telemetry } from '../utils/telemetry';
 
 type TelemetryState = { current: Telemetry | null; history: HistoryPoint[]; weekly: HistoryPoint[]; loading: boolean; error: string | null;
@@ -23,6 +23,10 @@ const currentDeviceOwner = () => (usesCoolifyAccounts ? getCoolifySessionUid() :
 const RECOVERY_POLL_MS = 2_000;
 const CLOUD_POLL_MS = 5_000;
 const SWITCH_TIMEOUT_MS = 15_000;
+const LOCAL_UNREACHABLE = new Set([
+  'device_not_found', 'wifi_unavailable', 'lan_unavailable', 'lan_unreachable',
+  'lan_denied', 'lan_bonjour_unavailable', 'lan_discovery_failed', 'lan_request_failed',
+]);
 
 function getManagedDevice(sensorSetId?: string) {
   const deviceId = sensorSetId && parseManagedSetId(sensorSetId);
@@ -69,14 +73,14 @@ function createSensorStream(sensorSetId?: string) {
   function publish() {
     const now = Date.now();
     const deviceId = getActiveDeviceId();
-    const preferredLocal = mode !== 'cloud' && !localError ? local : null;
-    const preferredCloud = mode !== 'local' && !cloudError ? cloud : null;
+    const last = history.at(-1);
+    const preferredLocal = mode !== 'cloud' && !localError && local && !telemetryIsEarlier(local, last) ? local : null;
+    const preferredCloud = mode !== 'local' && !cloudError && cloud && !telemetryIsEarlier(cloud, last) ? cloud : null;
     let current = selectTelemetry(preferredLocal, preferredCloud, now) ??
       (mode === 'local' ? local : mode === 'cloud' ? cloud : selectTelemetry(local, cloud, now));
     // A delayed cloud copy of an older boot must not reopen the previous graph window.
     if (preferredLocal && current === preferredCloud && preferredCloud && preferredCloud.bootId !== preferredLocal.bootId &&
-      (preferredCloud.uploadedAt ?? 0) < preferredLocal.receivedAt && !freshness(preferredLocal, now).stale) current = preferredLocal;
-    if (current) history = appendHistory(history,current);
+      telemetryIsEarlier(preferredCloud, preferredLocal) && !freshness(preferredLocal, now).stale) current = preferredLocal;
     const isFresh = (reading: Telemetry | null) => {
       if (!reading) return false;
       const state = freshness(reading, now);
@@ -86,6 +90,7 @@ function createSensorStream(sensorSetId?: string) {
     const cloudAvailable = isFresh(preferredCloud);
     const reachable = current?.source === 'local' ? localAvailable : current?.source === 'cloud' && cloudAvailable;
     const stale = !reachable;
+    if (current && reachable) history = appendHistory(history, current);
     if (reachable || !pendingSources.size) {
       pendingSources.clear();
       clearTimeout(switchTimer);
@@ -132,7 +137,10 @@ function createSensorStream(sensorSetId?: string) {
     }
 
     let localBinding = settings()?.localDevice;
-    const getMode = () => effectiveConnectionMode(settings()?.connectionMode, Platform.OS, globalThis.location?.protocol, Boolean(enrolledId));
+    const getMode = () => {
+      const store = settings();
+      return effectiveConnectionMode(store?.cloudFallback ? 'cloud' : store?.connectionMode, Platform.OS, globalThis.location?.protocol, Boolean(enrolledId));
+    };
     mode = getMode();
     let managed = getManagedDevice(sensorSetId);
 
@@ -226,11 +234,15 @@ function createSensorStream(sensorSetId?: string) {
         localError = null;
         failures = 0;
         if (!paired || !freshness(snapshot).stale) interval = Math.max(RECOVERY_POLL_MS, snapshot.readIntervalMs);
-        pendingSources.delete('local');
         state = { ...state, loading: false };
         publish();
       } catch (error) {
         if (!isCurrent()) return;
+        const code = (error as { code?: string } | null)?.code;
+        if (paired && code && LOCAL_UNREACHABLE.has(code) && currentDeviceId === useDeviceDirectory.getState().activeDeviceId) {
+          settings()?.fallbackToCloud();
+          return;
+        }
         localError = 'Local unavailable: ' + message(error);
         failures++;
         if (!paired) interval = Math.min(15_000, RECOVERY_POLL_MS * 2 ** Math.min(failures - 1, 3));
@@ -251,10 +263,11 @@ function createSensorStream(sensorSetId?: string) {
       const request = new AbortController();
       cloudController = request;
       try {
-        const { latest } = await fetchOwnedDeviceLatest(deviceId, request.signal);
+        const { latest, serverTimeMs } = await fetchOwnedDeviceLatest(deviceId, request.signal);
         if (!isCurrent()) return;
         if (latest && managed && latest.owner_uid === identity && latest.ownershipEpoch === managed.ownershipEpoch && latest.bootId) {
-          const data = normalizeTelemetry(latest, deviceId, 'cloud', Date.now());
+          const data = normalizeTelemetry(latest, deviceId, 'cloud', Date.now(), serverTimeMs);
+          if (managed.hardwareId && data.hardwareId !== managed.hardwareId) throw new Error('Device identity could not be verified.');
           if (!cloud || cloud.bootId !== data.bootId || data.sampleSequence >= cloud.sampleSequence) cloud = data;
           verifiedHardwareId = data.hardwareId;
         } else {
@@ -266,10 +279,10 @@ function createSensorStream(sensorSetId?: string) {
         if (!isCurrent()) return;
         cloudError = message(error);
         cloudFailures++;
+        pendingSources.delete('cloud');
       } finally {
         if (cloudController === request) cloudController = null;
         if (isCurrent()) {
-          pendingSources.delete('cloud');
           state = { ...state, loading: false };
           publish();
           const delay = cloudFailures > 0
@@ -323,8 +336,8 @@ function createSensorStream(sensorSetId?: string) {
           cloudFailures = 0;
         } catch (error) {
           cloudError = 'Cloud telemetry: ' + message(error);
-        } finally {
           pendingSources.delete('cloud');
+        } finally {
           // A current server response can verify a board, even if its sample is stale.
           // It cannot speed up an existing poll for an already verified board.
           const hardwareChanged = verifiedHardwareId !== trustedHardwareId && !!verifiedHardwareId;
@@ -435,14 +448,8 @@ function createSensorStream(sensorSetId?: string) {
       const nextDeviceId = getActiveDeviceId();
       if (nextDeviceId !== currentDeviceId || nextMode !== mode) {
         const switching = nextMode !== mode && nextDeviceId === currentDeviceId;
-        if (nextMode !== mode) {
-          // History shown for a strict transport should contain only that transport.
-          history = [];
-          deviceReadings.clear();
-        } else {
-          deviceReadings.set(currentDeviceId, { cloud, verifiedHardwareId, history, uploadIntervals });
-        }
         if (nextDeviceId !== currentDeviceId) {
+          deviceReadings.set(currentDeviceId, { cloud, verifiedHardwareId, history, uploadIntervals });
           const cached = deviceReadings.get(nextDeviceId);
           cloud = cached?.cloud ?? null;
           verifiedHardwareId = cached?.verifiedHardwareId ?? '';
@@ -520,17 +527,18 @@ function createSensorStream(sensorSetId?: string) {
 }
 
 const dashboardStream = createSensorStream();
+const inactiveStream = createSensorStream();
 const scopedStreams = new Map<string, ReturnType<typeof createSensorStream>>();
 
-export default function useSensorData(sensorSetId?: string) {
-  let stream = dashboardStream;
+export default function useSensorData(sensorSetId?: string | null) {
+  let stream = sensorSetId === null ? inactiveStream : dashboardStream;
   if (sensorSetId) {
     stream = scopedStreams.get(sensorSetId) || createSensorStream(sensorSetId);
     scopedStreams.set(sensorSetId, stream);
   }
   const snapshot = useSyncExternalStore(stream.subscribe, stream.getSnapshot, stream.getSnapshot);
-  useEffect(() => stream.retain(), [stream]);
-  const deviceId = sensorSetId && parseManagedSetId(sensorSetId)
+  useEffect(() => stream === inactiveStream ? undefined : stream.retain(), [stream]);
+  const deviceId = sensorSetId === null ? '' : sensorSetId && parseManagedSetId(sensorSetId)
     ? getManagedDevice(sensorSetId)?.deviceId ?? ''
     : resolveSensorDeviceId(useAppStore.getState(), currentDeviceOwner(), sensorSetId);
   return { ...snapshot, deviceId, refresh: stream.refresh };

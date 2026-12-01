@@ -31,12 +31,6 @@ export interface PlantProfile {
   optimalThresholds: PlantOptimalThresholds;
 }
 
-export function getMonitoredPlant(profiles: readonly PlantProfile[], set?: { id: string; activePlantId?: string }) {
-  if (!set) return undefined;
-  return profiles.find(plant => plant.sensorSetId === set.id && plant.id === set.activePlantId)
-    ?? profiles.find(plant => plant.sensorSetId === set.id);
-}
-
 export interface PlantSensorReadingRecord {
   id: string;
   plantId: string;

@@ -36,7 +36,7 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
   const desktopLayout = Platform.OS === 'web' && width >= 1024;
   const styles = createStyles(theme, !narrow);
   const { uid, devices, activeDeviceId, loading, confirmed, error: listError } = useDeviceDirectory();
-  const direct = useAppStore(state => state.connectionMode === 'local') && Platform.OS !== 'web';
+  const direct = useAppStore(state => state.connectionMode === 'local' && !state.cloudFallback) && Platform.OS !== 'web';
   const reportStatus = useOwnedDevicePresence(uid, !direct && devices.length > 0);
   const [nearby, setNearby] = useState<PairingDevice[] | null>(null);
   const [pairing, setPairing] = useState<PairingDevice | null>(null);
@@ -399,7 +399,10 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
               <View style={styles.sheetHeaderActions}>
                 <PressableScale accessibilityRole="button" accessibilityLabel="Close device actions" onPress={closeDeviceActions}
                   disabled={busy} style={[styles.iconButton, styles.sheetClose]}><X size={21} color={theme.textSecondary} /></PressableScale>
-                {actionsView === 'actions' && !direct && <DeviceStatus status={reportStatus(actionDevice.deviceId, actionDevice.ownershipEpoch)} styles={styles} theme={theme} />}
+                {actionsView === 'actions' && !direct && (actionDevice.deviceId === activeDeviceId
+                  ? <PairedDeviceStatus deviceId={actionDevice.deviceId} direct={false}
+                    cloudStatus={reportStatus(actionDevice.deviceId, actionDevice.ownershipEpoch)} styles={styles} theme={theme} />
+                  : <DeviceStatus status={reportStatus(actionDevice.deviceId, actionDevice.ownershipEpoch)} styles={styles} theme={theme} />)}
               </View>
             </View>
             <ScrollView key={actionsView} keyboardShouldPersistTaps="handled" bounces={false}
@@ -658,9 +661,9 @@ function SheetAction({ icon: Icon, label, onPress, styles, theme, disabled, dang
 function PairedDeviceStatus({ deviceId, direct, cloudStatus, styles, theme }: {
   deviceId: string; direct: boolean; cloudStatus: 'checking' | 'online' | 'offline'; styles: ThemedStyles; theme: DeviceTheme;
 }) {
-  const { localAvailable, loading, error, switchingTo } = useSensorData(managedSetId(deviceId));
+  const { localAvailable, cloudAvailable, loading, error, switchingTo } = useSensorData(managedSetId(deviceId));
   if (switchingTo) return <Text accessibilityLiveRegion="polite" style={styles.secondary}>Switching…</Text>;
-  const status = !direct ? cloudStatus : localAvailable ? 'online' : loading || !error ? 'checking' : 'offline';
+  const status = localAvailable || cloudAvailable ? 'online' : !direct ? cloudStatus : loading || !error ? 'checking' : 'offline';
   return <DeviceStatus status={status} styles={styles} theme={theme} />;
 }
 

@@ -1,6 +1,6 @@
 import * as ImagePicker from 'expo-image-picker';
 import { useIsFocused, useRouter } from 'expo-router';
-import { ArrowLeft, Camera, Check, CircleAlert, Focus, ImagePlus, Leaf, ScanLine, Sun } from 'lucide-react-native';
+import { ArrowLeft, Camera, Check, CircleAlert, Focus, ImagePlus, Leaf, ScanLine, Sun, Zap, ZapOff } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
@@ -19,12 +19,15 @@ const tips = [
   { icon: Leaf, label: 'Show spots or damage' },
 ];
 
+const nextFlashMode = { auto: 'on', on: 'off', off: 'auto' };
+
 export default function DiseaseScreen() {
   const router = useRouter();
   const focused = useIsFocused();
   const theme = useThemeColors();
   const { width } = useWindowDimensions();
   const desktop = Platform.OS === 'web' && width >= 768;
+  const native = Platform.OS !== 'web';
   const wide = desktop && width >= 1000;
   const styles = useMemo(() => createStyles(theme, wide), [theme, wide]);
   const uid = useAppStore(state => state.user?.id);
@@ -35,6 +38,7 @@ export default function DiseaseScreen() {
   const [picking, setPicking] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraStatus, setCameraStatus] = useState('loading');
+  const [flash, setFlash] = useState('auto');
   const workPending = useRef(false);
   const cameraSession = useRef(null);
   const captureRef = useRef(null);
@@ -42,6 +46,11 @@ export default function DiseaseScreen() {
   const results = analysis?.status === 'success' ? analysis.result : null;
   const analysisError = analysis?.status === 'error' ? analysis.message : '';
   const disabled = picking || loading;
+  const captureDisabled = disabled || (cameraOpen && cameraStatus === 'loading');
+  const flashDisabled = disabled || !cameraOpen || cameraStatus !== 'ready';
+  const captureLabel = cameraOpen && cameraStatus === 'error' ? 'Retry camera'
+    : cameraOpen && cameraStatus === 'paused' ? 'Resume camera' : 'Take photo';
+  const FlashIcon = flash === 'off' ? ZapOff : Zap;
 
   useEffect(() => {
     cameraSession.current = null;
@@ -85,7 +94,6 @@ export default function DiseaseScreen() {
   async function selectPhoto() {
     const isCurrent = captureAuthSession(uid);
     if (workPending.current || !isCurrent()) return;
-    closeCamera();
     workPending.current = true;
     setPickerError('');
     setPicking(true);
@@ -93,6 +101,7 @@ export default function DiseaseScreen() {
       const selection = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7, base64: true });
       const asset = selection.assets?.[0];
       if (selection.canceled || !asset || !isCurrent()) return;
+      closeCamera();
       setPhoto(asset);
       setPicking(false);
       await analyzeImage(asset, isCurrent);
@@ -134,7 +143,7 @@ export default function DiseaseScreen() {
   }
 
   return (
-    <PageScrollView testID="disease-detection-page" contentContainerStyle={styles.page}>
+    <PageScrollView testID="disease-detection-page" contentContainerStyle={[styles.page, !desktop && styles.mobilePage]}>
       <View style={styles.intro}>
         <PressableScale accessibilityRole="button" accessibilityLabel="Back to AI Tools" style={styles.back}
           onPress={() => router.canGoBack() ? router.back() : router.replace('/ai')}>
@@ -145,31 +154,40 @@ export default function DiseaseScreen() {
         {desktop && <Text style={styles.subtitle}>Check a leaf for disease.</Text>}
       </View>
 
-      <View style={styles.layout} testID="disease-layout">
-        <View style={styles.mainColumn}>
-          <View style={styles.photoCard} testID="disease-photo-card">
+      <View style={[styles.layout, !desktop && styles.fillAvailableSpace]} testID="disease-layout">
+        <View style={[styles.mainColumn, !desktop && styles.fillAvailableSpace]}>
+          <View style={[styles.photoCard, !desktop && styles.fillAvailableSpace]} testID="disease-photo-card">
             <View style={styles.cardHeader}>
               <View style={styles.iconTile}><ImagePlus size={19} color={theme.primary} strokeWidth={1.8} /></View>
               <Text role="heading" aria-level={2} style={styles.cardTitle}>Leaf photo</Text>
             </View>
-            {(cameraOpen || photo) && <View style={[styles.imageFrame, cameraOpen && styles.cameraFrame,
-              cameraOpen && !desktop && styles.mobileCameraFrame, desktop && styles.desktopFrame]}
+            {(cameraOpen || photo || !desktop) && <View style={[styles.imageFrame, cameraOpen && styles.cameraFrame,
+              desktop ? styles.desktopFrame : styles.mobileFrame]}
               testID="disease-photo-frame">
               {cameraOpen ? <DiseaseCamera visible={cameraOpen} captureRef={captureRef} onCapture={acceptCameraPhoto}
-                onStatusChange={setCameraStatus} /> : <SafeImage source={{ uri: photo.uri }} style={styles.image}
-                useFallback={false} resizeMode="contain" accessibilityLabel="Selected leaf photo" alt="Selected leaf photo" />}
+                flash={flash} fillPreview={!desktop} onStatusChange={setCameraStatus} /> : photo ? <SafeImage source={{ uri: photo.uri }}
+                style={styles.image} useFallback={false} resizeMode="contain" accessibilityLabel="Selected leaf photo"
+                alt="Selected leaf photo" /> : null}
             </View>}
-            <View style={[styles.actions, width < 385 && styles.actionsStacked]}>
-              <PressableScale accessibilityRole="button" disabled={disabled || (cameraOpen && cameraStatus === 'loading')}
-                style={[styles.action, styles.primaryAction, (disabled || (cameraOpen && cameraStatus === 'loading')) && styles.disabled]} onPress={takePhoto}>
-                <Camera size={18} color={theme.adapt('#111914', '#FFFFFF')} />
-                <Text style={[styles.actionLabel, styles.primaryActionLabel]}>{cameraOpen && cameraStatus === 'error' ? 'Retry camera'
-                  : cameraOpen && cameraStatus === 'paused' ? 'Resume camera' : 'Take photo'}</Text>
+            <View style={styles.actions} testID="disease-photo-actions">
+              {native && <PressableScale accessibilityRole="button" accessibilityLabel={`Flash ${flash}`}
+                accessibilityHint={`Switches to flash ${nextFlashMode[flash]}`} accessibilityState={{ disabled: flashDisabled }}
+                disabled={flashDisabled} onPress={() => setFlash(current => nextFlashMode[current])}
+                style={[styles.action, styles.nativeAction, flashDisabled && styles.disabled]}>
+                <FlashIcon size={20} color={theme.primary} />
+                <Text style={[styles.actionLabel, styles.nativeActionLabel]}>Flash {flash}</Text>
+              </PressableScale>}
+              <PressableScale accessibilityRole="button" accessibilityLabel={captureLabel} disabled={captureDisabled}
+                accessibilityState={{ disabled: captureDisabled }} onPress={takePhoto}
+                style={[styles.action, native && styles.nativeAction, styles.primaryAction, captureDisabled && styles.disabled]}>
+                <Camera size={native ? 22 : 18} color={theme.adapt('#111914', '#FFFFFF')} />
+                <Text style={[styles.actionLabel, native && styles.nativeActionLabel, styles.primaryActionLabel]}>{captureLabel}</Text>
               </PressableScale>
-              <PressableScale accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled}
-                style={[styles.action, width < 500 && styles.uploadAction, disabled && styles.disabled]} onPress={selectPhoto}>
-                <ImagePlus size={18} color={theme.primary} />
-                <Text style={styles.actionLabel}>Upload from device</Text>
+              <PressableScale accessibilityRole="button" accessibilityLabel={native ? 'Select from gallery' : 'Upload from device'}
+                accessibilityState={{ disabled }} disabled={disabled} onPress={selectPhoto}
+                style={[styles.action, native && styles.nativeAction, disabled && styles.disabled]}>
+                <ImagePlus size={native ? 20 : 18} color={theme.primary} />
+                <Text style={[styles.actionLabel, native && styles.nativeActionLabel]}>{native ? 'Gallery' : 'Upload from device'}</Text>
               </PressableScale>
             </View>
             {pickerError ? <Text accessibilityRole="alert" style={styles.errorText}>{pickerError}</Text> : null}
@@ -237,6 +255,8 @@ function createStyles(theme, wide) {
   const mainGap = wide ? spacing.lg : spacing.md;
   return StyleSheet.create({
     page: { maxWidth: 1140, gap: mainGap, paddingTop: wide ? spacing.xl : spacing.md },
+    mobilePage: { flexGrow: 1, paddingBottom: spacing.sm },
+    fillAvailableSpace: { flexGrow: 1 },
     intro: { gap: spacing.xs },
     back: { minHeight: 44, flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: spacing.sm },
     backLabel: { ...typography.bodySmall, color: theme.primary, fontWeight: '700' },
@@ -252,20 +272,20 @@ function createStyles(theme, wide) {
     iconTile: { width: 38, height: 38, borderRadius: borderRadius.md, backgroundColor: theme.activeTint, alignItems: 'center', justifyContent: 'center' },
     cardTitle: { ...typography.h3, color: theme.text, fontWeight: '700', flexShrink: 1 },
     secondary: { ...typography.bodySmall, color: theme.textSecondary, lineHeight: 19, flexShrink: 1 },
-    imageFrame: { aspectRatio: wide ? 2.1 : 1.8, width: '100%', position: 'relative', borderRadius: borderRadius.lg,
+    imageFrame: { width: '100%', position: 'relative', borderRadius: borderRadius.lg,
       overflow: 'hidden', backgroundColor: theme.surfaceLight },
     cameraFrame: { backgroundColor: theme.surfaceMuted },
-    mobileCameraFrame: { aspectRatio: 1, maxHeight: 440 },
-    desktopFrame: { backgroundColor: card.backgroundColor },
+    mobileFrame: { flexGrow: 1, minHeight: 180 },
+    desktopFrame: { aspectRatio: wide ? 2.1 : 1.8, backgroundColor: card.backgroundColor },
     image: { width: '100%', height: '100%' },
     actions: { flexDirection: 'row', gap: spacing.sm },
-    actionsStacked: { flexDirection: 'column' },
     action: { flex: 1, minWidth: 0, minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
       gap: spacing.sm, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, borderWidth: 1, borderColor: theme.borderStrong,
       backgroundColor: theme.surface, borderRadius: borderRadius.md },
-    uploadAction: { flex: 1.2 },
+    nativeAction: { minHeight: 58, flexDirection: 'column', gap: spacing.xs, paddingHorizontal: spacing.xs },
     primaryAction: { backgroundColor: theme.primary, borderColor: theme.primary },
     actionLabel: { ...typography.bodySmall, ...buttonLabelAlignment, fontWeight: '700', color: theme.primary, flexShrink: 1 },
+    nativeActionLabel: { ...typography.caption, fontWeight: '700' },
     primaryActionLabel: { color: theme.adapt('#111914', '#FFFFFF') },
     disabled: { opacity: 0.55 },
     guide: { ...card, ...(wide ? { width: 286 } : {}), padding: wide ? spacing.lg : spacing.md, gap: spacing.md },

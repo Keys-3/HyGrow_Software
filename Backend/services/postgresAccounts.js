@@ -116,7 +116,7 @@ export function accountSessionResult(account, session) {
   return { user: publicAccount(account), token: session.token, expiresAt: session.expiresAt.toISOString() };
 }
 
-export function createPostgresAccounts(pool, { now = () => new Date(), sessionLifetimeMs = sessionLifetime } = {}) {
+export function createPostgresAccounts(pool, { now = () => new Date(), sessionLifetimeMs = sessionLifetime, onRegistered } = {}) {
   const newSession = () => createAccountSession(now, sessionLifetimeMs);
 
   function signedInAccount(row) {
@@ -193,6 +193,7 @@ export function createPostgresAccounts(pool, { now = () => new Date(), sessionLi
         values: [randomUUID(), email, name, phone, role, passwordHash, session.createdAt, session.tokenHash, session.expiresAt],
       });
       if (!result.rows[0]) throw new HttpError(409, 'An account already exists for this email. Sign in to continue.');
+      onRegistered?.({ email, name, role });
       return accountSessionResult(result.rows[0], session);
     },
 

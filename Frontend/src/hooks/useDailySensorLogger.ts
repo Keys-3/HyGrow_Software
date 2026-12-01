@@ -81,13 +81,15 @@ export function useDailySensorLogger(options: {
 } = {}) {
   const user = useAppStore((state) => state.user);
   const sensorSet = useAppStore((state) => state.sensorSets.find((set) => set.id === options.sensorSetId));
-  const targetPlant = useMemo(() => ({ ...sensorSet, crop: options.plantName || sensorSet?.crop, plantCategory: options.plantCategory || sensorSet?.plantCategory, thresholdPolicy: options.thresholdPolicy || sensorSet?.thresholdPolicy }), [sensorSet, options.plantName, options.plantCategory, options.thresholdPolicy]);
+  const targetPlant = useMemo(() => options.plantName
+    ? { crop: options.plantName, plantCategory: options.plantCategory, thresholdPolicy: options.thresholdPolicy }
+    : sensorSet, [sensorSet, options.plantName, options.plantCategory, options.thresholdPolicy]);
   const targetContext = usePlantTargets(targetPlant);
   const thresholds = targetContext.thresholds;
   const userId = user?.id || 'demo-farmer';
   const userEmail = user?.email || 'farmer@hygrow.local';
 
-  const { current: sensorReading, stale, deviceId, cloudAvailable, localAvailable, error } = useSensorData(options.sensorSetId);
+  const { current: sensorReading, stale, deviceId, cloudAvailable, localAvailable, error } = useSensorData(options.sensorSetId || null);
   const telemetry = useMemo(() => sensorReading && hasMeasuredTelemetry(sensorReading) ? realMeasuredTelemetry(sensorReading) : null, [sensorReading]);
   const isOffline = stale || !telemetry || telemetry.deviceId !== deviceId;
 

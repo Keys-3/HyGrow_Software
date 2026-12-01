@@ -12,8 +12,6 @@ export interface SettingsSlice {
   pendingSensorFlagsByUid: Record<string, Partial<SensorPreferences>>;
   syncPendingSensorFlags: () => Promise<void>;
   sensorSets: SensorSet[];
-  activeSensorSetId: string;
-  setActiveSensorSetId: (id: string) => void;
   saveSensorSet: (sensorSet: SensorSet) => Promise<void>;
   deleteSensorSet: (id: string) => Promise<void>;
   updateSensorSetThresholds: (id: string, thresholds: SensorSetThresholds) => Promise<void>;
@@ -106,13 +104,6 @@ export const createSettingsSlice: SettingsCreator = (set, get) => ({
     }
   },
   sensorSets: [],
-  activeSensorSetId: '',
-  setActiveSensorSetId: (id: string) => {
-    const sets = get().sensorSets;
-    const targetSet = sets.find((s) => s.id === id);
-    if (!targetSet) return;
-    set({ activeSensorSetId: id });
-  },
   saveSensorSet: async (newOrUpdatedSet: SensorSet) => {
     newOrUpdatedSet = withoutRetiredSensorFields(newOrUpdatedSet);
     for (const range of Object.values(newOrUpdatedSet.thresholds)) {
@@ -120,13 +111,13 @@ export const createSettingsSlice: SettingsCreator = (set, get) => ({
         throw new Error('Each threshold needs a numeric minimum lower than its maximum.');
       }
     }
-    const { sensorSets: currentSets, activeSensorSetId } = get();
+    const { sensorSets: currentSets } = get();
     const exists = currentSets.some((s) => s.id === newOrUpdatedSet.id);
     const updatedSets = (exists
       ? currentSets.map((s) => (s.id === newOrUpdatedSet.id ? newOrUpdatedSet : s))
       : [...currentSets, newOrUpdatedSet]).map(withoutRetiredSensorFields);
 
-    set({ sensorSets: updatedSets, activeSensorSetId: activeSensorSetId || newOrUpdatedSet.id });
+    set({ sensorSets: updatedSets });
 
     const user = get().user;
     if (user?.id) {
@@ -136,8 +127,7 @@ export const createSettingsSlice: SettingsCreator = (set, get) => ({
   deleteSensorSet: async (id: string) => {
     const currentSets = get().sensorSets;
     const updatedSets = currentSets.filter((s) => s.id !== id).map(withoutRetiredSensorFields);
-    const nextActive = get().activeSensorSetId === id ? (updatedSets[0]?.id || '') : get().activeSensorSetId;
-    set({ sensorSets: updatedSets, activeSensorSetId: nextActive });
+    set({ sensorSets: updatedSets });
 
     const user = get().user;
     if (user?.id) {

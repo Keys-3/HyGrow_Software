@@ -2,7 +2,7 @@ import { createDefaultFarmerFeatures } from './settingsSlice';
 import type { StateCreator } from 'zustand';
 import type { StoreState } from '../useAppStore';
 import type { SensorSet } from '../../utils/sensorSets';
-import { isRetiredDemoDeviceId, restoreAccountSensorSets, restoreActiveSensorSet } from '../../utils/deviceAssignment';
+import { isRetiredDemoDeviceId, restoreAccountSensorSets } from '../../utils/deviceAssignment';
 import { normalizeSensorPreferences } from '../../utils/sensorPreferences';
 import type { NotificationPreferences } from '../../utils/notificationPreferences';
 
@@ -55,19 +55,20 @@ export interface AuthSlice {
 }
 
 export type AccountSettings = Pick<StoreState,
-  'sensorSets' | 'activeSensorSetId' | 'connectionMode' | 'localDevice' | 'farmerFeatures'>;
+  'sensorSets' | 'connectionMode' | 'localDevice' | 'farmerFeatures'>;
 
 export function rememberAccountSettings(state: StoreState) {
-  const { accountSettingsByUid, user, sensorSets, activeSensorSetId, connectionMode, localDevice, farmerFeatures } = state;
+  const { accountSettingsByUid, user, sensorSets, connectionMode, localDevice, farmerFeatures } = state;
   if (!user) return accountSettingsByUid;
-  return { ...accountSettingsByUid, [user.id]: { sensorSets, activeSensorSetId, connectionMode, localDevice, farmerFeatures } };
+  return { ...accountSettingsByUid, [user.id]: { sensorSets, connectionMode, localDevice, farmerFeatures } };
 }
 
 const clearedSession = () => ({
   farmerFeatures: createDefaultFarmerFeatures(),
-  sensorSets: [], activeSensorSetId: '',
+  sensorSets: [],
   sensorData: null, lastUpdated: null, isDeviceOnline: false,
   connectionMode: 'auto' as const, activeSource: 'none' as const,
+  cloudFallback: false,
   localDevice: null, discoveredDevices: [], isSearchingLocal: false,
   adminSelectedFarmerId: null, adminSelectedCustomerId: null,
 });
@@ -85,14 +86,13 @@ export const createAuthSlice: StateCreator<StoreState, [], [], AuthSlice> = (set
     const restored = changed ? accountSettingsByUid[user.id] : undefined;
     const preferences = user.preferences;
     const cachedSets = preferences?.sensorSets ?? restored?.sensorSets ?? (changed ? [] : state.sensorSets);
-    const currentSet = restored?.activeSensorSetId ?? (changed ? '' : state.activeSensorSetId);
     const savedAssignments = state.deviceIdsBySet[user.id];
     const cloudAssignments = Object.entries(preferences?.deviceIdsBySet ?? {}).filter(([, id]) => typeof id === 'string' && id.trim() && !isRetiredDemoDeviceId(id));
     const deviceIdsBySet = cloudAssignments.length ? {
       ...state.deviceIdsBySet,
       [user.id]: { ...savedAssignments, ...Object.fromEntries(cloudAssignments) },
     } : state.deviceIdsBySet;
-    const assignments = { user, activeSensorSetId: currentSet, deviceIds: state.deviceIds, deviceIdsBySet };
+    const assignments = { user, deviceIds: state.deviceIds, deviceIdsBySet };
     const sensorSets = restoreAccountSensorSets(assignments, cachedSets);
     const features = preferences?.farmerFeatures ?? restored?.farmerFeatures ?? (changed ? undefined : state.farmerFeatures);
     const featureDefaults = createDefaultFarmerFeatures();
@@ -104,12 +104,10 @@ export const createAuthSlice: StateCreator<StoreState, [], [], AuthSlice> = (set
     };
     return {
       ...(changed ? clearedSession() : {}),
-      ...restored,
+      ...(restored && { connectionMode: restored.connectionMode ?? 'auto', localDevice: restored.localDevice ?? null }),
       accountSettingsByUid,
       user, isAuthenticated: true, loading: false, authInitialized: true, authRestoreError: null,
       sensorSets,
-      activeSensorSetId: changed || !sensorSets.some(set => set.id === currentSet)
-        ? restoreActiveSensorSet({ ...assignments, sensorSets }) : currentSet,
       farmerFeatures,
       ...(typeof preferences?.isDarkMode === 'boolean' && { isDarkMode: preferences.isDarkMode }),
       deviceIdsBySet,

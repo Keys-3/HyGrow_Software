@@ -1,4 +1,3 @@
-import { usePlantTargets } from '../../../src/hooks/usePlantTargets';
 import React, { useMemo } from 'react';
 import {
   ScrollView,
@@ -26,7 +25,7 @@ import {
 import { sensorNote, SENSOR_HEALTH_KEYS } from '../../../src/utils/telemetry';
 import { canonicalSensorChannel, isSensorEnabled } from '../../../src/utils/sensorPreferences';
 import ChartWidget from '../../../src/components/ChartWidget';
-import useEffectiveSensorData from '../../../src/hooks/useEffectiveSensorData';
+import { useMultiSensorSets } from '../../../src/hooks/useMultiSensorSets';
 import useAppStore from '../../../src/store/useAppStore';
 import {
   useThemeColors,
@@ -40,7 +39,6 @@ import SkeletonLoader from '../../../src/components/SkeletonLoader';
 
 import {
   SENSOR_CONFIG,
-  SENSOR_THRESHOLDS,
 } from '../../../src/utils/constants';
 
 const SENSOR_ICONS = {
@@ -69,15 +67,12 @@ function SensorDetail({ sensorId }) {
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors), [themeColors]);
 
-  const { current, history, stale, error, loading, isLastKnown, source } = useEffectiveSensorData();
+  const { activeSet, activeTelemetry: current, history, stale, error, loading, isLastKnown, source } = useMultiSensorSets();
 
-  const configuredSet = useAppStore((state) => state.sensorSets.find((set) => set.id === state.activeSensorSetId));
-  const targetContext = usePlantTargets(configuredSet);
   if (current?.sensorStatus?.[SENSOR_HEALTH_KEYS[sensorId]]?.enabled === false) return <Redirect href="/dashboard" />;
-  const activeThresholds = targetContext.thresholds;
   const config = SENSOR_CONFIG[sensorId];
 
-  const threshold = activeThresholds?.[sensorId] || SENSOR_THRESHOLDS?.[sensorId];
+  const threshold = activeSet?.thresholds?.[sensorId];
   const IconComponent = SENSOR_ICONS[sensorId] || Activity;
 
   const values = history.map((item) => item?.[sensorId]);
@@ -165,10 +160,8 @@ function SensorDetail({ sensorId }) {
           </View>
         </View>
 
-        <Text style={styles.headerTitle}>{config.label}</Text>
-        <Text style={styles.headerDesc}>
-          View readings and sensor targets.
-        </Text>
+        <Text accessibilityRole="header" style={styles.headerTitle}>{config.label}</Text>
+        {activeSet && <Text style={styles.headerDesc}>{activeSet.crop}</Text>}
       </View>
 
       {/* Hero Value Card */}
@@ -203,7 +196,7 @@ function SensorDetail({ sensorId }) {
               <AlertCircle size={14} color={themeColors.warning} />
             )}
             <Text style={styles.thresholdStatusText}>
-              {targetContext.plantName} · {targetContext.period} target: {threshold.min} – {threshold.max} {config.unit}{' '}
+              Target {threshold.min} – {threshold.max} {config.unit}{' '}
               {isWithinThreshold ? '(Optimal)' : '(Outside target)'}
             </Text>
           </View>
@@ -266,17 +259,17 @@ function SensorDetail({ sensorId }) {
       {/* Recommended Thresholds */}
       {threshold && (
         <>
-          <Text style={styles.sectionTitle}>Agronomic Envelope</Text>
+          <Text style={styles.sectionTitle}>Sensor targets</Text>
           <View style={styles.thresholdCard}>
             <View style={styles.thresholdRow}>
-              <Text style={styles.thresholdLabel}>Lower Recommended Bound</Text>
+              <Text style={styles.thresholdLabel}>Minimum target</Text>
               <Text style={styles.thresholdValue}>
                 {threshold.min} {config.unit}
               </Text>
             </View>
             <View style={styles.thresholdDivider} />
             <View style={styles.thresholdRow}>
-              <Text style={styles.thresholdLabel}>Upper Recommended Bound</Text>
+              <Text style={styles.thresholdLabel}>Maximum target</Text>
               <Text style={styles.thresholdValue}>
                 {threshold.max} {config.unit}
               </Text>
@@ -297,7 +290,6 @@ function SensorDetail({ sensorId }) {
         </>
       )}
 
-      <View style={{ height: 48 }} />
     </ScrollView>
   );
 }

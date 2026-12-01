@@ -4,25 +4,31 @@ import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { canonicalSensorChannel, isSensorEnabled } from '../src/utils/sensorPreferences.ts';
-import { SENSOR_HEALTH_KEYS } from '../src/utils/telemetry.ts';
+import { SENSOR_HEALTH_KEYS, sensorNote } from '../src/utils/telemetry.ts';
 
 const src = readFileSync(new URL('../app/(tabs)/dashboard/[sensorId].js', import.meta.url), 'utf8');
 const { outputText } = ts.transpileModule(src, {
   compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS },
 });
 
-function renderRoute(sensorId, preferences = {}, current = null) {
+function renderRoute(sensorId, preferences = {}, current = null, activeSet) {
   const jsx = (type, props) => ({ type, props });
   const modules = {
     'react/jsx-runtime': { jsx, jsxs: jsx },
     react: { useMemo: callback => callback() },
     'react-native': { Platform: { select: styles => styles.web ?? styles.default }, StyleSheet: { create: styles => styles } },
     'expo-router': { Redirect: 'Redirect', useRouter: () => ({}), useLocalSearchParams: () => ({ sensorId }) },
-    '../../../src/store/useAppStore': select => select({ farmerFeatures: { sensors: preferences }, sensorSets: [] }),
+    '../../../src/store/useAppStore': select => select({
+      farmerFeatures: { sensors: preferences },
+      activeSensorSetId: 'retired',
+      sensorSets: [{ id: 'retired', crop: 'Lettuce' }],
+    }),
     '../../../src/utils/sensorPreferences': { canonicalSensorChannel, isSensorEnabled },
-    '../../../src/utils/telemetry': { SENSOR_HEALTH_KEYS },
-    '../../../src/hooks/usePlantTargets': { usePlantTargets: () => ({ thresholds: {} }) },
-    '../../../src/hooks/useEffectiveSensorData': () => ({ current }),
+    '../../../src/utils/telemetry': { SENSOR_HEALTH_KEYS, sensorNote },
+    '../../../src/hooks/useMultiSensorSets': { useMultiSensorSets: () => ({
+      activeSet, activeTelemetry: current, source: current ? 'cloud' : 'unavailable', history: [],
+    }) },
+    '../../../src/utils/constants': { SENSOR_CONFIG: { temperature: { label: 'Air temperature', unit: '°C' } } },
     '../../../src/theme/theme': { useThemeColors: () => ({}), spacing: {}, typography: {}, borderRadius: {} },
   };
   const exports = {};
@@ -48,4 +54,14 @@ test('a direct link cannot show a channel disabled by the connected device', () 
   const detail = route.type(route.props);
   assert.equal(detail.type, 'Redirect');
   assert.equal(detail.props.href, '/dashboard');
+});
+
+test('sensor detail uses the paired crop and its configured limits', () => {
+  const route = renderRoute('temperature', {}, { temperature: 24, sensorStatus: {} }, {
+    crop: 'Fenugreek (Methi)', thresholds: { temperature: { min: 21, max: 26 } },
+  });
+  const detail = JSON.stringify(route.type(route.props));
+  assert.match(detail, /Fenugreek \(Methi\)/);
+  assert.match(detail, /21.*26/);
+  assert.doesNotMatch(detail, /Lettuce/);
 });

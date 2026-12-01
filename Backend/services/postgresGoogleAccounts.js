@@ -33,7 +33,7 @@ function accountName(name, email) {
     || email.split('@')[0].slice(0, 100);
 }
 
-export function createPostgresGoogleAccounts({ pool, getRedis, accounts, clientId, verifier = new OAuth2Client(), now = () => new Date() }) {
+export function createPostgresGoogleAccounts({ pool, getRedis, accounts, clientId, verifier = new OAuth2Client(), now = () => new Date(), onRegistered }) {
   if (typeof clientId !== 'string' || !clientIdPattern.test(clientId)) throw new Error('Configure a valid Google web client ID.');
 
   async function useRedis(action) {
@@ -107,7 +107,10 @@ export function createPostgresGoogleAccounts({ pool, getRedis, accounts, clientI
       values: [randomUUID(), identity.email, identity.name, role, identity.subject,
         session.createdAt, session.tokenHash, session.expiresAt],
     });
-    if (rows[0]) return accountSessionResult(rows[0], session);
+    if (rows[0]) {
+      onRegistered?.({ email: identity.email, name: identity.name, role });
+      return accountSessionResult(rows[0], session);
+    }
     const concurrent = await existingSession(identity.subject);
     if (concurrent) return concurrent;
     throw new HttpError(409, 'An account already exists for this email. Sign in with your current method.');

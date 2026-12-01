@@ -11,6 +11,8 @@ export type DiseaseCameraProps = {
   visible: boolean;
   onCapture: (asset: DiseaseCameraAsset) => void;
   captureRef: RefObject<(() => void) | null>;
+  flash?: 'auto' | 'on' | 'off';
+  fillPreview?: boolean;
   onStatusChange?: (status: DiseaseCameraStatus) => void;
 };
 

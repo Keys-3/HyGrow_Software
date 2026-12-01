@@ -32,9 +32,9 @@ test('relative age uses sample time and ages without another delivery', () => {
   const cloud = read({ lastUpdated: { toMillis: () => 95000 }, sampleAgeMs: 5000 }, 'cloud');
   const sampledAt = Date.parse(cloud.lastSensorTimestamp);
   assert.equal(sampledAt, 90000);
-  assert.equal(formatSampleAge(sampledAt, sampledAt + 59000), 'Just now');
-  assert.equal(formatSampleAge(sampledAt, sampledAt + 60000), '1 min ago');
-  assert.equal(formatSampleAge(sampledAt, sampledAt + 3600000), '1 hr ago');
+  assert.equal(formatSampleAge(freshness(cloud, sampledAt + 59000).sampleAgeMs), 'Just now');
+  assert.equal(formatSampleAge(freshness(cloud, sampledAt + 60000).sampleAgeMs), '1 min ago');
+  assert.equal(formatSampleAge(freshness(cloud, sampledAt + 3600000).sampleAgeMs), '1 hr ago');
 });
 test('trend gaps are distinct from accepted cloud cadence and do not connect across a reboot', () => {
   const local = read();

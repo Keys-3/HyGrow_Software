@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import { ArrowLeft, ChevronRight } from 'lucide-react-native';
 import PressableScale from './PressableScale';
 import { PageScrollView } from './layout/PageScrollView';
@@ -28,9 +28,10 @@ export function SettingsHeading({ title, onBack, backLabel = 'Settings', actions
   );
 }
 
-export function SettingsPage({ title, onBack, backLabel, actions, children, testID, scrollRef, contentContainerStyle }) {
+export function SettingsPage({ title, onBack, backLabel, actions, children, testID, scrollRef, contentContainerStyle, keyboardAware }) {
   return (
-    <PageScrollView ref={scrollRef} testID={testID} contentContainerStyle={[settingsContentStyle, contentContainerStyle]}>
+    <PageScrollView ref={scrollRef} testID={testID} contentContainerStyle={[settingsContentStyle, contentContainerStyle]}
+      automaticallyAdjustKeyboardInsets={keyboardAware && Platform.OS === 'ios'}>
       <SettingsHeading title={title} onBack={onBack} backLabel={backLabel} actions={actions} />
       {children}
     </PageScrollView>

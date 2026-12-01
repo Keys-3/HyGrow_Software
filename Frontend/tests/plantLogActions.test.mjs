@@ -27,7 +27,6 @@ for (const handler of ['handleSyncTodayAverage', 'handleFetchTodayLogForOpenedPl
     assert.ok(condition);
     const evaluate = (isSyncing) => vm.runInNewContext(source.slice(condition.start, condition.end), {
       dailyLogger: { isSyncing, sampleCount: 0, isOffline: true },
-      openedPlant: { id: 'plant-methi' }, sensorPlant: { id: 'plant-methi' },
     });
     assert.equal(evaluate(false), false);
     assert.equal(evaluate(true), true);

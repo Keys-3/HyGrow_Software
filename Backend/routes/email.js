@@ -1,19 +1,12 @@
 import express from 'express';
-import nodemailer from 'nodemailer';
 import path from 'node:path';
 import { requireAuth } from '../middleware/auth.js';
 import { getAuth, getDatabase } from '../services/firebase.js';
+import { getTransport } from '../services/mailTransport.js';
+import { contactMessageHtml } from '../services/transactionalEmails.js';
 import { decodeImage, imageType } from '../utils/tempFile.js';
 import { identifier, text } from '../utils/validation.js';
 import { HttpError } from '../utils/errors.js';
-export function getTransport() {
-  const { SMTP_HOST, SMTP_USER, SMTP_PASS } = process.env;
-  if (!SMTP_HOST || !SMTP_USER || !SMTP_PASS) throw new HttpError(503, 'Email is not configured.');
-  const port = Number(process.env.SMTP_PORT || 587);
-  return nodemailer.createTransport({ host: SMTP_HOST, port, secure: port === 465,
-    auth: { user: SMTP_USER, pass: SMTP_PASS }, disableFileAccess: true, disableUrlAccess: true,
-    connectionTimeout: 10000, socketTimeout: 15000 });
-}
 async function sellerEmail(listingId) {
   const listing = await (await getDatabase()).collection('market_listings').doc(identifier(listingId, 'listingId')).get();
   if (!listing.exists) throw new HttpError(404, 'Listing not found.');
@@ -42,7 +35,7 @@ export function createEmailRouter(deps = {}) {
     });
     const info = await (deps.getTransport || getTransport)().sendMail({
       from: process.env.SMTP_FROM || process.env.SMTP_USER || 'noreply@farmhelp.app',
-      to, subject, text: message, replyTo: req.user.email || undefined,
+      to, subject, text: message, html: contactMessageHtml(subject, message), replyTo: req.user.email || undefined,
       attachments: safeAttachments, disableFileAccess: true, disableUrlAccess: true,
     });
     res.json({ success: true, message: 'Email sent successfully.', messageId: info.messageId });
@@ -71,7 +64,7 @@ export function createContactRouter(deps = {}) {
     const info = await (deps.getTransport || getTransport)().sendMail({
       from: process.env.SMTP_FROM || process.env.SMTP_USER,
       to: deps.supportEmail || process.env.SUPPORT_EMAIL || process.env.SMTP_USER,
-      subject: '[HyGrow] ' + subject, text: message, replyTo, attachments: safeAttachments,
+      subject: '[HyGrow] ' + subject, text: message, html: contactMessageHtml(subject, message), replyTo, attachments: safeAttachments,
       disableFileAccess: true, disableUrlAccess: true,
     });
     res.json({ success: true, messageId: info.messageId });

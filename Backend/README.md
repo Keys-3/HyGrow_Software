@@ -47,6 +47,12 @@ Images accept PNG, JPEG and WebP signatures, at most 5 MiB decoded, inside a 7 M
 
 Email requires explicit SMTP configuration; no fallback test accounts or credentials exist. Seller addresses are resolved through the listing and Firebase Authentication. The reply address comes from the authenticated account. Only one image attachment is accepted, shaped as `{filename,content:<base64>,encoding:'base64'}`; arbitrary Nodemailer options, local paths and URLs are rejected and file/URL access is disabled. The support destination defaults to the project contact address and can be changed through `SUPPORT_EMAIL`.
 
+## Account email templates
+
+With SMTP configured, Coolify sends a branded welcome email after a new password or Google signup. Set `HYGROW_PUBLIC_ORIGIN` to the public HTTPS web origin to include an **Open HyGrow** button. Notification verification and sensor alerts use the same design. Each SMTP message includes HTML and plain-text content.
+
+The standby Firebase deployment sends password resets directly through Firebase Authentication. Generate the matching HTML with `node scripts/renderFirebasePasswordResetEmail.js` from `Backend/`. Configure it as the Password reset template body, with **Reset your HyGrow password** as the subject. Keep `%LINK%` so Firebase supplies the action link. The Firebase project must support editing the HTML body for this template. [Identity Platform template reference](https://docs.cloud.google.com/identity-platform/docs/reference/rest/v2/Config#emailtemplate)
+
 ## Authoritative orders
 
 POST /api/orders accepts:

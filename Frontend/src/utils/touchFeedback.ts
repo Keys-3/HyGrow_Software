@@ -8,6 +8,6 @@ export function playSelectionHaptic() {
       : Haptics.AndroidHaptics.Clock_Tick;
     void Haptics.performAndroidHapticsAsync(tick).catch(() => {});
   } else if (Platform.OS === 'ios') {
-    void Haptics.selectionAsync().catch(() => {});
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
   }
 }

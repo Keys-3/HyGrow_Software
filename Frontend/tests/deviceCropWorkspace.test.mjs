@@ -56,6 +56,41 @@ function find(element, predicate) {
   return predicate(element) ? element : find(element.props?.children, predicate);
 }
 
+test('Plant Logs shows two short summary cards at phone widths and the full summary on desktop', () => {
+  const catalogSource = readFileSync(new URL('../src/components/PlantLogsCatalog.js', import.meta.url), 'utf8');
+  const compiled = ts.transpileModule(catalogSource, { compilerOptions: {
+    module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022,
+  } });
+  const jsx = (type, props) => ({ type, props });
+  const { output } = mount();
+  const summaryTexts = width => {
+    const exports = {};
+    const modules = {
+      react: { useMemo: callback => callback(), useState: initial => [initial] },
+      'react/jsx-runtime': { jsx, jsxs: jsx },
+      'react-native': {
+        StyleSheet: { create: styles => styles }, useWindowDimensions: () => ({ width }),
+        ScrollView: 'ScrollView', Text: 'Text', View: 'View',
+      },
+      '../theme/theme': { useThemeColors: () => ({ adapt: (_dark, light) => light }),
+        spacing: { sm: 8, md: 16 }, borderRadius: {}, typography: {} },
+    };
+    vm.runInNewContext(compiled.outputText, { exports, require: key => modules[key] ?? {} });
+    const catalog = exports.default({ ...output.managedCatalog, crops: [] });
+    const summaryRow = catalog.props.children.props.children[1];
+    const texts = element => {
+      if (Array.isArray(element)) return Array.from(element).flatMap(texts);
+      if (element?.type === 'Text') return element.props.children;
+      return element?.props ? texts(element.props.children) : [];
+    };
+    return Array.from(summaryRow.props.children, texts);
+  };
+
+  assert.deepEqual(summaryTexts(320), [['Devices', '2'], ['Telemetry source', 'Waiting for data']]);
+  assert.deepEqual(summaryTexts(1280).map(card => card[0]), ['Active crops', 'Devices', 'Recorded cycles', 'Telemetry source']);
+  assert.ok(summaryTexts(1280)[1].includes('Paired to your account'));
+});
+
 test('Plant Logs lists each owned board once and keeps earlier crop records accessible', () => {
   const { output, navigations } = mount();
   const { crops, onOpen } = output.managedCatalog;

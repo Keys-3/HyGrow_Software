@@ -43,13 +43,14 @@ function loadRoute(file, mocks, exportName = 'default', globals = {}) {
   return exports[exportName];
 }
 
-test('native startup waits for Firebase and sends returning users to their signed-in home', () => {
+test('native startup shows a dashboard skeleton and preserves recovery and home routing', () => {
   for (const OS of ['ios', 'android']) {
     const retry = () => {};
     const session = { authInitialized: false, isAuthenticated: false, authRestoreError: null, retryAuthRestore: retry, user: null };
     const Index = loadRoute('index.js', {
       'react-native': { Platform: { OS } },
       'expo-router': { Redirect: 'Redirect' },
+      '../src/components/DashboardLoadingSkeleton': { DashboardLoadingSkeleton: 'DashboardLoadingSkeleton' },
       '../src/components/SessionRestoreNotice': { SessionRestoreNotice: 'SessionRestoreNotice' },
       '../src/hooks/useAuth': {
         __esModule: true,
@@ -59,7 +60,9 @@ test('native startup waits for Firebase and sends returning users to their signe
       './home': { __esModule: true, default: 'HomeScreen' },
     });
 
-    assert.deepEqual(Index(), { type: 'SessionRestoreNotice', error: null, retry });
+    assert.deepEqual(Index(), { type: 'DashboardLoadingSkeleton', withHeader: true });
+    session.authRestoreError = 'Try again.';
+    assert.deepEqual(Index(), { type: 'SessionRestoreNotice', error: 'Try again.', retry });
     session.authInitialized = true;
     assert.deepEqual(Index(), { type: 'HomeScreen' });
     session.isAuthenticated = true;
@@ -193,6 +196,9 @@ test('Settings opens focused sections and no longer exposes manual device assign
   assert.match(JSON.stringify(security), /Change password/);
   assert.equal(collect(security, node => node.testID === 'account-details').length, 0);
 
+  section = 'notifications';
+  assert.equal(collect(Settings(), node => node.testID === 'settings-page')[0].keyboardAware, true);
+
   section = 'permissions';
   const permissions = Settings();
   assert.equal(collect(permissions, node => node.testID === 'settings-page')[0].title, 'Permissions');
@@ -240,23 +246,75 @@ test('device navigation keeps the current threshold screen and replaces it for a
   assert.equal(navigation[1][1].pathname, '/plant-log');
 });
 
-test('the mobile disease scan gives the live camera a square frame and retains upload', () => {
+test('the mobile disease scan fills the page and cycles flash beside capture and gallery', () => {
   let stateIndex = 0;
+  let flash = 'auto';
+  const platform = { OS: 'android', select: options => options[platform.OS] };
   const Disease = loadRoute('(tabs)/ai/disease.js', {
     react: { useMemo: callback => callback(), useRef: current => ({ current }), useEffect: noop,
-      useCallback: callback => callback, useState: value => [stateIndex++ === 4 ? true : value, noop] },
-    'react-native': { ...native, Platform: { OS: 'android', select: options => options.android },
+      useCallback: callback => callback, useState: value => {
+        if (stateIndex++ === 4) return [true, noop];
+        if (value === 'loading') return ['ready', noop];
+        if (value === 'auto') return [flash, update => { flash = update(flash); }];
+        return [value, noop];
+      } },
+    'react-native': { ...native, Platform: platform,
       useWindowDimensions: () => ({ width: 390, height: 844 }) },
     'expo-router': { useRouter: () => ({}), useIsFocused: () => true },
+    '../../../src/components/ai/DiseaseCamera': { __esModule: true, default: 'DiseaseCamera' },
     '../../../src/store/useAppStore': { __esModule: true, default: select => select({}) },
     '../../../src/theme/theme': { useThemeColors: () => theme, typography: {}, spacing: scale, borderRadius: scale },
   });
-  const screen = Disease();
-  const [frame] = collect(screen, node => node.testID === 'disease-photo-frame');
-  assert.equal(frame.style.flat().filter(Boolean).at(-1).aspectRatio, 1);
-  const rendered = JSON.stringify(screen);
-  assert.match(rendered, /Upload from device/);
-  assert.doesNotMatch(rendered, /Photo tips|Close camera/);
+  for (const expected of ['auto', 'on', 'off', 'auto']) {
+    stateIndex = 0;
+    const screen = Disease();
+    assert.ok([screen.contentContainerStyle].flat(2).filter(Boolean).some(style => style.flexGrow === 1));
+    const [frame] = collect(screen, node => node.testID === 'disease-photo-frame');
+    assert.equal(frame.style.flat().filter(Boolean).at(-1).flexGrow, 1);
+    assert.equal(collect(screen, node => node.type === 'DiseaseCamera')[0].flash, expected);
+    const controls = collect(screen, node => node.testID === 'disease-photo-actions')[0].children.filter(Boolean);
+    assert.deepEqual(Array.from(controls, node => node.accessibilityLabel), [`Flash ${expected}`, 'Take photo', 'Select from gallery']);
+    controls[0].onPress();
+    assert.doesNotMatch(JSON.stringify(screen), /Photo tips|Close camera/);
+  }
+  platform.OS = 'web';
+  stateIndex = 0;
+  assert.equal(collect(Disease(), node => node.testID === 'disease-photo-actions')[0].children.filter(Boolean).length, 2);
+});
+
+test('Ask HyGrow measures the native route origin for iOS keyboard avoidance', () => {
+  let keyboardOffset = null;
+  const Ask = loadRoute('(tabs)/ai/ask.js', {
+    react: { useMemo: callback => callback(), useEffect: noop,
+      useRef: current => ({ current }), useState: value => value === null
+        ? [keyboardOffset, next => { keyboardOffset = next; }] : [value, noop] },
+    'react-native': { ...native, Platform: { ...native.Platform, OS: 'ios' }, KeyboardAvoidingView: 'KeyboardAvoidingView',
+      useWindowDimensions: () => ({ width: 390, height: 844 }) },
+    'expo-router': { useRouter: () => ({}), useLocalSearchParams: () => ({}), useIsFocused: () => true },
+    'react-native-reanimated': { useReducedMotion: () => true },
+    '../../../src/store/useAppStore': { __esModule: true, default: select => select({ user: { id: 'farmer' } }) },
+    '../../../src/utils/chatSession': { createChatSession: () => ({}) },
+    '../../../src/theme/theme': { useThemeColors: () => theme, typography: {}, spacing: scale, borderRadius: scale },
+  });
+  const [frame] = collect(Ask(), node => node.testID === 'ask-hygrow-keyboard-frame');
+  frame.ref.current = { measureInWindow: callback => callback(0, 102, 390, 708) };
+  frame.onLayout();
+  const [keyboardView] = collect(Ask(), node => node.type === 'KeyboardAvoidingView');
+  assert.equal(keyboardView.behavior, 'padding');
+  assert.equal(keyboardView.keyboardVerticalOffset, 102);
+  assert.ok(collect(keyboardView, node => node.testID === 'ask-hygrow-composer').length);
+});
+
+test('iOS notification settings allow the scroll view to reveal an active verification input', () => {
+  const platform = { ...native.Platform, OS: 'ios' };
+  const SettingsPage = loadRoute('../src/components/SettingsLayout.js', {
+    'react-native': { ...native, Platform: platform },
+    './layout/PageScrollView': { PageScrollView: 'PageScrollView' },
+    '../theme/theme': { useThemeColors: () => theme, typography: {}, spacing: scale, borderRadius: scale },
+  }, 'SettingsPage');
+  assert.equal(SettingsPage({ keyboardAware: true }).automaticallyAdjustKeyboardInsets, true);
+  platform.OS = 'android';
+  assert.equal(SettingsPage({ keyboardAware: true }).automaticallyAdjustKeyboardInsets, false);
 });
 
 test('native Wi-Fi cards open a separate credential dialog and cancel clears the previous network password', async () => {

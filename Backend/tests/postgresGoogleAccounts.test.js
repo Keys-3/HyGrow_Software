@@ -26,7 +26,7 @@ function googleToken(nonce, fields = {}) {
   return content + '.' + sign('sha256', Buffer.from(content), privateKey).toString('base64url');
 }
 
-function service(pool, accounts = {}, getRedis) {
+function service(pool, accounts = {}, getRedis, onRegistered) {
   const verifier = new OAuth2Client();
   verifier.getFederatedSignonCertsAsync = async () => ({ format: 'PEM', certs: { fixture: certificate } });
   const pending = new Map();
@@ -44,7 +44,7 @@ function service(pool, accounts = {}, getRedis) {
       return value;
     },
   };
-  return createPostgresGoogleAccounts({ pool, getRedis: getRedis ?? (async () => redis), accounts, clientId, verifier });
+  return createPostgresGoogleAccounts({ pool, getRedis: getRedis ?? (async () => redis), accounts, clientId, verifier, onRegistered });
 }
 
 async function proof(google, fields = {}) {
@@ -85,6 +85,22 @@ test('an email match cannot link Google or silently create a login session', asy
 test('Google returns unavailable when Redis cannot issue a one-time challenge', async () => {
   const google = service({}, {}, async () => { throw new Error('fixture Redis unavailable'); });
   await assert.rejects(google.challenge(), { status: 503 });
+});
+
+test('Google welcome hook is called for the account insert and skipped for subsequent sessions', async () => {
+  const registrations = [];
+  let row;
+  const google = service({ async query({ name, values }) {
+    if (name === 'hygrow-google-register-session') {
+      const [uid, email, accountName, role, googleSubject, createdAt] = values;
+      row = { uid, email, name: accountName, role, google_subject: googleSubject, created_at: createdAt };
+    }
+    return { rows: row ? [row] : [] };
+  } }, {}, undefined, account => registrations.push(account));
+  const first = await google.signIn({ ...await proof(google), role: 'farmer' });
+  const next = await google.signIn(await proof(google));
+  assert.equal(next.user.uid, first.user.uid);
+  assert.deepEqual(registrations, [{ email: 'farmer@example.test', name: 'Grower', role: 'farmer' }]);
 });
 
 test('mobile Google authorization defers account access and allows one correct verifier only', async () => {

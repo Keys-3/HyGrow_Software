@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
-import { getTransport } from '../routes/email.js';
+import { configuredEmailSender } from './mailTransport.js';
+import { sensorAlertEmail, verificationEmail } from './transactionalEmails.js';
 import { HttpError } from '../utils/errors.js';
 
 const channels = ['app', 'email', 'sms'];
@@ -52,14 +53,6 @@ function notificationPreferences(value) {
   ]));
 }
 
-function configuredSenders() {
-  const { SMTP_HOST, SMTP_USER, SMTP_PASS, SMTP_FROM } = process.env;
-  return {
-    email: SMTP_HOST && SMTP_USER && SMTP_PASS ? async (to, subject, text) =>
-      getTransport().sendMail({ from: SMTP_FROM || SMTP_USER, to, subject, text }) : null,
-  };
-}
-
 export function sensorAlertsForDelivery(device, latest, preferences, channel, now, visibility = {}) {
   const age = now - Date.parse(latest?.lastUpdated) + latest?.sampleAgeMs;
   const maxAge = Math.max(30_000, 3 * (latest?.uploadIntervalMs ?? 0), 3 * (latest?.readIntervalMs ?? 0));
@@ -82,7 +75,7 @@ export function sensorAlertsForDelivery(device, latest, preferences, channel, no
   });
 }
 
-export function createSensorNotifications({ pool, getRedis, devices, senders = configuredSenders(), now = Date.now }) {
+export function createSensorNotifications({ pool, getRedis, devices, senders = { email: configuredEmailSender() }, now = Date.now }) {
   const available = contactChannels.filter(channel => senders[channel]);
 
   async function settings(account) {
@@ -151,7 +144,12 @@ export function createSensorNotifications({ pool, getRedis, devices, senders = c
         VALUES ($1,$2,$3,$4,$5,now()+interval '10 minutes') ON CONFLICT (uid,channel) DO UPDATE
         SET address=excluded.address, salt=excluded.salt, code_hash=excluded.code_hash, expires_at=excluded.expires_at,
           verified=false, attempts=0`, [account.uid, channel, address, salt, digest(salt + challenge)]);
-      await senders[channel](address, 'HyGrow verification', 'Your code is ' + challenge + '. It expires in 10 minutes.');
+      if (channel === 'email') {
+        const { subject, text, html } = verificationEmail(challenge);
+        await senders.email(address, subject, text, html);
+      } else {
+        await senders[channel](address, 'HyGrow verification', 'Your code is ' + challenge + '. It expires in 10 minutes.');
+      }
       return existing;
     },
     async deliver() {
@@ -191,7 +189,12 @@ export function createSensorNotifications({ pool, getRedis, devices, senders = c
             [...key, fingerprint, address, [...new Set(alerts.map(alert => alert.severity))]]);
             if (!claim.rowCount) continue;
             try {
-              await senders[channel](address, 'HyGrow sensor alert', device.name + '\n' + alerts.map(alert => alert.text).join('\n'));
+              if (channel === 'email') {
+                const { subject, text, html } = sensorAlertEmail(device.name, alerts);
+                await senders.email(address, subject, text, html);
+              } else {
+                await senders[channel](address, 'HyGrow sensor alert', device.name + '\n' + alerts.map(alert => alert.text).join('\n'));
+              }
             } catch {
               await pool.query(`UPDATE hygrow_notification_deliveries SET fingerprint='', retry_at=now()+interval '1 minute'
                 WHERE uid=$1 AND device_id=$2 AND channel=$3 AND fingerprint=$4`, [...key, fingerprint]);

@@ -43,7 +43,7 @@ export default function DiseaseCamera({ visible, ...props }: DiseaseCameraProps)
   return visible && focused ? <CameraPreview {...props} /> : null;
 }
 
-function CameraPreview({ onCapture, captureRef, onStatusChange }: Omit<DiseaseCameraProps, 'visible'>) {
+function CameraPreview({ onCapture, captureRef, fillPreview, onStatusChange }: Omit<DiseaseCameraProps, 'visible'>) {
   const theme = useThemeColors();
   const styles = useMemo(() => createStyles(theme), [theme]);
   const [state, setState] = useState<CameraState>({ phase: 'loading' });
@@ -138,7 +138,7 @@ function CameraPreview({ onCapture, captureRef, onStatusChange }: Omit<DiseaseCa
 
   return <View style={styles.preview} testID="disease-camera">
     <video ref={videoRef} autoPlay muted playsInline aria-label="Live camera preview" aria-hidden={!ready}
-      style={{ display: 'block', width: '100%', height: '100%', opacity: ready ? 1 : 0, objectFit: 'contain' }} />
+      style={{ display: 'block', width: '100%', height: '100%', opacity: ready ? 1 : 0, objectFit: fillPreview ? 'cover' : 'contain' }} />
     {!ready && <View style={styles.previewStatus} accessibilityLiveRegion="polite">
       {state.phase === 'loading' && <ActivityIndicator color={theme.primary} />}
       <Text accessibilityRole={state.phase === 'error' ? 'alert' : undefined} style={styles.status}>{status}</Text>

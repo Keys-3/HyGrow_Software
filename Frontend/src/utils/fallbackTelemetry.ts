@@ -23,7 +23,8 @@ export async function persistLastKnownTelemetry(uid: string, data: Telemetry, hi
   const key = lastKnownTelemetryKey(uid, data.deviceId);
   const previous = telemetryCache.get(key)?.telemetry;
   if (previous?.hardwareId === data.hardwareId && previous?.bootId === data.bootId &&
-      previous?.sampleSequence === data.sampleSequence && previous?.source === data.source) return;
+      (previous.sampleSequence > data.sampleSequence ||
+       (previous.sampleSequence === data.sampleSequence && previous.source === data.source))) return;
   if (previous && previous.receivedAt > data.receivedAt) return;
   const next = { telemetry: data, history: history.filter(point => point.deviceId === data.deviceId).slice(-50) };
   telemetryCache.set(key, next);

@@ -71,9 +71,11 @@ test('email sends validated in-memory images with a trusted reply address', asyn
   assert.equal(typeof email.createEmailRouter, 'function');
   let sent;
   const app = appFor(email.createEmailRouter({ authenticate: authenticated, getTransport: () => ({ sendMail: async mail => { sent = mail; return { messageId: 'test' }; } }), supportEmail: 'support@example.com' }));
-  const response = await request(app, '/send', { to: 'support@example.com', subject: 'hello', text: 'hello', replyTo: 'spoof@example.com', attachments: [{ filename: '../leaf.png', encoding: 'base64', content: Buffer.from('89504e470d0a1a0a', 'hex').toString('base64') }] });
+  const response = await request(app, '/send', { to: 'support@example.com', subject: 'hello', text: 'First line\n<b>Second line</b>', replyTo: 'spoof@example.com', attachments: [{ filename: '../leaf.png', encoding: 'base64', content: Buffer.from('89504e470d0a1a0a', 'hex').toString('base64') }] });
   assert.equal(response.status, 200);
   assert.equal(sent.replyTo, 'buyer@example.com');
+  assert.equal(sent.text, 'First line\n<b>Second line</b>');
+  assert.match(sent.html, /First line<br>&lt;b&gt;Second line&lt;\/b&gt;/);
   assert.ok(Buffer.isBuffer(sent.attachments[0].content));
   assert.equal(sent.attachments[0].filename, 'leaf.png');
   assert.equal(sent.disableFileAccess, true);
@@ -87,6 +89,7 @@ test('public contact sends to configured mailbox without a Firebase session', as
  assert.equal(response.status, 200);
  assert.equal(sent.to, 'support@example.com');
  assert.equal(sent.replyTo, 'visitor@example.com');
+ assert.match(sent.html, /Hello team/);
  assert.equal(sent.disableFileAccess, true);
  assert.equal((await request(app, '/', { subject: 'Hi', text: 'Hello', replyTo: 'invalid' })).status, 400);
  assert.equal((await request(app, '/', { subject: 'Hi', text: 'Hello', replyTo: 'visitor@example.com', to: 'attacker@example.com' })).status, 400);

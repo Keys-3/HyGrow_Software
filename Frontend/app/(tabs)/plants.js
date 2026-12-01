@@ -63,7 +63,6 @@ import AtmosphericBackground from '../../src/components/AtmosphericBackground';
 import { PressableScale } from '../../src/components/PressableScale';
 import { getSeasonForDate } from '../../src/utils/season';
 import { plantLogsInWindow } from '../../src/utils/plantLogWindow';
-import { getAssignedSensorSetForPlant } from '../../src/utils/sensorSets';
 import { getLocalDateString } from '../../src/utils/dailySensorAveraging';
 import { getVisibleSensorKeys } from '../../src/utils/telemetry';
 import useSensorData from '../../src/hooks/useSensorData';
@@ -98,7 +97,7 @@ export default function PlantLogsRoute({ isDetail = false }) {
   return <DeviceCropWorkspace isDetail={isDetail}
     renderLegacy={props => usesCoolifyAccounts
       ? <PlantLogsCatalog crops={[]} emptyMessage="Pair a device to start tracking a crop." {...props?.managedCatalog} />
-      : <PlantPhotosScreen isDetail={isDetail} {...props} />} />;
+      : <PlantPhotosScreen key={typeof plantId === 'string' ? plantId : 'catalog'} isDetail={isDetail} {...props} />} />;
 }
 
 function PlantPhotosScreen({ isDetail, managedCatalog }) {
@@ -108,7 +107,8 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors, width), [themeColors, width]);
   const { view, plantId } = useLocalSearchParams();
-  const showingDetail = isDetail || plantId !== undefined || view === 'trends';
+  const selectedPlantId = typeof plantId === 'string' ? plantId : undefined;
+  const showingDetail = isDetail || plantId !== undefined;
 
   const sensorPreferences = useAppStore(state => state.farmerFeatures.sensors);
   const trendsEnabled = useAppStore(state => state.user?.role === 'admin' || state.farmerFeatures.analytics.enabled);
@@ -129,12 +129,10 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
   // Dedicated Plant Profiles & 1-Year Day-wise Telemetry Hook
   const {
     dailyLogger,
-    sensorPlant,
+    plant: openedPlant,
     sensorSets,
     profiles,
-    activePlantId,
-    setActivePlantId,
-    activePlantDailyLogs,
+    plantDailyLogs,
     loading,
     syncing,
     addGrowthPhotoToPlant,
@@ -146,18 +144,8 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
     updatePlantProfile,
     fetchLogsFromDatabase,
     seedProfilesToDatabase,
-  } = usePlantProfiles();
-
-  const selectedPlantId = typeof plantId === 'string' ? plantId :
-    plantId === undefined && view === 'trends' && !isDetail
-      ? (profiles.find(profile => profile.id === activePlantId) || profiles[0])?.id : undefined;
+  } = usePlantProfiles({ plantId: selectedPlantId });
   const backToCatalog = () => router.navigate('/plants');
-
-  useEffect(() => {
-    if (selectedPlantId !== activePlantId && profiles.some(profile => profile.id === selectedPlantId)) {
-      setActivePlantId(selectedPlantId);
-    }
-  }, [activePlantId, profiles, selectedPlantId, setActivePlantId]);
 
   const [formAutoTargets, setFormAutoTargets] = useState(true);
   const [formDayStart, setFormDayStart] = useState('6');
@@ -193,17 +181,9 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
   const assignmentState = useAppStore.getState();
   const assignableSets = sensorSets.filter(set => resolveSensorDeviceId(assignmentState, assignmentState.user?.id, set.id));
 
-  // Active opened plant profile object
-  const openedPlant = useMemo(() => {
-    if (!selectedPlantId) return null;
-    return profiles.find((p) => p.id === selectedPlantId) || null;
-  }, [profiles, selectedPlantId]);
-
-  const assignedSensorSet = useMemo(() => {
-    if (!openedPlant) return sensorSets[0];
-    return getAssignedSensorSetForPlant(openedPlant.id, openedPlant.sensorSetId, sensorSets);
-  }, [openedPlant, sensorSets]);
-  const plantTelemetry = useSensorData(assignedSensorSet?.id);
+  const assignedSensorSet = sensorSets.find(set => set.id === openedPlant?.sensorSetId);
+  const plantTelemetry = useSensorData(assignedSensorSet?.id ?? null);
+  const canReadLive = Boolean(assignedSensorSet && plantTelemetry.deviceId);
   const hardware = assignedSensorSet && plantTelemetry.deviceId && plantTelemetry.current?.deviceId === plantTelemetry.deviceId
     ? plantTelemetry.current : null;
   const visibleSensorKeys = getVisibleSensorKeys(hardware, sensorPreferences);
@@ -249,7 +229,7 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
 
   // Open the dedicated day-wise log record page for a specific plant item
   function handleOpenPlantRecord(id) {
-    const target = { pathname: '/plant-log', params: { mode: 'legacy', plantId: id } };
+    const target = { pathname: '/plant-log', params: { mode: 'legacy', plantId: id, ...(view === 'trends' && { view }) } };
     if (isDetail) router.replace(target);
     else router.push(target);
   }
@@ -261,10 +241,11 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
 
   // Open upload modal for a plant, optionally pre-binding to a specific day/date
   const handleOpenUploadModal = (plantId, dateStr = null, initialStage = 'Vegetative') => {
+    const target = profiles.find(plant => plant.id === plantId);
+    if (!target) return;
     setEditingPhoto(null);
-    setTargetPlantId(plantId || activePlantId);
-    const target = profiles.find(plant => plant.id === (plantId || activePlantId));
-    setTargetDateString(dateStr || getFarmDateString(new Date(), target?.thresholdPolicy?.timeZone));
+    setTargetPlantId(target.id);
+    setTargetDateString(dateStr || getFarmDateString(new Date(), target.thresholdPolicy?.timeZone));
     setStage(initialStage);
     setSelectedImage(null);
     setNotes('');
@@ -370,7 +351,7 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
         imageBase64: selectedImage?.base64,
         imageMimeType: selectedImage?.mimeType,
         notes: notes.trim(),
-        readings: targetPlantId === sensorPlant.id && !dailyLogger.isOffline &&
+        readings: targetPlantId === openedPlant?.id && !dailyLogger.isOffline &&
           targetDateString === dailyLogger.todayDateString ? dailyLogger.liveReading : undefined,
         timestamp: timestampToSave,
         dateString: targetDateString,
@@ -448,7 +429,6 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
     if (!openedPlant) return;
     try {
       setIsFetchingSinglePlant(true);
-      if (openedPlant.id !== sensorPlant.id) throw new Error('Wait for this crop’s device to load.');
       const record = await dailyLogger.syncTodayToFirestore();
       const msg = record.isFirestoreSynced
         ? `Readings for ${openedPlant.name} synced for ${record.dateString}.`
@@ -707,11 +687,11 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
     finally { setExportingCsv(false); }
   };
 
-  const activeEvidencePeriod = evidencePeriod === 'live' && !trendsEnabled ? '7d' : evidencePeriod;
+  const activeEvidencePeriod = evidencePeriod === 'live' && (!trendsEnabled || !canReadLive) ? '7d' : evidencePeriod;
   const evidenceLastDay = getFarmDateString(new Date(), openedPlant?.thresholdPolicy?.timeZone);
   const evidenceLogs = useMemo(() => plantLogsInWindow(
-    activePlantDailyLogs.filter(log => log.plantId === selectedPlantId), activeEvidencePeriod, evidenceLastDay,
-  ), [activePlantDailyLogs, activeEvidencePeriod, evidenceLastDay, selectedPlantId]);
+    plantDailyLogs, activeEvidencePeriod, evidenceLastDay,
+  ), [plantDailyLogs, activeEvidencePeriod, evidenceLastDay]);
 
   if (!showingDetail) {
     const legacyCrops = profiles.map(plant => {
@@ -724,15 +704,13 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
       { label: 'Active crops', value: legacyCrops.length, description: 'Monitored daily' },
       { label: 'Sensor sets', value: assignableSets.length, description: assignableSets.map(set => set.name).join(', ') || 'No linked devices' },
     ];
-    if (visibleMetrics.length) summary.push(
-      { label: 'Today’s readings', value: `${dailyLogger.sampleCount} ${dailyLogger.sampleCount === 1 ? 'sample' : 'samples'}`,
-        description: 'Recorded from your sensors' },
-      { label: 'Telemetry source', value: dailyLogger.isOffline ? 'Waiting for data' : 'Live hardware',
-        description: dailyLogger.isOffline ? 'Waiting for the assigned device' : 'Receiving device readings',
-        tone: dailyLogger.isOffline ? 'warning' : 'success' },
-    );
+    const linkedDeviceCount = new Set(assignableSets.map(set => resolveSensorDeviceId(assignmentState, assignmentState.user?.id, set.id))).size;
+    const telemetryCard = { label: 'Telemetry source', value: legacyCrops.length ? 'Saved records' : 'No records' };
+    const compactSummary = [{ label: 'Devices', value: linkedDeviceCount }, telemetryCard];
+    summary.push(telemetryCard);
     return <PlantLogsCatalog crops={[...(managedCatalog?.crops ?? []), ...legacyCrops]}
       summary={managedCatalog?.summary?.length ? managedCatalog.summary : summary}
+      compactSummary={managedCatalog?.compactSummary?.length ? managedCatalog.compactSummary : compactSummary}
       loading={loading || managedCatalog?.loading} footer={managedCatalog?.footer}
       onOpen={crop => {
         if (crop.plantId) handleOpenPlantRecord(crop.plantId);
@@ -743,8 +721,9 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
   // =========================================================================
   // VIEW 1: DEDICATED DAY-WISE LOG RECORD PAGE (WHEN AN ITEM IS OPENED)
   // =========================================================================
-  const detailReady = openedPlant && openedPlant.id === activePlantId;
-  if (detailReady) {
+  if (openedPlant) {
+    const evidenceSensorSet = assignedSensorSet && { ...assignedSensorSet, crop: openedPlant.name,
+      variety: openedPlant.variety, plantCategory: openedPlant.category, thresholdPolicy: openedPlant.thresholdPolicy };
     return (
       <AtmosphericBackground style={styles.container} decorations={false}>
         <ScrollView
@@ -753,11 +732,11 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
           showsVerticalScrollIndicator={false}
         >
           <PlantEvidenceWorkspace key={openedPlant.id}
-            plant={openedPlant} sensorSet={assignedSensorSet} logs={evidenceLogs} allLogs={activePlantDailyLogs}
+            plant={openedPlant} sensorSet={evidenceSensorSet} logs={evidenceLogs} allLogs={plantDailyLogs}
             metrics={visibleMetrics} period={activeEvidencePeriod} onPeriod={setEvidencePeriod} savedDate={savedEvidenceDate}
-            trendsEnabled={trendsEnabled} exporting={exportingCsv}
+            trendsEnabled={trendsEnabled} liveEnabled={canReadLive} exporting={exportingCsv}
             onBack={backToCatalog}
-            deviceOffline={Boolean(assignedSensorSet && plantTelemetry.deviceId && !plantTelemetry.loading && plantTelemetry.stale)}
+            deviceOffline={canReadLive && !plantTelemetry.loading && plantTelemetry.stale}
             logOptions={profiles.map(profile => {
               const device = sensorSets.find(set => set.id === profile.sensorSetId);
               return { id: profile.id, label: (device?.name || 'Unassigned device') + ' · ' + profile.name,
@@ -784,7 +763,7 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
                 { title: 'Records', actions: [
                   { label: 'Create today’s log', busyLabel: 'Fetching readings…', Icon: RefreshCw,
                     onPress: handleFetchTodayLogForOpenedPlant, busy: isFetchingSinglePlant,
-                    disabled: dailyLogger.isSyncing || openedPlant.id !== sensorPlant.id },
+                    disabled: dailyLogger.isSyncing },
                   { label: 'Sync records', busyLabel: 'Syncing…', Icon: Database,
                     onPress: handleSyncDatabaseClick, busy: syncing },
                   { label: 'Restore records', busyLabel: 'Restoring…', Icon: Download,
@@ -797,7 +776,7 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
               ]}
             />
 
-            {visibleMetrics.length > 0 && openedPlant.id === sensorPlant.id && <DailySensorLoggerCard
+            {visibleMetrics.length > 0 && <DailySensorLoggerCard
               sampleCount={dailyLogger.sampleCount}
               syncing={dailyLogger.isSyncing}
               synced={!!dailyLogger.lastSyncedAt}
@@ -832,7 +811,7 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
           period={activeEvidencePeriod === 'live' ? '7d' : activeEvidencePeriod} onPeriod={setEvidencePeriod}
           trendsEnabled={trendsEnabled} liveEnabled={false} canAdd={false}
           onBack={backToCatalog}
-          emptyMessage={loading || openedPlant ? 'Loading plant records…' :
+          emptyMessage={loading ? 'Loading plant records…' :
             selectedPlantId || isDetail ? 'This plant record is unavailable.' : 'Add a plant to start recording readings and photos.'}
           controls={!selectedPlantId && !isDetail && <View style={styles.headerActions}>{renderRecordActions()}</View>}
         />

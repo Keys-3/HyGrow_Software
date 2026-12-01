@@ -55,7 +55,7 @@ export default function SensorCard({
   const range = thresholds?.[sensorKey];
   const status = !available || stale || provenance ? 'unknown' : range
     ? targetStatus(value, range)
-    : getSensorStatus(sensorKey, value);
+    : thresholds ? 'unknown' : getSensorStatus(sensorKey, value);
   const statusColor = getStatusColor(status, theme);
   const IconComponent = SENSOR_ICONS[sensorKey] || Thermometer;
 
@@ -66,7 +66,7 @@ export default function SensorCard({
   const statusBadge = (
     <StatusBadge
       label={switching ? 'Switching…' : provenance || (stale ? 'Stale' : health === 'failing' || health === 'error' ? 'Disconnected'
-        : health === 'waiting' ? 'Starting' : !available ? 'Offline' : getStatusLabel(status))}
+        : health === 'waiting' ? 'Starting' : !available ? 'Offline' : thresholds && !range ? 'Measured' : getStatusLabel(status))}
       status={switching ? 'local' : status === 'normal' ? 'normal' : status === 'warning' ? 'warning' : status === 'critical' ? 'critical' : 'offline'}
       pulse={status === 'normal' && available}
       customColor={!switching && status !== 'normal' ? statusColor : undefined}

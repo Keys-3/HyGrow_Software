@@ -101,7 +101,7 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
     date: editing?.dateString || getFarmDateString(new Date(), timeZone),
     expectedDays: cycle.expectedDays,
   });
-  const { current, loading: telemetryLoading, stale } = useSensorData(device ? managedSetId(device.deviceId) : undefined);
+  const { current, loading: telemetryLoading, stale } = useSensorData(device ? managedSetId(device.deviceId) : null);
   const hardware = device && current?.deviceId === device.deviceId ? current : null;
   const visibleKeys = getVisibleSensorKeys(hardware, visibility);
   const visibleMetrics = metrics.filter(metric => visibleKeys.includes(metric.key));
@@ -348,15 +348,19 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
       };
     });
     const live = hardware && !stale;
+    const devicesCard = { label: 'Devices', value: String(devices.length), description: 'Paired to your account' };
+    const telemetryCard = { label: 'Telemetry source', value: live ? 'Live hardware' : devices.length ? 'Waiting for data' : 'No paired device',
+      description: device?.name, tone: live ? 'success' : devices.length ? 'warning' : undefined };
+    const hasRecords = cycles.length > 0 || devices.length > 0;
     const summary = [
       { label: 'Active crops', value: String(devices.filter(owned => owned.activeCycleId).length), description: 'Ongoing crop cycles' },
-      { label: 'Devices', value: String(devices.length), description: 'Paired to your account' },
+      devicesCard,
       { label: 'Recorded cycles', value: String(cycles.length), description: 'Active and earlier crops' },
-      { label: 'Telemetry source', value: live ? 'Live hardware' : devices.length ? 'Waiting for data' : 'No paired device',
-        description: device?.name, tone: live ? 'success' : devices.length ? 'warning' : undefined },
+      telemetryCard,
     ];
     return renderLegacy({ managedCatalog: {
-      crops: [...ownedEntries, ...historyEntries], summary: cycles.length || devices.length ? summary : [],
+      crops: [...ownedEntries, ...historyEntries], summary: hasRecords ? summary : [],
+      compactSummary: hasRecords ? [devicesCard, telemetryCard] : [],
       onOpen: ({ device, cycle }) => router.push(cropHref(device ?? cycle)), loading: catalogLoading,
       emptyMessage: 'No crop logs have been recorded.',
     } });

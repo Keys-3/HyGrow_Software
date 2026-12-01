@@ -63,7 +63,7 @@ function LegacyCropStart({ uid }: { uid: string }) {
   const devices = sensorSets.filter(set => resolveSensorDeviceId(settings, uid, set.id)).map(set => ({
     id: set.id, name: set.name, timeZone: set.thresholdPolicy?.timeZone,
   }));
-  return <CropStartScreen devices={devices} initialDevice={settings.activeSensorSetId}
+  return <CropStartScreen devices={devices}
     onStart={async (device, { crop, plantingDate, expectedDays, timeZone }) => {
       const state = useAppStore.getState();
       const set = state.sensorSets.find(item => item.id === device.id);
@@ -90,7 +90,6 @@ function LegacyCropStart({ uid }: { uid: string }) {
         }, thresholdPolicy,
       });
       if (useAppStore.getState().user?.id !== uid) return;
-      useAppStore.getState().setActiveSensorSetId(set.id);
       if (navigation.isFocused()) router.navigate({ pathname: '/plants', params: { mode: 'legacy', plantId: id } });
     }} />;
 }

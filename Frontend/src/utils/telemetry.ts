@@ -20,7 +20,7 @@ const normalizedHealthState = (value: unknown): SensorHealth['state'] => {
 export type Telemetry = {
   deviceId: string; hardwareId: string; bootId: string; sampleSequence: number;
   sampledUptimeMs: number; sampleAgeMs: number | null; readIntervalMs: number; uploadIntervalMs?: number;
-  source: 'local' | 'cloud'; receivedAt: number; uploadedAt: number | null;
+  source: 'local' | 'cloud'; receivedAt: number; uploadedAt: number | null; cloudUploadAgeMs?: number;
   lastSensorTimestamp: string | null; sensorStatus: Record<string, SensorHealth>;
   temperature: number | null; humidity: number | null; ph: number | null; tds: number | null;
   waterLevel: number | null; lightIntensity: number | null; vpd: number | null; waterTemp: number | null;
@@ -35,7 +35,7 @@ export function resolveMigratedDeviceId(id: string): string {
   return id === 'ESP32S3_001' ? 'JjPBqTxqgGdhSRmquUBLUhOWg4E2' : id;
 }
 
-export function normalizeTelemetry(raw: any, deviceId: string, source: 'local' | 'cloud', now = Date.now()): Telemetry {
+export function normalizeTelemetry(raw: any, deviceId: string, source: 'local' | 'cloud', now = Date.now(), serverTimeMs?: number): Telemetry {
   if (!isRecord(raw) || !deviceId || (typeof raw.deviceId === 'string' && raw.deviceId !== deviceId)) throw new Error('Telemetry device identity does not match the selected Firestore device.');
   const nestedSchema = isRecord(raw.device) && isRecord(raw.sample);
   if (!nestedSchema && raw.schemaVersion !== 1) throw new Error('Unsupported telemetry schema.');
@@ -68,6 +68,7 @@ export function normalizeTelemetry(raw: any, deviceId: string, source: 'local' |
   }
 
   let uploadedAt: number | null = null;
+  const serverTime = finite(serverTimeMs) && serverTimeMs > 0 ? serverTimeMs : null;
   if (source === 'cloud') {
     const lastUpdated = raw.lastUpdated;
     let stamp: unknown = lastUpdated?.toMillis?.();
@@ -75,7 +76,8 @@ export function normalizeTelemetry(raw: any, deviceId: string, source: 'local' |
     if (!finite(stamp) && typeof lastUpdated === 'string') stamp = Date.parse(lastUpdated);
     if (!finite(stamp) && finite(lastUpdated)) stamp = lastUpdated < 1e12 ? lastUpdated * 1000 : lastUpdated;
     if (!finite(stamp) && finite(lastUpdated?.seconds ?? lastUpdated?._seconds)) stamp = (lastUpdated.seconds ?? lastUpdated._seconds) * 1000;
-    if (finite(stamp) && stamp <= now + 60_000 && stamp > 0) uploadedAt = Math.min(stamp, now);
+    const referenceTime = serverTime ?? now;
+    if (finite(stamp) && stamp <= referenceTime + 60_000 && stamp > 0) uploadedAt = Math.min(stamp, referenceTime);
   }
   const baseAt = source === 'local' ? now : uploadedAt;
   const sampledAt = baseAt !== null && nonnegative(sampleAgeMs) ? baseAt - sampleAgeMs : null;
@@ -83,7 +85,9 @@ export function normalizeTelemetry(raw: any, deviceId: string, source: 'local' |
     sampleSequence, sampledUptimeMs, sampleAgeMs, readIntervalMs,
     uploadIntervalMs: source === 'cloud' && finite(raw.uploadIntervalMs) && raw.uploadIntervalMs > 0
       ? raw.uploadIntervalMs : undefined,
-    source, receivedAt:now, uploadedAt, lastSensorTimestamp:sampledAt !== null ? new Date(sampledAt).toISOString() : null,
+    source, receivedAt:now, uploadedAt,
+    ...(serverTime !== null && uploadedAt !== null && { cloudUploadAgeMs: serverTime - uploadedAt }),
+    lastSensorTimestamp:sampledAt !== null ? new Date(sampledAt).toISOString() : null,
     sensorStatus, temperature:null, humidity:null, ph:null, tds:null, waterLevel:null, lightIntensity:null, vpd:null, waterTemp:null,
     co2:null, pumpStatus:null, autoMode:null,
     tdsCompensationFallback: nestedSchema ? sensors.tds?.usesFallbackWaterTemperature === true : raw.tds_comp_using_fake_water_temp === true };
@@ -101,17 +105,32 @@ export function normalizeTelemetry(raw: any, deviceId: string, source: 'local' |
 export function freshness(data: Telemetry, now = Date.now()) {
   const threshold = Math.max(data.source === 'cloud' ? 30_000 : 10_000, 3 * data.readIntervalMs, (data.uploadIntervalMs ?? 0) * 3);
   const baseAt = data.source === 'local' ? data.receivedAt : data.uploadedAt;
-  const elapsed = baseAt === null ? Infinity : Math.max(0,now-baseAt);
+  const elapsed = data.source === 'cloud' && data.cloudUploadAgeMs !== undefined
+    ? data.cloudUploadAgeMs + Math.max(0, now - data.receivedAt)
+    : baseAt === null ? Infinity : Math.max(0, now - baseAt);
   const sampleAgeMs = data.sampleAgeMs === null ? Infinity : data.sampleAgeMs + elapsed;
   return { sampleAgeMs, stale:data.sampleSequence === 0 || sampleAgeMs > threshold, reachable:elapsed <= (data.source === 'cloud' ? Math.max(90_000, threshold) : threshold) };
 }
 
-export function formatSampleAge(sampledAt: number, now = Date.now()) {
-  const seconds = Math.max(0, (now - sampledAt) / 1000);
+export function formatSampleAge(ageMs: number) {
+  const seconds = Math.max(0, ageMs / 1000);
   if (seconds < 60) return 'Just now';
   if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
   if (seconds < 86400) return `${Math.floor(seconds / 3600)} hr ago`;
   return `${Math.floor(seconds / 86400)}d ago`;
+}
+
+export function telemetrySourceName(mode: 'local' | 'cloud' | 'auto') {
+  return mode === 'local' ? 'Direct' : mode === 'cloud' ? 'Cloud' : 'Auto';
+}
+
+export function telemetryIsEarlier(candidate: Telemetry, reference?: Telemetry | null): boolean {
+  if (!reference || candidate.deviceId !== reference.deviceId || candidate.hardwareId !== reference.hardwareId) return false;
+  if (candidate.bootId === reference.bootId) return candidate.sampleSequence < reference.sampleSequence;
+  if (candidate.source !== 'cloud' || candidate.lastSensorTimestamp === null || reference.lastSensorTimestamp === null) return false;
+  const candidateTime = candidate.receivedAt - freshness(candidate, candidate.receivedAt).sampleAgeMs;
+  const referenceTime = reference.receivedAt - freshness(reference, reference.receivedAt).sampleAgeMs;
+  return candidateTime < referenceTime;
 }
 
 export function shouldBreakTelemetryTrend(previous: Telemetry, current: Telemetry) {

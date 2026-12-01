@@ -11,7 +11,7 @@ const defaultAccount = {
   email: 'Grower@Example.test', password: '12345678', name: 'Grower', role: 'farmer', phone: '+91 55501',
 };
 
-function fixture() {
+function fixture({ onRegistered } = {}) {
   let now = new Date('2026-11-30T02:00:00.000Z');
   const accounts = new Map();
   const sessions = new Map();
@@ -52,7 +52,7 @@ function fixture() {
       return { rows: account ? [{ ...account }] : [] };
     },
   };
-  const service = createPostgresAccounts(pool, { now: () => now, sessionLifetimeMs: 60_000 });
+  const service = createPostgresAccounts(pool, { now: () => now, sessionLifetimeMs: 60_000, onRegistered });
   const app = express();
   app.use(createPostgresAccountsRouter({ accounts: service }));
   app.use(errorHandler);
@@ -81,7 +81,8 @@ test('registration creates an empty account and stores password and session dige
 });
 
 test('duplicates and unsupported roles cannot create competing accounts', async () => {
-  const { send, accounts, sessions } = fixture();
+  const registrations = [];
+  const { send, accounts, sessions } = fixture({ onRegistered: account => registrations.push(account) });
   const results = await Promise.all([
     send('/register', defaultAccount),
     send('/register', { ...defaultAccount, email: defaultAccount.email.toLowerCase(), role: 'customer' }),
@@ -91,6 +92,8 @@ test('duplicates and unsupported roles cannot create competing accounts', async 
   assert.equal(sessions.size, 1);
   assert.equal((await send('/register', { ...defaultAccount, role: 'admin' })).status, 400);
   assert.equal((await send('/register', { ...defaultAccount, uid: 'chosen-id' })).status, 400);
+  assert.equal(registrations.length, 1);
+  assert.deepEqual(registrations[0], { email: 'grower@example.test', name: 'Grower', role: accounts.get('grower@example.test').role });
 });
 
 test('login uses the same response for wrong credentials and unknown email', async () => {

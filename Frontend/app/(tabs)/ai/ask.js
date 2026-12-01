@@ -75,6 +75,8 @@ export default function AskAIScreen() {
   const [inputText, setInputText] = useState('');
   const [composerFocused, setComposerFocused] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [keyboardOffset, setKeyboardOffset] = useState(null);
+  const keyboardFrameRef = useRef(null);
   const flatListRef = useRef(null);
   const inputRef = useRef(null);
   const openedComposer = useRef(false);
@@ -93,13 +95,19 @@ export default function AskAIScreen() {
   }, [session, user?.id]);
 
   useEffect(() => {
-    if (!focused || compose !== '1' || !ready || openedComposer.current) return;
+    if (!focused || compose !== '1' || !ready || openedComposer.current
+      || (Platform.OS === 'ios' && keyboardOffset === null)) return;
     const frame = requestAnimationFrame(() => {
       inputRef.current?.focus();
       openedComposer.current = true;
     });
     return () => cancelAnimationFrame(frame);
-  }, [compose, focused, ready]);
+  }, [compose, focused, keyboardOffset, ready]);
+
+  function measureKeyboardFrame() {
+    // The app header sits outside this route. iOS keyboard coordinates are in the window.
+    keyboardFrameRef.current?.measureInWindow((_x, y) => setKeyboardOffset(y));
+  }
 
   const sendDisabled = !ready || !inputText.trim() || isLoading;
   const conversation = useMemo(() => messages.filter(message => message.id !== 'welcome'), [messages]);
@@ -169,80 +177,82 @@ export default function AskAIScreen() {
   };
 
   return (
-    <KeyboardAvoidingView 
-      style={styles.container} 
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      {!desktop && <View style={styles.headerRow} testID="ask-hygrow-mobile-header">
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back to AI Tools"
-          onPress={() => router.dismissTo('/ai')} style={styles.iconButton}>
-          <ArrowLeft color={themeColors.primary} size={21} />
-        </TouchableOpacity>
-        <Text role="heading" aria-level={1} style={styles.headerTitle}>Ask HyGrow</Text>
-      </View>}
-
-      <FlatList
-        ref={flatListRef}
-        data={conversation}
-        keyExtractor={item => item.id}
-        renderItem={renderMessage}
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={styles.chatContainer}
-        onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
-        onLayout={() => flatListRef.current?.scrollToEnd({ animated: true })}
-        ListHeaderComponent={desktop ? <Text role="heading" aria-level={1} style={styles.desktopTitle}>Ask HyGrow</Text> : undefined}
-        ListEmptyComponent={<View style={styles.starter}>
-          <View style={styles.starterIcon}><Sparkles color={themeColors.primary} size={20} /></View>
-          <Text style={styles.starterTitle}>What are you growing?</Text>
-          <Text style={styles.starterCopy}>Ask about hydroponics and crop care. HyGrow can’t see your live readings or weather.</Text>
-          {ready && <View style={styles.starterQuestions}>
-            {starterQuestions.map(({ label, question }) => <TouchableOpacity key={label} accessibilityRole="button"
-              style={styles.prompt} onPress={() => { setInputText(question); inputRef.current?.focus(); }}>
-              <Text style={styles.promptText}>{label}</Text>
-            </TouchableOpacity>)}
-          </View>}
-        </View>}
-        ListFooterComponent={isLoading ? <View style={styles.typingIndicatorContainer}>
-          <TypingDots color={themeColors.primary} styles={styles} />
-        </View> : null}
-      />
-
-      <View style={styles.inputContainer}>
-        <View style={[styles.inputWrapper, composerFocused && styles.inputWrapperFocused]} testID="ask-hygrow-input-wrapper">
-          <TextInput
-            ref={inputRef}
-            testID="ask-hygrow-composer"
-            accessibilityLabel="Your growing question"
-            style={styles.textInput}
-            placeholder={user ? 'Ask a growing question…' : 'Sign in to ask a question'}
-            placeholderTextColor={themeColors.textMuted}
-            value={inputText}
-            onChangeText={setInputText}
-            onFocus={() => setComposerFocused(true)}
-            onBlur={() => setComposerFocused(false)}
-            multiline
-            rows={Platform.OS === 'web' ? 1 : undefined}
-            editable={ready}
-            maxLength={1000}
-            blurOnSubmit={false}
-            onSubmitEditing={handleSend}
-            onKeyPress={(e) => {
-              if (Platform.OS === 'web' && e.nativeEvent.key === 'Enter' && !e.nativeEvent.shiftKey) {
-                e.preventDefault();
-                handleSend();
-              }
-            }}
-          />
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Send question"
-            style={[styles.sendButton, sendDisabled && styles.sendButtonDisabled]}
-            onPress={handleSend}
-            disabled={sendDisabled}
-          >
-            <ArrowUp color={sendDisabled ? themeColors.textMuted : themeColors.adapt('#0D1C14', '#FFFFFF')} size={20} />
+    <View ref={keyboardFrameRef} collapsable={false} style={styles.container} testID="ask-hygrow-keyboard-frame"
+      onLayout={Platform.OS === 'ios' ? measureKeyboardFrame : undefined}>
+      <KeyboardAvoidingView style={styles.container} enabled={focused && Platform.OS === 'ios'}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={keyboardOffset ?? 0}>
+        {!desktop && <View style={styles.headerRow} testID="ask-hygrow-mobile-header">
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back to AI Tools"
+            onPress={() => router.dismissTo('/ai')} style={styles.iconButton}>
+            <ArrowLeft color={themeColors.primary} size={21} />
           </TouchableOpacity>
+          <Text role="heading" aria-level={1} style={styles.headerTitle}>Ask HyGrow</Text>
+        </View>}
+
+        <FlatList
+          ref={flatListRef}
+          data={conversation}
+          keyExtractor={item => item.id}
+          renderItem={renderMessage}
+          style={styles.chatList}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.chatContainer}
+          onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
+          onLayout={() => flatListRef.current?.scrollToEnd({ animated: true })}
+          ListHeaderComponent={desktop ? <Text role="heading" aria-level={1} style={styles.desktopTitle}>Ask HyGrow</Text> : undefined}
+          ListEmptyComponent={<View style={styles.starter}>
+            <View style={styles.starterIcon}><Sparkles color={themeColors.primary} size={20} /></View>
+            <Text style={styles.starterTitle}>What are you growing?</Text>
+            <Text style={styles.starterCopy}>Ask about hydroponics and crop care. HyGrow can’t see your live readings or weather.</Text>
+            {ready && !composerFocused && !inputText.trim() && <View style={styles.starterQuestions}>
+              {starterQuestions.map(({ label, question }) => <TouchableOpacity key={label} accessibilityRole="button"
+                style={styles.prompt} onPress={() => { setInputText(question); inputRef.current?.focus(); }}>
+                <Text style={styles.promptText}>{label}</Text>
+              </TouchableOpacity>)}
+            </View>}
+          </View>}
+          ListFooterComponent={isLoading ? <View style={styles.typingIndicatorContainer}>
+            <TypingDots color={themeColors.primary} styles={styles} />
+          </View> : null}
+        />
+
+        <View style={styles.inputContainer}>
+          <View style={[styles.inputWrapper, composerFocused && styles.inputWrapperFocused]} testID="ask-hygrow-input-wrapper">
+            <TextInput
+              ref={inputRef}
+              testID="ask-hygrow-composer"
+              accessibilityLabel="Your growing question"
+              style={styles.textInput}
+              placeholder={user ? 'Ask a growing question…' : 'Sign in to ask a question'}
+              placeholderTextColor={themeColors.textMuted}
+              value={inputText}
+              onChangeText={setInputText}
+              onFocus={() => setComposerFocused(true)}
+              onBlur={() => setComposerFocused(false)}
+              multiline
+              rows={Platform.OS === 'web' ? 1 : undefined}
+              editable={ready}
+              maxLength={1000}
+              blurOnSubmit={false}
+              onSubmitEditing={handleSend}
+              onKeyPress={(e) => {
+                if (Platform.OS === 'web' && e.nativeEvent.key === 'Enter' && !e.nativeEvent.shiftKey) {
+                  e.preventDefault();
+                  handleSend();
+                }
+              }}
+            />
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Send question"
+              style={[styles.sendButton, sendDisabled && styles.sendButtonDisabled]}
+              onPress={handleSend}
+              disabled={sendDisabled}
+            >
+              <ArrowUp color={sendDisabled ? themeColors.textMuted : themeColors.adapt('#0D1C14', '#FFFFFF')} size={20} />
+            </TouchableOpacity>
+          </View>
         </View>
-      </View>
-    </KeyboardAvoidingView>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
@@ -355,6 +365,7 @@ const createStyles = (theme) => StyleSheet.create({
     flexShrink: 1,
   },
   desktopTitle: { ...typography.h2, color: theme.text, marginBottom: spacing.md },
+  chatList: { flex: 1, minHeight: 0 },
   chatContainer: {
     width: '100%',
     maxWidth: 820,

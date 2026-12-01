@@ -10,10 +10,10 @@ import { PressableScale } from '../../src/components/PressableScale';
 import AtmosphericBackground from '../../src/components/AtmosphericBackground';
 import { SessionRestoreNotice } from '../../src/components/SessionRestoreNotice';
 import { DashboardAlerts } from '../../src/components/DashboardAlerts';
+import { DashboardLoadingSkeleton } from '../../src/components/DashboardLoadingSkeleton';
 import { TelemetrySourceIcon } from '../../src/components/TelemetrySourceIcon';
 import useAuth from '../../src/hooks/useAuth';
 import useAlerts from '../../src/hooks/useAlerts';
-import { usePlantProfiles } from '../../src/hooks/usePlantProfiles';
 import { useMultiSensorSets } from '../../src/hooks/useMultiSensorSets';
 import { useThemeColors, borderRadius } from '../../src/theme/theme';
 import useAppStore from '../../src/store/useAppStore';
@@ -24,27 +24,22 @@ import { isPrimarySectionRoot } from '../../src/utils/appNavigation';
 import { playSelectionHaptic } from '../../src/utils/touchFeedback';
 
 function LiveSensorConnection() {
-  const { activeSet, activeSetAlerts, measuredAlertKeys, deviceId, usingManagedDevices } = useMultiSensorSets();
+  const { activeSet, activeSetAlerts, measuredAlertKeys, deviceId } = useMultiSensorSets();
   useAlerts(activeSetAlerts, measuredAlertKeys, activeSet && deviceId ? activeSet.id + ':' + deviceId : '',
     activeSet?.activePlantId ?? activeSet?.crop ?? '');
-  return activeSet && !usingManagedDevices ? <LegacyPlantLogger /> : null;
-}
-
-function LegacyPlantLogger() {
-  usePlantProfiles({ automaticLogging: true });
   return null;
 }
 
 function MobileDashboardIndicators() {
   const openDeviceScreen = useOpenDeviceScreen();
-  const { activeSet, activeSetAlerts, activeTelemetry, loading, switchingTo, isOffline, stale, isLastKnown, usingManagedDevices, localError } = useMultiSensorSets();
-  const live = activeTelemetry && !isOffline && !stale && !isLastKnown;
-  const source = live ? activeTelemetry.source : isLastKnown ? 'saved' : loading ? 'loading' : 'offline';
+  const { activeSet, activeSetAlerts, loading, switchingTo, isLastKnown, localError, source: readingSource } = useMultiSensorSets();
+  const live = readingSource === 'local' || readingSource === 'cloud';
+  const source = live ? readingSource : loading ? 'loading' : isLastKnown ? 'saved' : 'offline';
   return <>
-    {activeSet && <TelemetrySourceIcon source={source} managedDevice={usingManagedDevices} localError={localError}
+    {activeSet && <TelemetrySourceIcon source={source} managedDevice localError={localError}
       switchingTo={switchingTo} offline={!live && !loading && !switchingTo} />}
     <DashboardAlerts compact alerts={activeSetAlerts} deviceName={activeSet?.name}
-      onAdjust={() => usingManagedDevices && activeSet?.deviceId
+      onAdjust={() => activeSet?.deviceId
         ? openDeviceScreen('/device-thresholds', activeSet.deviceId)
         : openDeviceScreen('/manage-devices')} />
   </>;
@@ -77,13 +72,14 @@ export default function TabLayout() {
   const shell = navigation?.routes[navigation.index]?.state;
   const activeScreen = shell?.routes[shell.index];
   const canSwipeDrawer = shell?.index === 0 && isPrimarySectionRoot(pathname) && !activeScreen?.params?.section;
+  const route = pathname.split('/')[1];
 
   if (!authInitialized) {
-    return <SessionRestoreNotice error={authRestoreError} retry={retryAuthRestore} />;
+    return route === 'dashboard' && !showDesktopNavigation && !authRestoreError ? <DashboardLoadingSkeleton withHeader />
+      : <SessionRestoreNotice error={authRestoreError} retry={retryAuthRestore} />;
   }
 
   const canManageFarm = isAuthenticated && (user?.role === 'farmer' || (!usesCoolifyAccounts && user?.role === 'admin'));
-  const route = pathname.split('/')[1];
   if (usesCoolifyAccounts && route === 'plant-photo') {
     return <Redirect href={isAuthenticated ? (canManageFarm ? '/dashboard' : '/settings') : '/login'} />;
   }
@@ -110,7 +106,9 @@ export default function TabLayout() {
   const renderShell = (openDrawer, drawerExpanded) => (
     <View style={[styles.desktopContainer, {
       paddingTop: showDesktopNavigation ? insets.top : 0,
-      paddingBottom: insets.bottom,
+      // Let the dashboard scroll behind the home indicator and inset its last card.
+      paddingBottom: pathname === '/dashboard' ? 0 : insets.bottom,
+      backgroundColor: themeColors.background,
       paddingLeft: insets.left,
       paddingRight: insets.right,
     }]}>

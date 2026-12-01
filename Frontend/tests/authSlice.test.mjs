@@ -14,7 +14,7 @@ const standalone = source.replace(/import \{ createDefaultFarmerFeatures \}[^\n]
 const compiled = ts.transpileModule(standalone, { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText;
 const { createAuthSlice } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 function makeStore() {
- let state = { sensorSets: [], activeSensorSetId: '', deviceIds: {}, deviceIdsBySet: {}, sensorData: { temperature: 27 }, lastUpdated: 'today', isDeviceOnline: true,
+ let state = { sensorSets: [], deviceIds: {}, deviceIdsBySet: {}, sensorData: { temperature: 27 }, lastUpdated: 'today', isDeviceOnline: true,
    adminSelectedFarmerId: 'alice', adminSelectedCustomerId: 'customer-a' };
  const set = update => Object.assign(state, typeof update === 'function' ? update(state) : update);
  Object.assign(state, createAuthSlice(set, () => state, {}));
@@ -44,10 +44,8 @@ test('fresh accounts and sign-out have no device profiles or active device', () 
  const state = makeStore();
  state.login({ id: 'fresh', role: 'farmer' });
  assert.deepEqual(state.sensorSets, []);
- assert.equal(state.activeSensorSetId, '');
  state.logout();
  assert.deepEqual(state.sensorSets, []);
- assert.equal(state.activeSensorSetId, '');
 });
 
 test('account restore hides untouched device presets from both cloud and local settings', () => {
@@ -58,10 +56,8 @@ test('account restore hides untouched device presets from both cloud and local s
  state.accountSettingsByUid = { local: { sensorSets: oldSets, activeSensorSetId: 'set-nursery' } };
  state.login({ id: 'local', role: 'farmer' });
  assert.deepEqual(state.sensorSets, []);
- assert.equal(state.activeSensorSetId, '');
  state.login({ id: 'cloud', role: 'farmer', preferences: { sensorSets: oldSets } });
  assert.deepEqual(state.sensorSets, []);
- assert.equal(state.activeSensorSetId, '');
 });
 
 test('account restore retains real legacy assignments and user-edited profiles', () => {
@@ -73,7 +69,6 @@ test('account restore retains real legacy assignments and user-edited profiles',
    deviceId: 'real-main-board', deviceIdsBySet: { 'set-dwc': 'real-dwc-board' },
  } });
  assert.deepEqual(state.sensorSets.map(set => set.id), ['set-main', 'set-dwc']);
- assert.equal(state.activeSensorSetId, 'set-main');
  state.login({ id: 'edited', role: 'farmer', preferences: { sensorSets: [...presets.slice(0, 2), edited, custom] } });
  assert.deepEqual(state.sensorSets, [edited, custom]);
 });
@@ -95,7 +90,7 @@ test('remembered LAN settings are available only to their account', () => {
  assert.equal(state.connectionMode, 'local');
 });
 
-test('account restore skips a retired selected device and preserves real saved assignments', () => {
+test('account restore ignores the retired active selection and preserves real saved assignments', () => {
  const state = makeStore();
  const sensorSets = [{ id: 'set-main', deviceId: 'main-board', zone: 'Previous bay', zoneId: 'old-bay' }, { id: 'set-nursery', deviceId: 'esp32-farm-03' }];
  const user = { id: 'owner', role: 'farmer', preferences: {
@@ -104,12 +99,9 @@ test('account restore skips a retired selected device and preserves real saved a
  state.deviceIdsBySet = { owner: { 'set-main': 'owner-board' } };
  state.accountSettingsByUid = { owner: { sensorSets, activeSensorSetId: 'set-nursery' } };
  state.login(user);
- assert.equal(state.activeSensorSetId, 'set-main');
  assert.equal(state.deviceIdsBySet.owner['set-main'], 'owner-board');
  assert.deepEqual(state.sensorSets[0], { id: 'set-main', deviceId: 'main-board', thresholds: {} });
- state.activeSensorSetId = 'set-nursery';
- state.login(user);
- assert.equal(state.activeSensorSetId, 'set-main');
+ assert.equal(Object.hasOwn(state, 'activeSensorSetId'), false);
 });
 
 test('a saved empty profile list does not recreate deleted legacy assignments', () => {
@@ -117,7 +109,6 @@ test('a saved empty profile list does not recreate deleted legacy assignments', 
  state.deviceIdsBySet = { owner: { 'set-main': 'real-main-board' } };
  state.login({ id: 'owner', role: 'farmer', preferences: { sensorSets: [] } });
  assert.deepEqual(state.sensorSets, []);
- assert.equal(state.activeSensorSetId, '');
 });
 
 test('older partial preferences restore independent sensor choices and default feature controls', () => {

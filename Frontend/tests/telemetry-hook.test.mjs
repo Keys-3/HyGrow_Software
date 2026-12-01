@@ -20,10 +20,12 @@ function harness({deviceId='grow-01',localUrl='',hardwareId=localUrl ? 'esp32-aa
   let now=100000,id=0,snapshot,appListener,authListener;
   const timers=new Map(),effects=[],paths=[],cloudSubscriptions=[],requests=[];
   const backendRequests = [], ownedRequests = [];
-  let store={sensorData:null,isDeviceOnline:false,user:{id:'owner'},connectionMode:mode,deviceIds:assigned ? { owner: deviceId } : {}};
+  let store={sensorData:null,isDeviceOnline:false,user:{id:'owner'},connectionMode:mode,cloudFallback:false,deviceIds:assigned ? { owner: deviceId } : {}};
   const settingsListeners = new Set();
   const settingsListener = () => settingsListeners.forEach(fn => fn());
-  const storeApi={subscribe:fn=>{settingsListeners.add(fn);return()=>settingsListeners.delete(fn);},getState:()=>({...store,updateSensorData:data=>{store.sensorData=data;},clearSensorData:()=>{store.sensorData=null;store.isDeviceOnline=false;},setDeviceOnline:online=>{store.isDeviceOnline=online;}})};
+  const storeApi={subscribe:fn=>{settingsListeners.add(fn);return()=>settingsListeners.delete(fn);},getState:()=>({...store,
+    fallbackToCloud: () => { if (!store.cloudFallback) { store.cloudFallback = true; settingsListener(); } },
+    updateSensorData:data=>{store.sensorData=data;},clearSensorData:()=>{store.sensorData=null;store.isDeviceOnline=false;},setDeviceOnline:online=>{store.isDeviceOnline=online;}})};
   const modules={
     react:{useSyncExternalStore:(_subscribe,get)=>{snapshot=get;return get();},useEffect:fn=>effects.push(fn())},
     'firebase/firestore':{doc:(_db,...path)=>{paths.push(path);return path;},onSnapshot:(path,_options,success,error)=>{const subscription={path,success,error,closed:false};cloudSubscriptions.push(subscription);return()=>{subscription.closed=true;};}},
@@ -75,7 +77,7 @@ function harness({deviceId='grow-01',localUrl='',hardwareId=localUrl ? 'esp32-aa
     selectDevice:(id,uid="owner")=>{store.deviceIds={...store.deviceIds,[uid]:id};settingsListener();},snapshot:()=>snapshot(),mount,paths,cloudSubscriptions,requests,store,
     emit:(raw,metadata={hasPendingWrites:false,fromCache:false})=>cloudSubscriptions.findLast(sub=>!sub.closed)?.success({exists:()=>raw!==null,data:()=>raw,metadata}),
     auth:uid=>{const user=uid?{uid}:null;modules['../../firebase'].auth.currentUser=user;authListener(user);},app:next=>appListener(next),
-    setMode: next=>{store.connectionMode=next;settingsListener();},
+    setMode: next=>{store.connectionMode=next;store.cloudFallback=false;settingsListener();},
     async advance(ms){const until=now+ms;while(true){const entry=[...timers].filter(([,timer])=>timer.at<=until).sort((a,b)=>a[1].at-b[1].at)[0];if(!entry)break;const[key,timer]=entry;now=timer.at;if(timer.repeat)timer.at+=timer.delay;else timers.delete(key);timer.fn();await flush();}now=until;await flush();},
     unmount:()=>effects.pop()?.(),close:()=>{while(effects.length)effects.pop()?.();},
   };
@@ -150,6 +152,37 @@ test('paired Android Direct keeps saved readings on LAN loss and resumes on the 
   h.close();
 });
 
+test('an unreachable paired board switches Direct to Cloud for the mobile session', async () => {
+  const managed = { deviceId: 'grow-01', ownershipEpoch: 3, hardwareId: 'esp32-aabb' };
+  let onLan = false;
+  const h = harness({ coolify: true, platform: 'ios', mode: 'local', startSet: 'device:grow-01', managed,
+    readOwned: async () => {
+      if (!onLan) throw Object.assign(new Error('Board is on another Wi-Fi network.'), { code: 'device_not_found' });
+      return sample();
+    },
+    getLatest: async () => ({ latest: sample({
+      owner_uid: 'owner', ownershipEpoch: 3, lastUpdated: new Date(100_000).toISOString(),
+    }) }),
+  });
+  await flush();
+  assert.equal(h.store.connectionMode, 'local');
+  assert.equal(h.store.cloudFallback, true);
+  assert.equal(h.snapshot().source, 'cloud');
+
+  onLan = true;
+  h.app('background');
+  h.app('active');
+  await h.advance(10_000);
+  assert.equal(h.snapshot().source, 'cloud');
+  assert.equal(h.ownedRequests.length, 1);
+
+  h.setMode('local');
+  await flush();
+  assert.equal(h.store.cloudFallback, false);
+  assert.equal(h.snapshot().source, 'local');
+  h.close();
+});
+
 test('selected Coolify board recovers from stale readings on the next two-second foreground poll', async () => {
   const managed = { deviceId: 'grow-01', ownershipEpoch: 3, hardwareId: 'esp32-aabb' };
   const cloudSample = (timestamp, extra = {}) => sample({
@@ -182,6 +215,26 @@ test('selected Coolify board recovers from stale readings on the next two-second
   h.close();
 });
 
+test('a remote browser uses the server clock for fresh and stale paired readings', async () => {
+  const managed = { deviceId: 'grow-01', ownershipEpoch: 3, hardwareId: 'esp32-aabb' };
+  for (const serverTimeMs of [100_000 - 70_000, 100_000 + 70_000]) {
+    const latest = sample({
+      owner_uid: 'owner', ownershipEpoch: 3, lastUpdated: new Date(serverTimeMs - 3_000).toISOString(),
+    });
+    const h = harness({ platform: 'web', protocol: 'https:', coolify: true, mode: 'cloud',
+      startSet: 'device:grow-01', managed, getLatest: async () => ({ latest, serverTimeMs }),
+    });
+    await flush();
+    assert.equal(h.snapshot().cloudAvailable, true);
+    assert.equal(h.snapshot().current.temperature, 24);
+    assert.equal(h.snapshot().current.lastSensorTimestamp, new Date(serverTimeMs - 3_020).toISOString());
+    h.app('background');
+    await h.advance(27_000);
+    assert.equal(h.snapshot().stale, true);
+    h.close();
+  }
+});
+
 test('nonselected Coolify boards keep the normal poll cadence while stale', async () => {
   const managed = { deviceId: 'grow-01', ownershipEpoch: 3, hardwareId: 'esp32-aabb' };
   const h = harness({ coolify: true, mode: 'cloud', startSet: 'device:grow-01', managed, activeDeviceId: 'grow-02' });
@@ -197,7 +250,12 @@ test('switching a paired iPhone from Cloud to Direct cancels the Cloud request a
   const managed = { deviceId: 'grow-01', ownershipEpoch: 3, hardwareId: 'esp32-aabb' };
   let resolveCloud;
   const lateCloud = new Promise(resolve => { resolveCloud = resolve; });
-  const h = harness({ coolify: true, mode: 'cloud', startSet: 'device:grow-01', managed, getLatest: () => lateCloud });
+  let cloudReads = 0;
+  const h = harness({ coolify: true, mode: 'cloud', startSet: 'device:grow-01', managed,
+    getLatest: () => ++cloudReads === 1 ? lateCloud : Promise.resolve({ latest: sample({
+      owner_uid: 'owner', ownershipEpoch: 3, lastUpdated: new Date(120000), sampleSequence: 2, sampledUptimeMs: 4000, temp_c: 26,
+    }) }),
+  });
   assert.equal(h.ownedRequests.length, 0);
   assert.equal(h.backendRequests.length, 1);
   h.setMode('local');
@@ -215,7 +273,7 @@ test('switching a paired iPhone from Cloud to Direct cancels the Cloud request a
   await flush();
   assert.equal(h.snapshot().source, 'cloud');
   assert.equal(h.snapshot().switchingTo, null);
-  assert.equal(h.snapshot().current.temperature, 99);
+  assert.equal(h.snapshot().current.temperature, 26);
   h.close();
 });
 
@@ -243,6 +301,41 @@ test('rapid Android mode changes start a new Direct read and ignore the previous
   resolveOldDirect(sample({ temp_c: 99 }));
   await flush();
   assert.equal(h.snapshot().current.temperature, 23);
+  h.close();
+});
+
+test('a transport handoff retains chart samples and waits for a fresh reading from the selected source', async () => {
+  const managed = { deviceId: 'grow-01', ownershipEpoch: 3, hardwareId: 'esp32-aabb' };
+  let latest = null;
+  let directSequence = 5;
+  const h = harness({
+    coolify: true, mode: 'local', startSet: 'device:grow-01', managed,
+    readOwned: async () => sample({ sampleSequence: directSequence, sampledUptimeMs: directSequence * 2000 }),
+    getLatest: async () => ({ latest }),
+  });
+  await flush();
+  h.setMode('cloud');
+  await flush();
+  assert.equal(h.snapshot().switchingTo, 'cloud');
+  assert.equal(h.snapshot().current, null);
+  assert.deepEqual(Array.from(h.snapshot().history, point => point.sampleSequence), [5]);
+
+  latest = sample({ owner_uid: 'owner', ownershipEpoch: 3, lastUpdated: new Date(102000), sampleSequence: 6, sampledUptimeMs: 12000 });
+  await h.advance(2000);
+  assert.equal(h.snapshot().switchingTo, null);
+  assert.equal(h.snapshot().source, 'cloud');
+  assert.deepEqual(Array.from(h.snapshot().history, point => point.source), ['local', 'cloud']);
+
+  h.setMode('local');
+  await flush();
+  assert.equal(h.snapshot().switchingTo, 'local');
+  assert.equal(h.snapshot().stale, true);
+  assert.deepEqual(Array.from(h.snapshot().history, point => point.sampleSequence), [5, 6]);
+  directSequence = 7;
+  await h.advance(2000);
+  assert.equal(h.snapshot().source, 'local');
+  assert.equal(h.snapshot().switchingTo, null);
+  assert.deepEqual(Array.from(h.snapshot().history, point => point.sampleSequence), [5, 6, 7]);
   h.close();
 });
 
@@ -274,11 +367,14 @@ test('paired Direct with no local key reports unavailable without starting Cloud
   h.close();
 });
 
-test('a paired dashboard in Direct mode hides live and cached Cloud measurements', async () => {
+test('a paired dashboard in Direct mode shows cached Cloud readings without treating them as live', async () => {
   const source = fs.readFileSync(new URL('../src/hooks/useEffectiveSensorData.ts', import.meta.url), 'utf8');
   const cloud = telemetry.normalizeTelemetry(sample(), 'grow-01', 'cloud');
-  let cached = { telemetry: cloud, history: [cloud] };
+  const cached = { telemetry: cloud, history: telemetry.appendHistory([], cloud) };
   let state = null;
+  let point = cloud;
+  let history = [];
+  const persisted = [];
   const module = { exports: {} };
   const serviceModule = { exports: {} };
   vm.runInNewContext(serviceCode, { module: serviceModule, exports: serviceModule.exports, require: () => telemetry, process: { env: {} } });
@@ -286,38 +382,41 @@ test('a paired dashboard in Direct mode hides live and cached Cloud measurements
     react: { useState: () => [state, value => { state = value; }], useMemo: fn => fn(), useEffect: fn => fn() },
     'react-native': { Platform: { OS: 'android' } },
     './useSensorData': { __esModule: true, default: () => ({
-      deviceId: 'grow-01', current: cloud, history: [cloud], weekly: [cloud], stale: false, cloudAvailable: true,
+      deviceId: 'grow-01', current: point, history, weekly: [], stale: false, cloudAvailable: true, localAvailable: point.source === 'local',
     }) },
     '../utils/fallbackTelemetry': {
       EMPTY_TELEMETRY: { temperature: null }, lastKnownTelemetryKey: () => 'cache',
       loadLastKnownTelemetry: async () => cached,
-      persistLastKnownTelemetry: () => assert.fail('Cloud readings should not persist while Direct is selected'),
+      persistLastKnownTelemetry: (_owner, current) => persisted.push(current.source),
     },
     '../store/useAppStore': { __esModule: true, default: select => select({ user: { id: 'owner' }, connectionMode: 'local' }) },
     '../store/deviceDirectory': { managedSetId: id => `device:${id}`, useDeviceDirectory: select => select({
-      activeDeviceId: 'grow-01', devices: [{ deviceId: 'grow-01', ownershipEpoch: 3 }],
+      uid: 'owner', activeDeviceId: 'grow-01', devices: [{ deviceId: 'grow-01', ownershipEpoch: 3 }],
     }) },
     '../utils/realTelemetry': { realMeasuredTelemetry: reading => reading, hasMeasuredTelemetry: () => true },
+    '../utils/telemetry': telemetry,
     '../services/localIotService': serviceModule.exports,
   };
   vm.runInNewContext(transpile(source), { module, exports: module.exports, require: name => modules[name] });
   const render = module.exports.default;
   render();
   await flush();
-  const unavailable = render();
-  assert.equal(unavailable.current.temperature, null);
-  assert.equal(unavailable.isOffline, true);
-  assert.equal(unavailable.isLastKnown, false);
-  assert.equal(unavailable.source, 'unavailable');
-  assert.equal(unavailable.history.length, 0);
-  const direct = telemetry.normalizeTelemetry(sample({ temp_c: 22 }), 'grow-01', 'local');
-  cached = { telemetry: direct, history: [direct] };
-  render();
-  await flush();
-  const saved = render();
-  assert.equal(saved.current.temperature, 22);
-  assert.equal(saved.source, 'last_known');
-  assert.equal(saved.isLastKnown, true);
+  const handoff = render();
+  assert.equal(handoff.current.temperature, 24);
+  assert.equal(handoff.isOffline, true);
+  assert.equal(handoff.isLastKnown, true);
+  assert.equal(handoff.source, 'last_known');
+  assert.equal(handoff.history.length, 1);
+  assert.equal(handoff.rawCurrent, null);
+  assert.equal(handoff.rawHistory.length, 0);
+  assert.equal(persisted.length, 0);
+
+  point = telemetry.normalizeTelemetry(sample({ sampleSequence: 2, sampledUptimeMs: 4000, temp_c: 25 }), 'grow-01', 'local');
+  history = telemetry.appendHistory([], point);
+  const connected = render();
+  assert.equal(connected.current.temperature, 25);
+  assert.deepEqual(Array.from(connected.history, item => item.sampleSequence), [1, 2]);
+  assert.deepEqual(persisted, ['local']);
 });
 
 test('the Android source picker enables Direct for paired devices without a legacy IP', () => {
@@ -493,7 +592,7 @@ test('the selected Firestore listener retries after a terminal error and resumes
   h.close();
 });
 
-test('device assignments resolve independently for the selected dashboard set and Methi logs', () => {
+test('legacy device assignments resolve by their explicit set IDs', () => {
   const h = harness();
   const store = {
     user: { id: 'owner' },
@@ -501,19 +600,20 @@ test('device assignments resolve independently for the selected dashboard set an
     deviceIds: { owner: 'legacy-methi' },
     deviceIdsBySet: { owner: { 'set-main': 'methi-esp', 'set-dwc': 'basil-esp' } },
   };
-  assert.equal(h.resolve(store, 'owner'), 'basil-esp');
+  assert.equal(h.resolve(store, 'owner', 'set-dwc'), 'basil-esp');
+  assert.equal(h.resolve(store, 'owner'), 'methi-esp');
   assert.equal(h.resolve(store, 'owner', 'set-main'), 'methi-esp');
   assert.equal(h.resolve({ ...store, deviceIdsBySet: {} }, 'owner', 'set-main'), 'legacy-methi');
   assert.equal(h.resolve({ user: { id: 'owner', preferences: { deviceIdsBySet: { 'set-main': 'cloud-methi' } } } }, 'owner', 'set-main'), 'cloud-methi');
   h.close();
 });
 
-test('a scoped log listener stays on the Methi assignment when the dashboard changes sets', () => {
+test('scoped log listeners stay on their explicit device assignments', () => {
   const h = harness();
   h.configureSets('set-main');
   h.mount('set-main');
   const methi = h.cloudSubscriptions.at(-1);
-  h.configureSets('set-dwc');
+  h.mount('set-dwc');
   assert.equal(methi.closed, false);
   assert.deepEqual(methi.path, ['devices', 'methi-esp']);
   assert.deepEqual(h.cloudSubscriptions.at(-1).path, ['devices', 'basil-esp']);

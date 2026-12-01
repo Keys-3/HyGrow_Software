@@ -25,7 +25,7 @@ export default function DiseaseCamera({ visible, ...props }: DiseaseCameraProps)
   return visible && focused ? <CameraPreview {...props} /> : null;
 }
 
-function CameraPreview({ captureRef, onStatusChange, onCapture }: Omit<DiseaseCameraProps, 'visible'>) {
+function CameraPreview({ captureRef, flash, onStatusChange, onCapture }: Omit<DiseaseCameraProps, 'visible'>) {
   const theme = useThemeColors();
   const styles = useMemo(() => createStyles(theme), [theme]);
   const [state, setState] = useState<State>({ phase: 'loading', allowed: false });
@@ -123,7 +123,7 @@ function CameraPreview({ captureRef, onStatusChange, onCapture }: Omit<DiseaseCa
 
   return <View style={styles.preview} testID="disease-camera">
     {foreground && state.allowed && <CameraView key={mountId} ref={camera} style={StyleSheet.absoluteFill}
-      facing="back" mode="picture" pictureSize={pictureSize} onCameraReady={handleReady}
+      facing="back" mode="picture" flash={flash} pictureSize={pictureSize} onCameraReady={handleReady}
       onMountError={() => errorState('The camera could not start.')} />}
     {phase !== 'ready' && <View style={styles.previewStatus} accessibilityLiveRegion="polite">
       {phase === 'loading' && <ActivityIndicator color={theme.primary} />}

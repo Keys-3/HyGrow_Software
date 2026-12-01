@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Keyboard, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { Bell, Mail, MessageSquare } from 'lucide-react-native';
 import { doc, updateDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
@@ -94,10 +94,12 @@ export function NotificationSettings({ uid }: { uid: string }) {
     void perform(async () => {
       const next = await coolifyNotificationSettings(uid, undefined, { channel, code: enteredCode });
       if (!mounted.current) return;
+      const verified = next.contacts[channel].verified;
+      if (verified && enteredCode) Keyboard.dismiss();
       setContacts(next.contacts);
       setCode('');
-      setVerify(next.contacts[channel].verified ? null : channel);
-      setMessage(next.contacts[channel].verified ? 'Contact verified.' : 'Verification code sent.');
+      setVerify(verified ? null : channel);
+      setMessage(verified ? 'Contact verified.' : 'Verification code sent.');
     });
   }
 
@@ -120,10 +122,15 @@ export function NotificationSettings({ uid }: { uid: string }) {
           const label = severity === 'warning' ? 'Warnings' : 'Critical alerts';
           const enabled = preferences[severity][id];
           const canEnable = id === 'app' || Boolean(contact?.configured && contact.verified);
+          const disabled = pending || (!enabled && !canEnable);
           return <SettingsRow key={severity} title={label}>
-            <Switch accessibilityLabel={title + ' ' + label.toLowerCase()} value={enabled}
-              disabled={pending || (!enabled && !canEnable)} onValueChange={value => setChannel(severity, id, value)}
-              trackColor={{ true: theme.primary, false: theme.borderStrong }} />
+            <PressableScale accessibilityRole="switch" accessibilityLabel={title + ' ' + label.toLowerCase()}
+              accessibilityState={{ checked: enabled, disabled }} style={styles.switchTarget} disabled={disabled}
+              onPress={() => setChannel(severity, id, !enabled)}>
+              <View pointerEvents="none" aria-hidden importantForAccessibility="no-hide-descendants">
+                <Switch value={enabled} disabled={disabled} trackColor={{ true: theme.primary, false: theme.borderStrong }} />
+              </View>
+            </PressableScale>
           </SettingsRow>;
         })}
         {id === 'app' && appPermission === false && <Action label="Allow notifications" styles={styles}
@@ -131,7 +138,8 @@ export function NotificationSettings({ uid }: { uid: string }) {
         {id !== 'app' && contact?.configured && contact.address && !contact.verified &&
           (verify === id ? <View style={styles.verification}>
             <TextInput accessibilityLabel="Verification code" placeholder="Six-digit code" placeholderTextColor={theme.textMuted}
-              value={code} onChangeText={setCode} keyboardType="number-pad" textContentType="oneTimeCode" maxLength={6} style={styles.input} />
+              value={code} onChangeText={value => setCode(value.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad"
+              autoComplete={id === 'email' ? 'one-time-code' : 'sms-otp'} maxLength={6} style={styles.input} />
             <Action label="Verify code" styles={styles} disabled={pending || !/^\d{6}$/.test(code)} onPress={() => verifyContact(id, code)} />
           </View> : <Action label={id === 'email' ? 'Verify email' : 'Verify phone number'} styles={styles}
             disabled={pending} onPress={() => verifyContact(id)} />)}
@@ -153,6 +161,7 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>) => StyleSheet.cr
   layout: { gap: spacing.md },
   card: { padding: spacing.md, gap: spacing.xs },
   verification: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  switchTarget: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   input: { minHeight: 44, minWidth: 120, flexGrow: 1, borderWidth: 1, borderColor: theme.border,
     borderRadius: borderRadius.md, color: theme.text, paddingHorizontal: spacing.sm, ...typography.body },
   action: { minHeight: 44, alignSelf: 'flex-start', justifyContent: 'center', paddingHorizontal: spacing.md,

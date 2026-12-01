@@ -114,7 +114,7 @@ export const fetchOwnedDevicePresence = (signal?: AbortSignal) => request<{
 
 const devicePath = (id: string) => '/devices/' + encodeURIComponent(id);
 export const fetchOwnedDeviceLatest = (id: string, signal?: AbortSignal) =>
-  request<{ latest: Record<string, unknown> | null }>(devicePath(id) + '/latest', 'GET', undefined, signal);
+  request<{ latest: Record<string, unknown> | null; serverTimeMs?: number }>(devicePath(id) + '/latest', 'GET', undefined, signal);
 export const renameOwnedDevice = (id: string, name: string) => request<{ device: OwnedDevice }>(devicePath(id), 'PATCH', { name });
 export const releaseOwnedDevice = (id: string) => request<{ released: boolean }>(devicePath(id), 'DELETE');
 export const fetchDeviceOwners = (id: string, signal?: AbortSignal) =>

@@ -23,15 +23,10 @@ import { persistLogPhoto, stageLogPhoto, stageLogPhotoDeletion } from '../servic
 import useAppStore from '../store/useAppStore';
 import {
   INITIAL_PLANT_PROFILES,
-  METHI_PROFILE,
   PlantProfile,
-  PlantSensorReadingRecord,
   PlantGrowthPhotoRecord,
   PlantDailyLogRecord,
   buildRecordedPlantDailyLogs,
-  getMonitoredPlant,
-  calculatePlantProfileStats,
-  PlantProfileSummaryStats,
 } from '../utils/plantProfileData';
 import { PlantLogReading } from '../utils/plantLogUtils';
 import { shouldReplaceDailyReading } from '../utils/dailySensorAveraging';
@@ -165,10 +160,9 @@ async function drainProfiles(uid: string, email: string) {
 }
 
 
-export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, any>; automaticLogging?: boolean } = {}) {
+export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, any>; plantId?: string } = {}) {
   const user = useAppStore((state) => state.user);
   const sensorSets = useAppStore((state) => state.sensorSets);
-  const activeSensorSetId = useAppStore((state) => options.automaticLogging ? state.activeSensorSetId : undefined);
   const userId = user?.id || '';
   const session = auth.currentUser;
   const sessionCurrent = useCallback(() => Boolean(userId && session?.uid === userId &&
@@ -179,14 +173,12 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
 
   const [cacheOwner, setCacheOwner] = useState(userId);
   const [scopedProfiles, setProfiles] = useState<PlantProfile[]>([]);
-  const [scopedActivePlant, setActivePlantId] = useState<string>('');
   const [scopedPhotos, setCustomPhotos] = useState<Record<string, PlantGrowthPhotoRecord[]>>({});
   const [scopedDailyLogs, setPlantDailyLogsMap] = useState<Record<string, PlantDailyLogRecord>>({});
   const [loadingCache, setLoading] = useState(true);
   const [scopedDeletedDays, setDeletedDays] = useState<Record<string, boolean>>({});
   const ownedCache = cacheOwner === userId;
   const profiles = ownedCache ? scopedProfiles : [];
-  const activePlantId = ownedCache ? scopedActivePlant : '';
   const plantDailyLogsMap = ownedCache ? scopedDailyLogs : {};
   const customPhotos = ownedCache ? scopedPhotos : {};
   const deletedDays = ownedCache ? scopedDeletedDays : {};
@@ -201,7 +193,6 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
     if (!userId || user?.role === 'customer') {
       setCacheOwner(userId);
       setProfiles([]);
-      setActivePlantId('');
       setDeletedPlantIds({});
       setDeletedDays({});
       setCustomPhotos({});
@@ -229,7 +220,6 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
       const entries = Object.values(photos || {}).flat().filter((entry: any) => entry && typeof entry.id === 'string') as PlantGrowthPhotoRecord[];
       setCustomPhotos(restoreLogPhotos({}, entries.map(entry => ({ id: entry.id, data: () => entry })), false));
       setPlantDailyLogsMap(dailyLogs && typeof dailyLogs === 'object' ? dailyLogs : {});
-      setActivePlantId(visible[0]?.id || '');
       setCacheOwner(userId);
       setLoading(false);
     });
@@ -278,7 +268,7 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
   }, [userId, user?.role, user?.email, sessionCurrent]);
 
   useEffect(() => {
-    if (loading || !userId || user?.role === 'customer' || options.automaticLogging || !sessionCurrent()) return;
+    if (loading || !userId || user?.role === 'customer' || !sessionCurrent()) return;
     let disposed = false;
     const migrating = new Set<string>();
     const stop = onSnapshot(query(collection(db, 'plant_logs'), where('userId', '==', userId)), { includeMetadataChanges: true }, (snapshot) => {
@@ -301,7 +291,7 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
       });
     }, (error) => console.warn('Could not restore saved plant photos:', error));
     return () => { disposed = true; stop(); };
-  }, [loading, userId, user?.role, options.automaticLogging, sessionCurrent]);
+  }, [loading, userId, user?.role, sessionCurrent]);
 
   // Firestore sync for plant_profiles
   useEffect(() => {
@@ -330,8 +320,8 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
               variety: data.variety || '',
               category: data.category || 'Produce',
               growingSystem: data.growingSystem || defaultProfile?.growingSystem || 'NFT (Nutrient Film Technique)',
-              sensorSetId: data.sensorSetId || defaultProfile?.sensorSetId || 'set-main',
-              sensorIds: data.sensorIds || defaultProfile?.sensorIds,
+              sensorSetId: data.sensorSetId || '',
+              sensorIds: data.sensorIds,
               plantingDate: data.plantingDate || new Date().toISOString(),
               currentStage: data.currentStage || 'Vegetative',
               harvestCycleDays: data.harvestCycleDays || 45,
@@ -372,7 +362,7 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
 
   // Firestore sync for plant_daily_logs
   useEffect(() => {
-    if (loading || !userId || user?.role === 'customer' || options.automaticLogging || !sessionCurrent()) return;
+    if (loading || !userId || user?.role === 'customer' || !sessionCurrent()) return;
     let active = true;
     let unsubscribe = () => {};
     try {
@@ -432,45 +422,19 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
     }
 
     return () => { active = false; unsubscribe(); };
-  }, [loading, userId, user?.role, plantDailyLogsCacheKey, options.automaticLogging, sessionCurrent]);
+  }, [loading, userId, user?.role, plantDailyLogsCacheKey, sessionCurrent]);
 
-  const loggingSet = sensorSets.find(set => set.id === activeSensorSetId) ?? sensorSets[0];
-  const monitoredPlant = options.automaticLogging ? getMonitoredPlant(profiles, loggingSet) : undefined;
-  const viewedPlant =
-    profiles.find((profile) => profile.id === activePlantId) ||
-    profiles.find(
-      (profile) =>
-        profile.id === 'plant-methi' ||
-        profile.name?.trim().toLowerCase().includes('methi') ||
-        profile.name?.trim().toLowerCase().includes('fenugreek') ||
-        profile.variety?.trim().toLowerCase().includes('fenugreek')
-    ) ||
-    profiles[0] ||
-    METHI_PROFILE;
-  const sensorPlant = options.automaticLogging ? monitoredPlant ?? METHI_PROFILE : viewedPlant;
+  const plant = options.plantId ? profiles.find(profile => profile.id === options.plantId) : undefined;
+  const sensorSet = sensorSets.find(set => set.id === plant?.sensorSetId);
   const dailyLogger = useDailySensorLogger({
-    plantId: options.automaticLogging ? monitoredPlant?.id : profiles.length ? sensorPlant.id : undefined,
-    plantName: sensorPlant.name,
-    plantCategory: sensorPlant.category,
-    thresholdPolicy: sensorPlant.thresholdPolicy,
-    sensorSetId: options.automaticLogging ? loggingSet?.id : sensorPlant.sensorSetId,
-    backgroundSync: options.automaticLogging === true && !loading,
-    enabled: options.automaticLogging === true && !loading && Boolean(userId && monitoredPlant) && user?.role !== 'customer' && !deletedDays[sensorPlant.id + '_all'],
+    plantId: plant?.id,
+    plantName: plant?.name,
+    plantCategory: plant?.category,
+    thresholdPolicy: plant?.thresholdPolicy,
+    sensorSetId: sensorSet?.id,
+    backgroundSync: Boolean(plant) && !loading,
+    enabled: false,
   });
-
-  // Active plant profile
-  const activeProfile = useMemo(() => {
-    return profiles.find((p) => p.id === activePlantId) || profiles[0] || INITIAL_PLANT_PROFILES[0];
-  }, [profiles, activePlantId]);
-
-  // Growth photos for activeProfile (curated milestones + any user custom uploads)
-  const activePlantGrowthPhotos = useMemo(() => {
-    const baseMilestones: PlantGrowthPhotoRecord[] = [];
-    const added = customPhotos[activeProfile.id] || [];
-    return [...added, ...baseMilestones].sort(
-      (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
-    );
-  }, [activeProfile, customPhotos, sensorPlant.id]);
 
   const mergedDailyLogsMap = useMemo(() => {
     const records: Record<string, any> = {};
@@ -482,36 +446,9 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
     return records;
   }, [options.dailyAveragesMap, plantDailyLogsMap, dailyLogger.dailyRecordsMap]);
 
-  // Saved daily readings and manual entries, with deletion markers applied.
-  const activePlantDailyLogs = useMemo(() => {
-    return buildRecordedPlantDailyLogs(activeProfile, activePlantGrowthPhotos, mergedDailyLogsMap, deletedDays);
-  }, [activeProfile, activePlantGrowthPhotos, mergedDailyLogsMap, deletedDays]);
-
-  const activePlantAnnualReadings = useMemo(() => activePlantDailyLogs.map((record, index) => ({
-    ...record.readings,
-    id: record.id,
-    plantId: record.plantId,
-    timestamp: record.timestamp,
-    season: record.season,
-    stage: record.stage,
-    weekNumber: index + 1,
-    isOptimal: record.isOptimal,
-  } as PlantSensorReadingRecord)), [activePlantDailyLogs]);
-
-  // Active plant statistics
-  const activePlantStats: PlantProfileSummaryStats = useMemo(() => {
-    return calculatePlantProfileStats(activePlantAnnualReadings, activePlantGrowthPhotos.filter((entry) => entry.imageUrl), activeProfile);
-  }, [activePlantAnnualReadings, activePlantGrowthPhotos, activeProfile]);
-
-  const syncPlantTargets = useCallback(async (profile: PlantProfile) => {
-    if (profile.thresholdPolicy) validateThresholdPolicy(profile.thresholdPolicy);
-    const store = useAppStore.getState();
-    const set = store.sensorSets.find((item) => item.id === profile.sensorSetId);
-    if (!set) return;
-    const targets = getPlantTargets(profile);
-    void store.saveSensorSet({ ...set, crop: profile.name, plantCategory: profile.category, activePlantId: profile.id,
-      thresholdPolicy: profile.thresholdPolicy || { mode: 'automatic', dayStartHour: 6, nightStartHour: 18, timeZone: 'Asia/Kolkata' }, thresholds: targets.day }).catch(error => console.warn('Sensor settings will remain on this device:', error));
-  }, []);
+  const plantDailyLogs = useMemo(() => plant
+    ? buildRecordedPlantDailyLogs(plant, customPhotos[plant.id], mergedDailyLogsMap, deletedDays)
+    : [], [plant, customPhotos, mergedDailyLogsMap, deletedDays]);
 
   // 1. Assign or change sensor set on a plant profile (Preserves historical sensor assignments)
   const assignSensorSetToPlant = useCallback(
@@ -537,10 +474,9 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
       const updatedProfile = updatedProfiles.find(profile => profile.id === plantId);
       if (!updatedProfile) return false;
       await enqueueProfile({ id: plantId, profile: updatedProfile });
-      await syncPlantTargets(updatedProfile);
       return true;
     },
-    [profiles, sensorSets, enqueueProfile, syncPlantTargets]
+    [profiles, sensorSets, enqueueProfile]
   );
 
   const deletePlantRecords = useCallback(async (plantId: string, dateString?: string) => {
@@ -589,10 +525,6 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
       setProfiles(remainingProfiles);
       await AsyncStorage.setItem(profilesCacheKey, JSON.stringify(remainingProfiles));
 
-      if (activePlantId === plantId && remainingProfiles.length > 0) {
-        setActivePlantId(remainingProfiles[0].id);
-      }
-
       setCustomPhotos((previous) => {
         const updated = { ...previous };
         delete updated[plantId];
@@ -613,7 +545,7 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
 
       return true;
     },
-    [deletedPlantIds, deletedPlantIdsKey, deletePlantRecords, enqueueProfile, sessionCurrent, profiles, profilesCacheKey, activePlantId, userId, plantDailyLogsCacheKey]
+    [deletedPlantIds, deletedPlantIdsKey, deletePlantRecords, enqueueProfile, sessionCurrent, profiles, profilesCacheKey, userId, plantDailyLogsCacheKey]
   );
 
   // 3. Update plant profile details (name, variety, thresholds, notes, etc.)
@@ -636,10 +568,9 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
       if (!updatedProfile) return false;
       if (updatedProfile.thresholdPolicy) validateThresholdPolicy(updatedProfile.thresholdPolicy);
       await enqueueProfile({ id: plantId, profile: updatedProfile });
-      await syncPlantTargets(updatedProfile);
       return true;
     },
-    [profiles, enqueueProfile, syncPlantTargets]
+    [profiles, enqueueProfile]
   );
 
   // 4. Add a new plant profile (e.g. newly planted crop)
@@ -654,10 +585,9 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
 
       if (newProfile.thresholdPolicy) validateThresholdPolicy(newProfile.thresholdPolicy);
       await enqueueProfile({ id: newProfile.id, profile: newProfile, create: true });
-      await syncPlantTargets(newProfile);
       return true;
     },
-    [deletedPlantIds, deletedPlantIdsKey, enqueueProfile, syncPlantTargets]
+    [deletedPlantIds, deletedPlantIdsKey, enqueueProfile]
   );
 
   // 5. Fetch / Restore historical logs from Firestore database
@@ -950,6 +880,7 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
   }, [user?.id, user?.email, profiles, customPhotos, mergedDailyLogsMap, deletedDays, deletedPlantIds, profilesCacheKey]);
 
   const saveTodayLog = useCallback(async () => {
+    if (!plant) throw new Error('Open a saved crop before saving a sensor log.');
     const record = await dailyLogger.syncTodayToFirestore();
     if (!sessionCurrent()) throw new Error('The sign-in session changed.');
     const updated = { ...deletedDays };
@@ -965,20 +896,14 @@ export function usePlantProfiles(options: { dailyAveragesMap?: Record<string, an
     await AsyncStorage.setItem(deletedDaysKey, JSON.stringify(updated));
     setDeletedDays(updated);
     return record;
-  }, [dailyLogger.syncTodayToFirestore, deletedDays, deletedDaysKey, mergedDailyLogsMap, sessionCurrent]);
+  }, [plant, dailyLogger.syncTodayToFirestore, deletedDays, deletedDaysKey, mergedDailyLogsMap, sessionCurrent]);
 
   return {
     dailyLogger: { ...dailyLogger, syncTodayToFirestore: saveTodayLog },
-    sensorPlant,
+    plant,
     sensorSets,
     profiles,
-    activePlantId,
-    activeProfile,
-    setActivePlantId,
-    activePlantAnnualReadings,
-    activePlantDailyLogs,
-    activePlantGrowthPhotos,
-    activePlantStats,
+    plantDailyLogs,
     addGrowthPhotoToPlant,
     editGrowthPhoto,
     assignSensorSetToPlant,

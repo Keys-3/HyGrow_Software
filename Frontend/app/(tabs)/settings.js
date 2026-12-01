@@ -557,6 +557,7 @@ export default function SettingsScreen() {
   return (
     <SettingsPage key={section || 'overview'} title={titles[section] || 'Settings'}
       testID="settings-page" actions={accountActions}
+      keyboardAware={section === 'notifications'}
       contentContainerStyle={desktop && !section ? styles.desktopPage : undefined}
       onBack={section ? () => router.replace('/settings') : undefined}>
       {section ? details : desktop ? desktopOverview : mobileOverview}

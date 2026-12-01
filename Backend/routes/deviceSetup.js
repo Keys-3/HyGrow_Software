@@ -36,8 +36,10 @@ export function createDeviceSetupRouter({ database = getDatabase, authenticate =
   router.post('/claim', route(async (devices, req, res) => res.json(await devices.claim(req.user.uid, req.body))));
   router.get('/devices', route(async (devices, req, res) => res.json({ devices: await devices.devices(req.user.uid) })));
   router.get('/devices/presence', route(async (devices, req, res) => res.json({ devices: await devices.presence(req.user.uid) })));
-  router.get('/devices/:deviceId/latest', route(async (devices, req, res) =>
-    res.json({ latest: await devices.latest(req.user.uid, req.params.deviceId) })));
+  router.get('/devices/:deviceId/latest', route(async (devices, req, res) => {
+    const latest = await devices.latest(req.user.uid, req.params.deviceId);
+    res.json({ latest, serverTimeMs: Date.now() });
+  }));
   router.get('/devices/:deviceId/owners', route(async (devices, req, res) =>
     res.json({ owners: await devices.owners(req.user.uid, req.params.deviceId) })));
   router.delete('/devices/:deviceId/owners/:accountId', route(async (devices, req, res) =>
