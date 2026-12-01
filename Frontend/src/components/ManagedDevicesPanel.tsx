@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react';
 import { ActivityIndicator, Animated, Keyboard, KeyboardAvoidingView, Linking, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
-import { ArrowLeft, Bluetooth, ChevronRight, Cpu, ExternalLink, Eye, EyeOff, Info, KeyRound, NotebookPen, Pencil, Plus, SlidersHorizontal, Trash2, Users, Wifi, X } from 'lucide-react-native';
+import { ArrowLeft, Bluetooth, ChevronRight, Cpu, Droplets, ExternalLink, Eye, EyeOff, Info, KeyRound, NotebookPen, Pencil, Plus, SlidersHorizontal, Trash2, Users, Wifi, X } from 'lucide-react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PressableScale } from './PressableScale';
@@ -21,13 +21,15 @@ const defaultDoctorPassword = 'hygrowadmin';
 type DeviceTarget = Pick<OwnedDevice, 'deviceId' | 'name'>;
 type TargetedSetup = { device: DeviceTarget; action: 'wifi' | 'password' };
 type SetupDialog = 'network' | 'manual' | 'doctor';
-type DeviceActionsView = 'actions' | 'rename' | 'connection' | 'owners' | 'info' | 'remove';
+type DeviceActionsView = 'actions' | 'rename' | 'connection' | 'calibration' | 'owners' | 'info' | 'remove';
 type PairingScan = { controller: AbortController; selected?: PairingDevice };
 
-export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup }: {
+export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup, calibrationDeviceId, onCalibrationShown }: {
   onOpenCrop?: (deviceId: string) => void;
   onOpenThresholds?: (deviceId: string) => void;
   onStartSetup?: () => void;
+  calibrationDeviceId?: string;
+  onCalibrationShown?: () => void;
 }) {
   const theme = useThemeColors();
   const { width } = useWindowDimensions();
@@ -84,6 +86,19 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
       cancelPairing();
     };
   }, []);
+
+  useEffect(() => {
+    if (!calibrationDeviceId || busy) return;
+    const device = devices.find(item => item.deviceId === calibrationDeviceId);
+    if (!device) return;
+    setActionDeviceId(device.deviceId);
+    setActionsView('calibration');
+    setError('');
+    setDoctorAddress('');
+    setDoctorUrl('');
+    setManualDoctor(false);
+    onCalibrationShown?.();
+  }, [calibrationDeviceId, busy, devices, onCalibrationShown]);
 
   function stopPairing() {
     if (activeScan.current) {
@@ -240,7 +255,7 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
     });
   }
 
-  function openWebDoctor(device: OwnedDevice, address?: string) {
+  function openWebDoctor(device: OwnedDevice, address?: string, waterCalibration = false) {
     Keyboard.dismiss();
     return work(async () => {
       if (!uid) throw new Error('Sign in to open Web Doctor.');
@@ -250,7 +265,8 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
         if (useDeviceDirectory.getState().uid === uid) key = await loadDeviceKey(uid, device.deviceId, device.ownershipEpoch);
       }
       if (!key) throw new Error('Connect to the internet once to restore access to this board.');
-      const url = await readWebDoctorUrl(device.deviceId, device.ownershipEpoch, key, address);
+      const doctor = await readWebDoctorUrl(device.deviceId, device.ownershipEpoch, key, address);
+      const url = waterCalibration ? `${doctor.split('#')[0]}#water-level-calibration` : doctor;
       if (!alive.current || useDeviceDirectory.getState().uid !== uid) return;
       setDoctorUrl(url);
       try { await Linking.openURL(url); }
@@ -279,6 +295,8 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
   function showActionsView(view: DeviceActionsView) {
     Keyboard.dismiss();
     setError('');
+    setDoctorUrl('');
+    setManualDoctor(false);
     setActionsView(view);
   }
 
@@ -391,7 +409,7 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
                   disabled={busy} onPress={() => showActionsView('actions')}><ArrowLeft size={20} color={theme.primary} /></PressableScale>}
               <View style={styles.itemCopy}>
                 <Text role="heading" aria-level={2} style={styles.dialogTitle}>{
-                  { actions: actionDevice.name, rename: 'Edit name', connection: 'Connection settings',
+                  { actions: actionDevice.name, rename: 'Edit name', connection: 'Connection settings', calibration: 'Calibrate water level',
                     owners: 'Device owners', info: 'Device information', remove: 'Remove from my devices?' }[actionsView]
                 }</Text>
                 <Text style={styles.secondary}>{actionsView === 'actions' ? actionDevice.activeCrop || 'No active crop' : actionDevice.name}</Text>
@@ -413,6 +431,8 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
                   onPress={() => { closeDeviceActions(); onOpenCrop(actionDevice.deviceId); }} />}
                 {onOpenThresholds && <SheetAction icon={SlidersHorizontal} label="Adjust thresholds" theme={theme} styles={styles}
                   onPress={() => { closeDeviceActions(); onOpenThresholds(actionDevice.deviceId); }} />}
+                <SheetAction icon={Droplets} label="Calibrate water level" theme={theme} styles={styles}
+                  onPress={() => showActionsView('calibration')} />
                 {(canPair || canOpenWebDoctor) && <SheetAction icon={Wifi} label="Connection settings" theme={theme} styles={styles}
                   onPress={() => showActionsView('connection')} />}
                 <SheetAction icon={Users} label="Device owners" theme={theme} styles={styles} onPress={() => showActionsView('owners')} />
@@ -429,22 +449,25 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
                   })} theme={theme} styles={styles} disabled={busy || !name.trim() || name.trim() === actionDevice.name} />
                 </View>
               </View>}
-              {actionsView === 'connection' && <>
-                {canPair && <>
+              {(actionsView === 'connection' || actionsView === 'calibration') && <>
+                {actionsView === 'calibration' && <Text style={styles.secondary}>{canOpenWebDoctor || canOpenWebDoctorByAddress
+                  ? 'On the same Wi-Fi as the device, open Web Doctor to capture empty and full.'
+                  : 'Open Web Doctor on the device’s network, then choose Calibration → Water level. The mobile app can find the board for you.'}</Text>}
+                {actionsView === 'connection' && canPair && <>
                   <SheetAction icon={Wifi} label="Set up Wi-Fi" theme={theme} styles={styles} disabled={busy}
                     onPress={() => scan({ device: actionDevice, action: 'wifi' })} />
                   <SheetAction icon={KeyRound} label="Change Web Doctor password" theme={theme} styles={styles} disabled={busy}
                     onPress={() => scan({ device: actionDevice, action: 'password' })} />
                 </>}
                 {canOpenWebDoctor && <SheetAction icon={ExternalLink} label={busy ? 'Opening Web Doctor…' : 'Open Web Doctor'} theme={theme}
-                  styles={styles} disabled={busy} onPress={() => openWebDoctor(actionDevice)} />}
+                  styles={styles} disabled={busy} onPress={() => openWebDoctor(actionDevice, undefined, actionsView === 'calibration')} />}
                 {canOpenWebDoctorByAddress && !manualDoctor && <Button label="Use board IP" theme={theme} styles={styles} disabled={busy}
                   onPress={() => { setError(''); setManualDoctor(true); }} />}
                 {canOpenWebDoctorByAddress && manualDoctor && <View style={styles.form}>
                   <SetupField label="Board IP address" value={doctorAddress} onChange={setDoctorAddress} maxLength={15}
                     hint="Find the board’s current IP in your router’s device list." disabled={busy} theme={theme} styles={styles} />
                   <Button label="Open by IP" theme={theme} styles={styles} disabled={busy || !doctorAddress.trim()}
-                    onPress={() => openWebDoctor(actionDevice, doctorAddress)} />
+                    onPress={() => openWebDoctor(actionDevice, doctorAddress, actionsView === 'calibration')} />
                 </View>}
                 {doctorUrl ? <Text selectable style={styles.secondary}>{doctorUrl}</Text> : null}
               </>}

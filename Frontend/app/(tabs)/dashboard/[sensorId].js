@@ -20,6 +20,7 @@ import {
   Activity,
   AlertCircle,
   CheckCircle2,
+  ExternalLink,
 } from 'lucide-react-native';
 
 import { sensorNote, SENSOR_HEALTH_KEYS } from '../../../src/utils/telemetry';
@@ -200,6 +201,14 @@ function SensorDetail({ sensorId }) {
               {isWithinThreshold ? '(Optimal)' : '(Outside target)'}
             </Text>
           </View>
+        )}
+        {sensorId === 'waterLevel' && activeSet?.deviceId && (
+          <PressableScale accessibilityRole="button" style={styles.backButton} onPress={() => router.push({
+            pathname: '/manage-devices', params: { calibrationDeviceId: activeSet.deviceId },
+          })}>
+            <ExternalLink size={16} color={themeColors.text} />
+            <Text style={styles.backText}>Calibrate in Web Doctor</Text>
+          </PressableScale>
         )}
       </View>
 

@@ -208,8 +208,13 @@ test('Settings opens focused sections and no longer exposes manual device assign
 
 test('Manage devices exposes paired boards and opens crop logs by device', () => {
   const navigation = [];
+  const params = [];
   const Manage = loadRoute('(tabs)/manage-devices.js', {
-    'expo-router': { useRouter: () => ({}) },
+    react: { useCallback: callback => callback, useRef: value => ({ current: value }) },
+    'expo-router': {
+      useLocalSearchParams: () => ({ calibrationDeviceId: 'paired-board' }),
+      useRouter: () => ({ setParams: value => params.push(value) }),
+    },
     '../../src/components/transitions/ScreenTransitionProvider': {
       useOpenDeviceScreen: () => (pathname, deviceId) => navigation.push({ pathname, params: { deviceId } }),
     },
@@ -220,6 +225,9 @@ test('Manage devices exposes paired boards and opens crop logs by device', () =>
   const page = Manage();
   assert.equal(page.testID, 'manage-devices-page');
   assert.equal(page.children.type, 'ManagedDevicesPanel');
+  assert.equal(page.children.calibrationDeviceId, 'paired-board');
+  page.children.onCalibrationShown();
+  assert.equal(params[0].calibrationDeviceId, '');
   page.children.onOpenCrop('paired-board');
   assert.equal(navigation[0].pathname, '/plant-log');
   assert.equal(navigation[0].params.deviceId, 'paired-board');
