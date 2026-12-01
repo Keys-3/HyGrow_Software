@@ -201,17 +201,64 @@ test('switching a paired iPhone from Cloud to Direct cancels the Cloud request a
   assert.equal(h.ownedRequests.length, 0);
   assert.equal(h.backendRequests.length, 1);
   h.setMode('local');
+  assert.equal(h.snapshot().switchingTo, 'local');
   assert.equal(h.backendRequests[0].signal.aborted, true);
   resolveCloud({ latest: sample({ owner_uid: 'owner', ownershipEpoch: 3, temp_c: 99 }) });
   await h.advance(20_000);
   assert.equal(h.backendRequests.length, 1);
   assert.equal(h.snapshot().source, 'local');
+  assert.equal(h.snapshot().switchingTo, null);
   assert.equal(h.snapshot().current.temperature, 24);
   assert.equal(h.snapshot().history.every(item => item.source === 'local'), true);
   h.setMode('cloud');
+  assert.equal(h.snapshot().switchingTo, 'cloud');
   await flush();
   assert.equal(h.snapshot().source, 'cloud');
+  assert.equal(h.snapshot().switchingTo, null);
   assert.equal(h.snapshot().current.temperature, 99);
+  h.close();
+});
+
+test('rapid Android mode changes start a new Direct read and ignore the previous one', async () => {
+  let resolveOldDirect;
+  const oldDirect = new Promise(resolve => { resolveOldDirect = resolve; });
+  let directReads = 0;
+  const h = harness({
+    coolify: true, platform: 'android', mode: 'cloud', startSet: 'device:grow-01',
+    managed: { deviceId: 'grow-01', ownershipEpoch: 3, hardwareId: 'esp32-aabb' },
+    readOwned: async () => ++directReads === 1 ? oldDirect : sample({ temp_c: 23 }),
+    getLatest: async () => ({ latest: sample({ lastUpdated: new Date(100000), owner_uid: 'owner', ownershipEpoch: 3 }) }),
+  });
+  await flush();
+  h.setMode('local');
+  await flush();
+  assert.equal(h.snapshot().switchingTo, 'local');
+  h.setMode('cloud');
+  await flush();
+  h.setMode('local');
+  await flush();
+  assert.equal(directReads, 2);
+  assert.equal(h.snapshot().current.temperature, 23);
+  assert.equal(h.snapshot().switchingTo, null);
+  resolveOldDirect(sample({ temp_c: 99 }));
+  await flush();
+  assert.equal(h.snapshot().current.temperature, 23);
+  h.close();
+});
+
+test('a failed Direct change ends the switching indicator and leaves the selected source offline', async () => {
+  const h = harness({
+    coolify: true, platform: 'android', mode: 'cloud', startSet: 'device:grow-01',
+    managed: { deviceId: 'grow-01', ownershipEpoch: 3, hardwareId: 'esp32-aabb' },
+    readOwned: async () => { throw new Error('Could not find the board'); },
+  });
+  await flush();
+  h.setMode('local');
+  assert.equal(h.snapshot().switchingTo, 'local');
+  await flush();
+  assert.equal(h.snapshot().switchingTo, null);
+  assert.equal(h.snapshot().source, null);
+  assert.match(h.snapshot().localError, /Could not find the board/);
   h.close();
 });
 

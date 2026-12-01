@@ -38,6 +38,7 @@ import permissionManager from '../../src/services/permissionManager';
 
 import PressableScale from '../../src/components/PressableScale';
 import { SettingsCard, SettingsPage, SettingsRow } from '../../src/components/SettingsLayout';
+import { NotificationSettings } from '../../src/components/NotificationSettings';
 import SensorCustomization from '../../src/components/SensorCustomization';
 import CoolifyGoogleButton from '../../src/components/CoolifyGoogleButton';
 import { coolifyMinimumPasswordLength, saveCoolifyPassword, saveCoolifyPasswordWithMobileGoogle, updateCoolifyGoogle, usesCoolifyAccounts } from '../../src/services/coolifyAccount';
@@ -309,11 +310,12 @@ export default function SettingsScreen() {
     security: 'Sign-in and security',
     permissions: 'Permissions',
     support: 'App and support',
-    ...(!isCustomer && { sensors: 'Sensor customization' }),
+    ...(!isCustomer && { sensors: 'Sensor customization', notifications: 'Sensor notifications' }),
   };
   const requested = typeof requestedSection === 'string' && Object.hasOwn(titles, requestedSection) ? requestedSection : '';
   const section = requested;
   const openSection = nextSection => {
+    if (section === nextSection) return;
     setPermissionFeedback('');
     router.push({ pathname: '/settings', params: { section: nextSection } });
   };
@@ -327,6 +329,7 @@ export default function SettingsScreen() {
   const deviceLinks = [
     { icon: Cpu, title: 'Manage devices', description: deviceSummary, testID: 'open-manage-devices', onPress: () => router.push('/manage-devices') },
     { icon: Sliders, title: titles.sensors, section: 'sensors', description: 'Choose which readings you see' },
+    { icon: Bell, title: titles.notifications, section: 'notifications', description: 'Warnings, critical alerts, and delivery' },
   ];
   const accountLinks = [
     { icon: ShieldCheck, title: titles.security, section: 'security', description: 'Google, password, and account access' },
@@ -546,6 +549,7 @@ export default function SettingsScreen() {
       )}
 
       {section === 'sensors' && <SensorCustomization />}
+      {section === 'notifications' && user?.id && <NotificationSettings key={user.id} uid={user.id} />}
   </>;
 
   return (

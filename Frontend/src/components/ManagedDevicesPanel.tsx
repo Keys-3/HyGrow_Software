@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
-import { ArrowLeft, Bluetooth, ChevronRight, Cpu, ExternalLink, Eye, EyeOff, Info, KeyRound, NotebookPen, Pencil, Plus, SlidersHorizontal, Trash2, Wifi, X } from 'lucide-react-native';
+import { useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react';
+import { ActivityIndicator, Animated, Keyboard, KeyboardAvoidingView, Linking, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ArrowLeft, Bluetooth, ChevronRight, Cpu, ExternalLink, Eye, EyeOff, Info, KeyRound, NotebookPen, Pencil, Plus, SlidersHorizontal, Trash2, Users, Wifi, X } from 'lucide-react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PressableScale } from './PressableScale';
 import { BluetoothScanStatus } from './devices/BluetoothScanStatus';
@@ -10,7 +11,7 @@ import {
   isWebDoctorAvailable, listPairingDevices, listWifiNetworks, loadDeviceKey, readPairingInfo, readWebDoctorUrl,
   recoverWifi, type PairingDevice,
 } from '../services/deviceTransport';
-import { beginDeviceClaim, releaseOwnedDevice, renameOwnedDevice, type OwnedDevice } from '../services/ownedDevices';
+import { beginDeviceClaim, fetchDeviceOwners, releaseOwnedDevice, removeDeviceOwner, renameOwnedDevice, type DeviceOwner, type OwnedDevice } from '../services/ownedDevices';
 import { managedSetId, refreshOwnedDevices, selectManagedDevice, useDeviceDirectory } from '../store/deviceDirectory';
 import useAppStore from '../store/useAppStore';
 import useSensorData from '../hooks/useSensorData';
@@ -20,7 +21,7 @@ const defaultDoctorPassword = 'hygrowadmin';
 type DeviceTarget = Pick<OwnedDevice, 'deviceId' | 'name'>;
 type TargetedSetup = { device: DeviceTarget; action: 'wifi' | 'password' };
 type SetupDialog = 'network' | 'manual' | 'doctor';
-type DeviceActionsView = 'actions' | 'rename' | 'connection' | 'info' | 'remove';
+type DeviceActionsView = 'actions' | 'rename' | 'connection' | 'owners' | 'info' | 'remove';
 type PairingScan = { controller: AbortController; selected?: PairingDevice };
 
 export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup }: {
@@ -34,7 +35,7 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
   const narrow = width < 760;
   const desktopLayout = Platform.OS === 'web' && width >= 1024;
   const styles = createStyles(theme, !narrow);
-  const { uid, devices, loading, confirmed, error: listError } = useDeviceDirectory();
+  const { uid, devices, activeDeviceId, loading, confirmed, error: listError } = useDeviceDirectory();
   const direct = useAppStore(state => state.connectionMode === 'local') && Platform.OS !== 'web';
   const reportStatus = useOwnedDevicePresence(uid, !direct && devices.length > 0);
   const [nearby, setNearby] = useState<PairingDevice[] | null>(null);
@@ -51,6 +52,9 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
   const [actionDeviceId, setActionDeviceId] = useState<string | null>(null);
   const [actionsView, setActionsView] = useState<DeviceActionsView>('actions');
   const [name, setName] = useState('');
+  const [doctorAddress, setDoctorAddress] = useState('');
+  const [doctorUrl, setDoctorUrl] = useState('');
+  const [manualDoctor, setManualDoctor] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
@@ -59,6 +63,7 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
   const activeScan = useRef<PairingScan | null>(null);
   const canPair = isDeviceTransportAvailable();
   const canOpenWebDoctor = isWebDoctorAvailable();
+  const canOpenWebDoctorByAddress = isWebDoctorAvailable(true);
   const actionDevice = devices.find(device => device.deviceId === actionDeviceId);
   const changeFor = setup?.action === 'password' ? setup.device : null;
   const pairingActive = nearby !== null || pairing !== null;
@@ -235,12 +240,21 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
     });
   }
 
-  function openWebDoctor(device: OwnedDevice) {
+  function openWebDoctor(device: OwnedDevice, address?: string) {
+    Keyboard.dismiss();
     return work(async () => {
-      const key = uid ? await loadDeviceKey(uid, device.deviceId, device.ownershipEpoch) : null;
+      if (!uid) throw new Error('Sign in to open Web Doctor.');
+      let key = await loadDeviceKey(uid, device.deviceId, device.ownershipEpoch);
+      if (!key) {
+        await refreshOwnedDevices(uid);
+        if (useDeviceDirectory.getState().uid === uid) key = await loadDeviceKey(uid, device.deviceId, device.ownershipEpoch);
+      }
       if (!key) throw new Error('Connect to the internet once to restore access to this board.');
-      const url = await readWebDoctorUrl(device.deviceId, device.ownershipEpoch, key);
-      if (alive.current && useDeviceDirectory.getState().uid === uid) await Linking.openURL(url);
+      const url = await readWebDoctorUrl(device.deviceId, device.ownershipEpoch, key, address);
+      if (!alive.current || useDeviceDirectory.getState().uid !== uid) return;
+      setDoctorUrl(url);
+      try { await Linking.openURL(url); }
+      catch { throw new Error('Open the address below in your browser.'); }
     });
   }
 
@@ -249,6 +263,9 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
     setActionDeviceId(device.deviceId);
     setActionsView('actions');
     setName(device.name);
+    setDoctorAddress('');
+    setDoctorUrl('');
+    setManualDoctor(false);
     setFeedback('');
   }
 
@@ -350,7 +367,8 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
           twoColumnDevices && (desktopLayout ? styles.desktopDeviceSlot : styles.deviceSlotWide)]}>
           <OptionCard title={device.name} description={device.activeCrop || 'No active crop'} icon={Cpu}
             accessibilityLabel={`Actions for ${device.name}`} desktopDevice={desktopLayout} disabled={busy} styles={styles} theme={theme}
-            indicator={direct ? <DirectDeviceStatus deviceId={device.deviceId} styles={styles} theme={theme} />
+            indicator={direct || device.deviceId === activeDeviceId ? <PairedDeviceStatus deviceId={device.deviceId} direct={direct}
+              cloudStatus={reportStatus(device.deviceId, device.ownershipEpoch)} styles={styles} theme={theme} />
               : <DeviceStatus status={reportStatus(device.deviceId, device.ownershipEpoch)} styles={styles} theme={theme} />}
             onPress={() => showDeviceActions(device)} />
         </View>)}
@@ -365,20 +383,16 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
     <View style={[styles.section, desktopLayout && styles.desktopWorkspace]} testID="manage-devices-layout">
       {desktopLayout ? <>{pairedDevices}{newDevices}</> : <>{newDevices}{pairedDevices}</>}
     </View>
-    {actionDevice && <Modal visible transparent animationType="fade" onRequestClose={closeDeviceActions}>
-      <View style={styles.sheetOverlay}>
-        <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={closeDeviceActions} />
-        <KeyboardAvoidingView pointerEvents="box-none" behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={[styles.sheetPosition, narrow && styles.bottomSheetPosition]}>
-          <View role="dialog" accessibilityLabel="Device actions" accessibilityViewIsModal testID="device-action-sheet"
-            style={[styles.sheet, narrow && styles.bottomSheet, narrow && { paddingBottom: Math.max(spacing.md, bottom) }]}>
+    {actionDevice && <DeviceActionSheet key={actionDeviceId} narrow={narrow} bottom={bottom}
+      onClose={closeDeviceActions} busy={busy} styles={styles}>
             <View style={styles.sheetHeading}>
               {actionsView === 'actions' ? <View style={styles.iconTile}><Cpu size={19} color={theme.primary} /></View>
                 : <PressableScale accessibilityRole="button" accessibilityLabel="Back to device actions" style={styles.iconButton}
                   disabled={busy} onPress={() => showActionsView('actions')}><ArrowLeft size={20} color={theme.primary} /></PressableScale>}
               <View style={styles.itemCopy}>
                 <Text role="heading" aria-level={2} style={styles.dialogTitle}>{
-                  { actions: actionDevice.name, rename: 'Edit name', connection: 'Connection settings', info: 'Device information', remove: 'Remove device?' }[actionsView]
+                  { actions: actionDevice.name, rename: 'Edit name', connection: 'Connection settings',
+                    owners: 'Device owners', info: 'Device information', remove: 'Remove from my devices?' }[actionsView]
                 }</Text>
                 <Text style={styles.secondary}>{actionsView === 'actions' ? actionDevice.activeCrop || 'No active crop' : actionDevice.name}</Text>
               </View>
@@ -388,7 +402,8 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
                 {actionsView === 'actions' && !direct && <DeviceStatus status={reportStatus(actionDevice.deviceId, actionDevice.ownershipEpoch)} styles={styles} theme={theme} />}
               </View>
             </View>
-            <ScrollView key={actionsView} keyboardShouldPersistTaps="handled" bounces={false} style={styles.dialogScroll}>
+            <ScrollView key={actionsView} keyboardShouldPersistTaps="handled" bounces={false}
+              style={narrow ? styles.sheetScroll : styles.dialogScroll} contentContainerStyle={styles.sheetBody}>
               {actionsView === 'actions' && <>
                 <SheetAction icon={Pencil} label="Edit name" theme={theme} styles={styles} onPress={() => { setName(actionDevice.name); showActionsView('rename'); }} />
                 {onOpenCrop && <SheetAction icon={NotebookPen} label={actionDevice.activeCycleId ? 'Crop log' : 'Choose crop'} theme={theme} styles={styles}
@@ -397,6 +412,7 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
                   onPress={() => { closeDeviceActions(); onOpenThresholds(actionDevice.deviceId); }} />}
                 {(canPair || canOpenWebDoctor) && <SheetAction icon={Wifi} label="Connection settings" theme={theme} styles={styles}
                   onPress={() => showActionsView('connection')} />}
+                <SheetAction icon={Users} label="Device owners" theme={theme} styles={styles} onPress={() => showActionsView('owners')} />
                 <SheetAction icon={Info} label="Device information" theme={theme} styles={styles} onPress={() => showActionsView('info')} />
               </>}
               {actionsView === 'rename' && <View style={styles.sheetForm}>
@@ -419,17 +435,26 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
                 </>}
                 {canOpenWebDoctor && <SheetAction icon={ExternalLink} label={busy ? 'Opening Web Doctor…' : 'Open Web Doctor'} theme={theme}
                   styles={styles} disabled={busy} onPress={() => openWebDoctor(actionDevice)} />}
+                {canOpenWebDoctorByAddress && !manualDoctor && <Button label="Use board IP" theme={theme} styles={styles} disabled={busy}
+                  onPress={() => { setError(''); setManualDoctor(true); }} />}
+                {canOpenWebDoctorByAddress && manualDoctor && <View style={styles.form}>
+                  <SetupField label="Board IP address" value={doctorAddress} onChange={setDoctorAddress} maxLength={15}
+                    hint="Find the board’s current IP in your router’s device list." disabled={busy} theme={theme} styles={styles} />
+                  <Button label="Open by IP" theme={theme} styles={styles} disabled={busy || !doctorAddress.trim()}
+                    onPress={() => openWebDoctor(actionDevice, doctorAddress)} />
+                </View>}
+                {doctorUrl ? <Text selectable style={styles.secondary}>{doctorUrl}</Text> : null}
               </>}
               {actionsView === 'info' && <>
                 <View style={styles.sheetForm}>
                   <Text style={styles.fieldLabel}>Device UID</Text>
                   <Text selectable style={styles.secondary}>{actionDevice.deviceId}</Text>
                 </View>
-                <SheetAction icon={Trash2} label="Remove device" theme={theme} styles={styles} danger onPress={() => showActionsView('remove')} />
+                <SheetAction icon={Trash2} label="Remove from my devices" theme={theme} styles={styles} danger onPress={() => showActionsView('remove')} />
               </>}
+              {actionsView === 'owners' && <DeviceOwners key={uid + ':' + actionDevice.deviceId} deviceId={actionDevice.deviceId} theme={theme} styles={styles} />}
               {actionsView === 'remove' && <View style={styles.sheetForm}>
-                <Text style={styles.secondary}>Removing this device ends the active crop and removes cloud access. Your crop history stays saved.</Text>
-                <Text style={styles.secondary}>To clear pairing on the board, hold BOOT for 30 seconds and release.</Text>
+                <Text style={styles.secondary}>This ends your active crop and removes the board from your account. Your crop history stays saved.</Text>
                 <View style={styles.dialogActions}>
                   <Button label="Keep device" onPress={() => showActionsView('info')} theme={theme} styles={styles} disabled={busy} />
                   <Button label={busy ? 'Removing…' : 'Remove device'} danger onPress={() => work(async () => {
@@ -441,10 +466,7 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
               </View>}
               {error ? <Text accessibilityRole="alert" style={[styles.error, styles.sheetError]}>{error}</Text> : null}
             </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
-      </View>
-    </Modal>}
+    </DeviceActionSheet>}
 
     {pairing && dialog && <Modal visible transparent animationType="fade" onRequestClose={dismissDialog}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.overlay}>
@@ -504,6 +526,123 @@ function OptionCard({ title, description, icon: Icon, accessibilityLabel, deskto
   </PressableScale>;
 }
 
+function DeviceOwners({ deviceId, theme, styles }: { deviceId: string; theme: DeviceTheme; styles: ThemedStyles }) {
+  const [owners, setOwners] = useState<DeviceOwner[] | null>(null);
+  const [retry, setRetry] = useState(0);
+  const [selected, setSelected] = useState<DeviceOwner | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [error, setError] = useState('');
+  const request = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    request.current = controller;
+    setError('');
+    fetchDeviceOwners(deviceId, controller.signal).then(({ owners }) => {
+      if (!controller.signal.aborted) setOwners(owners);
+    }).catch(error => {
+      if (!controller.signal.aborted) setError(error instanceof Error ? error.message : 'Could not load device owners.');
+    });
+    return () => controller.abort();
+  }, [deviceId, retry]);
+
+  async function remove() {
+    if (!selected?.canRemove || removing) return;
+    const controller = request.current;
+    setRemoving(true);
+    setError('');
+    try {
+      await removeDeviceOwner(deviceId, selected.id);
+      if (controller?.signal.aborted) return;
+      setOwners(previous => previous?.filter(owner => owner.id !== selected.id) ?? null);
+      setSelected(null);
+    } catch (error) {
+      if (!controller?.signal.aborted) setError(error instanceof Error ? error.message : 'Could not remove this owner.');
+    } finally {
+      if (!controller?.signal.aborted) setRemoving(false);
+    }
+  }
+
+  return <>
+    {!owners && !error && <ActivityIndicator color={theme.primary} accessibilityLabel="Loading device owners" />}
+    {owners?.map(owner => <View style={styles.sheetAction} key={owner.id}>
+      <View style={styles.itemCopy}>
+        <Text style={styles.itemTitle}>{owner.name}{owner.isYou && owner.name !== 'You' ? ' (you)' : ''}</Text>
+        {owner.isFirst && <Text style={styles.secondary}>First owner</Text>}
+      </View>
+      {owner.canRemove && !selected && <Button label="Remove" danger onPress={() => setSelected(owner)} styles={styles} theme={theme} />}
+    </View>)}
+    {selected && <View style={styles.sheetForm}>
+      <Text style={styles.itemTitle}>Remove {selected.name}?</Text>
+      <View style={styles.dialogActions}>
+        <Button label="Cancel" disabled={removing} onPress={() => setSelected(null)} styles={styles} theme={theme} />
+        <Button label={removing ? 'Removing…' : 'Remove owner'} disabled={removing} danger onPress={remove} styles={styles} theme={theme} />
+      </View>
+    </View>}
+    {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+    {!owners && error && <Button label="Retry" onPress={() => setRetry(value => value + 1)} styles={styles} theme={theme} />}
+  </>;
+}
+
+function DeviceActionSheet({ children, narrow, bottom, onClose, busy, styles }: PropsWithChildren<{
+  narrow: boolean; bottom: number; onClose: () => void; busy: boolean; styles: ThemedStyles;
+}>) {
+  const height = useWindowDimensions().height;
+  const reduceMotion = useReducedMotion();
+  const [availableHeight, setAvailableHeight] = useState(height);
+  const [expanded, setExpanded] = useState(false);
+  const progress = useRef(new Animated.Value(0)).current;
+  const restingHeight = Math.min(availableHeight, Math.max(availableHeight * 0.7, Math.min(480, availableHeight * 0.85)));
+  const expansion = Math.max(1, availableHeight - restingHeight);
+
+  function settle(next: boolean) {
+    setExpanded(next);
+    progress.stopAnimation();
+    if (reduceMotion) progress.setValue(next ? 1 : 0);
+    else Animated.timing(progress, { toValue: next ? 1 : 0, duration: 180, useNativeDriver: false }).start();
+  }
+
+  const pan = PanResponder.create({
+    onMoveShouldSetPanResponder: (_, { dx, dy }) => !busy && Math.abs(dy) > 6 && Math.abs(dy) > Math.abs(dx),
+    onPanResponderGrant: () => progress.stopAnimation(),
+    onPanResponderMove: (_, { dy }) => {
+      const offset = (expanded ? expansion : 0) - dy;
+      progress.setValue(Math.max(-1, Math.min(1, offset / (offset < 0 ? restingHeight : expansion))));
+    },
+    onPanResponderRelease: (_, { dy, vy }) => {
+      if (!busy && dy >= 40 && (dy > 85 || vy > 0.55) && !expanded) onClose();
+      else if (dy > 32 || vy > 0.55) settle(false);
+      else if (dy < -32 || vy < -0.55) settle(true);
+      else settle(expanded);
+    },
+    onPanResponderTerminate: () => settle(expanded),
+  });
+  const animatedHeight = useMemo(() => progress.interpolate({
+    inputRange: [-1, 0, 1], outputRange: [0, restingHeight, availableHeight], extrapolate: 'clamp',
+  }), [availableHeight, progress, restingHeight]);
+
+  return <Modal visible transparent animationType={reduceMotion ? 'none' : 'fade'} onRequestClose={onClose}>
+    <View style={styles.sheetOverlay}>
+      <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={onClose} />
+      <KeyboardAvoidingView pointerEvents="box-none" behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        onLayout={event => setAvailableHeight(event.nativeEvent.layout.height)}
+        style={[styles.sheetPosition, narrow && styles.bottomSheetPosition]}>
+        <Animated.View role="dialog" accessibilityLabel="Device actions" accessibilityViewIsModal testID="device-action-sheet"
+          style={[styles.sheet, narrow && styles.bottomSheet, narrow && { height: animatedHeight, paddingBottom: Math.max(spacing.md, bottom) },
+            narrow && expanded && styles.expandedSheet]}>
+          {narrow && <View {...pan.panHandlers}>
+            <Pressable accessibilityRole="button" accessibilityLabel={expanded ? 'Collapse device actions' : 'Expand device actions'}
+              accessibilityState={{ expanded, disabled: busy }} disabled={busy} onPress={() => settle(!expanded)} style={styles.sheetGrabArea}>
+              <View style={styles.sheetGrabHandle} />
+            </Pressable>
+          </View>}
+          {children}
+        </Animated.View>
+      </KeyboardAvoidingView>
+    </View>
+  </Modal>;
+}
+
 function SheetAction({ icon: Icon, label, onPress, styles, theme, disabled, danger }: {
   icon: typeof Cpu; label: string; onPress: () => void; styles: ThemedStyles; theme: DeviceTheme;
   disabled?: boolean; danger?: boolean;
@@ -516,9 +655,12 @@ function SheetAction({ icon: Icon, label, onPress, styles, theme, disabled, dang
   </PressableScale>;
 }
 
-function DirectDeviceStatus({ deviceId, styles, theme }: { deviceId: string; styles: ThemedStyles; theme: DeviceTheme }) {
-  const { localAvailable, loading, error } = useSensorData(managedSetId(deviceId));
-  const status = localAvailable ? 'online' : loading || !error ? 'checking' : 'offline';
+function PairedDeviceStatus({ deviceId, direct, cloudStatus, styles, theme }: {
+  deviceId: string; direct: boolean; cloudStatus: 'checking' | 'online' | 'offline'; styles: ThemedStyles; theme: DeviceTheme;
+}) {
+  const { localAvailable, loading, error, switchingTo } = useSensorData(managedSetId(deviceId));
+  if (switchingTo) return <Text accessibilityLiveRegion="polite" style={styles.secondary}>Switching…</Text>;
+  const status = !direct ? cloudStatus : localAvailable ? 'online' : loading || !error ? 'checking' : 'offline';
   return <DeviceStatus status={status} styles={styles} theme={theme} />;
 }
 
@@ -600,11 +742,17 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>, desktop: boolean
   sheetPosition: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: spacing.md },
   bottomSheetPosition: { justifyContent: 'flex-end', padding: 0 },
   sheet: { width: '100%', maxWidth: 560, maxHeight: '90%', paddingTop: desktop ? 12 : spacing.sm, paddingBottom: desktop ? 12 : spacing.sm, backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.xxl },
-  bottomSheet: { maxWidth: '100%', borderBottomLeftRadius: 0, borderBottomRightRadius: 0, borderBottomWidth: 0 },
-  sheetHeading: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  bottomSheet: { maxWidth: '100%', maxHeight: '100%', paddingTop: 0, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, borderBottomWidth: 0 },
+  expandedSheet: { borderTopLeftRadius: 0, borderTopRightRadius: 0 },
+  sheetGrabArea: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  sheetGrabHandle: { width: 36, height: 4, borderRadius: borderRadius.full, backgroundColor: theme.textMuted },
+  sheetHeading: { paddingHorizontal: spacing.lg, paddingBottom: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   sheetHeaderActions: { alignSelf: 'flex-start', alignItems: 'flex-end' },
   sheetClose: { marginRight: -spacing.sm },
-  sheetAction: { minHeight: desktop ? 54 : 48, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, marginHorizontal: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderTopWidth: 1, borderTopColor: theme.border },
+  sheetScroll: { flex: 1 },
+  sheetBody: { paddingHorizontal: spacing.lg, paddingBottom: spacing.sm, gap: spacing.sm },
+  sheetAction: { minHeight: 56, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, flexDirection: 'row', alignItems: 'center',
+    gap: spacing.md, backgroundColor: theme.surfaceLight, borderRadius: borderRadius.md, borderWidth: 1, borderColor: theme.border },
   sheetActionText: { ...typography.body, color: theme.text, fontWeight: '600', flex: 1 },
   sheetForm: { padding: spacing.md, gap: spacing.md },
   sheetError: { padding: spacing.md },

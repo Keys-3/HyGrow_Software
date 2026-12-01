@@ -37,11 +37,13 @@ export function SettingsPage({ title, onBack, backLabel, actions, children, test
   );
 }
 
+/** @param {{ children?: import('react').ReactNode, style?: import('react-native').StyleProp<import('react-native').ViewStyle>, testID?: string }} props */
 export function SettingsCard({ children, style, testID }) {
   const theme = useThemeColors();
   return <View testID={testID} style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }, style]}>{children}</View>;
 }
 
+/** @param {{ title: string, description?: string, icon?: import('react').ElementType, onPress?: () => void, first?: boolean, stacked?: boolean, children?: import('react').ReactNode, testID?: string, style?: import('react-native').StyleProp<import('react-native').ViewStyle> }} props */
 export function SettingsRow({ title, description, icon: Icon, onPress, first = false, stacked = false, children, testID, style }) {
   const theme = useThemeColors();
   const Row = onPress ? PressableScale : View;

@@ -16,6 +16,8 @@ import type { ConnectionMode } from '../store/slices/sensorSlice';
 interface IotConnectionModalProps {
   visible: boolean;
   activeSource: 'local' | 'cloud' | null;
+  switchingTo?: ConnectionMode | null;
+  connecting?: boolean;
   deviceId?: string;
   trustedHardwareId?: string;
   localError?: string | null;
@@ -31,7 +33,7 @@ const modes = [
 ] as const;
 
 export default function IotConnectionModal({
-  visible, activeSource, deviceId = '', trustedHardwareId = '', localError, modesOnly = false, managedDevice = false, onClose,
+  visible, activeSource, switchingTo, connecting, deviceId = '', trustedHardwareId = '', localError, modesOnly = false, managedDevice = false, onClose,
 }: IotConnectionModalProps) {
   const themeColors = useThemeColors();
   const insets = useSafeAreaInsets();
@@ -39,6 +41,12 @@ export default function IotConnectionModal({
   const connectionMode = useAppStore(state => state.connectionMode);
   const web = Platform.OS === 'web';
   const selectedMode = web ? 'cloud' : connectionMode;
+  const switching = switchingTo === selectedMode;
+  const sourceName = activeSource === 'local' ? 'Direct' : 'Cloud';
+  const modeName = modes.find(mode => mode.value === selectedMode)?.label;
+  const status = switching ? 'Switching to ' + modeName + '…'
+    : activeSource ? 'Connected via ' + sourceName : connecting ? 'Connecting…'
+      : selectedMode === 'auto' ? 'No live readings' : modeName + ' unavailable';
   const setConnectionMode = useAppStore(state => state.setConnectionMode);
   const accountId = useAppStore(state => state.user?.id);
   const setLocalDevice = useAppStore(state => state.setLocalDevice);
@@ -146,8 +154,9 @@ export default function IotConnectionModal({
           <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollBody}>
             <View style={styles.statusCard}>
               <View style={styles.statusIndicatorRow}>
-                <View style={[styles.statusDot, { backgroundColor: activeSource ? themeColors.primary : themeColors.textMuted }]} />
-                <Text style={styles.statusTitle}>{activeSource === 'local' ? 'Receiving via Direct' : activeSource === 'cloud' ? 'Receiving via Cloud' : 'No live readings'}</Text>
+                {switching || connecting ? <ActivityIndicator size="small" color={themeColors.primary} />
+                  : <View style={[styles.statusDot, { backgroundColor: activeSource ? themeColors.primary : themeColors.textMuted }]} />}
+                <Text accessibilityLiveRegion="polite" style={styles.statusTitle}>{status}</Text>
               </View>
             </View>
 
@@ -155,14 +164,15 @@ export default function IotConnectionModal({
             <View style={styles.modesContainer}>
               {modes.map(({ value, label, description, Icon }) => {
                 const selected = selectedMode === value;
-                const active = selectedMode === 'auto' && value === activeSource;
+                const pendingMode = selected && (switching || connecting);
+                const active = !switching && value === activeSource;
                 const unavailable = value === 'local' && (web || !!platformError);
                 const disabled = web || unavailable;
                 return (
                   <TouchableOpacity
                     key={value}
                     accessibilityRole="radio"
-                    accessibilityState={{ checked: selected, selected, disabled }}
+                    accessibilityState={{ checked: selected, selected, disabled, busy: pendingMode }}
                     aria-checked={selected}
                     aria-disabled={disabled}
                     style={[styles.modeOption, (selected || active) && styles.modeOptionSelected, disabled && !selected && styles.btnDisabled]}
@@ -177,15 +187,16 @@ export default function IotConnectionModal({
                       <Text style={[styles.modeOptionTitle, (selected || active) && styles.modeOptionTitleSelected]}>{label}</Text>
                       <Text style={styles.modeOptionDesc}>{description}</Text>
                     </View>
-                    {active ? <Text style={styles.modeOptionTitleSelected}>{activeSource === value ? 'In use' : 'Available'}</Text>
-                      : selected && <Check color={themeColors.primary} size={18} />}
+                    {pendingMode ? <Text style={[styles.modeStatus, styles.modeOptionTitleSelected]}>{switching ? 'Switching…' : 'Connecting…'}</Text>
+                      : active ? <Text style={[styles.modeStatus, styles.modeOptionTitleSelected]}>Connected</Text>
+                        : selected && <Check color={themeColors.primary} size={18} />}
                   </TouchableOpacity>
                 );
               })}
             </View>
 
             {modesOnly && web && <Text style={styles.inputLabel}>The browser uses Cloud. Open the HyGrow mobile app for Direct.</Text>}
-            {modesOnly && !web && (platformError || (selectedMode === 'local' && activeSource !== 'local' && localError))
+            {modesOnly && !web && (platformError || (!switching && selectedMode === 'local' && activeSource !== 'local' && localError))
               ? <Text accessibilityLiveRegion="polite" style={styles.inputLabel}>{platformError || localError}</Text> : null}
             {!modesOnly && <><Text style={styles.sectionTitle}>Device address</Text>
             <View style={styles.manualInputCard}>
@@ -281,7 +292,7 @@ function createStyles(theme: ReturnType<typeof useThemeColors>) {
     },
     statusIndicatorRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     statusDot: { width: 8, height: 8, borderRadius: 4 },
-    statusTitle: { ...typography.bodySmall, color: theme.text, fontWeight: '600' },
+    statusTitle: { ...typography.bodySmall, color: theme.text, fontWeight: '600', flexShrink: 1 },
     sectionTitle: { ...typography.body, color: theme.text, fontWeight: '700', marginTop: spacing.xs },
     modesContainer: { gap: spacing.xs },
     modeOption: {
@@ -295,6 +306,7 @@ function createStyles(theme: ReturnType<typeof useThemeColors>) {
     modeOptionTitle: { ...typography.bodySmall, color: theme.text, fontWeight: '600' },
     modeOptionTitleSelected: { color: theme.primary },
     modeOptionDesc: { ...typography.caption, color: theme.textSecondary, marginTop: 3 },
+    modeStatus: { ...typography.caption, fontWeight: '600' },
     manualInputCard: { gap: spacing.sm },
     inputLabel: { ...typography.bodySmall, color: theme.textSecondary, lineHeight: 20 },
     inputRow: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center', flexWrap: 'wrap' },

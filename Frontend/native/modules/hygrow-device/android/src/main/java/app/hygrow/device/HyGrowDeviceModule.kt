@@ -103,6 +103,9 @@ class HyGrowDeviceModule : Module() {
     AsyncFunction("ownedDoctorUrl") { deviceId: String, epoch: Int, lanKey: String, promise: Promise ->
       perform(lanWorker, promise) { finder.readDoctorUrl(deviceId, epoch, lanKey) }
     }
+    AsyncFunction("ownedDoctorUrlAtAddress") { deviceId: String, epoch: Int, lanKey: String, address: String, promise: Promise ->
+      perform(lanWorker, promise) { finder.readDoctorUrlAtAddress(deviceId, epoch, lanKey, address) }
+    }
     AsyncFunction("storeDeviceKey") { owner: String, device: String, epoch: Int, secret: String?, promise: Promise ->
       perform(lanWorker, promise) { keyVault.store(owner, device, epoch, secret); null }
     }

@@ -1,9 +1,10 @@
 import { Cloud, CloudOff, History, LoaderCircle, Wifi } from 'lucide-react-native';
 import { useState } from 'react';
-import { StyleSheet } from 'react-native';
+import { ActivityIndicator, StyleSheet } from 'react-native';
 import IotConnectionModal from './IotConnectionModal';
 import { PressableScale } from './PressableScale';
 import { borderRadius, useThemeColors } from '../theme/theme';
+import type { ConnectionMode } from '../store/slices/sensorSlice';
 
 const states = {
   cloud: { label: 'Cloud', Icon: Cloud },
@@ -13,25 +14,29 @@ const states = {
   offline: { label: 'No data', Icon: CloudOff },
 };
 
-export function TelemetrySourceIcon({ source, managedDevice, localError, offline }: {
+export function TelemetrySourceIcon({ source, managedDevice, localError, offline, switchingTo }: {
   source: keyof typeof states;
   managedDevice: boolean;
   localError?: string | null;
   offline?: boolean;
+  switchingTo?: ConnectionMode | null;
 }) {
   const theme = useThemeColors();
-  const { label, Icon } = offline ? { label: 'Device offline', Icon: CloudOff } : states[source];
+  const { label, Icon } = switchingTo ? { label: 'Switching', Icon: LoaderCircle }
+    : offline ? { label: 'Device offline', Icon: CloudOff } : states[source];
   const live = source === 'cloud' || source === 'local';
   const [open, setOpen] = useState(false);
   return (
     <>
       <PressableScale accessibilityRole="button" accessibilityLabel={'Reading source: ' + label}
-        accessibilityHint="Open connection mode options" accessibilityState={{ expanded: open }}
+        accessibilityHint="Open connection mode options" accessibilityState={{ expanded: open, busy: Boolean(switchingTo) }}
         onPress={() => setOpen(true)} testID="dashboard-reading-source"
         style={[styles.badge, { borderColor: theme.border, backgroundColor: theme.surface }]}>
-        <Icon size={18} color={offline ? theme.danger : live ? theme.primary : theme.textSecondary} />
+        {switchingTo ? <ActivityIndicator size="small" color={theme.primary} />
+          : <Icon size={18} color={offline ? theme.danger : live ? theme.primary : theme.textSecondary} />}
       </PressableScale>
       {open && <IotConnectionModal visible activeSource={source === 'cloud' || source === 'local' ? source : null}
+        switchingTo={switchingTo} connecting={source === 'loading'}
         managedDevice={managedDevice} localError={localError} modesOnly onClose={() => setOpen(false)} />}
     </>
   );

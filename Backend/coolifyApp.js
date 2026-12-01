@@ -3,7 +3,7 @@ import cors from 'cors';
 import { createRedisRateLimit } from './services/redisRateLimit.js';
 import { errorHandler } from './utils/errors.js';
 
-export function createCoolifyApp(runtime, { accountRouter, googleRouter, deviceRouter, aiRouter, marketplaceRouter, contactRouter, origins = process.env.ALLOWED_ORIGINS } = {}) {
+export function createCoolifyApp(runtime, { accountRouter, googleRouter, deviceRouter, aiRouter, marketplaceRouter, contactRouter, notificationRouter, origins = process.env.ALLOWED_ORIGINS } = {}) {
   const app = express();
   const allowedOrigins = new Set((origins || '').split(',').map(value => value.trim()).filter(Boolean));
   app.disable('x-powered-by');
@@ -25,8 +25,14 @@ export function createCoolifyApp(runtime, { accountRouter, googleRouter, deviceR
     app.use('/api/account', express.json({ limit: '16kb', strict: true }), accountRouter);
   }
   if (googleRouter) app.use('/api/account', googleRouter);
+  if (notificationRouter) app.use('/api/account/notifications', express.json({ limit: '4kb', strict: true }), notificationRouter);
   if (deviceRouter) {
-    app.use('/api/device-setup', express.json({ limit: '64kb', strict: true }), deviceRouter);
+    const deviceJson = express.json({ limit: '64kb', strict: true });
+    app.use('/api/device-setup', (req, res, next) => {
+      // The observation route authenticates the account before accepting a larger photo body.
+      if (req.method === 'POST' && /^\/devices\/[^/]+\/cycles\/[^/]+\/observations\/?$/i.test(req.path)) return next();
+      return deviceJson(req, res, next);
+    }, deviceRouter);
   }
   if (aiRouter) app.use(aiRouter);
   if (marketplaceRouter) app.use('/api/marketplace', marketplaceRouter);

@@ -4,6 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SlidersHorizontal } from 'lucide-react-native';
 import { PressableScale } from '../../src/components/PressableScale';
 import { SettingsCard, SettingsPage } from '../../src/components/SettingsLayout';
+import { useOpenDeviceScreen } from '../../src/components/transitions/ScreenTransitionProvider';
 import { refreshOwnedDevices, saveOwnedDeviceTargets, useDeviceDirectory } from '../../src/store/deviceDirectory';
 import { borderRadius, spacing, typography, useThemeColors } from '../../src/theme/theme';
 import { SENSOR_CONFIG } from '../../src/utils/constants';
@@ -47,6 +48,7 @@ function readRanges(fields) {
 
 export default function DeviceThresholdsScreen() {
   const router = useRouter();
+  const openDeviceScreen = useOpenDeviceScreen();
   const { deviceId, returnTo } = useLocalSearchParams();
   const theme = useThemeColors();
   const styles = createStyles(theme);
@@ -73,7 +75,7 @@ export default function DeviceThresholdsScreen() {
             <Text style={styles.secondary}>{device ? 'Start a crop on this device to set its sensor alert ranges.'
               : error ?? 'This device could not be found in your account.'}</Text>
             {(device || error) && <PressableScale accessibilityRole="button" style={styles.button}
-              onPress={() => device ? router.push({ pathname: '/plant-log', params: { deviceId: device.deviceId } }) : void refreshOwnedDevices()}>
+              onPress={() => device ? openDeviceScreen('/plant-log', device.deviceId) : void refreshOwnedDevices()}>
               <Text style={styles.buttonText}>{device ? 'Choose crop' : 'Retry'}</Text>
             </PressableScale>}
           </>

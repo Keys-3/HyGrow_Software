@@ -3,10 +3,12 @@ import { Platform, StyleSheet, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import { ManagedDevicesPanel } from '../../src/components/ManagedDevicesPanel';
 import { SettingsPage } from '../../src/components/SettingsLayout';
+import { useOpenDeviceScreen } from '../../src/components/transitions/ScreenTransitionProvider';
 import { spacing } from '../../src/theme/theme';
 
 export default function ManageDevicesScreen() {
   const router = useRouter();
+  const openDeviceScreen = useOpenDeviceScreen();
   const scrollRef = useRef(null);
   const { width } = useWindowDimensions();
   const desktop = Platform.OS === 'web' && width >= 1024;
@@ -15,8 +17,8 @@ export default function ManageDevicesScreen() {
     <SettingsPage title="Manage devices" backLabel="Back" onBack={() => router.canGoBack() ? router.back() : router.replace('/settings')}
       scrollRef={scrollRef} testID="manage-devices-page" contentContainerStyle={[styles.content, desktop && styles.desktopContent]}>
       <ManagedDevicesPanel onStartSetup={() => scrollRef.current?.scrollTo({ y: 0, animated: true })}
-        onOpenCrop={deviceId => router.push({ pathname: '/plant-log', params: { deviceId } })}
-        onOpenThresholds={deviceId => router.push({ pathname: '/device-thresholds', params: { deviceId } })} />
+        onOpenCrop={deviceId => openDeviceScreen('/plant-log', deviceId)}
+        onOpenThresholds={deviceId => openDeviceScreen('/device-thresholds', deviceId)} />
     </SettingsPage>
   );
 }

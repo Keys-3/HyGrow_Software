@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Image, Platform, type ImageProps } from 'react-native';
 import { resolveLogPhoto } from '../services/plantLogPhotos';
-import { LOG_PHOTO_PREFIX } from '../utils/logPhotoData';
+import { isStoredLogPhoto } from '../utils/logPhotoData';
 
 const FALLBACK_IMAGE = require('../../assets/images/slide1.jpg');
 
@@ -17,7 +17,7 @@ export default function SafeImage({ source, onError, useFallback = true, ...prop
     setFailedUri(null);
     setSavedSource(null);
     let active = true;
-    if (uri?.startsWith(LOG_PHOTO_PREFIX)) {
+    if (uri && isStoredLogPhoto(uri)) {
       void resolveLogPhoto(uri).then((value) => { if (active) setSavedSource({ uri, value }); }).catch(() => { if (active) setFailedUri(uri); });
     }
     return () => { active = false; };
@@ -26,7 +26,7 @@ export default function SafeImage({ source, onError, useFallback = true, ...prop
   const blockedLocalUri = Platform.OS === 'web' && Boolean(uri && /^(?:file|content|ph|assets-library):/i.test(uri));
   const unavailable = blockedLocalUri || Boolean(uri && failedUri === uri);
   const displayedSource = unavailable ? (useFallback ? FALLBACK_IMAGE : undefined)
-    : uri?.startsWith(LOG_PHOTO_PREFIX) ? (savedSource?.uri === uri ? { uri: savedSource.value } : undefined)
+    : isStoredLogPhoto(uri) ? (savedSource?.uri === uri ? { uri: savedSource?.value } : undefined)
     : source;
 
   return (

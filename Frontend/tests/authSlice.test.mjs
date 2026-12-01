@@ -15,7 +15,7 @@ const compiled = ts.transpileModule(standalone, { compilerOptions: { module: ts.
 const { createAuthSlice } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 function makeStore() {
  let state = { sensorSets: [], activeSensorSetId: '', deviceIds: {}, deviceIdsBySet: {}, sensorData: { temperature: 27 }, lastUpdated: 'today', isDeviceOnline: true,
-   activeAlerts: [{ message: 'Alice sensor alert' }], adminSelectedFarmerId: 'alice', adminSelectedCustomerId: 'customer-a' };
+   adminSelectedFarmerId: 'alice', adminSelectedCustomerId: 'customer-a' };
  const set = update => Object.assign(state, typeof update === 'function' ? update(state) : update);
  Object.assign(state, createAuthSlice(set, () => state, {}));
  return state;
@@ -27,7 +27,6 @@ test('logout clears private telemetry, alerts, and admin selection', () => {
  assert.equal(state.farmerFeatures.sensors.temperature, true);
  assert.equal(state.lastUpdated, null);
  assert.equal(state.isDeviceOnline, false);
- assert.deepEqual(state.activeAlerts, []);
  assert.equal(state.adminSelectedFarmerId, null);
  assert.equal(state.adminSelectedCustomerId, null);
 });
@@ -39,7 +38,6 @@ test('account switching clears old session data while profile refresh preserves 
  assert.deepEqual(state.sensorData, { temperature: 21 });
  state.login({ id: 'bob', name: 'Bob', role: 'customer', email: 'bob@example.test' });
  assert.equal(state.sensorData, null);
- assert.deepEqual(state.activeAlerts, []);
 });
 
 test('fresh accounts and sign-out have no device profiles or active device', () => {

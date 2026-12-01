@@ -25,6 +25,7 @@
         }
       ],
       "expo-status-bar",
+      ["expo-notifications", { "icon": "./assets/branding/hygrow-monochrome.png" }],
       ["expo-secure-store", { "faceIDPermission": false }],
       ["expo-camera", {
         "cameraPermission": "HyGrow uses the camera to take leaf photos and attach photos to plant logs.",

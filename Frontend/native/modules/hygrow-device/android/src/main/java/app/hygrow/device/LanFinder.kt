@@ -2,6 +2,7 @@ package app.hygrow.device
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.IpPrefix
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.nsd.NsdManager
@@ -12,9 +13,10 @@ import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.io.IOException
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.Socket
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -22,8 +24,9 @@ import java.util.concurrent.TimeoutException
 
 private const val ownedStatusPath = "/api/owned-status"
 private const val maxLanResponseBytes = 32768
-private data class Endpoint(val address: InetAddress, val port: Int, val network: Network?,
-  val discoveredAt: Long = System.nanoTime()) {
+private val endpointCacheTimeout = TimeUnit.MINUTES.toNanos(5)
+private data class Endpoint(val address: InetAddress, val port: Int, val network: Network,
+  val verifiedAt: Long = System.nanoTime()) {
   fun authority(): String {
     val host = address.hostAddress.orEmpty().substringBefore('%')
     return if (host.contains(':')) "[$host]:$port" else "$host:$port"
@@ -38,36 +41,99 @@ internal class LanFinder(private val context: Context) {
     verifyEndpoint(deviceId, epoch, lanKey).second
 
   fun readDoctorUrl(deviceId: String, epoch: Int, lanKey: String): String =
-    "http://${verifyEndpoint(deviceId, epoch, lanKey).first.authority()}/"
+    doctorUrl(verifyEndpoint(deviceId, epoch, lanKey).first)
 
-  private fun verifyEndpoint(deviceId: String, epoch: Int, lanKey: String): Pair<Endpoint, String> {
+  fun readDoctorUrlAtAddress(deviceId: String, epoch: Int, lanKey: String, input: String): String {
+    validateAccess(deviceId, epoch, lanKey)
+    val octets = input.trim().split('.').map { part -> part.takeIf { it.matches(Regex("[0-9]{1,3}")) }?.toIntOrNull() ?: -1 }
+    if (octets.size != 4 || octets.any { it !in 0..255 }) {
+      transportError("invalid_address", "Enter the board's IPv4 address from your router.")
+    }
+    val address = InetAddress.getByAddress(octets.map { it.toByte() }.toByteArray())
+    val network = wifiNetwork()
+    val link = context.getSystemService(ConnectivityManager::class.java)?.getLinkProperties(network)
+    val onWifiSubnet = link?.linkAddresses?.any {
+      it.address is Inet4Address && it.address != address && it.prefixLength > 0 && IpPrefix(it.address, it.prefixLength).contains(address)
+    } == true
+    if (!onWifiSubnet || !allowedAddress(address)) {
+      transportError("invalid_address", "The address must be on your phone's current Wi-Fi network.")
+    }
+    val endpoint = Endpoint(address, 80, network)
+    try {
+      exchange(endpoint, deviceId, epoch, lanKey)
+    } catch (_: IOException) {
+      transportError("lan_unreachable", "The board did not respond at this address. Check its current IP and Wi-Fi network.")
+    }
+    rememberEndpoint(deviceId, endpoint)
+    return doctorUrl(endpoint)
+  }
+
+  private fun doctorUrl(endpoint: Endpoint): String {
+    val authority = endpoint.authority()
+    val path = try {
+      if (doctorStatus(endpoint, "/") == 200) "/"
+      else if (doctorStatus(endpoint, "/index.html") == 200) "/index.html"
+      else transportError("doctor_unavailable", "The board responded, but its Web Doctor page is missing. Reinstall the dashboard files on the board.")
+    } catch (_: IOException) {
+      transportError("doctor_unreachable", "The board replied to telemetry, but its Web Doctor page did not respond.")
+    }
+    return "http://$authority$path"
+  }
+
+  private fun doctorStatus(endpoint: Endpoint, path: String): Int? = endpoint.network.socketFactory.createSocket().use { socket ->
+    socket.connect(InetSocketAddress(endpoint.address, endpoint.port), 1500)
+    socket.soTimeout = 1500
+    val request = "GET $path HTTP/1.1\r\nHost: ${endpoint.authority()}\r\nConnection: close\r\n\r\n"
+    socket.getOutputStream().apply { write(request.toByteArray(Charsets.US_ASCII)); flush() }
+    readLine(BufferedInputStream(socket.getInputStream())).split(' ').getOrNull(1)?.toIntOrNull()
+  }
+
+  private fun validateAccess(deviceId: String, epoch: Int, lanKey: String) {
     if (epoch < 1 || !deviceId.matches(Regex("[a-zA-Z0-9_-]{1,128}"))) {
       transportError("invalid_device", "This device does not have a valid local access record.")
     }
     keyBytes(lanKey)
-    val cached = cache[deviceId]?.takeIf { System.nanoTime() - it.discoveredAt < TimeUnit.SECONDS.toNanos(30) }
+  }
+
+  private fun verifyEndpoint(deviceId: String, epoch: Int, lanKey: String): Pair<Endpoint, String> {
+    validateAccess(deviceId, epoch, lanKey)
+    val network = wifiNetwork()
+    val cached = cache[deviceId]?.takeIf { it.network == network && System.nanoTime() - it.verifiedAt < endpointCacheTimeout }
     if (cached != null) {
       try {
-        return cached to exchange(cached, deviceId, epoch, lanKey)
+        val response = exchange(cached, deviceId, epoch, lanKey)
+        cache.replace(deviceId, cached, cached.copy(verifiedAt = System.nanoTime()))
+        return cached to response
       } catch (_: Exception) {
         cache.remove(deviceId, cached)
       }
     }
-    val endpoint = synchronized(networkLock) { discover(deviceId) }
+    val endpoint = synchronized(networkLock) { discover(deviceId, wifiNetwork()) }
     val response = exchange(endpoint, deviceId, epoch, lanKey)
-    if (cache.size > 50) cache.clear()
-    cache[deviceId] = endpoint
+    rememberEndpoint(deviceId, endpoint)
     return endpoint to response
   }
 
+  private fun rememberEndpoint(deviceId: String, endpoint: Endpoint) {
+    if (cache.size > 50) cache.clear()
+    cache[deviceId] = endpoint.copy(verifiedAt = System.nanoTime())
+  }
+
+  private fun wifiNetwork(): Network {
+    val connectivity = context.getSystemService(ConnectivityManager::class.java)
+      ?: transportError("wifi_unavailable", "Wi-Fi is unavailable on this phone.")
+    fun isWifi(network: Network): Boolean {
+      val capabilities = connectivity.getNetworkCapabilities(network) ?: return false
+      return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+    }
+    return connectivity.activeNetwork?.takeIf(::isWifi) ?: connectivity.allNetworks.firstOrNull(::isWifi)
+      ?: transportError("wifi_unavailable", "Join the device's Wi-Fi network to connect locally.")
+  }
+
   @Suppress("DEPRECATION")
-  private fun discover(deviceId: String): Endpoint {
+  private fun discover(deviceId: String, wifiNetwork: Network): Endpoint {
     val manager = context.getSystemService(NsdManager::class.java)
       ?: transportError("lan_unavailable", "Local discovery is unavailable on this phone.")
-    val connectivity = context.getSystemService(ConnectivityManager::class.java)
-    val wifiNetwork = connectivity?.allNetworks?.firstOrNull { network ->
-      connectivity.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-    } ?: transportError("wifi_unavailable", "Join the device's Wi-Fi network to read it locally.")
     val found = CompletableFuture<Endpoint>()
     val names = HashSet<String>()
     val queue = ArrayDeque<NsdServiceInfo>()
@@ -156,7 +222,7 @@ internal class LanFinder(private val context: Context) {
     // The socket carries an authenticated encrypted payload. Ordinary HTTP keeps the app's cleartext policy.
     val request = "POST $ownedStatusPath HTTP/1.1\r\nHost: ${endpoint.authority()}\r\n" +
       "Connection: close\r\nContent-Type: application/json\r\nContent-Length: " + body.size + "\r\n\r\n"
-    val reply = (endpoint.network?.socketFactory?.createSocket() ?: Socket()).use { socket ->
+    val reply = endpoint.network.socketFactory.createSocket().use { socket ->
       socket.connect(InetSocketAddress(endpoint.address, endpoint.port), 2000)
       socket.soTimeout = 2500
       socket.getOutputStream().apply {

@@ -15,6 +15,7 @@ type NativeTransport = {
   connectedSsid(): Promise<string | null>;
   ownedStatus(deviceId: string, epoch: number, lanKey: string): Promise<string>;
   ownedDoctorUrl?(deviceId: string, epoch: number, lanKey: string): Promise<string>;
+  ownedDoctorUrlAtAddress?(deviceId: string, epoch: number, lanKey: string, address: string): Promise<string>;
   storeDeviceKey(ownerUid: string, deviceId: string, epoch: number, secret: string | null): Promise<void>;
   loadDeviceKey(ownerUid: string, deviceId: string, epoch: number): Promise<string | null>;
 };
@@ -26,8 +27,8 @@ export function isDeviceTransportAvailable(): boolean {
   return transport !== null;
 }
 
-export function isWebDoctorAvailable(): boolean {
-  return typeof transport?.ownedDoctorUrl === 'function';
+export function isWebDoctorAvailable(byAddress = false): boolean {
+  return typeof (byAddress ? transport?.ownedDoctorUrlAtAddress : transport?.ownedDoctorUrl) === 'function';
 }
 
 function nativeTransport(): NativeTransport {
@@ -167,9 +168,13 @@ export async function readOwnedStatus(deviceId: string, ownershipEpoch: number, 
   return JSON.parse(await nativeTransport().ownedStatus(deviceId, ownershipEpoch, lanKey));
 }
 
-export async function readWebDoctorUrl(deviceId: string, ownershipEpoch: number, lanKey: string): Promise<string> {
+export async function readWebDoctorUrl(deviceId: string, ownershipEpoch: number, lanKey: string, address?: string): Promise<string> {
   checkLocalAccess(deviceId, ownershipEpoch, lanKey);
   const module = nativeTransport();
+  if (address !== undefined) {
+    if (!module.ownedDoctorUrlAtAddress) throw new Error('Update the HyGrow app to connect by IP address.');
+    return module.ownedDoctorUrlAtAddress(deviceId, ownershipEpoch, lanKey, address);
+  }
   if (!module.ownedDoctorUrl) throw new Error('Update the HyGrow app to open Web Doctor.');
   return module.ownedDoctorUrl(deviceId, ownershipEpoch, lanKey);
 }

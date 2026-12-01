@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHmac, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 import test from 'node:test';
+import { createCoolifyApp } from '../coolifyApp.js';
+import { createDeviceSetupRouter } from '../routes/deviceSetup.js';
 import { createDeviceSetupService } from '../services/deviceSetup.js';
-import { createPostgresDeviceStore } from '../services/postgresDeviceStore.js';
+import { createPostgresDeviceStore, postgresCropPhotoSchema } from '../services/postgresDeviceStore.js';
+import { postgresAccountsSchema } from '../services/postgresAccounts.js';
 
 function fixturePool(handle = () => ({ rows: [], rowCount: 0 })) {
   const calls = [];
@@ -126,7 +131,7 @@ test('PostgreSQL preserves concurrent writes, dedupe expiry, and the enrolled de
 
     const deviceId = 'physical-board';
     const hardwareId = 'esp32-board';
-    const owner = 'grower-2';
+    const owner = randomUUID();
     const bootstrapKey = 'a1'.repeat(32);
     const sign = message => createHmac('sha256', Buffer.from(bootstrapKey, 'hex')).update(message).digest('hex');
     await registry.doc(deviceId).create({ deviceId, hardwareId, bootstrapKey, ownerUid: null, ownershipEpoch: 0, resetCounter: -1 });
@@ -136,7 +141,8 @@ test('PostgreSQL preserves concurrent writes, dedupe expiry, and the enrolled de
       async setCustomUserClaims() {},
       async createCustomToken() { return 'fixture-token'; },
     });
-    const service = createDeviceSetupService(db, { now: () => now.getTime(), authProvider });
+    let clock = now.getTime();
+    const service = createDeviceSetupService(db, { now: () => clock, authProvider });
     const challenge = 'b1'.repeat(16);
     const { claimId } = await service.claim(owner, { deviceId, resetCounter: 0, challenge, proof: sign(`pair-v1\n${deviceId}\n0\n${challenge}`) });
     const { firebaseUid, ownershipEpoch } = await service.complete({ deviceId, claimId, proof: sign(`complete-v1\n${deviceId}\n${claimId}`) });
@@ -160,6 +166,49 @@ test('PostgreSQL preserves concurrent writes, dedupe expiry, and the enrolled de
     assert.equal(day.sampleCount, 1);
     assert.equal(day.readings.temperature, 22);
     assert.deepEqual((await db.collection('devices').doc(deviceId).get()).data().lastUpdated, now);
+
+    await pool.query(postgresAccountsSchema);
+    await pool.query(postgresCropPhotoSchema);
+    await pool.query(`INSERT INTO hygrow_accounts (uid,email,name,role,password_hash,created_at)
+      VALUES ($1,'grower@example.test','Grower','farmer','test-account-credential',$2)`, [owner, now]);
+    const tinyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jna4AAAAASUVORK5CYII=', 'base64');
+    const photoBytes = Buffer.concat([tinyPng, Buffer.alloc(65_536)]);
+    const photoInput = { id: randomUUID(), notes: 'First leaf', stage: 'Seedling', imageBase64: photoBytes.toString('base64') };
+    const deviceRouter = createDeviceSetupRouter({ database: async () => db, service: () => service, directCredentials: true,
+      authenticate(req, res, next) {
+        if (req.get('Authorization') !== 'Bearer photo-fixture') return res.status(401).json({ error: 'Authentication required' });
+        req.user = { uid: owner, role: 'farmer' };
+        next();
+      },
+    });
+    const server = createServer(createCoolifyApp({}, { deviceRouter }));
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    let note;
+    try {
+      const url = `http://127.0.0.1:${server.address().port}/api/device-setup/devices/${deviceId}/cycles/${cycle.id}/observations`;
+      const upload = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(photoInput) };
+      assert.equal((await fetch(url, upload)).status, 401);
+      const response = await fetch(url, { ...upload, headers: { ...upload.headers, Authorization: 'Bearer photo-fixture' } });
+      assert.equal(response.status, 201);
+      note = (await response.json()).observation;
+    } finally { await new Promise(resolve => server.close(resolve)); }
+    assert.equal(note.photoExpiresAt, '2027-02-28T12:00:00.000Z');
+    assert.deepEqual(await service.createObservation(owner, deviceId, cycle.id, photoInput), note);
+    assert.equal((await pool.query('SELECT octet_length(image_bytes) AS bytes FROM hygrow_crop_photos')).rows[0].bytes, photoBytes.length);
+    assert.deepEqual(await service.observationPhoto(owner, deviceId, cycle.id, note.id),
+      { mimeType: 'image/png', imageBase64: photoInput.imageBase64 });
+    await assert.rejects(service.observationPhoto(randomUUID(), deviceId, cycle.id, note.id), { status: 404 });
+    await assert.rejects(service.observationPhoto(owner, deviceId, 'wrong-cycle', note.id), { status: 404 });
+    clock = Date.parse(note.photoExpiresAt);
+    await assert.rejects(service.observationPhoto(owner, deviceId, cycle.id, note.id), { status: 404 });
+    assert.equal(await db.pruneExpiredCropPhotos(new Date(clock)), 1);
+    const [retained] = await service.listObservations(owner, deviceId, cycle.id);
+    assert.equal(retained.notes, 'First leaf');
+    assert.equal(retained.imageUrl, undefined);
+    assert.equal((await service.createObservation(owner, deviceId, cycle.id, photoInput)).imageUrl, undefined);
+    assert.equal((await pool.query('SELECT count(*)::int AS count FROM hygrow_crop_photos')).rows[0].count, 0);
+
     assert.equal((await service.harvestCycle(owner, deviceId, cycle.id)).status, 'harvested');
     await assert.rejects(service.updateCycleTargets(owner, deviceId, cycle.id, { ownershipEpoch, targets }), { status: 409 });
   } finally {

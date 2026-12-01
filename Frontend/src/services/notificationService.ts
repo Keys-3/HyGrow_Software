@@ -1,69 +1,84 @@
-/**
- * Farm Help — Notification Service
- * Manages native local notifications and provides web browser fallbacks.
- */
-
 import { Platform } from 'react-native';
+import type * as ExpoNotifications from 'expo-notifications';
+import type { NotificationSeverity } from '../utils/notificationPreferences';
 
-let Notifications: any = {
-  AndroidNotificationPriority: { HIGH: 'high' }
+const androidChannels = {
+  warning: 'sensor-warnings',
+  critical: 'critical-sensor-alerts',
 };
 
+let notifications: typeof ExpoNotifications | undefined;
 try {
-  Notifications = require('expo-notifications');
-  
-  // Configure how notifications are handled when the app is in the foreground
-  Notifications.setNotificationHandler({
+  const native: typeof ExpoNotifications = require('expo-notifications');
+  native.setNotificationHandler({
     handleNotification: async () => ({
-      shouldShowAlert: true,
       shouldPlaySound: true,
       shouldSetBadge: false,
       shouldShowBanner: true,
       shouldShowList: true,
     }),
   });
-} catch (error) {
-  console.warn('expo-notifications is not available (likely running in Expo Go on SDK 53+). Notifications will be mocked.', error);
-  
-  // Provide mock implementations
-  Notifications.scheduleNotificationAsync = async () => {
-    console.log('[Mock Notification] Scheduled notification');
-  };
+  notifications = native;
+} catch {
+  // Local notifications require the native module in installed builds.
+}
+
+let androidSetup: Promise<unknown> | undefined;
+export async function prepareAndroidNotificationChannels() {
+  if (Platform.OS !== 'android' || !notifications) return;
+  const native = notifications;
+  androidSetup ??= Promise.all([
+    native.setNotificationChannelAsync(androidChannels.warning, {
+      name: 'Sensor warnings',
+      importance: native.AndroidImportance.DEFAULT,
+    }),
+    native.setNotificationChannelAsync(androidChannels.critical, {
+      name: 'Critical sensor alerts',
+      importance: native.AndroidImportance.HIGH,
+    }),
+  ]).catch(error => {
+    androidSetup = undefined;
+    throw error;
+  });
+  await androidSetup;
 }
 
 export const notificationService = {
-  /**
-   * Triggers a local notification immediately
-   */
-  async sendLocalNotification(title: string, body: string, data?: Record<string, any>) {
+  async sendLocalNotification(title: string, body: string, data: { sensorKey: string; type: NotificationSeverity }, canSend: () => boolean) {
     try {
-      // Handle Web environment gracefully
       if (Platform.OS === 'web') {
-        if (typeof window !== 'undefined' && 'Notification' in window) {
-          if (window.Notification.permission === 'granted') {
-            new window.Notification(title, { body });
-            return;
-          }
-        }
-        console.log(`[Web Notification Fallback] ${title} - ${body}`);
-        return;
+        if (typeof window === 'undefined' || !('Notification' in window) || window.Notification.permission !== 'granted') return false;
+        if (!canSend()) return false;
+        new window.Notification(title, { body });
+        return true;
       }
 
-      // Schedule instant native local notification
-      await Notifications.scheduleNotificationAsync({
+      const native = notifications;
+      if (!native) return false;
+      const permission = await native.getPermissionsAsync();
+      if (!permission.granted && permission.ios?.status !== native.IosAuthorizationStatus.PROVISIONAL) return false;
+
+      const channelId = androidChannels[data.type];
+      if (Platform.OS === 'android') {
+        await prepareAndroidNotificationChannels();
+        const channel = await native.getNotificationChannelAsync(channelId);
+        if (!channel || channel.importance === native.AndroidImportance.NONE) return false;
+      }
+      if (!canSend()) return false;
+      await native.scheduleNotificationAsync({
         content: {
           title,
           body,
-          data: data || {},
+          data,
           sound: true,
-          priority: Notifications.AndroidNotificationPriority.HIGH,
+          priority: data.type === 'critical' ? native.AndroidNotificationPriority.HIGH : native.AndroidNotificationPriority.DEFAULT,
         },
-        trigger: null, // trigger immediately
+        trigger: Platform.OS === 'android' ? { channelId } : null,
       });
+      return true;
     } catch (error) {
       console.warn('Error scheduling local notification:', error);
+      return false;
     }
-  }
+  },
 };
-
-export default notificationService;

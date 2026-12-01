@@ -202,7 +202,10 @@ test('Settings opens focused sections and no longer exposes manual device assign
 test('Manage devices exposes paired boards and opens crop logs by device', () => {
   const navigation = [];
   const Manage = loadRoute('(tabs)/manage-devices.js', {
-    'expo-router': { useRouter: () => ({ push: href => navigation.push(href) }) },
+    'expo-router': { useRouter: () => ({}) },
+    '../../src/components/transitions/ScreenTransitionProvider': {
+      useOpenDeviceScreen: () => (pathname, deviceId) => navigation.push({ pathname, params: { deviceId } }),
+    },
     '../../src/components/SettingsLayout': { SettingsPage: 'SettingsPage' },
     '../../src/components/ManagedDevicesPanel': { ManagedDevicesPanel: 'ManagedDevicesPanel' },
     '../../src/theme/theme': { spacing: scale },
@@ -213,6 +216,46 @@ test('Manage devices exposes paired boards and opens crop logs by device', () =>
   page.children.onOpenCrop('paired-board');
   assert.equal(navigation[0].pathname, '/plant-log');
   assert.equal(navigation[0].params.deviceId, 'paired-board');
+});
+
+test('device navigation keeps the current threshold screen and replaces it for a different board', () => {
+  const navigation = [];
+  let path = '/device-thresholds';
+  const useOpenDeviceScreen = loadRoute('../src/components/transitions/ScreenTransitionProvider.tsx', {
+    react: { createContext: () => ({}) },
+    'expo-router': {
+      usePathname: () => path, useGlobalSearchParams: () => ({ deviceId: 'board-1' }),
+      useRouter: () => ({ navigate: href => navigation.push(['navigate', href]), replace: href => navigation.push(['replace', href]) }),
+    },
+  }, 'useOpenDeviceScreen');
+  useOpenDeviceScreen()('/device-thresholds', 'board-1');
+  assert.deepEqual(navigation, []);
+  useOpenDeviceScreen()('/device-thresholds', 'board-2');
+  assert.equal(navigation[0][0], 'replace');
+  assert.equal(navigation[0][1].params.deviceId, 'board-2');
+  path = '/manage-devices';
+  useOpenDeviceScreen()('/plant-log', 'board-2');
+  assert.equal(navigation[1][0], 'navigate');
+  assert.equal(navigation[1][1].pathname, '/plant-log');
+});
+
+test('the mobile disease scan gives the live camera a square frame and retains upload', () => {
+  let stateIndex = 0;
+  const Disease = loadRoute('(tabs)/ai/disease.js', {
+    react: { useMemo: callback => callback(), useRef: current => ({ current }), useEffect: noop,
+      useCallback: callback => callback, useState: value => [stateIndex++ === 4 ? true : value, noop] },
+    'react-native': { ...native, Platform: { OS: 'android', select: options => options.android },
+      useWindowDimensions: () => ({ width: 390, height: 844 }) },
+    'expo-router': { useRouter: () => ({}), useIsFocused: () => true },
+    '../../../src/store/useAppStore': { __esModule: true, default: select => select({}) },
+    '../../../src/theme/theme': { useThemeColors: () => theme, typography: {}, spacing: scale, borderRadius: scale },
+  });
+  const screen = Disease();
+  const [frame] = collect(screen, node => node.testID === 'disease-photo-frame');
+  assert.equal(frame.style.flat().filter(Boolean).at(-1).aspectRatio, 1);
+  const rendered = JSON.stringify(screen);
+  assert.match(rendered, /Upload from device/);
+  assert.doesNotMatch(rendered, /Photo tips|Close camera/);
 });
 
 test('native Wi-Fi cards open a separate credential dialog and cancel clears the previous network password', async () => {
@@ -318,7 +361,7 @@ test('Dashboard has no selected crop or sensor cards before a device is paired',
       sensorSets: [], activeSetAlerts: [], visibleSensorKeys: [], history: [],
     }) },
     '../../../src/theme/theme': { useThemeColors: () => theme, borderRadius: scale, spacing: scale, typography: {} },
-    '../../../src/components/transitions/ScreenTransitionProvider': { useNavigationTransition: () => noop },
+    '../../../src/components/transitions/ScreenTransitionProvider': { useNavigationTransition: () => noop, useOpenDeviceScreen: () => noop },
   });
 
   const empty = JSON.stringify(Dashboard());

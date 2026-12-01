@@ -6,6 +6,20 @@ import { Platform } from 'react-native';
 export const SCREEN_TRANSITION = { detailPushMs: 140 } as const;
 type Navigate = (href: string, label?: string, mode?: 'section' | 'tab' | 'sidebar', replace?: boolean) => void;
 const NavigationContext = createContext<Navigate | null>(null);
+
+export function useOpenDeviceScreen() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const { deviceId: currentDeviceId } = useGlobalSearchParams();
+  return (destination: '/device-thresholds' | '/plant-log' | '/manage-devices', deviceId?: string, returnTo?: 'dashboard') => {
+    const href = deviceId ? { pathname: destination, params: { deviceId, ...(returnTo && { returnTo }) } } : destination;
+    if (pathname === destination) {
+      if (deviceId && currentDeviceId !== deviceId) router.replace(href as Href);
+      return;
+    }
+    router.navigate(href as Href);
+  };
+}
 export function useNavigationTransition() {
   const navigate = useContext(NavigationContext);
   if (!navigate) throw new Error('useNavigationTransition requires ScreenTransitionProvider.');
@@ -50,6 +64,7 @@ export function ScreenTransitionProvider({ children }: React.PropsWithChildren) 
     const destination = normalize(href);
     const samePath = destination === normalize(pathname);
     if (mode === 'sidebar' && Platform.OS !== 'web') {
+      if (samePath && !(destination === '/settings' && section !== undefined)) return;
       const root = navigation.getRootState();
       const focused = root?.routes[root.index];
       const shell = focused?.name === '(tabs)' ? focused.state : undefined;

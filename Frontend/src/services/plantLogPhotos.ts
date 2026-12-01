@@ -1,7 +1,9 @@
 import { collection, doc, getDoc, getDocs, getDocsFromServer, serverTimestamp, writeBatch, type DocumentData, type DocumentReference, type WriteBatch } from 'firebase/firestore';
 import { auth, db } from '../../firebase';
-import { LOG_PHOTO_PREFIX, logPhotoMimeType, parseLogPhotoUri, splitLogPhoto } from '../utils/logPhotoData';
+import { CROP_PHOTO_PREFIX, LOG_PHOTO_PREFIX, logPhotoMimeType, parseCropPhotoUri, parseLogPhotoUri, splitLogPhoto } from '../utils/logPhotoData';
 import { readPhotoBase64, cacheLogPhoto, removeCachedLogPhoto, readCachedLogPhoto } from './logPhotoFiles';
+import { fetchDeviceCyclePhoto } from './ownedDevices';
+import { getCoolifySessionUid } from './coolifyAccount';
 
 export async function stageLogPhoto(userId: string, imageId: string, uri: string, base64?: string) {
   if (!uri) return { imageUrl: '', write: undefined };
@@ -37,6 +39,14 @@ export async function persistLogPhoto(userId: string, imageId: string, uri: stri
 const loading = new Map<string, Promise<string>>();
 const resolved = new Map<string, string>();
 export async function resolveLogPhoto(uri: string): Promise<string> {
+  if (uri.startsWith(CROP_PHOTO_PREFIX)) {
+    const { uid, deviceId, cycleId, observationId } = parseCropPhotoUri(uri);
+    if (getCoolifySessionUid() !== uid) throw new Error('Sign in to view this private crop photo.');
+    const photo = await fetchDeviceCyclePhoto(deviceId, cycleId, observationId);
+    const mimeType = logPhotoMimeType(photo.imageBase64);
+    if (getCoolifySessionUid() !== uid || !mimeType || mimeType !== photo.mimeType) throw new Error('This crop photo is unavailable.');
+    return 'data:' + mimeType + ';base64,' + photo.imageBase64;
+  }
   const key = parseLogPhotoUri(uri);
   if (!key) return uri;
   if (auth.currentUser?.uid !== key.userId) throw new Error('Sign in to view this private log photo.');

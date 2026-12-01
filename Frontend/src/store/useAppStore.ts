@@ -2,12 +2,11 @@ import { create } from 'zustand';
 import { createAuthSlice, rememberAccountSettings, AuthSlice } from './slices/authSlice';
 import { createSettingsSlice, SettingsSlice } from './slices/settingsSlice';
 import { createSensorSlice, SensorSlice } from './slices/sensorSlice';
-import { createAlertsSlice, AlertsSlice } from './slices/alertsSlice';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // Combine slices into a single store type
-export type StoreState = AuthSlice & SettingsSlice & SensorSlice & AlertsSlice;
+export type StoreState = AuthSlice & SettingsSlice & SensorSlice;
 
 const useAppStore = create<StoreState>()(
   persist(
@@ -17,7 +16,6 @@ const useAppStore = create<StoreState>()(
         ...createAuthSlice(...a),
         ...createSettingsSlice(...a),
         ...sensor,
-        ...createAlertsSlice(...a),
         clearSensorData: sensor.clearSensorData ?? (() => {
           (a[0] as any)({ sensorData: null, lastUpdated: null, isDeviceOnline: false });
         }),

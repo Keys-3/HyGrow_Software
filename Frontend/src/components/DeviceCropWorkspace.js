@@ -13,6 +13,8 @@ import { createDeviceCycleObservation, harvestDeviceCycle, listAllDeviceCycles, 
 import { flushCycleDrafts, listCycleDrafts, onCycleDraftsUpdated } from '../services/deviceCycleDrafts';
 import { updateLogPhoto } from '../services/updateLogPhoto';
 import { exportLogPhotoDataUri } from '../services/plantLogPhotos';
+import { readPhotoBase64 } from '../services/logPhotoFiles';
+import { CROP_PHOTO_PREFIX, isStoredLogPhoto } from '../utils/logPhotoData';
 import { downloadLogArchive } from '../services/logCsvDownload';
 import { plantLogsInWindow } from '../utils/plantLogWindow';
 import { getFarmDateString } from '../utils/plantThresholds';
@@ -131,6 +133,7 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
 
   useEffect(() => {
     setPeriod(view === 'trends' ? 'live' : '7d');
+    observationAttempt.current = null;
     setAction(null);
     setEditing(null);
     setPhoto(null);
@@ -209,7 +212,9 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
       if (observation.notes) day.notes = usesCoolifyAccounts && day.notes
         ? day.notes + '\n\n' + observation.notes : observation.notes;
       if (observation.stage) day.stage = observation.stage;
-      if (observation.imageUrl) day.photos.unshift(observation);
+      if (observation.imageUrl && (!observation.photoExpiresAt || Date.parse(observation.photoExpiresAt) > Date.now())) {
+        day.photos.unshift(observation);
+      }
       days.set(dateString, day);
     }
     return [...days.values()].sort((a, b) => b.dateString.localeCompare(a.dateString));
@@ -247,18 +252,25 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
     setStage(existing?.stage ?? '');
     setPhoto(null);
     setError('');
-    setAction('log');
+    setAction(usesCoolifyAccounts && existing ? 'photo' : 'log');
   }
 
   function saveLog() {
     return work(async () => {
       if (usesCoolifyAccounts) {
-        if (!isCurrent || currentDeviceOwner() !== uid) throw new Error('Open your active crop to add a note.');
+        if (!isCurrent || currentDeviceOwner() !== uid) throw new Error('Open your active crop to add a log.');
         const text = notes.trim();
         const selectedStage = stage || autoStage?.stage || '';
         const key = JSON.stringify([recordScope, text, selectedStage]);
-        if (observationAttempt.current?.key !== key) observationAttempt.current = { key, id: randomUUID() };
-        await createDeviceCycleObservation(cycle.deviceId, cycle.id, { id: observationAttempt.current.id, notes: text, stage: selectedStage });
+        if (observationAttempt.current?.key !== key || observationAttempt.current?.photo !== photo) {
+          observationAttempt.current = { key, photo, id: randomUUID() };
+        }
+        const attempt = observationAttempt.current;
+        const imageBase64 = photo ? photo.base64 || await readPhotoBase64(photo.uri) : undefined;
+        if (currentDeviceOwner() !== uid || observationAttempt.current !== attempt) return;
+        await createDeviceCycleObservation(cycle.deviceId, cycle.id, {
+          id: attempt.id, notes: text, stage: selectedStage, ...(photo && { imageBase64 }),
+        });
         observationAttempt.current = null;
         refreshNotes(revision => revision + 1);
       } else {
@@ -274,11 +286,18 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
   function exportDays(days) {
     return work(async () => {
       const photos = {};
+      const expired = new Set();
       for (const day of days) for (const item of day.photos) {
-        if (item.imageUrl?.startsWith('hygrow-photo:') && !photos[item.imageUrl]) photos[item.imageUrl] = await exportLogPhotoDataUri(item.imageUrl);
+        if (!isStoredLogPhoto(item.imageUrl) || photos[item.imageUrl] || expired.has(item.imageUrl)) continue;
+        try { photos[item.imageUrl] = await exportLogPhotoDataUri(item.imageUrl); }
+        catch (error) {
+          if (error?.status !== 404 || !item.imageUrl.startsWith(CROP_PHOTO_PREFIX)) throw error;
+          expired.add(item.imageUrl);
+        }
       }
       const { buildPlantLogExport } = await import('../utils/plantLogExport');
-      const result = buildPlantLogExport({ id: cycle.id, name: cycle.crop }, days, photos, visibleMetrics.map(metric => metric.key));
+      const included = expired.size ? days.map(day => ({ ...day, photos: day.photos.filter(item => !expired.has(item.imageUrl)) })) : days;
+      const result = buildPlantLogExport({ id: cycle.id, name: cycle.crop }, included, photos, visibleMetrics.map(metric => metric.key));
       await downloadLogArchive(cycle.id + '_plant_logs.zip', result.archive);
     });
   }
@@ -383,7 +402,7 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
       })} />
     </View>}
     {action === 'log' && <View style={styles.card}>
-      <Text accessibilityRole="header" style={styles.heading}>{usesCoolifyAccounts ? 'Add crop note' : editing ? 'Edit crop log' : 'Add crop log'}</Text>
+      <Text accessibilityRole="header" style={styles.heading}>{editing ? 'Edit crop log' : 'Add crop log'}</Text>
       {input('Notes', notes, setNotes, { multiline: true, maxLength: 2000 })}
       <Text style={styles.secondary}>{autoStage ? 'Day ' + autoStage.day + ' · Estimated ' + autoStage.stage : 'Set the stage for this observation.'}</Text>
       <View style={styles.actions}>
@@ -392,10 +411,17 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
       </View>
       {(photo?.uri || editing?.imageUrl) && <SafeImage useFallback={false} source={{ uri: photo?.uri || editing.imageUrl }} style={styles.photo} resizeMode="cover" />}
       <View style={styles.actions}>
-        {!usesCoolifyAccounts && <Button label="Choose photo" onPress={() => choosePhoto(false)} disabled={busy} />}
-        {!usesCoolifyAccounts && Platform.OS !== 'web' && <Button label="Take photo" onPress={() => choosePhoto(true)} disabled={busy} />}
-        <Button label={usesCoolifyAccounts ? 'Save note' : 'Save log'} onPress={saveLog} disabled={busy || (!notes.trim() && !photo && !editing)} />
+        <Button label="Choose photo" onPress={() => choosePhoto(false)} disabled={busy} />
+        {Platform.OS !== 'web' && <Button label="Take photo" onPress={() => choosePhoto(true)} disabled={busy} />}
+        <Button label="Save log" onPress={saveLog} disabled={busy || (!notes.trim() && !photo && !editing)} />
       </View>
+      {usesCoolifyAccounts && photo && <Text style={styles.secondary}>Photos are kept for three months.</Text>}
+    </View>}
+    {action === 'photo' && editing?.imageUrl && <View style={styles.card}>
+      <Text accessibilityRole="header" style={styles.heading}>Saved photo</Text>
+      <SafeImage useFallback={false} source={{ uri: editing.imageUrl }} style={styles.photo} resizeMode="contain"
+        accessibilityLabel="Saved crop photo" />
+      {editing.photoExpiresAt && <Text style={styles.secondary}>Available until {new Date(editing.photoExpiresAt).toLocaleDateString()}.</Text>}
     </View>}
     {action && <Button label="Close" onPress={() => { setAction(null); setPhoto(null); }} disabled={busy} />}
     {busy && <ActivityIndicator color={theme.primary} />}
@@ -419,7 +445,7 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
       onMarkHarvested={isCurrent ? () => changePanel('harvest') : undefined} harvestDisabled={busy}
       onExport={() => exportDays(filtered)}
       onInspectPhoto={openLog} onDownload={day => exportDays([day])} exporting={busy}
-      controls={controls} onBack={() => router.canGoBack() ? router.back() : backToCatalog()} showPhotoEmpty={!usesCoolifyAccounts}
+      controls={controls} onBack={() => router.canGoBack() ? router.back() : backToCatalog()}
       emptyMessage={cycle ? undefined : device?.activeCycleId
         ? (catalogLoading ? 'Loading the active crop…' : 'The active crop is unavailable. Reconnect to load it.')
         : 'Choose a crop to start tracking readings for this device.'}

@@ -3,7 +3,6 @@ import { useMemo } from 'react';
 import useAppStore from '../store/useAppStore';
 import { managedSetId, parseManagedSetId, selectManagedDevice, useDeviceDirectory } from '../store/deviceDirectory';
 import { getVisibleSensorKeys, alertEligible } from '../utils/telemetry';
-import { isSensorEnabled } from '../utils/sensorPreferences';
 import useEffectiveSensorData from './useEffectiveSensorData';
 import {
   SensorSet,
@@ -26,6 +25,7 @@ export function useMultiSensorSets() {
     name: device.name,
     deviceId: device.deviceId,
     crop: device.activeCrop || 'No active crop',
+    activePlantId: device.activeCycleId ?? undefined,
     thresholds: device.activeTargets ?? {},
     ...(device.activeTargets && { thresholdPolicy: {
       mode: 'manual', dayStartHour: 6, nightStartHour: 18, timeZone: device.timeZone || 'Asia/Kolkata',
@@ -43,7 +43,7 @@ export function useMultiSensorSets() {
 
   const sensorPreferences = useAppStore((state) => state.farmerFeatures?.sensors);
   const effectiveSensorData = useEffectiveSensorData();
-  const { deviceId, trustedHardwareId, localError, cloudError, current, source, history: rawHistory, loading, error, refresh, stale, isOffline, isLastKnown } = effectiveSensorData;
+  const { deviceId, trustedHardwareId, localError, cloudError, current, source, history: rawHistory, loading, switchingTo, error, refresh, stale, isOffline, isLastKnown } = effectiveSensorData;
   const baseCurrent = source === 'unavailable' ? null : current;
 
   // Active sensor set
@@ -64,12 +64,15 @@ export function useMultiSensorSets() {
     ...point, ...getEffectiveSetTelemetry(point, activeSet),
   })) : [], [rawHistory, activeSet]);
   const visibleSensorKeys = useMemo(() => activeSet ? getVisibleSensorKeys(activeTelemetry, sensorPreferences) : [], [activeSet, activeTelemetry, sensorPreferences]);
+  const measuredAlertKeys = useMemo(() => activeSet && !isOffline && !stale && !isLastKnown && Object.keys(activeSet.thresholds).length
+    ? visibleSensorKeys.filter(key => alertEligible(activeTelemetry, key) && (!ownedDevices.length || Boolean(activeSet.thresholds[key])))
+    : [], [activeSet, activeTelemetry, isOffline, stale, isLastKnown, visibleSensorKeys, ownedDevices.length]);
 
   // Set-specific alerts for the active set
   const activeSetAlerts = useMemo(() => {
-    return !activeSet || isOffline || stale || !Object.keys(activeSet.thresholds).length ? [] : evaluateSetAlerts(activeTelemetry, activeSet, undefined, targetContext).filter(alert =>
-      isSensorEnabled(alert.sensorKey, sensorPreferences) && alertEligible(activeTelemetry, alert.sensorKey));
-  }, [activeTelemetry, activeSet, isOffline, stale, sensorPreferences, targetContext]);
+    return !activeSet || !measuredAlertKeys.length ? [] : evaluateSetAlerts(activeTelemetry, activeSet, undefined, targetContext)
+      .filter(alert => measuredAlertKeys.includes(alert.sensorKey));
+  }, [activeTelemetry, activeSet, measuredAlertKeys, targetContext]);
 
   // Alert summary across all sets (to show alert status dots on inactive set pills)
   const allSetAlertSummaries = useMemo(() => {
@@ -100,9 +103,11 @@ export function useMultiSensorSets() {
     visibleSensorKeys,
     history,
     activeSetAlerts,
+    measuredAlertKeys,
     allSetAlertSummaries,
     rawHistory,
     loading: activeSet ? loading : directoryLoading,
+    switchingTo: activeSet ? switchingTo : null,
     error: activeSet ? error : null,
     refresh,
     isOffline,

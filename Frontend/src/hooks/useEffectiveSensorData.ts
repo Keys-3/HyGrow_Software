@@ -12,6 +12,7 @@ import useAppStore from '../store/useAppStore';
 import { managedSetId, useDeviceDirectory } from '../store/deviceDirectory';
 import { hasMeasuredTelemetry, realMeasuredTelemetry } from '../utils/realTelemetry';
 import { effectiveConnectionMode } from '../services/localIotService';
+import type { ConnectionMode } from '../store/slices/sensorSlice';
 
 export interface EffectiveSensorState {
   deviceId: string;
@@ -25,6 +26,7 @@ export interface EffectiveSensorState {
   rawHistory: HistoryPoint[];
   rawWeekly: HistoryPoint[];
   loading: boolean;
+  switchingTo: ConnectionMode | null;
   error: string | null;
   stale: boolean;
   isOffline: boolean;
@@ -50,6 +52,7 @@ export default function useEffectiveSensorData(): EffectiveSensorState {
     history: sensorHistory,
     weekly: sensorWeekly,
     loading,
+    switchingTo,
     error,
     stale,
     source: rawSource,
@@ -110,6 +113,7 @@ export default function useEffectiveSensorData(): EffectiveSensorState {
     rawHistory,
     rawWeekly,
     loading,
+    switchingTo,
     error,
     stale,
     isOffline: !available,

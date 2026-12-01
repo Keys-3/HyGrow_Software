@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Activity, ArrowRight, ChevronDown, CircleCheck, ClipboardList, CloudOff, Settings2, WifiOff, X } from 'lucide-react-native';
 import { BrandIcon } from '../../../src/components/BrandIcon';
 import { useIsFocused, useRouter } from 'expo-router';
@@ -13,7 +13,7 @@ import { PressableScale } from '../../../src/components/PressableScale';
 import SensorCard from '../../../src/components/SensorCard';
 import SkeletonLoader from '../../../src/components/SkeletonLoader';
 import StatusBadge from '../../../src/components/StatusBadge';
-import { useNavigationTransition } from '../../../src/components/transitions/ScreenTransitionProvider';
+import { useNavigationTransition, useOpenDeviceScreen } from '../../../src/components/transitions/ScreenTransitionProvider';
 import { useMultiSensorSets } from '../../../src/hooks/useMultiSensorSets';
 import useAppStore from '../../../src/store/useAppStore';
 import { borderRadius, buttonLabelAlignment, spacing, typography, useThemeColors } from '../../../src/theme/theme';
@@ -45,6 +45,7 @@ export default function DashboardScreen() {
   const router = useRouter();
   const focused = useIsFocused();
   const navigateWithTransition = useNavigationTransition();
+  const openDeviceScreen = useOpenDeviceScreen();
   const theme = useThemeColors();
   const { width: windowWidth, height: windowHeight, fontScale } = useWindowDimensions();
   const { bottom } = useSafeAreaInsets();
@@ -57,14 +58,14 @@ export default function DashboardScreen() {
   const {
     sensorSets, usingManagedDevices, activeSensorSetId, activeSet, targetContext, activeTelemetry: current,
     localError, cloudError, activeSetAlerts, history, visibleSensorKeys,
-    loading, isOffline, stale, isLastKnown, setActiveSensorSetId,
+    loading, switchingTo, isOffline, stale, isLastKnown, setActiveSensorSetId,
   } = useMultiSensorSets();
 
   const assignedSetIds = useAppStore(useShallow(state => sensorSets
     .filter(set => usingManagedDevices ? set.deviceId : resolveSensorDeviceId(state, state.user?.id, set.id))
     .map(set => set.id)));
   const live = Boolean(current && !isOffline && !stale && !isLastKnown);
-  const firstLoad = loading && !current;
+  const firstLoad = loading && !current && !switchingTo;
   const activeSource = live ? current.source : null;
   const availableWidth = contentWidth ?? Math.min(MAX_CONTENT_WIDTH, windowWidth - (desktop ? 82 : 0)) - inset * 2;
   const cardGap = desktop ? spacing.md : spacing.sm;
@@ -77,24 +78,24 @@ export default function DashboardScreen() {
   const deviceWidth = wideOverview ? (availableWidth - cardGap) * 2 / 3 : availableWidth;
   const showIllustration = Boolean(activeSet && deviceWidth >= 570 * Math.max(1, fontScale));
   const showCompactIllustration = Boolean(activeSet && !showIllustration && deviceWidth >= 320 * Math.max(1, fontScale));
-  const manageDevices = () => router.push('/manage-devices');
+  const manageDevices = () => openDeviceScreen('/manage-devices');
   const adjust = () => {
     if (usingManagedDevices && activeSet?.deviceId) {
-      router.push({ pathname: '/device-thresholds', params: { deviceId: activeSet.deviceId, returnTo: 'dashboard' } });
+      openDeviceScreen('/device-thresholds', activeSet.deviceId, 'dashboard');
     } else {
       manageDevices();
     }
   };
   const sourceStatus = activeSource ?? (isLastKnown ? 'saved' : loading ? 'loading' : 'offline');
-  const offline = Boolean(activeSet && !live && !firstLoad);
+  const offline = Boolean(activeSet && !live && !firstLoad && !switchingTo);
   const localPermissionDenied = Boolean(localError?.includes('Allow Local Network'));
   const localStatus = localError
     ? localPermissionDenied ? 'iOS blocked local access'
       : localError.includes('Bonjour discovery') ? 'Local discovery unavailable' : 'Device not found on local Wi-Fi'
     : null;
-  const hasReadings = live && visibleSensorKeys.some(key => typeof current?.[key] === 'number');
   const status = activeSet
-    ? hasReadings ? 'Live readings' : live ? 'Device online' : isLastKnown ? 'Saved readings' : firstLoad ? 'Loading readings' : 'Device offline'
+    ? switchingTo ? 'Switching…' : live ? (activeSource === 'local' ? 'Direct connected' : 'Cloud connected')
+      : isLastKnown ? 'Saved readings' : firstLoad ? 'Loading readings' : 'Device offline'
     : loading ? 'Loading devices' : 'No device paired';
 
   const sensors = useMemo(() => {
@@ -135,12 +136,13 @@ export default function DashboardScreen() {
       <View style={styles.toolbar} testID="dashboard-toolbar">
         <View style={styles.toolbarContext}>
           {desktop && <View style={styles.brand}><BrandIcon size={23} /><Text style={styles.brandName}>HyGrow</Text></View>}
-          <StatusBadge label={status} status={live ? 'online' : 'offline'} />
-          <ReadingTimestamp timestamp={current?.lastSensorTimestamp} style={styles.toolbarTime} />
+          <StatusBadge label={status} status={switchingTo ? 'local' : live ? 'online' : 'offline'} />
+          {!switchingTo && <ReadingTimestamp timestamp={current?.lastSensorTimestamp} style={styles.toolbarTime} />}
         </View>
         <View style={styles.toolbarActions}>
           {activeSet && desktop &&
-            <TelemetrySourceIcon source={sourceStatus} managedDevice={usingManagedDevices} localError={localError} offline={offline} />}
+            <TelemetrySourceIcon source={sourceStatus} managedDevice={usingManagedDevices} localError={localError}
+              switchingTo={switchingTo} offline={offline} />}
           {desktop && <DashboardAlerts alerts={activeSetAlerts} deviceName={activeSet?.name} onAdjust={adjust} />}
         </View>
       </View>
@@ -178,8 +180,13 @@ export default function DashboardScreen() {
                   <View style={styles.deviceControlSlot}>{deviceControl}</View>
                 </>}
               </View>
-              {(offline || targetSummary || canAdjust) && <View style={styles.deviceFooter} testID="dashboard-device-footer">
-                {offline ? <View style={styles.targetSummary} testID="dashboard-device-offline">
+              {(switchingTo || offline || targetSummary || canAdjust) && <View style={styles.deviceFooter} testID="dashboard-device-footer">
+                {switchingTo ? <View style={styles.targetSummary}>
+                  <ActivityIndicator size="small" color={theme.primary} />
+                  <Text accessibilityLiveRegion="polite" style={styles.summaryText}>
+                    {switchingTo === 'local' ? 'Switching to Direct…' : switchingTo === 'cloud' ? 'Switching to Cloud…' : 'Switching to Auto…'}
+                  </Text>
+                </View> : offline ? <View style={styles.targetSummary} testID="dashboard-device-offline">
                   <CloudOff size={16} color={theme.danger} />
                   <Text accessibilityLiveRegion="polite" style={[styles.summaryText, { color: theme.danger }]}>Device offline</Text>
                 </View> : targetSummary && <View style={styles.targetSummary}>
@@ -191,7 +198,7 @@ export default function DashboardScreen() {
                   <Text style={styles.deviceSwitchText}>Adjust thresholds</Text>
                 </PressableScale>}
               </View>}
-              {(localStatus || (cloudError && (live || localStatus))) && <View>
+              {!switchingTo && (localStatus || (cloudError && (live || localStatus))) && <View>
                 {cloudError && <View style={[styles.connectionLine, styles.connectionCopy]}>
                   <CloudOff size={14} color={theme.danger} />
                   <Text style={[styles.secondary, styles.connectionText]}>Cloud connection unavailable</Text>
@@ -243,12 +250,13 @@ export default function DashboardScreen() {
                 <SkeletonLoader height={compactCards ? 94 : 148} radius={borderRadius.lg} />
               </View>)}
             </View> : null}
-            {current && sensors.length > 0 && <View style={styles.grid} testID="dashboard-sensor-grid">
+            {(current || switchingTo) && sensors.length > 0 && <View style={styles.grid} testID="dashboard-sensor-grid">
               {sensors.map(({ key, config, value, points }) => <View key={key} style={[styles.gridItem, { flexBasis: cardWidth }]}>
                 <SensorCard
                   compact={compactCards}
                   thresholds={thresholds}
                   stale={!live}
+                  switching={Boolean(switchingTo)}
                   health={current?.sensorStatus?.[SENSOR_HEALTH_KEYS[key]]?.state}
                   sensorKey={key}
                   value={value}

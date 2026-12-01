@@ -26,7 +26,8 @@ function store(initial) {
     async get() {
       const entries = [...data].filter(([key, value]) =>
         key.startsWith(path + '/') && !key.slice(path.length + 1).includes('/') &&
-        filters.every(([name, op, expected]) => op === '==' ? value[name] === expected : value[name] <= expected));
+        filters.every(([name, op, expected]) => op === '==' ? value[name] === expected
+          : op === 'array-contains' ? value[name]?.includes(expected) : value[name] <= expected));
       entries.sort((a, b) => (a[1][field] > b[1][field] ? 1 : a[1][field] < b[1][field] ? -1 : 0) * (order === 'desc' ? -1 : 1));
       return { docs: entries.slice(0, max).map(([key]) => snapshot(doc(key))) };
     },
@@ -158,7 +159,7 @@ test('crop observations belong to the original cycle owner and retry without dup
   assert.deepEqual(await service.listObservations('owner', boardId, cycle.id), [first]);
 });
 
-test('a direct board renews without Firebase and cannot renew after release', async () => {
+test('a direct board keeps its upload credentials when a paired account leaves', async () => {
   let now = startTime;
   const { db } = fixture();
   const credentials = createDeviceCredentials('a1'.repeat(32), () => now);
@@ -174,7 +175,8 @@ test('a direct board renews without Firebase and cannot renew after release', as
   const renewed = await service.renew(request);
   assert.equal(credentials.verify(renewed.backendToken).ownershipEpoch, 1);
   await service.release('farmer', boardId);
-  await assert.rejects(service.renew(request), rejected(403));
+  await assert.rejects(service.latest('farmer', boardId), rejected(404));
+  assert.equal(credentials.verify((await service.renew(request)).backendToken).ownershipEpoch, 1);
 });
 
 test('an enrolled board has one active claim and completes with a scoped Firebase identity', async () => {
@@ -188,7 +190,7 @@ test('an enrolled board has one active claim and completes with a scoped Firebas
   const retry = await service.claim('alice', hello(0));
   assert.equal(retry.pairingKey, claim.pairingKey);
   const board = unseal(claim.sealed);
-  assert.equal(board.ownerUid, 'alice');
+  assert.match(board.ownerUid, /^hygrow-device-/);
   assert.equal(board.claimId, claim.claimId);
   assert.equal(board.pairingKey, claim.pairingKey);
   assert.equal(board.deviceId, boardId);
@@ -208,7 +210,8 @@ test('BOOT reset closes old live access, revokes once, and keeps the stable devi
   const retained = await pair(service, 'alice', 0, 'ac');
   assert.equal(retained.ownershipEpoch, 1);
   assert.deepEqual(revocations, []);
-  await assert.rejects(service.claim('bob', hello(0, 'ad')), rejected(409));
+  const bob = await pair(service, 'bob', 0, 'ad');
+  assert.equal(bob.ownershipEpoch, 1);
 
   advance(1000);
   const claim = await service.claim('bob', hello(1, 'be'));
@@ -224,6 +227,44 @@ test('BOOT reset closes old live access, revokes once, and keeps the stable devi
   await assert.rejects(service.rename('alice', boardId, { name: 'Previous owner' }), rejected(404));
 });
 
+test('a second owner can pair an existing board and only the first owner can remove others', async () => {
+  const { service, db, advance } = fixture();
+  const first = await pair(service, 'alice');
+  const registered = db.data.get(registry);
+  const { members, memberUids, firstOwnerUid, pairingIdentity, ...oldRegistration } = registered;
+  db.data.set(registry, { ...oldRegistration, ownerUid: 'alice', ownerSince: startTime, name: 'My board' });
+
+  const aliceCrop = await service.startCycle('alice', boardId, cycleInput);
+  advance(1000);
+  const bobClaim = await service.claim('bob', hello(0, 'bc'));
+  const claim = unseal(bobClaim.sealed);
+  assert.equal(claim.ownershipEpoch, first.ownershipEpoch);
+  assert.equal(claim.ownerUid, 'alice');
+  assert.equal(claim.lanKey, registered.lanKey);
+  assert.deepEqual(await service.devices('bob'), []);
+  await service.complete(complete(bobClaim));
+
+  await assert.rejects(service.owners('eve', boardId), rejected(404));
+  const aliceView = await service.owners('alice', boardId);
+  assert.deepEqual(aliceView.map(({ id, isFirst, canRemove }) => [id, isFirst, canRemove]),
+    [['alice', true, false], ['bob', false, true]]);
+  assert.equal((await service.owners('bob', boardId)).some(owner => owner.canRemove), false);
+  await assert.rejects(service.release('bob', boardId, 'alice'), rejected(403));
+
+  const bobCrop = await service.startCycle('bob', boardId, { ...cycleInput, crop: 'Lettuce' });
+  const capture = advance(1000);
+  await service.telemetry(deviceUser(first), upload(first.ownershipEpoch, capture, sensorStatus(1, 22)));
+  assert.equal((await service.latest('bob', boardId)).owner_uid, 'bob');
+  assert.equal((await service.logs('bob', boardId, bobCrop.id))[0].readings.temperature, 22);
+  assert.equal((await service.logs('alice', boardId, aliceCrop.id))[0].readings.temperature, 22);
+
+  await service.release('alice', boardId, 'bob');
+  assert.deepEqual(await service.devices('bob'), []);
+  await assert.rejects(service.latest('bob', boardId), rejected(404));
+  assert.equal((await service.listCycles('bob', boardId))[0].status, 'ended');
+  assert.equal((await service.listCycles('alice', boardId))[0].status, 'active');
+});
+
 test('a released or expired board claim cannot issue credentials for the old owner', async () => {
   const { service, advance, users } = fixture();
   const claim = await service.claim('alice', hello(0));
@@ -234,7 +275,7 @@ test('a released or expired board claim cannot issue credentials for the old own
   await service.complete(complete(fresh));
   assert.deepEqual(await service.release('alice', boardId), { released: true });
   await assert.rejects(service.complete(complete(fresh)), rejected(409));
-  await assert.rejects(service.claim('alice', hello(0, 'cc')), rejected(409));
+  assert.equal((await pair(service, 'alice', 0, 'cc')).ownershipEpoch, 1);
 });
 
 test('a second crop cannot start before harvest and historical log records remain available to the owner', async () => {
@@ -349,7 +390,7 @@ test('signed telemetry de-duplicates and routes late readings to the original cy
   await assert.rejects(service.telemetry(token, { ...input, proof: 'ff'.repeat(32) }), rejected(401));
   await pair(service, 'bob', 1, 'cc');
   await assert.rejects(service.telemetry(token, input), rejected(403));
-  assert.equal(db.data.get(latest).owner_uid, 'bob');
+  assert.equal(await service.latest('bob', boardId), null);
   assert.equal(db.data.get(latest).sampleSequence, undefined);
 });
 

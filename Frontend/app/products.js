@@ -36,7 +36,7 @@ export default function ProductsScreen() {
       image: 'https://images.unsplash.com/photo-1518770660439-4636190af475?w=800&q=80',
       badge: 'HARDWARE',
       desc: 'Read connected water and air sensors from an ESP32-S3 controller. Use Device Doctor for local readings, calibration, and diagnostics.',
-      specs: ['2.4 GHz Wi-Fi', 'pH, TDS, temperature, and humidity when sensors are connected', 'Local monitoring and Firebase uploads'],
+      specs: ['2.4 GHz Wi-Fi', 'pH, TDS, temperature, and humidity when sensors are connected', 'Local monitoring and HyGrow Cloud uploads'],
     },
     {
       id: 'grower',

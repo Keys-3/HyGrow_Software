@@ -43,6 +43,7 @@ export default function SensorCard({
   recentReadings = [],
   provenance,
   stale = false,
+  switching = false,
   health,
   thresholds,
   compact = false,
@@ -64,17 +65,18 @@ export default function SensorCard({
   ];
   const statusBadge = (
     <StatusBadge
-      label={provenance || (stale ? 'Stale' : health === 'failing' || health === 'error' ? 'Disconnected'
+      label={switching ? 'Switching…' : provenance || (stale ? 'Stale' : health === 'failing' || health === 'error' ? 'Disconnected'
         : health === 'waiting' ? 'Starting' : !available ? 'Offline' : getStatusLabel(status))}
-      status={status === 'normal' ? 'normal' : status === 'warning' ? 'warning' : status === 'critical' ? 'critical' : 'offline'}
+      status={switching ? 'local' : status === 'normal' ? 'normal' : status === 'warning' ? 'warning' : status === 'critical' ? 'critical' : 'offline'}
       pulse={status === 'normal' && available}
-      customColor={status !== 'normal' ? statusColor : undefined}
+      customColor={!switching && status !== 'normal' ? statusColor : undefined}
       labelColor={theme.text}
     />
   );
 
   return (
-    <PressableScale onPress={onPress} accessibilityRole="button" testID={`dashboard-sensor-${sensorKey}`} style={styles.cardContainer}>
+    <PressableScale onPress={onPress} accessibilityRole="button" accessibilityState={{ busy: switching }}
+      testID={`dashboard-sensor-${sensorKey}`} style={styles.cardContainer}>
       <LinearGradient
         colors={cardGradient}
         start={{ x: 0, y: 0 }}

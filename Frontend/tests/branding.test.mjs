@@ -41,3 +41,15 @@ test('the web install manifest and browser tabs have real public icons', () => {
   for (const icon of manifest.icons) checkPng(`public${icon.src}`, Number.parseInt(icon.sizes, 10));
   checkPng('public/icons/hygrow-dark-64.png', 64);
 });
+
+test('Android packages the HyGrow notification icon for native and Expo builds', () => {
+  const [, options] = expo.plugins.find(plugin => Array.isArray(plugin) && plugin[0] === 'expo-notifications');
+  assert.equal(options.icon, expo.android.adaptiveIcon.monochromeImage);
+  const manifest = readFileSync(fromApp('android/app/src/main/AndroidManifest.xml'), 'utf8');
+  for (const name of ['expo.modules.notifications.default_notification_icon', 'com.google.firebase.messaging.default_notification_icon']) {
+    assert.ok(manifest.includes(`android:name="${name}" android:resource="@drawable/notification_icon"`));
+  }
+  for (const [density, size] of Object.entries({ mdpi: 24, hdpi: 36, xhdpi: 48, xxhdpi: 72, xxxhdpi: 96 })) {
+    assert.equal(checkPng(`android/app/src/main/res/drawable-${density}/notification_icon.png`, size), 6);
+  }
+});

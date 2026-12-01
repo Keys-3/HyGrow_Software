@@ -20,12 +20,13 @@ import { useThemeColors, borderRadius } from '../../src/theme/theme';
 import useAppStore from '../../src/store/useAppStore';
 import { DeviceDirectoryBootstrap } from '../../src/store/deviceDirectory';
 import { usesCoolifyAccounts } from '../../src/services/coolifyAccount';
-import { SCREEN_TRANSITION } from '../../src/components/transitions/ScreenTransitionProvider';
+import { SCREEN_TRANSITION, useOpenDeviceScreen } from '../../src/components/transitions/ScreenTransitionProvider';
 import { isPrimarySectionRoot } from '../../src/utils/appNavigation';
 
 function LiveSensorConnection() {
-  const { activeSet, activeSetAlerts, usingManagedDevices } = useMultiSensorSets();
-  useAlerts(activeSetAlerts);
+  const { activeSet, activeSetAlerts, measuredAlertKeys, deviceId, usingManagedDevices } = useMultiSensorSets();
+  useAlerts(activeSetAlerts, measuredAlertKeys, activeSet && deviceId ? activeSet.id + ':' + deviceId : '',
+    activeSet?.activePlantId ?? activeSet?.crop ?? '');
   return activeSet && !usingManagedDevices ? <LegacyPlantLogger /> : null;
 }
 
@@ -35,17 +36,17 @@ function LegacyPlantLogger() {
 }
 
 function MobileDashboardIndicators() {
-  const router = useRouter();
-  const { activeSet, activeSetAlerts, activeTelemetry, loading, isOffline, stale, isLastKnown, usingManagedDevices, localError } = useMultiSensorSets();
+  const openDeviceScreen = useOpenDeviceScreen();
+  const { activeSet, activeSetAlerts, activeTelemetry, loading, switchingTo, isOffline, stale, isLastKnown, usingManagedDevices, localError } = useMultiSensorSets();
   const live = activeTelemetry && !isOffline && !stale && !isLastKnown;
   const source = live ? activeTelemetry.source : isLastKnown ? 'saved' : loading ? 'loading' : 'offline';
   return <>
     {activeSet && <TelemetrySourceIcon source={source} managedDevice={usingManagedDevices} localError={localError}
-      offline={!live && !loading} />}
+      switchingTo={switchingTo} offline={!live && !loading && !switchingTo} />}
     <DashboardAlerts compact alerts={activeSetAlerts} deviceName={activeSet?.name}
       onAdjust={() => usingManagedDevices && activeSet?.deviceId
-        ? router.push({ pathname: '/device-thresholds', params: { deviceId: activeSet.deviceId } })
-        : router.push('/manage-devices')} />
+        ? openDeviceScreen('/device-thresholds', activeSet.deviceId)
+        : openDeviceScreen('/manage-devices')} />
   </>;
 }
 

@@ -1,4 +1,7 @@
+import { createHash } from 'node:crypto';
 import { HttpError } from '../utils/errors.js';
+import { decodeImage, imageType } from '../utils/tempFile.js';
+import { emptyCrop, requireDeviceMember, updateDeviceMember } from './deviceAccess.js';
 
 const detailedTrendDays = 7;
 const observationIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -84,24 +87,16 @@ export function registryRef(db, id) {
   return db.collection('deviceRegistry').doc(identifier(id));
 }
 
-function activeOwner(snapshot, uid) {
-  const device = snapshot.data();
-  if (!device || device.ownerUid !== uid || device.authReadyEpoch !== device.ownershipEpoch) {
-    throw new HttpError(404, 'Device was not found in your account.');
-  }
-  return device;
-}
-
 export function cycleCollection(db, uid) {
   return db.collection('users').doc(uid).collection('deviceCycles');
 }
 
-export async function readCurrentCycle(transaction, db, device) {
-  if (!device.ownerUid || !device.activeCycleId) return null;
-  const ref = cycleCollection(db, device.ownerUid).doc(device.activeCycleId);
+export async function readCurrentCycle(transaction, db, uid, member, epoch) {
+  if (!member.activeCycleId) return null;
+  const ref = cycleCollection(db, uid).doc(member.activeCycleId);
   const snapshot = await transaction.get(ref);
   const cycle = snapshot.data();
-  if (!cycle || cycle.status !== 'active' || cycle.ownershipEpoch !== device.ownershipEpoch) return null;
+  if (!cycle || cycle.status !== 'active' || cycle.ownershipEpoch !== epoch) return null;
   return { ref, cycle };
 }
 
@@ -116,6 +111,14 @@ export function createCycleService(db, { now = Date.now } = {}) {
     return cycle;
   };
   const cycleRef = (uid, cycleId) => cycleCollection(db, uid).doc(identifier(cycleId, 'Crop cycle ID'));
+  function publicObservation(uid, note, expiresAt) {
+    const { photoHash, ...observation } = note;
+    return expiresAt ? {
+      ...observation,
+      imageUrl: 'hygrow-crop-photo:' + [uid, note.deviceId, note.cycleId, note.id].join('/'),
+      photoExpiresAt: expiresAt,
+    } : observation;
+  }
 
   return {
     async listAll(uid) {
@@ -135,12 +138,13 @@ export function createCycleService(db, { now = Date.now } = {}) {
       const startedAt = now();
       const config = cropConfig(input, startedAt);
       return db.runTransaction(async transaction => {
-        const device = activeOwner(await transaction.get(ref), uid);
-        if (device.activeCycleId) throw new HttpError(409, 'Harvest or end the current crop cycle first.');
+        const device = (await transaction.get(ref)).data();
+        const member = requireDeviceMember(device, uid);
+        if (member.activeCycleId) throw new HttpError(409, 'Harvest or end the current crop cycle first.');
         const cycle = {
           id: cycleRef.id,
           deviceId: ref.id,
-          deviceName: device.name || ref.id,
+          deviceName: member.name || ref.id,
           ownershipEpoch: device.ownershipEpoch,
           ...config,
           status: 'active',
@@ -148,7 +152,9 @@ export function createCycleService(db, { now = Date.now } = {}) {
           endedAt: null,
         };
         transaction.set(cycleRef, cycle);
-        transaction.update(ref, { activeCycleId: cycle.id, activeCrop: cycle.crop, activeTargets: cycle.targets, activeTimeZone: cycle.timeZone });
+        updateDeviceMember(transaction, ref, device, uid, {
+          activeCycleId: cycle.id, activeCrop: cycle.crop, activeTargets: cycle.targets, activeTimeZone: cycle.timeZone,
+        });
         return cycle;
       });
     },
@@ -159,18 +165,19 @@ export function createCycleService(db, { now = Date.now } = {}) {
       const endedAt = now();
       return db.runTransaction(async transaction => {
         const [deviceSnapshot, cycleSnapshot] = await Promise.all([transaction.get(ref), transaction.get(cycleRef)]);
-        const device = activeOwner(deviceSnapshot, uid);
+        const device = deviceSnapshot.data();
+        const member = requireDeviceMember(device, uid);
         const cycle = cycleSnapshot.data();
         if (!cycle || cycle.deviceId !== ref.id || cycle.ownershipEpoch !== device.ownershipEpoch) {
           throw new HttpError(404, 'Crop cycle was not found for this device.');
         }
         if (cycle.status === 'harvested') return cycle;
-        if (device.activeCycleId !== cycleId || cycle.status !== 'active') {
+        if (member.activeCycleId !== cycleId || cycle.status !== 'active') {
           throw new HttpError(409, 'Only the active crop cycle can be harvested.');
         }
         const fields = { status: 'harvested', endedAt };
         transaction.update(cycleRef, fields);
-        transaction.update(ref, { activeCycleId: null, activeCrop: null, activeTargets: null, activeTimeZone: null });
+        updateDeviceMember(transaction, ref, device, uid, emptyCrop);
         return { ...cycle, ...fields };
       });
     },
@@ -180,20 +187,21 @@ export function createCycleService(db, { now = Date.now } = {}) {
       const expectedCycleId = identifier(cycleId, 'Crop cycle ID');
       const ownershipEpoch = input?.ownershipEpoch;
       if (!Number.isSafeInteger(ownershipEpoch) || ownershipEpoch < 1) {
-        throw new HttpError(400, 'The device ownership record is invalid.');
+        throw new HttpError(400, 'The device pairing record is invalid.');
       }
       const targets = targetRanges(input?.targets);
       return db.runTransaction(async transaction => {
-        const device = activeOwner(await transaction.get(ref), uid);
-        if (device.ownershipEpoch !== ownershipEpoch || device.activeCycleId !== expectedCycleId) {
+        const device = (await transaction.get(ref)).data();
+        const member = requireDeviceMember(device, uid);
+        if (device.ownershipEpoch !== ownershipEpoch || member.activeCycleId !== expectedCycleId) {
           throw new HttpError(409, 'The active crop changed. Reopen the threshold editor to try again.');
         }
-        const current = await readCurrentCycle(transaction, db, device);
+        const current = await readCurrentCycle(transaction, db, uid, member, device.ownershipEpoch);
         if (!current || current.cycle.deviceId !== ref.id) {
           throw new HttpError(409, 'The active crop changed. Reopen the threshold editor to try again.');
         }
         transaction.update(current.ref, { targets });
-        transaction.update(ref, { activeTargets: targets });
+        updateDeviceMember(transaction, ref, device, uid, { activeTargets: targets });
         return { ...current.cycle, targets };
       });
     },
@@ -219,42 +227,69 @@ export function createCycleService(db, { now = Date.now } = {}) {
       const ref = cycleRef(uid, cycleId);
       requireDeviceCycle((await ref.get()).data(), deviceId);
       const snapshot = await ref.collection('observations').orderBy('timestamp', 'desc').limit(365).get();
-      return snapshot.docs.map(doc => doc.data());
+      const notes = snapshot.docs.map(doc => doc.data());
+      const ids = notes.filter(note => note.photoHash).map(note => note.id);
+      const photoDates = ids.length ? await db.cropPhotoDates(uid, deviceId, ref.id, ids, new Date(now())) : new Map();
+      return notes.map(note => publicObservation(uid, note, photoDates.get(note.id)));
+    },
+
+    async observationPhoto(uid, id, cycleId, observationId) {
+      if (typeof observationId !== 'string' || !observationIdPattern.test(observationId)) throw new HttpError(404, 'Photo unavailable.');
+      const photo = await db.cropPhoto(uid, identifier(id), identifier(cycleId, 'Crop cycle ID'), observationId, new Date(now()));
+      if (!photo) throw new HttpError(404, 'This photo is unavailable or has expired.');
+      return { mimeType: photo.mime_type, imageBase64: photo.image_bytes.toString('base64') };
     },
 
     async createObservation(uid, id, cycleId, input) {
       const deviceId = identifier(id);
       const ref = cycleRef(uid, cycleId);
       if (!input || typeof input !== 'object' || Array.isArray(input) ||
-          Object.keys(input).some(key => !['id', 'notes', 'stage'].includes(key)) ||
+          Object.keys(input).some(key => !['id', 'notes', 'stage', 'imageBase64'].includes(key)) ||
           typeof input.id !== 'string' || !observationIdPattern.test(input.id)) {
         throw new HttpError(400, 'Invalid crop observation.');
       }
-      const notes = requiredText(input.notes, 'Notes', 2000);
+      const hasImage = Object.hasOwn(input, 'imageBase64');
+      if (hasImage && !db.cropPhoto) throw new HttpError(400, 'Photo uploads are unavailable.');
+      const bytes = hasImage ? decodeImage(input.imageBase64) : null;
+      const photoHash = bytes ? createHash('sha256').update(bytes).digest('hex') : undefined;
+      const notes = bytes && (input.notes === undefined || (typeof input.notes === 'string' && !input.notes.trim()))
+        ? '' : requiredText(input.notes, 'Notes', 2000);
       const stage = input.stage === undefined || input.stage === '' ? '' : requiredText(input.stage, 'Stage', 60);
       const noteRef = ref.collection('observations').doc(input.id.toLowerCase());
       const previous = note => {
-        if (!note || note.notes !== notes || note.stage !== stage) throw new HttpError(409, 'A different observation uses this ID.');
+        if (!note || note.notes !== notes || note.stage !== stage || note.photoHash !== photoHash) {
+          throw new HttpError(409, 'A different observation uses this ID.');
+        }
         return note;
       };
       try {
-        return await db.runTransaction(async transaction => {
+        const note = await db.runTransaction(async transaction => {
           const cycle = requireDeviceCycle((await transaction.get(ref)).data(), deviceId);
           const saved = (await transaction.get(noteRef)).data();
           if (saved) return previous(saved);
-          const device = activeOwner(await transaction.get(registryRef(db, deviceId)), uid);
-          if (cycle.status !== 'active' || device.activeCycleId !== ref.id || device.ownershipEpoch !== cycle.ownershipEpoch) {
+          const device = (await transaction.get(registryRef(db, deviceId))).data();
+          const member = requireDeviceMember(device, uid);
+          if (cycle.status !== 'active' || member.activeCycleId !== ref.id || device.ownershipEpoch !== cycle.ownershipEpoch) {
             throw new HttpError(409, 'This crop cycle is no longer active.');
           }
           const time = now();
           const observation = { id: noteRef.id, deviceId, cycleId: ref.id, ownershipEpoch: cycle.ownershipEpoch,
+            ...(photoHash && { photoHash }),
             notes, stage, timestamp: new Date(time).toISOString(), dateString: dateTimeInZone(time, cycle.timeZone).date };
           transaction.create(noteRef, observation);
+          if (bytes) transaction.createCropPhoto({
+            uid, deviceId, cycleId: ref.id, observationId: observation.id, mimeType: 'image/' + imageType(bytes),
+            bytes, createdAt: new Date(time),
+          });
           return observation;
         });
+        const dates = bytes ? await db.cropPhotoDates(uid, deviceId, ref.id, [note.id], new Date(now())) : new Map();
+        return publicObservation(uid, note, dates.get(note.id));
       } catch (error) {
         if (error?.code !== 'already-exists') throw error;
-        return previous((await noteRef.get()).data());
+        const note = previous((await noteRef.get()).data());
+        const dates = bytes ? await db.cropPhotoDates(uid, deviceId, ref.id, [note.id], new Date(now())) : new Map();
+        return publicObservation(uid, note, dates.get(note.id));
       }
     },
   };

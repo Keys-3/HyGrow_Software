@@ -1,4 +1,15 @@
 export const LOG_PHOTO_PREFIX = 'hygrow-photo:';
+export const CROP_PHOTO_PREFIX = 'hygrow-crop-photo:';
+export const isStoredLogPhoto = (uri?: string | null) =>
+  Boolean(uri?.startsWith(LOG_PHOTO_PREFIX) || uri?.startsWith(CROP_PHOTO_PREFIX));
+
+export function parseCropPhotoUri(uri: string) {
+  const [uid, deviceId, cycleId, observationId, extra] = uri.slice(CROP_PHOTO_PREFIX.length).split('/');
+  if (extra !== undefined || ![uid, deviceId, cycleId, observationId].every(value => /^[A-Za-z0-9_-]{1,128}$/.test(value ?? ''))) {
+    throw new Error('Invalid saved crop photo reference.');
+  }
+  return { uid, deviceId, cycleId, observationId };
+}
 export const PHOTO_CHUNK_SIZE = 700_000;
 export function splitLogPhoto(base64: string) {
   const data = base64.replace(/^data:image\/[^;]+;base64,/, '').replace(/\s/g, '');

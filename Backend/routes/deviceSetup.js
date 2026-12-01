@@ -1,8 +1,9 @@
-import { Router } from 'express';
+import { json, Router } from 'express';
 import { requireAccount, requireAuth } from '../middleware/auth.js';
 import { createRateLimit } from '../middleware/rateLimit.js';
 import { getDatabase } from '../services/firebase.js';
 import { createDeviceSetupService } from '../services/deviceSetup.js';
+import { identifier } from '../services/deviceCycles.js';
 import { HttpError } from '../utils/errors.js';
 
 export function createDeviceSetupRouter({ database = getDatabase, authenticate = requireAuth, service = createDeviceSetupService, directCredentials = false } = {}) {
@@ -35,10 +36,12 @@ export function createDeviceSetupRouter({ database = getDatabase, authenticate =
   router.post('/claim', route(async (devices, req, res) => res.json(await devices.claim(req.user.uid, req.body))));
   router.get('/devices', route(async (devices, req, res) => res.json({ devices: await devices.devices(req.user.uid) })));
   router.get('/devices/presence', route(async (devices, req, res) => res.json({ devices: await devices.presence(req.user.uid) })));
-  if (directCredentials) {
-    router.get('/devices/:deviceId/latest', route(async (devices, req, res) =>
-      res.json({ latest: await devices.latest(req.user.uid, req.params.deviceId) })));
-  }
+  router.get('/devices/:deviceId/latest', route(async (devices, req, res) =>
+    res.json({ latest: await devices.latest(req.user.uid, req.params.deviceId) })));
+  router.get('/devices/:deviceId/owners', route(async (devices, req, res) =>
+    res.json({ owners: await devices.owners(req.user.uid, req.params.deviceId) })));
+  router.delete('/devices/:deviceId/owners/:accountId', route(async (devices, req, res) =>
+    res.json(await devices.release(req.user.uid, req.params.deviceId, identifier(req.params.accountId, 'Account ID')))));
   router.patch('/devices/:deviceId', route(async (devices, req, res) =>
     res.json({ device: await devices.rename(req.user.uid, req.params.deviceId, req.body) })));
   router.delete('/devices/:deviceId', route(async (devices, req, res) =>
@@ -66,7 +69,9 @@ export function createDeviceSetupRouter({ database = getDatabase, authenticate =
   if (directCredentials) {
     router.get('/devices/:deviceId/cycles/:cycleId/observations', route(async (devices, req, res) =>
       res.json({ observations: await devices.listObservations(req.user.uid, req.params.deviceId, req.params.cycleId) })));
-    router.post('/devices/:deviceId/cycles/:cycleId/observations', route(async (devices, req, res) =>
+    router.get('/devices/:deviceId/cycles/:cycleId/observations/:observationId/photo', route(async (devices, req, res) =>
+      res.json(await devices.observationPhoto(req.user.uid, req.params.deviceId, req.params.cycleId, req.params.observationId))));
+    router.post('/devices/:deviceId/cycles/:cycleId/observations', json({ limit: '7mb', strict: true }), route(async (devices, req, res) =>
       res.status(201).json({ observation: await devices.createObservation(req.user.uid, req.params.deviceId, req.params.cycleId, req.body) })));
   }
   return router;

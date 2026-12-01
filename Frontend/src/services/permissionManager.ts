@@ -4,6 +4,7 @@
  */
 
 import * as ImagePicker from 'expo-image-picker';
+import { prepareAndroidNotificationChannels } from './notificationService';
 let Notifications: any = {};
 try {
   Notifications = require('expo-notifications');
@@ -108,8 +109,9 @@ export const permissionManager = {
         }
         return false;
       }
-      const { status } = await Notifications.requestPermissionsAsync();
-      return status === 'granted';
+      await prepareAndroidNotificationChannels();
+      const permission = await Notifications.requestPermissionsAsync();
+      return permission.granted || permission.status === 'granted';
     } catch (error) {
       console.warn('Error requesting notifications permission:', error);
       return false;

@@ -4,6 +4,7 @@ import type { StoreState } from '../useAppStore';
 import type { SensorSet } from '../../utils/sensorSets';
 import { isRetiredDemoDeviceId, restoreAccountSensorSets, restoreActiveSensorSet } from '../../utils/deviceAssignment';
 import { normalizeSensorPreferences } from '../../utils/sensorPreferences';
+import type { NotificationPreferences } from '../../utils/notificationPreferences';
 
 export type UserRole = 'farmer' | 'customer' | 'admin';
 
@@ -28,6 +29,7 @@ export interface User {
   upi_id?: string;
   created_at?: string;
   preferences?: {
+    notifications?: NotificationPreferences;
     isDarkMode?: boolean;
     deviceId?: string;
     deviceIdsBySet?: Record<string, string>;
@@ -67,7 +69,7 @@ const clearedSession = () => ({
   sensorData: null, lastUpdated: null, isDeviceOnline: false,
   connectionMode: 'auto' as const, activeSource: 'none' as const,
   localDevice: null, discoveredDevices: [], isSearchingLocal: false,
-  activeAlerts: [], adminSelectedFarmerId: null, adminSelectedCustomerId: null,
+  adminSelectedFarmerId: null, adminSelectedCustomerId: null,
 });
 
 export const createAuthSlice: StateCreator<StoreState, [], [], AuthSlice> = (set, get) => ({

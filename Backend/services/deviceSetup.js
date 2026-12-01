@@ -2,6 +2,7 @@ import { createCipheriv, createHash, createHmac, randomBytes, timingSafeEqual } 
 import { getAuth } from './firebase.js';
 import { closeCurrentCycle, createCycleService, identifier, readCurrentCycle, registryRef, requiredText } from './deviceCycles.js';
 import { createDeviceTelemetryService } from './deviceTelemetry.js';
+import { deviceMembers, firstDeviceOwner, memberFields, requireDeviceMember, updateDeviceMember } from './deviceAccess.js';
 import { HttpError } from '../utils/errors.js';
 
 const claimTtl = 120_000;
@@ -20,10 +21,12 @@ export function verifyBootstrapProof(device, proof, message) {
   if (!timingSafeEqual(expected, Buffer.from(proof, 'hex'))) throw new HttpError(401, 'Invalid device proof.');
 }
 
-function sealClaim(deviceId, bootstrapKey, claim) {
+function sealClaim(deviceId, bootstrapKey, pending) {
+  const { accountUid, pairingIdentity, ...claim } = pending;
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', Buffer.from(bootstrapKey, 'hex'), iv);
-  const ciphertext = Buffer.concat([cipher.update(JSON.stringify({ deviceId, ...claim }), 'utf8'), cipher.final()]);
+  // Existing firmware compares this wire field to the identifier saved during its first pairing.
+  const ciphertext = Buffer.concat([cipher.update(JSON.stringify({ deviceId, ...claim, ownerUid: pairingIdentity ?? claim.ownerUid }), 'utf8'), cipher.final()]);
   return {
     claimId: claim.claimId,
     pairingKey: claim.pairingKey,
@@ -31,24 +34,20 @@ function sealClaim(deviceId, bootstrapKey, claim) {
   };
 }
 
-function ownerDevice(id, data) {
+function pairedDevice(id, data, member) {
   return {
     deviceId: id,
-    name: data.name || 'HyGrow-' + id.slice(-4).toUpperCase(),
+    name: member.name || data.defaultName || 'HyGrow-' + id.slice(-4).toUpperCase(),
     hardwareId: data.hardwareId || null,
     ownershipEpoch: data.ownershipEpoch,
     firebaseUid: data.firebaseUid,
     lanKey: data.lanKey,
-    activeCycleId: data.activeCycleId || null,
-    activeCrop: data.activeCrop || null,
-    activeTargets: data.activeTargets || null,
-    timeZone: data.activeTimeZone || null,
+    activeCycleId: member.activeCycleId || null,
+    activeCrop: member.activeCrop || null,
+    activeTargets: member.activeTargets || null,
+    timeZone: member.activeTimeZone || null,
     lastSeenAt: data.lastSeenAt ?? null,
   };
-}
-
-function assertOwner(device, uid) {
-  if (!device || device.ownerUid !== uid) throw new HttpError(404, 'Device was not found in your account.');
 }
 
 function reportTimeRemaining(device, now) {
@@ -58,7 +57,7 @@ function reportTimeRemaining(device, now) {
 }
 
 function currentClaim(device, claimId) {
-  if (!device?.ownerUid || device.completedClaimId !== claimId) throw new HttpError(409, 'This setup attempt is no longer current.');
+  if (!device?.lanKey || device.completedClaimId !== claimId) throw new HttpError(409, 'This setup attempt is no longer current.');
 }
 
 async function createAuthDevice(auth, uid) {
@@ -75,10 +74,22 @@ async function createAuthDevice(auth, uid) {
   }
 }
 
-export function createDeviceSetupService(db, { now = Date.now, authProvider = getAuth, deviceCredentials } = {}) {
+export function createDeviceSetupService(db, { now = Date.now, authProvider = getAuth, deviceCredentials, lookupAccountNames } = {}) {
   const cycles = createCycleService(db, { now });
   const telemetry = createDeviceTelemetryService(db, { now, verifyBootstrapProof });
   const latestRef = id => db.collection('devices').doc(id);
+  const devicesFor = async uid => {
+    const [paired, legacy] = await Promise.all([
+      db.collection('deviceRegistry').where('memberUids', 'array-contains', uid).limit(100).get(),
+      db.collection('deviceRegistry').where('ownerUid', '==', uid).limit(100).get(),
+    ]);
+    return [...new Map([...legacy.docs, ...paired.docs].map(doc => [doc.id, doc])).values()].flatMap(doc => {
+      const device = doc.data();
+      const members = deviceMembers(device);
+      return Object.hasOwn(members, uid) && device.authReadyEpoch === device.ownershipEpoch
+        ? [{ id: doc.id, device, member: members[uid] }] : [];
+    }).slice(0, 100);
+  };
 
   async function reserve(uid, input) {
     const deviceId = identifier(input?.deviceId);
@@ -95,42 +106,49 @@ export function createDeviceSetupService(db, { now = Date.now, authProvider = ge
       if (resetCounter < (device.highestResetCounter ?? previousReset)) {
         throw new HttpError(409, 'This device reset challenge is no longer current.');
       }
-      const sameOwner = device.ownerUid === uid && resetCounter === previousReset;
-      if (!sameOwner && resetCounter <= previousReset) {
-        throw new HttpError(409, 'This device already has an owner. Hold BOOT to reset ownership before pairing.');
+      const sameRegistration = resetCounter === previousReset && Boolean(device.lanKey);
+      if (!sameRegistration && resetCounter <= previousReset) {
+        throw new HttpError(409, 'This board’s pairing record is missing. Reset the board before pairing again.');
       }
       if (device.authLease?.expiresAt > time) throw new HttpError(409, 'This device is finishing setup. Try again shortly.');
       const pending = device.pendingClaim;
       if (pending?.expiresAt > time && pending.resetCounter >= resetCounter) {
-        if (pending.ownerUid === uid && pending.resetCounter === resetCounter && pending.challenge === challenge) {
+        if ((pending.accountUid ?? pending.ownerUid) === uid && pending.resetCounter === resetCounter && pending.challenge === challenge) {
           return { bootstrapKey: device.bootstrapKey, claim: pending };
         }
         throw new HttpError(409, 'This device is being set up in another session. Try again shortly.');
       }
       if (challenge === device.completedChallenge) throw new HttpError(409, 'Scan for a fresh device challenge.');
+      const members = deviceMembers(device);
+      if (sameRegistration && !Object.hasOwn(members, uid) && Object.keys(members).length >= 25) {
+        throw new HttpError(409, 'This board has reached its limit of 25 paired accounts.');
+      }
 
       const claim = {
         claimId: secret(16),
         pairingKey: secret(32),
-        lanKey: sameOwner ? device.lanKey : secret(32),
-        ownerUid: uid,
-        ownershipEpoch: sameOwner ? device.ownershipEpoch : (device.ownershipEpoch || 0) + 1,
+        lanKey: sameRegistration ? device.lanKey : secret(32),
+        accountUid: uid,
+        pairingIdentity: sameRegistration ? device.pairingIdentity ?? device.ownerUid ?? deviceFirebaseUid(deviceId) : deviceFirebaseUid(deviceId),
+        ownershipEpoch: sameRegistration ? device.ownershipEpoch : (device.ownershipEpoch || 0) + 1,
         resetCounter,
         challenge,
         expiresAt: time + claimTtl,
       };
-      const ownershipWasReset = resetCounter > previousReset && !!device.ownerUid;
-      const current = ownershipWasReset ? await readCurrentCycle(transaction, db, device) : null;
-      if (ownershipWasReset) {
-        closeCurrentCycle(transaction, current, time, 'ownership_reset');
+      const boardWasReset = resetCounter > previousReset && Boolean(device.lanKey);
+      if (boardWasReset) {
+        const active = await Promise.all(Object.entries(members).map(([accountUid, member]) =>
+          readCurrentCycle(transaction, db, accountUid, member, device.ownershipEpoch)));
+        for (const current of active) closeCurrentCycle(transaction, current, time, 'ownership_reset');
         transaction.set(latestRef(deviceId), {
-          deviceId, owner_uid: null, ownershipEpoch: device.ownershipEpoch, status: 'Unpaired',
+          deviceId, ownershipEpoch: device.ownershipEpoch, status: 'Unpaired',
         });
       }
       transaction.update(ref, {
         pendingClaim: claim,
         highestResetCounter: resetCounter,
-        ...(ownershipWasReset && {
+        ...(boardWasReset && {
+          ...memberFields({}), firstOwnerUid: null,
           ownerUid: null, lanKey: null, activeCycleId: null, activeCrop: null, activeTargets: null,
           activeTimeZone: null, completedClaimId: null,
         }),
@@ -156,32 +174,34 @@ export function createDeviceSetupService(db, { now = Date.now, authProvider = ge
         throw new HttpError(409, 'The device setup attempt expired. Scan for the board again.');
       }
 
-      const transfers = pending.ownershipEpoch !== device.ownershipEpoch;
-      const current = transfers ? await readCurrentCycle(transaction, db, device) : null;
-      if (transfers) {
-        closeCurrentCycle(transaction, current, time, 'ownership_reset');
-        // Never expose a previous owner's last reading to a new owner.
+      const newRegistration = pending.ownershipEpoch !== device.ownershipEpoch;
+      const uid = pending.accountUid ?? pending.ownerUid;
+      const members = newRegistration ? {} : deviceMembers(device);
+      if (newRegistration) {
         transaction.set(latestRef(deviceId), {
-          deviceId, owner_uid: pending.ownerUid, ownershipEpoch: pending.ownershipEpoch, status: 'Waiting for readings',
+          deviceId, ownershipEpoch: pending.ownershipEpoch, status: 'Waiting for readings',
         });
       }
 
       const fields = {
         firebaseUid: deviceFirebaseUid(deviceId),
-        ownerUid: pending.ownerUid,
+        ...memberFields(Object.hasOwn(members, uid) ? members : { ...members, [uid]: { joinedAt: time } }),
+        firstOwnerUid: (newRegistration ? null : firstDeviceOwner(device)) ?? uid,
+        ownerUid: null,
+        pairingIdentity: pending.pairingIdentity ?? pending.ownerUid,
         ownershipEpoch: pending.ownershipEpoch,
         resetCounter: pending.resetCounter,
         lanKey: pending.lanKey,
         pendingClaim: null,
         completedClaimId: pending.claimId,
+        completedAccountUid: uid,
         completedChallenge: pending.challenge,
-        ...(transfers && {
+        ...(newRegistration && {
           activeCycleId: null,
           activeCrop: null,
           activeTargets: null,
           activeTimeZone: null,
-          ownerSince: time,
-          name: device.defaultName || 'HyGrow-' + deviceId.slice(-4).toUpperCase(),
+          registeredAt: time,
           lastSeenAt: null,
           lastCapturedAt: null,
           lastReadIntervalMs: null,
@@ -244,6 +264,30 @@ export function createDeviceSetupService(db, { now = Date.now, authProvider = ge
     return { deviceId, ownershipEpoch, firebaseUid, customToken: await auth.createCustomToken(firebaseUid, claims) };
   }
 
+  function releaseMember(uid, id, removedUid = uid) {
+    const ref = registryRef(db, id);
+    return db.runTransaction(async transaction => {
+      const device = (await transaction.get(ref)).data();
+      requireDeviceMember(device, uid);
+      const first = firstDeviceOwner(device);
+      if (removedUid !== uid && first !== uid) throw new HttpError(403, 'Only the first owner can remove another owner.');
+      const member = requireDeviceMember(device, removedUid);
+      const current = await readCurrentCycle(transaction, db, removedUid, member, device.ownershipEpoch);
+      const { [removedUid]: removed, ...members } = deviceMembers(device);
+      const successor = Object.entries(members).sort(([, left], [, right]) => left.joinedAt - right.joinedAt)[0]?.[0] ?? null;
+      closeCurrentCycle(transaction, current, now(), 'device_removed');
+      transaction.update(ref, {
+        ...memberFields(members),
+        firstOwnerUid: first === removedUid ? successor : first,
+        pairingIdentity: device.pairingIdentity ?? device.ownerUid ?? deviceFirebaseUid(ref.id),
+        ownerUid: null,
+        ...(device.completedAccountUid === removedUid && { completedClaimId: null, completedAccountUid: null }),
+        ...((device.pendingClaim?.accountUid ?? device.pendingClaim?.ownerUid) === removedUid && { pendingClaim: null }),
+      });
+      return { released: true };
+    });
+  }
+
   return {
     claim: reserve,
     async complete(input) {
@@ -270,8 +314,8 @@ export function createDeviceSetupService(db, { now = Date.now, authProvider = ge
         || Math.abs(now() - timestamp) > 120_000) throw new HttpError(401, 'Invalid device credential request.');
       const device = (await registryRef(db, deviceId).get()).data();
       verifyBootstrapProof(device, proof, 'token-v1\n' + deviceId + '\n' + ownershipEpoch + '\n' + timestamp);
-      if (!device.ownerUid || device.ownershipEpoch !== ownershipEpoch || device.authReadyEpoch !== ownershipEpoch) {
-        throw new HttpError(403, 'Device ownership is no longer current.');
+      if (!device.lanKey || device.ownershipEpoch !== ownershipEpoch || device.authReadyEpoch !== ownershipEpoch) {
+        throw new HttpError(403, 'Device pairing is no longer current.');
       }
       return deviceCredentials.issue(deviceId, ownershipEpoch, device.firebaseUid);
     },
@@ -279,54 +323,45 @@ export function createDeviceSetupService(db, { now = Date.now, authProvider = ge
       const deviceId = identifier(id);
       return db.runTransaction(async transaction => {
         const device = (await transaction.get(registryRef(db, deviceId))).data();
-        assertOwner(device, uid);
+        requireDeviceMember(device, uid);
         const latest = (await transaction.get(latestRef(deviceId))).data();
-        return latest?.ownershipEpoch === device.ownershipEpoch && latest?.owner_uid === uid ? latest : null;
+        return latest?.ownershipEpoch === device.ownershipEpoch && latest?.device_auth_uid === device.firebaseUid
+          ? { ...latest, owner_uid: uid } : null;
       });
     },
     async devices(uid) {
-      const snapshot = await db.collection('deviceRegistry').where('ownerUid', '==', uid).limit(100).get();
-      return snapshot.docs.flatMap(doc => {
-        const device = doc.data();
-        return device.authReadyEpoch === device.ownershipEpoch ? [ownerDevice(doc.id, device)] : [];
-      });
+      return (await devicesFor(uid)).map(({ id, device, member }) => pairedDevice(id, device, member));
     },
     async presence(uid) {
-      const snapshot = await db.collection('deviceRegistry').where('ownerUid', '==', uid).limit(100).get();
       const time = now();
-      return snapshot.docs.flatMap(doc => {
-        const device = doc.data();
-        if (device.authReadyEpoch !== device.ownershipEpoch) return [];
-        return [{ deviceId: doc.id, ownershipEpoch: device.ownershipEpoch, remainingMs: reportTimeRemaining(device, time) }];
-      });
+      return (await devicesFor(uid)).map(({ id, device }) => ({
+        deviceId: id, ownershipEpoch: device.ownershipEpoch, remainingMs: reportTimeRemaining(device, time),
+      }));
     },
     async rename(uid, id, input) {
       const ref = registryRef(db, id);
       const name = requiredText(input?.name, 'Device name', 60);
       return db.runTransaction(async transaction => {
         const device = (await transaction.get(ref)).data();
-        assertOwner(device, uid);
-        transaction.update(ref, { name });
-        return ownerDevice(ref.id, { ...device, name });
+        const member = requireDeviceMember(device, uid);
+        updateDeviceMember(transaction, ref, device, uid, { name });
+        return pairedDevice(ref.id, device, { ...member, name });
       });
     },
-    async release(uid, id) {
-      const ref = registryRef(db, id);
-      await db.runTransaction(async transaction => {
-        const device = (await transaction.get(ref)).data();
-        assertOwner(device, uid);
-        if (device.authLease?.expiresAt > now()) throw new HttpError(409, 'Finish setting up the device before removing it.');
-        const current = await readCurrentCycle(transaction, db, device);
-        closeCurrentCycle(transaction, current, now(), 'device_removed');
-        transaction.update(ref, {
-          ownerUid: null, lanKey: null, activeCycleId: null, activeCrop: null, activeTargets: null,
-          activeTimeZone: null, pendingClaim: null, completedClaimId: null,
-        });
-        transaction.set(latestRef(ref.id), {
-          deviceId: ref.id, owner_uid: null, ownershipEpoch: device.ownershipEpoch, status: 'Unpaired',
-        });
-      });
-      return { released: true };
+    release: releaseMember,
+    async owners(uid, id) {
+      const device = (await registryRef(db, id).get()).data();
+      requireDeviceMember(device, uid);
+      const first = firstDeviceOwner(device);
+      const uids = Object.keys(deviceMembers(device)).sort((a, b) => (a === first ? -1 : b === first ? 1 : 0));
+      const names = lookupAccountNames ? await lookupAccountNames(uids) : new Map((await Promise.all(uids.map(async accountUid => {
+        const profile = (await db.collection('users').doc(accountUid).get()).data();
+        return [accountUid, profile?.displayName ?? profile?.name];
+      }))));
+      return uids.map(accountUid => ({
+        id: accountUid, name: names.get(accountUid) || (accountUid === uid ? 'You' : 'Paired account'),
+        isFirst: accountUid === first, isYou: accountUid === uid, canRemove: uid === first && accountUid !== uid,
+      }));
     },
     telemetry,
     listAllCycles: cycles.listAll,
@@ -336,6 +371,7 @@ export function createDeviceSetupService(db, { now = Date.now, authProvider = ge
     harvestCycle: cycles.harvest,
     logs: cycles.logs,
     listObservations: cycles.listObservations,
+    observationPhoto: cycles.observationPhoto,
     createObservation: cycles.createObservation,
   };
 }

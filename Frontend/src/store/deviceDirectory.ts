@@ -79,6 +79,9 @@ export function DeviceDirectoryBootstrap() {
     const syncDrafts = () => { if (!usesCoolifyAccounts && (AppState.currentState === 'active' || !AppState.currentState)) void flushCycleDrafts(uid).catch(() => {}); };
     syncDrafts();
     const timer = setInterval(syncDrafts, 30_000);
+    const accessTimer = setInterval(() => {
+      if (AppState.currentState === 'active' && useDeviceDirectory.getState().devices.length) void refreshOwnedDevices(uid);
+    }, 60_000);
     const resume = AppState.addEventListener('change', state => {
       if (state === 'active') { void refreshOwnedDevices(uid); syncDrafts(); }
     });
@@ -86,6 +89,7 @@ export function DeviceDirectoryBootstrap() {
       active = false;
       resume.remove();
       clearInterval(timer);
+      clearInterval(accessTimer);
       if (useDeviceDirectory.getState().uid === uid) useDeviceDirectory.setState(empty);
     };
   }, [uid]);

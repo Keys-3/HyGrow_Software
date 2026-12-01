@@ -21,7 +21,7 @@ export function isDeviceTransportAvailable(): boolean {
   return false;
 }
 
-export function isWebDoctorAvailable(): boolean {
+export function isWebDoctorAvailable(_byAddress = false): boolean {
   return false;
 }
 
@@ -76,7 +76,7 @@ export async function readOwnedStatus(
 }
 
 export async function readWebDoctorUrl(
-  _deviceId: string, _ownershipEpoch: number, _lanKey: string,
+  _deviceId: string, _ownershipEpoch: number, _lanKey: string, _address?: string,
 ): Promise<string> {
   return nativeOnly();
 }

@@ -16,11 +16,13 @@ import { appendHistory, freshness, normalizeTelemetry, resolveMigratedDeviceId, 
 import type { HistoryPoint, Telemetry } from '../utils/telemetry';
 
 type TelemetryState = { current: Telemetry | null; history: HistoryPoint[]; weekly: HistoryPoint[]; loading: boolean; error: string | null;
-  stale: boolean; source: 'local' | 'cloud' | null; localAvailable: boolean; cloudAvailable: boolean; localError: string | null; cloudError: string | null; trustedHardwareId: string };
+  stale: boolean; source: 'local' | 'cloud' | null; localAvailable: boolean; cloudAvailable: boolean; localError: string | null; cloudError: string | null; trustedHardwareId: string;
+  switchingTo: ConnectionMode | null };
 
 const currentDeviceOwner = () => (usesCoolifyAccounts ? getCoolifySessionUid() : auth?.currentUser?.uid) ?? undefined;
 const RECOVERY_POLL_MS = 2_000;
 const CLOUD_POLL_MS = 5_000;
+const SWITCH_TIMEOUT_MS = 15_000;
 
 function getManagedDevice(sensorSetId?: string) {
   const deviceId = sensorSetId && parseManagedSetId(sensorSetId);
@@ -46,8 +48,10 @@ function createSensorStream(sensorSetId?: string) {
   const deviceReadings = new Map<string, { cloud: Telemetry | null; verifiedHardwareId: string; history: HistoryPoint[]; uploadIntervals: number[] }>();
   let cloudError: string | null = null;
   let localError: string | null = null;
+  const pendingSources = new Set<'local' | 'cloud'>();
+  let switchTimer: ReturnType<typeof setTimeout> | undefined;
   let state: TelemetryState = { current:null,history,weekly:history,loading:false,error:null,
-    stale:true,source:null,localAvailable:false,cloudAvailable:false,localError,cloudError,trustedHardwareId };
+    stale:true,source:null,localAvailable:false,cloudAvailable:false,localError,cloudError,trustedHardwareId,switchingTo:null };
   const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
   const getSnapshot = () => state;
   const message = (error: unknown) => error instanceof Error ? error.message : String(error);
@@ -82,8 +86,13 @@ function createSensorStream(sensorSetId?: string) {
     const cloudAvailable = isFresh(preferredCloud);
     const reachable = current?.source === 'local' ? localAvailable : current?.source === 'cloud' && cloudAvailable;
     const stale = !reachable;
+    if (reachable || !pendingSources.size) {
+      pendingSources.clear();
+      clearTimeout(switchTimer);
+    }
+    const switchingTo = pendingSources.size ? mode : null;
     const nextState = {...state,current,history,weekly:history,stale,source:current?.source ?? null,
-      localAvailable,cloudAvailable,localError,cloudError,trustedHardwareId,
+      localAvailable,cloudAvailable,localError,cloudError,trustedHardwareId,switchingTo,
       error: !deviceId ? (enrolledId ? 'Check this board in Manage devices.' : 'Assign a Firebase device ID to this sensor set in Settings.') :
         deviceId.includes('/') ? 'Enter one Firebase device ID in Settings.' :
         stale ? [localError,cloudError].filter(Boolean).join(' · ') || (current ? 'The last sensor sample is stale.' : null) : null };
@@ -128,12 +137,14 @@ function createSensorStream(sensorSetId?: string) {
     let managed = getManagedDevice(sensorSetId);
 
     const needsCloudRecovery = () => state.stale && Boolean(managed && managed.deviceId === useDeviceDirectory.getState().activeDeviceId);
+    const canReadCloud = () => mode !== 'local' && Boolean(identity) && Boolean(enrolledId || !usesCoolifyAccounts);
 
     function pauseLocal() {
       localGeneration++;
       if (pollTimer) clearTimeout(pollTimer);
       pollTimer = null;
       controller?.abort();
+      controller = null;
     }
 
     function pauseCloud() {
@@ -186,9 +197,12 @@ function createSensorStream(sensorSetId?: string) {
 
     async function poll() {
       if (!localUrl || controller || disposed || !foreground) return;
+      if (pollTimer) clearTimeout(pollTimer);
+      pollTimer = null;
       const requestGeneration = localGeneration;
       const abort = new AbortController();
       controller = abort;
+      const isCurrent = () => !disposed && foreground && requestGeneration === localGeneration && currentDeviceOwner() === identity;
       const paired = localUrl === 'owned-device';
       let interval = RECOVERY_POLL_MS;
       try {
@@ -196,6 +210,7 @@ function createSensorStream(sensorSetId?: string) {
         if (paired && managed && identity) {
           const device = managed;
           const lanKey = await loadDeviceKey(identity, device.deviceId, device.ownershipEpoch);
+          if (!isCurrent()) return;
           if (!lanKey) throw new Error('Connect to the internet once to enable direct readings for this device.');
           const status = await readOwnedStatus(device.deviceId, device.ownershipEpoch, lanKey);
           snapshot = normalizeTelemetry(status, device.deviceId, 'local');
@@ -203,7 +218,7 @@ function createSensorStream(sensorSetId?: string) {
         } else {
           ({ snapshot } = await fetchLocalStatus(localUrl, currentDeviceId, trustedHardwareId, abort.signal));
         }
-        if (disposed || !foreground || requestGeneration !== localGeneration) return;
+        if (!isCurrent()) return;
         if (local?.bootId === snapshot.bootId && snapshot.sampleSequence < local.sampleSequence) {
           throw new Error('Received out-of-order telemetry.');
         }
@@ -211,19 +226,21 @@ function createSensorStream(sensorSetId?: string) {
         localError = null;
         failures = 0;
         if (!paired || !freshness(snapshot).stale) interval = Math.max(RECOVERY_POLL_MS, snapshot.readIntervalMs);
+        pendingSources.delete('local');
         state = { ...state, loading: false };
         publish();
       } catch (error) {
-        if (disposed || !foreground || requestGeneration !== localGeneration) return;
+        if (!isCurrent()) return;
         localError = 'Local unavailable: ' + message(error);
         failures++;
         if (!paired) interval = Math.min(15_000, RECOVERY_POLL_MS * 2 ** Math.min(failures - 1, 3));
+        pendingSources.delete('local');
         state = { ...state, loading: false };
         publish();
       } finally {
-        if (controller === abort) controller = null;
-        if (!disposed && foreground && localUrl) {
-          pollTimer = setTimeout(poll, requestGeneration !== localGeneration ? 0 : interval);
+        if (controller === abort) {
+          controller = null;
+          if (localUrl && isCurrent()) pollTimer = setTimeout(poll, interval);
         }
       }
     }
@@ -252,6 +269,7 @@ function createSensorStream(sensorSetId?: string) {
       } finally {
         if (cloudController === request) cloudController = null;
         if (isCurrent()) {
+          pendingSources.delete('cloud');
           state = { ...state, loading: false };
           publish();
           const delay = cloudFailures > 0
@@ -266,21 +284,21 @@ function createSensorStream(sensorSetId?: string) {
     }
 
     function subscribeCloud() {
-      if (disposed || mode === 'local' || !identity) return;
+      if (disposed || !canReadCloud()) return;
       const subscriptionGeneration = generation;
       const deviceId = currentDeviceId;
-      if (usesCoolifyAccounts) {
-        if (enrolledId) void pollBackendTelemetry(subscriptionGeneration, deviceId);
+      if (enrolledId) {
+        void pollBackendTelemetry(subscriptionGeneration, deviceId);
         return;
       }
       cloudUnsubscribe = onSnapshot(doc(db, 'devices', deviceId), { includeMetadataChanges: true }, snapshot => {
         if (disposed || subscriptionGeneration !== generation || currentDeviceOwner() !== identity) return;
+        if (snapshot.metadata.hasPendingWrites) return;
+        if (snapshot.metadata.fromCache) {
+          if (!cloud) cloudError = 'Connect to the internet to verify cloud device access.';
+          return;
+        }
         try {
-          if (snapshot.metadata.hasPendingWrites) return;
-          if (snapshot.metadata.fromCache) {
-            if (!cloud) cloudError = 'Connect to the internet to verify cloud device access.';
-            return;
-          }
           if (!snapshot.exists()) {
             cloud = null;
             verifiedHardwareId = '';
@@ -288,10 +306,6 @@ function createSensorStream(sensorSetId?: string) {
           }
 
           const raw = snapshot.data();
-          if (enrolledId && (!managed || raw.owner_uid !== identity || raw.ownershipEpoch !== managed.ownershipEpoch)) {
-            cloud = null;
-            throw new Error('Device ownership changed. Check Devices in Settings.');
-          }
           const data = normalizeTelemetry(raw, deviceId, 'cloud', Date.now());
           if (cloud?.bootId !== data.bootId || cloud?.hardwareId !== data.hardwareId) uploadIntervals = [];
           if (cloud?.bootId === data.bootId && cloud.hardwareId === data.hardwareId) {
@@ -310,6 +324,7 @@ function createSensorStream(sensorSetId?: string) {
         } catch (error) {
           cloudError = 'Cloud telemetry: ' + message(error);
         } finally {
+          pendingSources.delete('cloud');
           // A current server response can verify a board, even if its sample is stale.
           // It cannot speed up an existing poll for an already verified board.
           const hardwareChanged = verifiedHardwareId !== trustedHardwareId && !!verifiedHardwareId;
@@ -320,6 +335,7 @@ function createSensorStream(sensorSetId?: string) {
       }, error => {
         if (disposed || subscriptionGeneration !== generation || currentDeviceOwner() !== identity) return;
         cloudError = 'Cloud telemetry: ' + error.message;
+        pendingSources.delete('cloud');
         state = { ...state, loading: false };
         publish();
         cloudUnsubscribe?.();
@@ -332,8 +348,10 @@ function createSensorStream(sensorSetId?: string) {
       });
     }
 
-    function resume() {
+    function resume(switching = false) {
       if (disposed) return;
+      pendingSources.clear();
+      clearTimeout(switchTimer);
       pauseCloud();
       pauseLocal();
       if (!currentDeviceId || currentDeviceId.includes('/')) {
@@ -347,7 +365,16 @@ function createSensorStream(sensorSetId?: string) {
       }
       syncLocalPolicy();
       cloudError = mode !== 'local' && !identity ? 'Sign in to read the selected device from Firestore.' : null;
-      state = { ...state, loading: !local && !cloud && (!!localUrl || (mode !== 'local' && !!identity)) };
+      if (switching) {
+        if (localUrl) pendingSources.add('local');
+        if (canReadCloud()) pendingSources.add('cloud');
+        if (pendingSources.size) switchTimer = setTimeout(() => {
+          pendingSources.clear();
+          state = { ...state, loading: false };
+          publish();
+        }, SWITCH_TIMEOUT_MS);
+      }
+      state = { ...state, loading: !local && !cloud && (!!localUrl || canReadCloud()) };
       publish();
       subscribeCloud();
     }
@@ -380,10 +407,10 @@ function createSensorStream(sensorSetId?: string) {
       if (foreground) {
         publish();
         void poll();
-        if (usesCoolifyAccounts && !wasForeground) subscribeCloud();
+        if (enrolledId && !wasForeground) subscribeCloud();
       } else {
         pauseLocal();
-        if (usesCoolifyAccounts) pauseCloud();
+        if (enrolledId) pauseCloud();
       }
     });
 
@@ -407,6 +434,7 @@ function createSensorStream(sensorSetId?: string) {
       const nextBinding = settings()?.localDevice;
       const nextDeviceId = getActiveDeviceId();
       if (nextDeviceId !== currentDeviceId || nextMode !== mode) {
+        const switching = nextMode !== mode && nextDeviceId === currentDeviceId;
         if (nextMode !== mode) {
           // History shown for a strict transport should contain only that transport.
           history = [];
@@ -427,7 +455,7 @@ function createSensorStream(sensorSetId?: string) {
         localBinding = nextBinding;
         if (mode === 'local') cloud = null;
         if (mode === 'cloud') local = null;
-        resume();
+        resume(switching);
       } else if (nextBinding !== localBinding) {
         localBinding = nextBinding;
         syncLocalPolicy();
@@ -435,12 +463,12 @@ function createSensorStream(sensorSetId?: string) {
       }
     });
 
-    restart = resume;
+    restart = () => resume(Boolean(pendingSources.size));
     ticker = setInterval(() => {
       const wasStale = state.stale;
       publish();
       // A selected board may go stale while a slower healthy poll is pending.
-      if (usesCoolifyAccounts && !wasStale && cloudRetry && !cloudFailures && needsCloudRecovery()) {
+      if (enrolledId && !wasStale && cloudRetry && !cloudFailures && needsCloudRecovery()) {
         clearTimeout(cloudRetry);
         cloudRetry = null;
         void pollBackendTelemetry(generation, currentDeviceId);
@@ -449,6 +477,8 @@ function createSensorStream(sensorSetId?: string) {
     resume();
     return () => {
       disposed = true;
+      pendingSources.clear();
+      clearTimeout(switchTimer);
       deviceReadings.clear();
       pauseCloud();
       pauseLocal();

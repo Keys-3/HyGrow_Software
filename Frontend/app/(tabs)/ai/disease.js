@@ -25,7 +25,7 @@ export default function DiseaseScreen() {
   const theme = useThemeColors();
   const { width } = useWindowDimensions();
   const desktop = Platform.OS === 'web' && width >= 768;
-  const wide = width >= 1000;
+  const wide = desktop && width >= 1000;
   const styles = useMemo(() => createStyles(theme, wide), [theme, wide]);
   const uid = useAppStore(state => state.user?.id);
 
@@ -142,7 +142,7 @@ export default function DiseaseScreen() {
           <Text style={styles.backLabel}>AI Tools</Text>
         </PressableScale>
         <Text role="heading" aria-level={1} style={styles.title}>Disease Detection</Text>
-        <Text style={styles.subtitle}>Check a leaf for disease.</Text>
+        {desktop && <Text style={styles.subtitle}>Check a leaf for disease.</Text>}
       </View>
 
       <View style={styles.layout} testID="disease-layout">
@@ -152,7 +152,8 @@ export default function DiseaseScreen() {
               <View style={styles.iconTile}><ImagePlus size={19} color={theme.primary} strokeWidth={1.8} /></View>
               <Text role="heading" aria-level={2} style={styles.cardTitle}>Leaf photo</Text>
             </View>
-            {(cameraOpen || photo) && <View style={[styles.imageFrame, cameraOpen && styles.cameraFrame, desktop && styles.desktopFrame]}
+            {(cameraOpen || photo) && <View style={[styles.imageFrame, cameraOpen && styles.cameraFrame,
+              cameraOpen && !desktop && styles.mobileCameraFrame, desktop && styles.desktopFrame]}
               testID="disease-photo-frame">
               {cameraOpen ? <DiseaseCamera visible={cameraOpen} captureRef={captureRef} onCapture={acceptCameraPhoto}
                 onStatusChange={setCameraStatus} /> : <SafeImage source={{ uri: photo.uri }} style={styles.image}
@@ -171,9 +172,6 @@ export default function DiseaseScreen() {
                 <Text style={styles.actionLabel}>Upload from device</Text>
               </PressableScale>
             </View>
-            {cameraOpen && <PressableScale accessibilityRole="button" onPress={closeCamera} style={styles.cancelCamera}>
-              <Text style={styles.actionLabel}>Close camera</Text>
-            </PressableScale>}
             {pickerError ? <Text accessibilityRole="alert" style={styles.errorText}>{pickerError}</Text> : null}
           </View>
 
@@ -194,7 +192,7 @@ export default function DiseaseScreen() {
           {results && <AnalysisResult result={results} styles={styles} theme={theme} />}
         </View>
 
-        <View style={styles.guide} testID="disease-photo-guide">
+        {desktop && <View style={styles.guide} testID="disease-photo-guide">
           <View style={styles.cardHeader}>
             <View style={styles.iconTile}><ScanLine size={19} color={theme.primary} strokeWidth={1.8} /></View>
             <Text role="heading" aria-level={2} style={styles.cardTitle}>Photo tips</Text>
@@ -203,7 +201,7 @@ export default function DiseaseScreen() {
             <Icon size={17} color={theme.primary} strokeWidth={1.8} />
             <Text style={styles.tipLabel}>{label}</Text>
           </View>)}
-        </View>
+        </View>}
       </View>
 
     </PageScrollView>
@@ -257,11 +255,11 @@ function createStyles(theme, wide) {
     imageFrame: { aspectRatio: wide ? 2.1 : 1.8, width: '100%', position: 'relative', borderRadius: borderRadius.lg,
       overflow: 'hidden', backgroundColor: theme.surfaceLight },
     cameraFrame: { backgroundColor: theme.surfaceMuted },
+    mobileCameraFrame: { aspectRatio: 1, maxHeight: 440 },
     desktopFrame: { backgroundColor: card.backgroundColor },
     image: { width: '100%', height: '100%' },
     actions: { flexDirection: 'row', gap: spacing.sm },
     actionsStacked: { flexDirection: 'column' },
-    cancelCamera: { minHeight: 44, alignSelf: 'center', justifyContent: 'center', paddingHorizontal: spacing.md },
     action: { flex: 1, minWidth: 0, minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
       gap: spacing.sm, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, borderWidth: 1, borderColor: theme.borderStrong,
       backgroundColor: theme.surface, borderRadius: borderRadius.md },

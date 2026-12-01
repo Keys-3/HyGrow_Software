@@ -12,6 +12,9 @@ const schema = `
   CREATE INDEX IF NOT EXISTS hygrow_device_records_owner_idx
     ON hygrow_device_records ((payload -> 'ownerUid'), document_id)
     WHERE collection_path = 'deviceRegistry';
+  CREATE INDEX IF NOT EXISTS hygrow_device_records_members_idx
+    ON hygrow_device_records USING gin ((payload -> 'memberUids'))
+    WHERE collection_path = 'deviceRegistry';
   CREATE INDEX IF NOT EXISTS hygrow_device_records_cycle_idx
     ON hygrow_device_records (collection_path, (payload -> 'deviceId'), (payload -> 'ownershipEpoch'), (payload -> 'startedAt') DESC)
     WHERE (payload -> 'startedAt') IS NOT NULL;
@@ -19,8 +22,23 @@ const schema = `
     ON hygrow_device_records (expires_at) WHERE expires_at IS NOT NULL;
 `;
 
+export const postgresCropPhotoSchema = `
+  CREATE TABLE IF NOT EXISTS hygrow_crop_photos (
+    account_uid uuid NOT NULL REFERENCES hygrow_accounts(uid) ON DELETE CASCADE,
+    device_id text NOT NULL,
+    cycle_id text NOT NULL,
+    observation_id uuid NOT NULL,
+    mime_type text NOT NULL CHECK (mime_type IN ('image/jpeg', 'image/png', 'image/webp')),
+    image_bytes bytea NOT NULL CHECK (octet_length(image_bytes) BETWEEN 1 AND 5242880),
+    created_at timestamptz NOT NULL,
+    expires_at timestamptz NOT NULL,
+    PRIMARY KEY (account_uid, device_id, cycle_id, observation_id)
+  );
+  CREATE INDEX IF NOT EXISTS hygrow_crop_photos_expiry_idx ON hygrow_crop_photos (expires_at);
+`;
+
 const deviceCollections = /^(?:devices|deviceRegistry(?:\/[^/]+\/deviceSamples)?|users\/[^/]+\/deviceCycles(?:\/[^/]+\/(?:days|observations))?)$/;
-const fields = { ownerUid: 'string', deviceId: 'string', ownershipEpoch: 'number', startedAt: 'number', dateString: 'string', timestamp: 'string' };
+const fields = { ownerUid: 'string', memberUids: 'string', deviceId: 'string', ownershipEpoch: 'number', startedAt: 'number', dateString: 'string', timestamp: 'string' };
 const comparison = { '==': '=', '<=': '<=', '<': '<', '>=': '>=', '>': '>' };
 const retryable = new Set(['40001', '40P01']);
 
@@ -108,8 +126,9 @@ export function createPostgresDeviceStore(pool) {
     const parameters = [spec.path];
     const conditions = ['collection_path = $1'];
     for (const { field, operator, value } of spec.filters) {
-      parameters.push(JSON.stringify(value));
-      conditions.push(`(payload -> '${field}') ${comparison[operator]} $${parameters.length}::jsonb`);
+      parameters.push(operator === 'array-contains' ? value : JSON.stringify(value));
+      conditions.push(operator === 'array-contains' ? `(payload -> '${field}') ? $${parameters.length}::text`
+        : `(payload -> '${field}') ${comparison[operator]} $${parameters.length}::jsonb`);
     }
     const sort = spec.order ? `(payload -> '${spec.order.field}') ${spec.order.direction}, ` : '';
     if (spec.order) conditions.push(`(payload -> '${spec.order.field}') IS NOT NULL`);
@@ -137,6 +156,13 @@ export function createPostgresDeviceStore(pool) {
   }
 
   async function write(client, { operation, parameters }) {
+    if (operation === 'createCropPhoto') {
+      await client.query(`INSERT INTO hygrow_crop_photos
+        (account_uid, device_id, cycle_id, observation_id, mime_type, image_bytes, created_at, expires_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7::timestamptz,
+          (($7::timestamptz AT TIME ZONE 'UTC') + interval '3 months') AT TIME ZONE 'UTC')`, parameters);
+      return;
+    }
     if (operation === 'update') {
       const result = await client.query(`UPDATE hygrow_device_records
         SET payload = payload || $3::jsonb, expires_at = COALESCE($4::timestamptz, expires_at)
@@ -169,7 +195,8 @@ export function createPostgresDeviceStore(pool) {
       doc(id = randomUUID()) { return document(path, id); },
       where(field, operator, value) {
         requireField(field);
-        if (!Object.hasOwn(comparison, operator) || (fields[field] !== typeof value && !(operator === '==' && value === null)) ||
+        const validOperator = field === 'memberUids' ? operator === 'array-contains' : Object.hasOwn(comparison, operator);
+        if (!validOperator || (fields[field] !== typeof value && !(operator === '==' && value === null)) ||
             (typeof value === 'number' && !Number.isFinite(value))) throw new TypeError('Unsupported device query comparison.');
         return collection(path, [...filters, { field, operator, value }], order, max);
       },
@@ -202,6 +229,9 @@ export function createPostgresDeviceStore(pool) {
             create(ref, value) { writes.push(prepareWrite('create', ref, value)); },
             set(ref, value) { writes.push(prepareWrite('set', ref, value)); },
             update(ref, value) { writes.push(prepareWrite('update', ref, value)); },
+            createCropPhoto({ uid, deviceId, cycleId, observationId, mimeType, bytes, createdAt }) {
+              writes.push({ operation: 'createCropPhoto', parameters: [uid, deviceId, cycleId, observationId, mimeType, bytes, createdAt] });
+            },
           };
           const result = await callback(transaction);
           for (const pending of writes) await write(client, pending);
@@ -227,5 +257,32 @@ export function createPostgresDeviceStore(pool) {
     return result.rowCount;
   }
 
-  return { collection, initialize, runTransaction, pruneExpiredSamples };
+  async function cropPhotoDates(uid, deviceId, cycleId, ids, now) {
+    await initialize();
+    const { rows } = await pool.query(`SELECT observation_id, expires_at FROM hygrow_crop_photos
+      WHERE account_uid=$1 AND device_id=$2 AND cycle_id=$3 AND observation_id=ANY($4::uuid[]) AND expires_at>$5`,
+    [uid, deviceId, cycleId, ids, now]);
+    return new Map(rows.map(row => [row.observation_id, row.expires_at.toISOString()]));
+  }
+
+  async function cropPhoto(uid, deviceId, cycleId, observationId, now) {
+    await initialize();
+    const { rows } = await pool.query(`SELECT mime_type, image_bytes FROM hygrow_crop_photos
+      WHERE account_uid=$1 AND device_id=$2 AND cycle_id=$3 AND observation_id=$4 AND expires_at>$5`,
+    [uid, deviceId, cycleId, observationId, now]);
+    return rows[0];
+  }
+
+  async function pruneExpiredCropPhotos(now = new Date()) {
+    await initialize();
+    const result = await pool.query(`WITH expired AS (
+      SELECT account_uid, device_id, cycle_id, observation_id
+      FROM hygrow_crop_photos WHERE expires_at<=$1 ORDER BY expires_at LIMIT 500 FOR UPDATE SKIP LOCKED
+    ) DELETE FROM hygrow_crop_photos AS photos USING expired
+    WHERE (photos.account_uid, photos.device_id, photos.cycle_id, photos.observation_id) =
+      (expired.account_uid, expired.device_id, expired.cycle_id, expired.observation_id)`, [now]);
+    return result.rowCount;
+  }
+
+  return { collection, initialize, runTransaction, pruneExpiredSamples, cropPhotoDates, cropPhoto, pruneExpiredCropPhotos };
 }

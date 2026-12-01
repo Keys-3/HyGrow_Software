@@ -31,6 +31,14 @@ export interface DeviceCycle {
   targets?: Record<string, { min: number; max: number }>;
 }
 
+export interface DeviceOwner {
+  id: string;
+  name: string;
+  isFirst: boolean;
+  isYou: boolean;
+  canRemove: boolean;
+}
+
 export interface CycleObservation {
   id: string;
   deviceId: string;
@@ -40,6 +48,8 @@ export interface CycleObservation {
   stage: string;
   timestamp: string;
   dateString: string;
+  imageUrl?: string;
+  photoExpiresAt?: string;
 }
 
 export interface PairingProof {
@@ -55,7 +65,7 @@ export interface SealedDeviceData {
   tag: string;
 }
 
-async function request<T>(path: string, method = 'GET', payload?: unknown, signal?: AbortSignal): Promise<T> {
+async function request<T>(path: string, method = 'GET', payload?: unknown, signal?: AbortSignal, timeoutMs = 12000): Promise<T> {
   const session = auth?.currentUser;
   const currentUid = () => usesCoolifyAccounts ? getCoolifySessionUid() : auth?.currentUser?.uid;
   const uid = currentUid();
@@ -65,7 +75,7 @@ async function request<T>(path: string, method = 'GET', payload?: unknown, signa
   const abort = () => controller.abort();
   if (signal?.aborted) abort();
   signal?.addEventListener('abort', abort, { once: true });
-  const timeout = setTimeout(abort, 12000);
+  const timeout = setTimeout(abort, timeoutMs);
   const send = async (forceRefresh = false) => {
     if (controller.signal.aborted) throw new Error('The device request was cancelled.');
     const token = usesCoolifyAccounts ? getCoolifyToken() : await session?.getIdToken(forceRefresh);
@@ -107,6 +117,10 @@ export const fetchOwnedDeviceLatest = (id: string, signal?: AbortSignal) =>
   request<{ latest: Record<string, unknown> | null }>(devicePath(id) + '/latest', 'GET', undefined, signal);
 export const renameOwnedDevice = (id: string, name: string) => request<{ device: OwnedDevice }>(devicePath(id), 'PATCH', { name });
 export const releaseOwnedDevice = (id: string) => request<{ released: boolean }>(devicePath(id), 'DELETE');
+export const fetchDeviceOwners = (id: string, signal?: AbortSignal) =>
+  request<{ owners: DeviceOwner[] }>(devicePath(id) + '/owners', 'GET', undefined, signal);
+export const removeDeviceOwner = (id: string, accountId: string) =>
+  request<{ released: boolean }>(devicePath(id) + '/owners/' + encodeURIComponent(accountId), 'DELETE');
 export const listDeviceCycles = (id: string) => request<{ cycles: DeviceCycle[] }>(devicePath(id) + '/cycles');
 export const listAllDeviceCycles = () => request<{ cycles: DeviceCycle[] }>('/cycles');
 export const startDeviceCycle = (id: string, payload: Pick<DeviceCycle, 'crop' | 'plantingDate' | 'expectedDays' | 'timeZone' | 'targets'>) =>
@@ -128,5 +142,10 @@ export const listDeviceCycleLogs = (id: string, cycleId: string) =>
 const observationsPath = (id: string, cycleId: string) => devicePath(id) + '/cycles/' + encodeURIComponent(cycleId) + '/observations';
 export const listDeviceCycleObservations = (id: string, cycleId: string) =>
   request<{ observations: CycleObservation[] }>(observationsPath(id, cycleId));
-export const createDeviceCycleObservation = (id: string, cycleId: string, observation: Pick<CycleObservation, 'id' | 'notes' | 'stage'>) =>
-  request<{ observation: CycleObservation }>(observationsPath(id, cycleId), 'POST', observation);
+export const createDeviceCycleObservation = (id: string, cycleId: string,
+  observation: Pick<CycleObservation, 'id' | 'notes' | 'stage'> & { imageBase64?: string }) =>
+  request<{ observation: CycleObservation }>(observationsPath(id, cycleId), 'POST', observation, undefined,
+    observation.imageBase64 ? 30000 : undefined);
+export const fetchDeviceCyclePhoto = (id: string, cycleId: string, observationId: string) =>
+  request<{ mimeType: string; imageBase64: string }>(observationsPath(id, cycleId) + '/' + encodeURIComponent(observationId) + '/photo',
+    'GET', undefined, undefined, 30000);

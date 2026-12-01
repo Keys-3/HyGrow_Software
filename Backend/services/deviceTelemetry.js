@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { cycleCollection, dateTimeInZone, identifier, registryRef, sensorBounds } from './deviceCycles.js';
 import { HttpError } from '../utils/errors.js';
+import { deviceMembers, firstDeviceOwner } from './deviceAccess.js';
 
 const retentionMs = 7 * 24 * 60 * 60 * 1000;
 const clockToleranceMs = 60_000;
@@ -160,8 +161,8 @@ export function createDeviceTelemetryService(db, { now, verifyBootstrapProof }) 
     return db.runTransaction(async transaction => {
       const device = (await transaction.get(ref)).data();
       verifyBootstrapProof(device, proof, 'telemetry-v1\n' + payload);
-      if (!device.ownerUid || device.firebaseUid !== user.uid || device.ownershipEpoch !== epoch || device.authReadyEpoch !== epoch) {
-        throw new HttpError(403, 'This device ownership is no longer current.');
+      if (!device.lanKey || device.firebaseUid !== user.uid || device.ownershipEpoch !== epoch || device.authReadyEpoch !== epoch) {
+        throw new HttpError(403, 'This device pairing is no longer current.');
       }
       for (const sample of samples.values()) {
         if (device.hardwareId && device.hardwareId !== sample.status.hardwareId) {
@@ -169,30 +170,34 @@ export function createDeviceTelemetryService(db, { now, verifyBootstrapProof }) 
         }
       }
       const candidates = await Promise.all([...samples].map(async ([key, sample]) => {
-        if (sample.timestamp < device.ownerSince) return null;
+        if (sample.timestamp < (device.registeredAt ?? device.ownerSince ?? 0)) return null;
         const dedupe = ref.collection('deviceSamples').doc(key);
         return (await transaction.get(dedupe)).exists ? null : { ...sample, dedupe };
       }));
       const fresh = candidates.filter(Boolean);
-      if (!fresh.length) return { accepted: true, activeCycleId: device.activeCycleId || null };
+      const members = deviceMembers(device);
+      const activeCycleId = members[firstDeviceOwner(device)]?.activeCycleId ?? null;
+      if (!fresh.length) return { accepted: true, activeCycleId };
 
       // Look up the cycle that was actually running at capture time, including harvested history.
-      const ownerCycles = cycleCollection(db, device.ownerUid).where('deviceId', '==', deviceId)
-        .where('ownershipEpoch', '==', epoch).orderBy('startedAt', 'desc');
       const logsByDay = new Map();
-      await Promise.all(fresh.map(async sample => {
-        if (!Object.keys(sample.readings).length) return;
-        const cycles = await transaction.get(ownerCycles.where('startedAt', '<=', sample.timestamp).limit(1));
-        const found = cycles.docs[0];
-        const cycle = found?.data();
-        if (!cycle || (cycle.endedAt !== null && cycle.endedAt <= sample.timestamp)) return;
-        const { date, hour } = dateTimeInZone(sample.timestamp, cycle.timeZone);
-        const dayRef = found.ref.collection('days').doc(date);
-        const trendSample = { ...sample, trendSlot: Math.floor(hour / trendWindowHours) };
-        const group = logsByDay.get(dayRef.path);
-        if (group) group.samples.push(trendSample);
-        else logsByDay.set(dayRef.path, { ref: dayRef, cycle, samples: [trendSample] });
-      }));
+      for (const [uid, member] of Object.entries(members)) {
+        const memberCycles = cycleCollection(db, uid).where('deviceId', '==', deviceId)
+          .where('ownershipEpoch', '==', epoch).orderBy('startedAt', 'desc');
+        await Promise.all(fresh.map(async sample => {
+          if (sample.timestamp < member.joinedAt || !Object.keys(sample.readings).length) return;
+          const cycles = await transaction.get(memberCycles.where('startedAt', '<=', sample.timestamp).limit(1));
+          const found = cycles.docs[0];
+          const cycle = found?.data();
+          if (!cycle || (cycle.endedAt !== null && cycle.endedAt <= sample.timestamp)) return;
+          const { date, hour } = dateTimeInZone(sample.timestamp, cycle.timeZone);
+          const dayRef = found.ref.collection('days').doc(date);
+          const trendSample = { ...sample, trendSlot: Math.floor(hour / trendWindowHours) };
+          const group = logsByDay.get(dayRef.path);
+          if (group) group.samples.push(trendSample);
+          else logsByDay.set(dayRef.path, { ref: dayRef, cycle, samples: [trendSample] });
+        }));
+      }
       const dailyUpdates = await Promise.all([...logsByDay.values()].map(async group => {
         const previous = (await transaction.get(group.ref)).data();
         const next = group.samples.reduce((day, sample) => appendReading(day, sample, group.cycle, deviceId, group.ref.id), previous);
@@ -210,11 +215,11 @@ export function createDeviceTelemetryService(db, { now, verifyBootstrapProof }) 
           lastReadIntervalMs: newest.status.readIntervalMs, lastUploadIntervalMs: newest.status.uploadIntervalMs ?? null,
         });
         transaction.set(latest, {
-          ...newest.status, sampleAgeMs: time - newest.timestamp, owner_uid: device.ownerUid,
+          ...newest.status, sampleAgeMs: time - newest.timestamp,
           device_auth_uid: user.uid, ownershipEpoch: epoch, lastUpdated: new Date(time),
         });
       }
-      return { accepted: true, activeCycleId: device.activeCycleId || null };
+      return { accepted: true, activeCycleId };
     });
   };
 }

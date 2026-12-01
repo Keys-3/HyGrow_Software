@@ -1,5 +1,6 @@
 import type { User } from '../store/slices/authSlice';
 import { SENSOR_CHANNELS } from '../utils/sensorPreferences';
+import { normalizeNotificationPreferences, type NotificationPreferences } from '../utils/notificationPreferences';
 import { coolifyAccountUrl, fetchCoolifyAccount, readCoolifySession, supportsCoolifyOfflineRestore, writeCoolifySession } from './coolifyAccountPlatform';
 import { openCoolifyGoogleMobile, type CoolifyGoogleMobileCode, type CoolifyGoogleMobilePurpose } from './coolifyGoogleMobile';
 
@@ -11,7 +12,12 @@ export const coolifyMinimumPasswordLength = 8;
 const sessionPattern = /^[A-Za-z0-9_-]{43}$/;
 
 type Credentials = { token: string; expiresAt: string };
-type CachedProfile = Pick<User, 'id' | 'email' | 'name' | 'role' | 'created_at'>;
+type CachedProfile = Pick<User, 'id' | 'email' | 'name' | 'role' | 'created_at' | 'preferences'>;
+type NotificationContact = { configured: boolean; verified: boolean; address: string | null };
+export type NotificationSettings = {
+  preferences: NotificationPreferences;
+  contacts: Record<'email' | 'sms', NotificationContact>;
+};
 type SessionRecord = Credentials & { profile?: CachedProfile };
 type ActiveSession = Credentials & { uid: string; profile: CachedProfile; offline: boolean };
 type Signup = Pick<User, 'name' | 'email' | 'phone' | 'role'> & { password: string };
@@ -48,6 +54,7 @@ function accountUser(value: unknown): User {
   const savedSensors = Object.fromEntries(Object.entries(sensors).filter(([key, enabled]) =>
     Object.hasOwn(SENSOR_CHANNELS, key) && typeof enabled === 'boolean'));
   const savedPreferences = {
+    ...(settings.notifications ? { notifications: normalizeNotificationPreferences(settings.notifications) } : {}),
     ...(typeof settings.isDarkMode === 'boolean' && { isDarkMode: settings.isDarkMode }),
     ...(Object.keys(savedSensors).length > 0 && { farmerFeatures: { sensors: savedSensors } }),
   } as User['preferences'];
@@ -57,14 +64,17 @@ function accountUser(value: unknown): User {
 
 function cacheProfile(user: User): CachedProfile {
   const { id, email, name, role, created_at } = user;
-  return { id, email, name, role, created_at };
+  const notifications = user.preferences?.notifications;
+  return { id, email, name, role, created_at, ...(notifications && { preferences: { notifications } }) };
 }
 
 function readCachedProfile(value: unknown): CachedProfile | undefined {
-  const { id, email, name, role, created_at } = record(value);
+  const { id, email, name, role, created_at, preferences } = record(value);
   if (typeof id !== 'string' || !id || typeof email !== 'string' || typeof name !== 'string' ||
     (role !== 'farmer' && role !== 'customer') || typeof created_at !== 'string' || !Number.isFinite(Date.parse(created_at))) return;
-  return { id, email, name, role, created_at };
+  const notifications = record(preferences).notifications;
+  return { id, email, name, role, created_at,
+    ...(notifications ? { preferences: { notifications: normalizeNotificationPreferences(notifications) } } : {}) };
 }
 
 function persistCredentials(credentials: SessionRecord | null, expected: number) {
@@ -157,6 +167,25 @@ export async function saveCoolifyPreferences(uid: string, preferences: { isDarkM
   if (!current || current.uid !== uid) throw new Error('Sign in to save preferences.');
   await requestAccount('/preferences', 'PATCH', preferences, current.token);
   if (activeSession !== current) throw new Error('Your sign-in session changed.');
+}
+
+export async function coolifyNotificationSettings(uid: string, preferences?: NotificationPreferences,
+  verification?: { channel: 'email' | 'sms'; code?: string }): Promise<NotificationSettings> {
+  const current = activeSession;
+  if (!current || current.uid !== uid) throw new Error('Sign in to manage notifications.');
+  const result = verification
+    ? await requestAccount('/notifications/' + verification.channel + '/verify', 'POST', { code: verification.code }, current.token)
+    : await requestAccount('/notifications', preferences ? 'PATCH' : 'GET', preferences, current.token);
+  if (activeSession !== current) throw new Error('Your sign-in session changed.');
+  if (!result.preferences || !result.contacts) throw new Error('The account service returned invalid notification settings.');
+  const saved = normalizeNotificationPreferences(result.preferences);
+  if (preferences && supportsCoolifyOfflineRestore) {
+    const profile = { ...current.profile, preferences: { notifications: saved } };
+    await persistCredentials({ token: current.token, expiresAt: current.expiresAt, profile }, revision).catch(() => {});
+    if (activeSession === current) current.profile = profile;
+  }
+  if (activeSession !== current) throw new Error('Your sign-in session changed.');
+  return { preferences: saved, contacts: result.contacts as NotificationSettings['contacts'] };
 }
 
 export function registerCoolifyAccount(data: Signup) { return authenticate('/register', data); }
