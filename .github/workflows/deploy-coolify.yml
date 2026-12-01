@@ -1,0 +1,83 @@
+name: Deploy HyGrow to Coolify
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hygrow-coolify-production
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    if: github.repository == 'Keys-3/HyGrow_Software' && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Notify Coolify of the main push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COOLIFY_SIGNING_SECRET: ${{ secrets.HYGROW_COOLIFY_WEBHOOK_SECRET }}
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import hmac
+          import json
+          import os
+          from pathlib import Path
+          from urllib.error import HTTPError
+          from urllib.request import Request, urlopen
+          from uuid import uuid4
+
+          event = Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes()
+          push = json.loads(event)
+          repo = os.environ["GITHUB_REPOSITORY"]
+          revision = os.environ["GITHUB_SHA"]
+          if (push.get("ref") != "refs/heads/main" or push.get("after") != revision
+              or push.get("repository", {}).get("full_name") != repo):
+              raise SystemExit("Expected a push to this repository's main branch.")
+
+          head_request = Request(
+              f"{os.environ['GITHUB_API_URL']}/repos/{repo}/git/ref/heads/main",
+              headers={"Authorization": f"Bearer {os.environ['GH_TOKEN']}"},
+          )
+          with urlopen(head_request, timeout=20) as response:
+              current_main = json.load(response)["object"]["sha"]
+          if current_main != revision:
+              raise SystemExit("A newer main commit superseded this push.")
+
+          secret = os.environ["COOLIFY_SIGNING_SECRET"]
+          if not secret:
+              raise SystemExit("Configure the HYGROW_COOLIFY_WEBHOOK_SECRET repository secret.")
+          signature = hmac.new(secret.encode(), event, hashlib.sha256).hexdigest()
+          delivery = Request(
+              "https://volcanica-oracle.duckdns.org/webhooks/source/github/events/manual",
+              data=event,
+              headers={
+                  "Content-Type": "application/json",
+                  "X-GitHub-Event": "push",
+                  "X-GitHub-Delivery": str(uuid4()),
+                  "X-Hub-Signature-256": f"sha256={signature}",
+              },
+          )
+          try:
+              with urlopen(delivery, timeout=30) as response:
+                  results = json.load(response)
+          except HTTPError as error:
+              raise SystemExit(f"Coolify rejected the deployment request (HTTP {error.code}).") from None
+          except (OSError, ValueError):
+              raise SystemExit("Coolify did not return a deployment result.") from None
+
+          expected = {"HyGrow Backend", "HyGrow Frontend"}
+          accepted = set()
+          for result in results if isinstance(results, list) else []:
+              app = result.get("application")
+              if app in expected and result.get("status") in ("success", "skipped"):
+                  print(f"{app}: {result['status']}")
+                  accepted.add(app)
+          if accepted != expected:
+              raise SystemExit("Coolify did not accept deployments for " + ", ".join(sorted(expected - accepted)))
+          PY

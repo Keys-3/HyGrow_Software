@@ -2,6 +2,12 @@
 
 The new stack starts with a clean database. The current Render application and Firebase project continue to serve their existing clients during the transition.
 
+## Deploy from GitHub
+
+The **Deploy HyGrow to Coolify** workflow forwards pushes to `main` to the HyGrow Backend and Frontend in Coolify. Both apps track `Keys-3/HyGrow_Software` on `main` with **Deploy on push (webhooks)** selected. The workflow signs the GitHub push payload using the `HYGROW_COOLIFY_WEBHOOK_SECRET` repository secret. Keep its value in sync with the GitHub manual webhook secret in both Coolify apps.
+
+Check GitHub Actions for delivery and Coolify Deployment Logs for the matching commit and build result.
+
 ## Where data lives
 
 - PostgreSQL stores accounts, device registrations, crop cycles, sensor history, crop log photos, and marketplace records. Device photos use separate binary rows so readings and notes can be queried without loading images.
