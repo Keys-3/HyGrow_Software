@@ -9,12 +9,17 @@ separately.
 
 1. Have an operator enroll and flash the board. Follow the
    [backend enrollment instructions](../Backend/README.md#device-pairing-and-crop-history).
-2. Sign in to the mobile app. Open **Settings → Devices → Add device**.
+2. Sign in to the mobile app. Open **Settings → Manage devices → Add device**.
    Select the board, enter the current Web Doctor admin password, and supply
    the 2.4 GHz Wi-Fi network details. First pairing requires internet.
-3. Select the device from the Dashboard or Plant Logs. Its display name can
-   change. Its Device ID identifies the physical board's data, and its
-   Firebase Auth UID stays with the board across ownership transfers.
+3. Select the device from the Dashboard or Plant Logs. The display name can
+   change. The Device ID, derived from the ESP32 hardware UID on current
+   firmware, stays with the board across reboots and ownership transfers.
+
+For a first claim, the app reads a signed challenge over Bluetooth and sends
+it to the backend. The backend returns a sealed claim. The phone sends the
+claim and encrypted setup details to the board. The board checks the Web
+Doctor password, joins Wi-Fi, and completes the claim with the backend.
 
 For a new network, hold the running board's BOOT button for at least 3 seconds
 and release it before 30 seconds. Finish Bluetooth setup with the current owner
@@ -28,7 +33,22 @@ board's Wi-Fi and pairing and restore the Web Doctor password to
 | Source | Behavior |
 | --- | --- |
 | Direct | The Android or iOS app discovers the enrolled board on the same Wi-Fi using `_hygrow._tcp`. It reads authenticated, encrypted status using the key saved for this account and ownership epoch. No fixed IP is required. |
-| Cloud | The signed-in app reads `devices/{deviceId}` from Firestore. Enrolled device documents are scoped to the owner and the current ownership epoch. The hosted web app uses this source. |
+| Cloud | On Coolify, the app reads through the device API backed by PostgreSQL. The API checks device membership and ownership epoch. The standby stack uses Firebase Auth and Firestore. Hosted web uses Cloud. |
+
+```mermaid
+flowchart TD
+    Select["Select an enrolled board"] --> Direct{"Native app with Direct allowed?"}
+    Direct -->|Yes| LAN["Discover the board and request encrypted LAN status"]
+    Direct -->|No| Cloud{"Cloud allowed by the selected mode?"}
+    LAN --> LocalFresh{"Fresh matching sample?"}
+    LocalFresh -->|Yes| ShowLocal["Show Direct readings"]
+    LocalFresh -->|No| Cloud
+    Cloud -->|Yes| API["Request the selected board's cloud sample"]
+    Cloud -->|No| Saved["Show a timestamped last-known reading when available"]
+    API --> CloudFresh{"Fresh matching sample?"}
+    CloudFresh -->|Yes| ShowCloud["Show Cloud readings"]
+    CloudFresh -->|No| Saved
+```
 
 Tap the reading source symbol to choose **Auto**, **Direct**, or **Cloud** in
 the native app. Auto highlights the live source and falls back to Cloud when
@@ -72,8 +92,9 @@ readings. The account keeps its saved crop history, including completed cycles.
 
 ## Legacy boards
 
-Unenrolled boards can keep their existing Device ID and Firestore setup. A
-known-address LAN connection is supported where platform policy permits it.
+Older boards and the standby deployment can use existing Firestore records.
+The app also supports a known-address LAN connection for unenrolled boards
+where platform policy permits it.
 Set the URL before starting Expo or building the native app:
 
 ```dotenv

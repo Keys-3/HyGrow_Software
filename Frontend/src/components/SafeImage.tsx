@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Image, Platform, type ImageProps } from 'react-native';
 import { resolveLogPhoto } from '../services/plantLogPhotos';
 import { isStoredLogPhoto } from '../utils/logPhotoData';

@@ -1,5 +1,5 @@
 import { BrandIcon } from './BrandIcon';
-import React, { useMemo, useState, type ComponentRef, type RefObject } from 'react';
+import { useMemo, useState, type ComponentRef, type RefObject } from 'react';
 import {
   View,
   Text,

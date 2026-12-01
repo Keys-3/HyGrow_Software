@@ -1,4 +1,4 @@
-import React, { useId } from 'react';
+import { useId } from 'react';
 import { View, Text, StyleSheet, Modal, Pressable, Platform, KeyboardAvoidingView, ScrollView } from 'react-native';
 import { useThemeColors, spacing, borderRadius, buttonLabelAlignment, typography } from '../theme/theme';
 

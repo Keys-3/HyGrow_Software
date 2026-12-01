@@ -21,7 +21,7 @@ Check GitHub Actions for delivery and Coolify Deployment Logs for the matching c
 3. Every paired board appears in Plant Logs. Each account can track one active crop per paired board. Completed cycles stay with the account that recorded them.
 4. The ESP32 sends signed, measured samples to the backend over HTTPS. Each sample has a device ID, ownership period, boot ID, sequence number, capture time, and validity per sensor. Deduplicate retries and assign delayed readings to the cycle active at capture time.
 5. During a WAN outage, a phone with the cached owner key can read the board over a shared LAN. The board queues measured readings for upload after reconnecting. If neither transport is available, the app displays the last known reading with its timestamp. The existing first claim needs internet.
-6. BOOT held for 3 seconds opens the setup window. BOOT held for 30 seconds resets saved pairing, Wi-Fi, and the Web Doctor password. The hardware identity stays fixed. The backend changes the ownership period once it verifies the board's newer reset state.
+6. Hold BOOT for 3 seconds and release it to toggle the five-minute setup window. Hold it for 30 seconds and release it to reset saved pairing, Wi-Fi, and the Web Doctor password. The hardware identity stays fixed. The backend changes the ownership period once it verifies the board's newer reset state.
 
 For each board, pipe its 64-character hexadecimal bootstrap key into `node scripts/enrollDevice.js DEVICE_ID HARDWARE_ID [NAME]` from the running backend container using its PostgreSQL environment. Match both identifiers to the board's pairing status. Enrollment preserves an existing registration for the same device ID.
 

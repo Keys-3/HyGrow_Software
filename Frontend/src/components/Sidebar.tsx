@@ -21,19 +21,14 @@ const navIcons = { dashboard: House, ai: Bot, plants: Camera, market: ShoppingCa
 const isWeb = Platform.OS === 'web';
 const itemSize = 44;
 
-interface SidebarProps {
-  isCollapsed?: boolean;
-}
-
 interface FloatingTooltipProps {
   visible: boolean;
   title: string;
   description?: string;
-  isActive?: boolean;
   styles: any;
 }
 
-function FloatingTooltip({ visible, title, description, isActive, styles }: FloatingTooltipProps) {
+function FloatingTooltip({ visible, title, description, styles }: FloatingTooltipProps) {
   if (Platform.OS !== 'web' && !visible) {
     return null;
   }
@@ -60,12 +55,6 @@ function FloatingTooltip({ visible, title, description, isActive, styles }: Floa
           <Text style={styles.tooltipTitle} numberOfLines={1}>
             {title}
           </Text>
-          {isActive && (
-            <View style={styles.tooltipActiveBadge}>
-              <View style={styles.tooltipActiveDot} />
-              <Text style={styles.tooltipActiveText}>ACTIVE</Text>
-            </View>
-          )}
         </View>
         {description ? (
           <Text style={styles.tooltipDesc} numberOfLines={1}>
@@ -77,7 +66,7 @@ function FloatingTooltip({ visible, title, description, isActive, styles }: Floa
   );
 }
 
-export function Sidebar({ isCollapsed: _unused }: SidebarProps) {
+export function Sidebar() {
   const pathname = usePathname();
   const navigateWithTransition = useNavigationTransition();
   const { height } = useWindowDimensions();
@@ -598,27 +587,6 @@ const createStyles = (colors: any) =>
       fontWeight: '700',
       color: colors.text,
       letterSpacing: -0.2,
-    },
-    tooltipActiveBadge: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      paddingHorizontal: 6,
-      paddingVertical: 1.5,
-      borderRadius: 6,
-      backgroundColor: colors.isDarkMode ? colors.surfaceLight : 'rgba(14, 79, 59, 0.12)',
-    },
-    tooltipActiveDot: {
-      width: 5,
-      height: 5,
-      borderRadius: 2.5,
-      backgroundColor: colors.primary,
-    },
-    tooltipActiveText: {
-      fontSize: 12,
-      fontWeight: '800',
-      color: colors.primary,
-      letterSpacing: 0.6,
     },
     tooltipDesc: {
       fontSize: 12,

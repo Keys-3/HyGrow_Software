@@ -1,14 +1,16 @@
 # HyGrow backend
 
-Express APIs for disease and growth inference, server-side chat, seller contact and marketplace checkout.
+Express APIs for device pairing, telemetry, crop history, accounts, plant
+tools, and marketplace checkout. The [Coolify deployment guide](../docs/COOLIFY.md)
+covers the primary PostgreSQL and Redis stack. Firebase backs the standby deployment.
 
 ## Run and verify
 
 Use Node 22.13 or newer. From this directory run `npm ci`, copy `.env.example` to `.env`, configure the services you use, then run `npm start`. Development uses `npm run dev`; regression tests use `npm test`. Tests exercise handlers in process without sockets, payments, emails or live model requests.
 
-The Firebase Admin SDK uses Application Default Credentials and `FIREBASE_PROJECT_ID` (default `farm-help-383f1`). Configure your host's service identity or an ignored service-account file through `GOOGLE_APPLICATION_CREDENTIALS`. Firebase CLI login alone does not configure Admin SDK credentials. Never place service credentials or Gemini/SMTP/Razorpay secrets in Expo public configuration.
+In standby mode, Firebase Admin uses Application Default Credentials and `FIREBASE_PROJECT_ID` (default `farm-help-383f1`). Configure your host's service identity or an ignored service-account file through `GOOGLE_APPLICATION_CREDENTIALS`. Firebase CLI login alone does not configure Admin SDK credentials. Never place service credentials or Gemini/SMTP/Razorpay secrets in Expo public configuration.
 
-Account routes require `Authorization: Bearer <Firebase ID token>`. Tokens are verified for the configured project, revocation and disabled users. Administrative authorization requires the trusted custom claim `admin: true`. Web origins must appear in `ALLOWED_ORIGINS`. Native clients can omit Origin.
+Standby account routes verify Firebase ID tokens. Standby administrative authorization requires the trusted custom claim `admin: true`. Coolify account routes verify session tokens stored in PostgreSQL. Web origins must appear in `ALLOWED_ORIGINS`. Native clients can omit Origin.
 
 ## Firebase configuration and Cloud Functions
 
@@ -24,7 +26,7 @@ npm --prefix firebase/functions test
 See the [security guide](../Frontend/SECURITY.md#local-verification) for the
 Firestore emulator and rules tests.
 
-## APIs
+## Standby APIs
 
 | Route | Body / behavior |
 | --- | --- |
@@ -71,13 +73,34 @@ Automatic refunds, paid-order cancellation/returns and order deletion are disabl
 
 ## Device pairing and crop history
 
+### Current Coolify firmware
+
+Enroll the board in the running Coolify backend. Current firmware uses its
+eFuse-based ID as both Device ID and hardware ID. The enrollment tool takes
+the board's unique bootstrap key from standard input:
+
+```powershell
+Get-Content -LiteralPath .\board-key.txt | node scripts/enrollDevice.js esp32-aabbccddeeff esp32-aabbccddeeff "Grow rack"
+```
+
+Set `HYGROW_SETUP_API_URL` and `HYGROW_SETUP_BOOTSTRAP_KEY_HEX` in the
+board's ignored `secrets.h`. The signed-in mobile app starts the claim.
+The board completes it over HTTPS and renews its short-lived device token
+using the bootstrap key. See [device lifecycle and storage](../docs/COOLIFY.md#device-lifecycle).
+
+### Standby Firebase devices
+
 Enroll each board with its stable Device ID, hardware ID and a unique random 32-byte bootstrap key. Supply the key as lowercase hex to firmware in the ignored `HYGROW_SETUP_BOOTSTRAP_KEY_HEX` secret and through standard input to the enrollment script. The operator must be connected to the intended Firebase project with Application Default Credentials. The script preserves an existing enrollment.
 
 ```powershell
 Get-Content -LiteralPath .\board-key.txt | node scripts/enrollDevice.js grow-01 esp32-aabbccddeeff "Grow rack"
 ```
 
-Use the same ID for `HYGROW_SETUP_DEVICE_ID`. Set `HYGROW_SETUP_API_URL` to the public HTTPS backend origin and port, if nonstandard. The firmware adds the `/api/device-setup` path. It uses `FALLBACK_FIREBASE_API_KEY` from the same project to exchange the custom token. The backend service identity needs Firebase Auth user management and permission to sign custom tokens. Keep board keys and LAN credentials out of logs, source control, and Expo configuration.
+Older Firebase firmware uses its configured device ID and Firebase API key
+to exchange the custom token. Set `HYGROW_SETUP_API_URL` to the standby HTTPS
+origin. The backend service identity needs Firebase Auth user management and
+permission to sign custom tokens. Keep board keys and LAN credentials out of
+logs, source control, and Expo configuration.
 
 | Path under `/api/device-setup` | Access and result |
 | --- | --- |

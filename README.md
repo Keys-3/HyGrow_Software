@@ -30,6 +30,28 @@ This repository contains the Android, iOS, and web app for [HyGrow](https://gith
 | **Inventory and Market** | Manages stock, listings, and orders, with server-validated checkout. |
 | **Plant tools** | Runs enabled disease, growth, and chat services through the API. |
 
+## System design
+
+```mermaid
+flowchart LR
+    Web["Hosted web app"] -->|"Same-origin API proxy"| Primary["Express API on Coolify"]
+    Mobile["Android and iOS app"] -->|"HTTPS account and device requests"| Primary
+    Mobile <-->|"Bluetooth setup and encrypted LAN status"| Board["Enrolled ESP32"]
+    Board -->|"Signed HTTPS telemetry"| Primary
+    Primary -->|"Accounts, devices, crop history, photos and market records"| Postgres[("PostgreSQL")]
+    Primary -->|"Rate limits and temporary coordination"| Redis[("Redis")]
+
+    Standby["Standby web app"] --> Legacy["Express API on Render"]
+    Standby --> Firebase["Firebase Auth and Firestore"]
+    Legacy --> Firebase
+```
+
+The Coolify and standby stacks use separate accounts and data. In the primary
+stack, the API verifies the account session and device membership before
+serving device or crop data. The mobile app can also read Direct status over
+local Wi-Fi using its saved key for the current ownership period.
+See the [device setup and telemetry flow](docs/TELEMETRY.md).
+
 ## Run locally
 
 From this repository, open PowerShell 5.1+ with Node.js 22.13+ installed. Install `age` if you need the encrypted environment backups. Run `.\dev.ps1` and choose a number.

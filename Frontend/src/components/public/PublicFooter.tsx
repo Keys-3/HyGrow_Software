@@ -1,6 +1,6 @@
-import React, { useMemo } from 'react';
-import { View, Text, StyleSheet, Platform, useWindowDimensions } from 'react-native';
-import { ShieldCheck, HeartHandshake, Zap, ArrowRight, ExternalLink } from 'lucide-react-native';
+import { useMemo } from 'react';
+import { View, Text, StyleSheet, useWindowDimensions } from 'react-native';
+import { ShieldCheck, HeartHandshake, Zap, ArrowRight } from 'lucide-react-native';
 import { BrandIcon } from '../BrandIcon';
 import { PressableScale } from '../PressableScale';
 import { useThemeColors } from '../../theme/theme';

@@ -15,7 +15,6 @@ import {
   serverTimestamp,
   where,
   writeBatch,
-  addDoc,
   setDoc,
   deleteDoc,
 } from 'firebase/firestore';
@@ -30,7 +29,6 @@ import {
   PlantGrowthPhotoRecord,
   PlantDailyLogRecord,
   buildRecordedPlantDailyLogs,
-  filterPlantDailyLogs,
   getMonitoredPlant,
   calculatePlantProfileStats,
   PlantProfileSummaryStats,

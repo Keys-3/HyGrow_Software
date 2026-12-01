@@ -1,6 +1,5 @@
-import React from 'react';
 import { Platform } from 'react-native';
-import Svg, { Circle, ClipPath, Defs, Ellipse, G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, ClipPath, Defs, Ellipse, G, Path, Rect, Text as SvgText } from 'react-native-svg';
 
 export type SageSceneName = 'dashboard' | 'ai' | 'inventory' | 'analytics' | 'market' | 'orders' | 'settings';
 

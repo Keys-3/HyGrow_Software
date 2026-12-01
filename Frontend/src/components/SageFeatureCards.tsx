@@ -1,10 +1,10 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Circle, G, Path, Rect } from 'react-native-svg';
 import { ArrowRight, Sprout } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { PressableScale } from './PressableScale';
-import { borderRadius, spacing, useThemeColors } from '../theme/theme';
+import { spacing, useThemeColors } from '../theme/theme';
 
 export type SageCardGraphic = 'scan' | 'yield' | 'telemetry' | 'inventory' | 'analytics' | 'market' | 'orders' | 'settings';
 export type SageFeatureCardData = {
