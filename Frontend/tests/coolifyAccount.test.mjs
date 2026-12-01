@@ -23,10 +23,15 @@ const user = {
 const cachedUser = { id: user.uid, email: user.email, role: user.role, name: user.name, created_at: user.createdAt };
 
 function client(nextResponse, values = new Map(), { native = false, origin = coolifyOrigin, resolvedOrigin = origin,
-  beforeWrite = async () => {}, beforeRead = async () => {}, openGoogle = async () => null } = {}) {
+  beforeWrite = async () => {}, beforeRead = async () => {}, openGoogle = async () => null,
+  tabValues = new Map(), persistentStorage = true } = {}) {
   const calls = [];
   const writes = [];
-  const sessionStorage = { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) };
+  const storage = entries => ({
+    getItem: key => entries.get(key) ?? null,
+    setItem: (key, value) => entries.set(key, value),
+    removeItem: key => entries.delete(key),
+  });
   async function fetch(url, options) {
     calls.push({ url, options });
     const { status = 200, body } = await nextResponse(url, options);
@@ -57,7 +62,13 @@ function client(nextResponse, values = new Map(), { native = false, origin = coo
   const sandbox = {
     process: { env: { EXPO_PUBLIC_HYGROW_DATA_BACKEND: 'postgres', EXPO_PUBLIC_BACKEND_URL: origin } },
     require: name => modules[name], AbortController, URL, setTimeout, clearTimeout,
-    ...(native ? {} : { window: { sessionStorage }, fetch }),
+    ...(native ? {} : { window: {
+      get localStorage() {
+        if (!persistentStorage) throw new Error('Persistent storage is blocked');
+        return storage(values);
+      },
+      sessionStorage: storage(tabValues),
+    }, fetch }),
   };
   vm.runInNewContext(native ? nativeCode : webCode, { ...sandbox, exports: platform });
   const api = {};
@@ -65,7 +76,7 @@ function client(nextResponse, values = new Map(), { native = false, origin = coo
   return { api, calls, values, writes };
 }
 
-test('Coolify uses only its same-origin account API and exposes a verified account and token', async () => {
+test('Coolify verifies the saved web session through its same-origin API after opening a new tab', async () => {
   const first = client(async () => ({ body: { token, expiresAt, user } }));
   const profile = await first.api.loginCoolifyAccount(user.email, 'a sufficient password');
   assert.equal(first.api.usesCoolifyAccounts, true);
@@ -85,6 +96,47 @@ test('Coolify uses only its same-origin account API and exposes a verified accou
   assert.equal((await second.api.restoreCoolifyAccount()).id, user.uid);
   assert.equal(second.calls[0].url, '/api/account');
   assert.equal(second.calls[0].options.headers.Authorization, `Bearer ${token}`);
+});
+
+test('an existing tab session is kept when a browser upgrades to persistent sign-in', async () => {
+  const key = 'hygrow:coolify-account-session';
+  const saved = JSON.stringify({ token, expiresAt });
+  const tabValues = new Map([[key, saved]]);
+  const response = async () => ({ body: { user } });
+  const current = client(response, new Map(), { tabValues });
+  assert.equal((await current.api.restoreCoolifyAccount()).id, user.uid);
+  assert.equal(current.values.get(key), saved);
+  assert.equal(tabValues.size, 0);
+  assert.equal((await client(response, current.values).api.restoreCoolifyAccount()).id, user.uid);
+});
+
+test('a browser that blocks persistent storage can still restore within the open tab', async () => {
+  const tabValues = new Map();
+  const response = async () => ({ body: { token, expiresAt, user } });
+  const browser = client(response, new Map(), { tabValues, persistentStorage: false });
+  await browser.api.loginCoolifyAccount(user.email, 'fixture-password');
+  assert.equal(browser.values.size, 0);
+  const reloaded = client(response, browser.values, { tabValues, persistentStorage: false });
+  assert.equal((await reloaded.api.restoreCoolifyAccount()).id, user.uid);
+  await reloaded.api.logoutCoolifyAccount();
+  assert.equal(tabValues.size, 0);
+});
+
+test('a 401 in an older tab does not remove a newer saved sign-in', async () => {
+  const first = client(async (_url, options) => options.method === 'POST'
+    ? { body: { token, expiresAt, user } }
+    : { status: 401 });
+  await first.api.loginCoolifyAccount(user.email, 'fixture-password');
+
+  const newerToken = 'B'.repeat(43);
+  const response = async () => ({ body: { token: newerToken, expiresAt, user } });
+  const second = client(response, first.values);
+  await second.api.loginCoolifyAccount(user.email, 'fixture-password');
+  assert.equal(await first.api.restoreCoolifyAccount(), null);
+
+  const reopened = client(response, first.values);
+  assert.equal((await reopened.api.restoreCoolifyAccount()).id, user.uid);
+  assert.equal(reopened.calls[0].options.headers.Authorization, `Bearer ${newerToken}`);
 });
 
 test('native Google password setup preserves the current account session and sends the password only to its authenticated API', async () => {

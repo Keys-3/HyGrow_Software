@@ -14,18 +14,39 @@ export function fetchCoolifyAccount(url: string, request: CoolifyAccountRequest)
   return fetch(url, { ...request, cache: 'no-store', credentials: 'omit', redirect: 'error' });
 }
 
-export async function readCoolifySession(): Promise<string | null> {
+type BrowserStorage = 'localStorage' | 'sessionStorage';
+
+function readSession(storage: BrowserStorage) {
   try {
-    return typeof window === 'undefined' ? null : window.sessionStorage.getItem(sessionKey);
+    return typeof window === 'undefined' ? null : window[storage].getItem(sessionKey);
   } catch {
     return null;
   }
 }
 
-export async function writeCoolifySession(value: string | null) {
+function writeSession(storage: BrowserStorage, value: string | null, previous?: string) {
   try {
-    if (typeof window === 'undefined') return;
-    if (value === null) window.sessionStorage.removeItem(sessionKey);
-    else window.sessionStorage.setItem(sessionKey, value);
-  } catch { /* The active web session remains usable if the browser blocks storage. */ }
+    if (typeof window === 'undefined') return false;
+    const area = window[storage];
+    if (value !== null) area.setItem(sessionKey, value);
+    else if (previous === undefined || area.getItem(sessionKey) === previous) area.removeItem(sessionKey);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function readCoolifySession() {
+  const saved = readSession('localStorage');
+  const tabSession = readSession('sessionStorage');
+  if (tabSession !== null) {
+    // Promote a session from an already-open tab when persistent storage is available.
+    if (saved !== null || writeSession('localStorage', tabSession)) writeSession('sessionStorage', null);
+  }
+  return saved ?? tabSession;
+}
+
+export async function writeCoolifySession(value: string | null, previous?: string) {
+  const persisted = writeSession('localStorage', value, previous);
+  writeSession('sessionStorage', persisted ? null : value, previous);
 }

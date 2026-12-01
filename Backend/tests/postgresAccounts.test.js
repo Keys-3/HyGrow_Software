@@ -123,16 +123,28 @@ test('account updates are scoped to the session with immutable email, UID, and r
   assert.deepEqual((await send('/', {}, { method: 'GET', token: other.token })).body.user, other.user);
 });
 
-test('logout revokes only the current session and an expired token cannot access the account', async () => {
+test('sign-ins on separate devices coexist and logout revokes only the current session', async () => {
   const { send, expire } = fixture();
   const { body: first } = await send('/register', defaultAccount);
-  const { body: later } = await send('/login', { email: defaultAccount.email, password: defaultAccount.password });
+  const login = () => send('/login', { email: defaultAccount.email, password: defaultAccount.password });
+  const [second, third] = await Promise.all([login(), login()]);
+  assert.equal(second.status, 200);
+  assert.equal(third.status, 200);
+  const tokens = [first.token, second.body.token, third.body.token];
+  assert.equal(new Set(tokens).size, 3);
+  const session = token => send('/', undefined, { method: 'GET', token });
+  for (const token of tokens) {
+    const response = await session(token);
+    assert.equal(response.status, 200);
+    assert.equal(response.body.user.uid, first.user.uid);
+  }
   assert.equal((await send('/logout', {}, { token: first.token })).status, 200);
   assert.equal((await send('/logout', {}, { token: first.token })).status, 200);
-  assert.equal((await send('/', {}, { method: 'GET', token: first.token })).status, 401);
-  assert.equal((await send('/', {}, { method: 'GET', token: later.token })).status, 200);
+  assert.equal((await session(first.token)).status, 401);
+  assert.equal((await session(second.body.token)).status, 200);
+  assert.equal((await session(third.body.token)).status, 200);
   expire();
-  assert.equal((await send('/', {}, { method: 'GET', token: later.token })).status, 401);
-  assert.equal((await send('/', { name: 'Late' }, { method: 'PATCH', token: later.token })).status, 401);
-  assert.equal((await send('/', {}, { method: 'GET', token: 'not-a-valid-format' })).status, 401);
+  assert.equal((await session(second.body.token)).status, 401);
+  assert.equal((await send('/', { name: 'Late' }, { method: 'PATCH', token: second.body.token })).status, 401);
+  assert.equal((await session('not-a-valid-format')).status, 401);
 });

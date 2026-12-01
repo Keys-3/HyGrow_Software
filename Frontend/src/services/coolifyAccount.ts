@@ -77,10 +77,10 @@ function readCachedProfile(value: unknown): CachedProfile | undefined {
     ...(notifications ? { preferences: { notifications: normalizeNotificationPreferences(notifications) } } : {}) };
 }
 
-function persistCredentials(credentials: SessionRecord | null, expected: number) {
+function persistCredentials(credentials: SessionRecord | null, expected: number, previous?: string) {
   const write = storageWrites.then(() => {
     assertCurrent(expected);
-    return writeCoolifySession(credentials ? JSON.stringify(credentials) : null);
+    return writeCoolifySession(credentials ? JSON.stringify(credentials) : null, previous);
   });
   storageWrites = write.catch(() => {});
   return write;
@@ -97,7 +97,7 @@ async function loadCredentials(expected: number): Promise<SessionRecord | null> 
     const credentials = validCredentials(saved);
     if (credentials) return supportsCoolifyOfflineRestore ? { ...credentials, profile: readCachedProfile(saved.profile) } : credentials;
   } catch { /* Damaged records cannot start a session. */ }
-  await persistCredentials(null, expected).catch(() => {});
+  await persistCredentials(null, expected, raw).catch(() => {});
   assertCurrent(expected);
   return null;
 }
@@ -135,10 +135,14 @@ function activate(credentials: Credentials, user: User, offline = false) {
   return user;
 }
 
-async function clearSession(requireStorage = false) {
+async function clearSession(requireStorage = false, credentials?: Credentials) {
   const expected = ++revision;
   activeSession = null;
-  await persistCredentials(null, expected).catch(error => { if (requireStorage) throw error; });
+  // An older tab can lose its session after another tab has signed in.
+  const previous = !supportsCoolifyOfflineRestore && credentials
+    ? JSON.stringify({ token: credentials.token, expiresAt: credentials.expiresAt })
+    : undefined;
+  await persistCredentials(null, expected, previous).catch(error => { if (requireStorage) throw error; });
   assertCurrent(expected);
 }
 
@@ -257,7 +261,7 @@ export async function restoreCoolifyAccount(): Promise<User | null> {
   const valid = validCredentials(credentials);
   if (!valid) {
     assertCurrent(expected);
-    await clearSession();
+    await clearSession(false, credentials);
     return null;
   }
   try {
@@ -265,7 +269,7 @@ export async function restoreCoolifyAccount(): Promise<User | null> {
     assertCurrent(expected);
     const user = accountUser(response.user);
     if (credentials.profile && credentials.profile.id !== user.id) {
-      await clearSession();
+      await clearSession(false, credentials);
       return null;
     }
     if (supportsCoolifyOfflineRestore) {
@@ -284,7 +288,7 @@ export async function restoreCoolifyAccount(): Promise<User | null> {
   } catch (error) {
     assertCurrent(expected);
     if (error instanceof AccountRequestError && error.status === 401) {
-      await clearSession();
+      await clearSession(false, credentials);
       return null;
     }
     if (supportsCoolifyOfflineRestore && credentials.profile && validCredentials(credentials) &&
@@ -308,7 +312,7 @@ export async function logoutCoolifyAccount() {
   }
   if (credentials) await requestAccount('/logout', 'POST', undefined, credentials.token);
   assertCurrent(expected);
-  await clearSession();
+  if (credentials) await clearSession(false, credentials);
 }
 
 export async function updateCoolifyProfile(uid: string, updates: ProfileUpdate) {
@@ -325,7 +329,7 @@ export async function updateCoolifyProfile(uid: string, updates: ProfileUpdate) 
     }
     return user;
   } catch (error) {
-    if (activeSession === current && error instanceof AccountRequestError && error.status === 401) await clearSession();
+    if (activeSession === current && error instanceof AccountRequestError && error.status === 401) await clearSession(false, current);
     throw error;
   }
 }
