@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('Setup', 'CheckEnv', 'Decrypt', 'Encrypt', 'Local', 'Hosted')]
+    [ValidateSet('Setup', 'CheckEnv', 'Decrypt', 'Encrypt', 'Local', 'Hosted', 'PgAdmin')]
     [string]$Action,
 
     # Public recipient for the existing HyGrow age backups.
@@ -33,6 +33,7 @@ function Select-DevAction {
         '4' = @('CheckEnv', 'Check environment files against templates')
         '5' = @('Local', 'Run the frontend and backend locally')
         '6' = @('Hosted', 'Run the frontend with the hosted backend')
+        '7' = @('PgAdmin', 'Open HyGrow pgAdmin')
     }
 
     Write-Host ''
@@ -49,7 +50,7 @@ function Select-DevAction {
         if ($null -eq $choice -or $choice.Trim() -eq '0') { return }
         $choice = $choice.Trim()
         if ($options.Contains($choice)) { return $options[$choice][0] }
-        Write-Host 'Choose a number from 0 to 6.' -ForegroundColor Yellow
+        Write-Host "Choose a number from 0 to $($options.Count)." -ForegroundColor Yellow
     }
 }
 
@@ -276,4 +277,19 @@ switch ($selectedAction) {
     'Encrypt' { Invoke-EnvironmentBackup $false }
     'Local' { Start-HyGrow $true }
     'Hosted' { Start-HyGrow $false }
+    'PgAdmin' {
+        $pgAdminEnv = Join-Path $PSScriptRoot '.env'
+        $pgAdminUrl = 'https://pgadmin.hygrow-india.duckdns.org/'
+        if (Test-Path -LiteralPath $pgAdminEnv -PathType Leaf) {
+            $configuredUrl = Read-DotEnv $pgAdminEnv 'HYGROW_PGADMIN_URL'
+            if ($configuredUrl) { $pgAdminUrl = $configuredUrl }
+        }
+        $pgAdminUri = $null
+        if (![uri]::TryCreate($pgAdminUrl, [UriKind]::Absolute, [ref]$pgAdminUri) -or
+            $pgAdminUri.Scheme -ne 'https' -or !$pgAdminUri.Host -or
+            $pgAdminUri.UserInfo -or $pgAdminUri.Query -or $pgAdminUri.Fragment) {
+            throw 'Set HYGROW_PGADMIN_URL to an HTTPS address without login details.'
+        }
+        Start-Process -FilePath $pgAdminUri.AbsoluteUri
+    }
 }
