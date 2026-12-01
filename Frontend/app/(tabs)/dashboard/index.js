@@ -12,6 +12,7 @@ import DashboardDeviceIllustration from '../../../src/components/DashboardDevice
 import { PressableScale } from '../../../src/components/PressableScale';
 import SensorCard from '../../../src/components/SensorCard';
 import SkeletonLoader from '../../../src/components/SkeletonLoader';
+import { playSelectionHaptic } from '../../../src/utils/touchFeedback';
 import StatusBadge from '../../../src/components/StatusBadge';
 import { useNavigationTransition, useOpenDeviceScreen } from '../../../src/components/transitions/ScreenTransitionProvider';
 import { useMultiSensorSets } from '../../../src/hooks/useMultiSensorSets';
@@ -291,7 +292,11 @@ export default function DashboardScreen() {
               {sensorSets.map(set => {
                 const selected = set.id === activeSensorSetId;
                 return <PressableScale key={set.id} accessibilityRole="button" accessibilityState={{ selected }}
-                  onPress={() => { setActiveSensorSetId(set.id); setShowDeviceChooser(false); }}
+                  onPress={() => {
+                    if (!selected) playSelectionHaptic();
+                    setActiveSensorSetId(set.id);
+                    setShowDeviceChooser(false);
+                  }}
                   style={[styles.deviceOption, selected && styles.deviceOptionSelected]}>
                   <View style={styles.deviceCopy}>
                     <Text style={styles.buttonText}>{set.name}</Text>

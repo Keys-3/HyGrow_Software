@@ -1,14 +1,13 @@
 import { Stack } from 'expo-router';
-import { useReducedMotion } from 'react-native-reanimated';
-import { SCREEN_TRANSITION } from '../../../src/components/transitions/ScreenTransitionProvider';
+import { useDetailScreenTransition } from '../../../src/components/transitions/ScreenTransitionProvider';
 import useAppStore from '../../../src/store/useAppStore';
 import { usesCoolifyAccounts } from '../../../src/services/coolifyAccount';
 
 export default function MarketLayout() {
   const isAuthenticated = useAppStore((state) => state.isAuthenticated);
-  const reduceMotion = useReducedMotion();
+  const transition = useDetailScreenTransition();
   return (
-    <Stack screenOptions={{ headerShown: false, animation: reduceMotion ? 'none' : 'slide_from_right', animationDuration: SCREEN_TRANSITION.detailPushMs }}>
+    <Stack screenOptions={{ headerShown: false, ...transition }}>
       <Stack.Screen name="index" />
       <Stack.Protected guard={isAuthenticated || usesCoolifyAccounts}>
         <Stack.Screen name="[listingId]" />

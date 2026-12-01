@@ -1,6 +1,5 @@
 import { BrandIcon } from './BrandIcon';
 import { usePathname } from 'expo-router';
-import { Platform } from 'react-native';
 import {
   Bot,
   House,
@@ -10,7 +9,7 @@ import {
   Moon,
   Camera,
 } from 'lucide-react-native';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
 import { useEffect, useMemo, useState } from 'react';
 
 import useAppStore from '../store/useAppStore';
@@ -19,6 +18,8 @@ import { getPrimaryNavigation, isPrimaryDestinationActive } from '../utils/appNa
 import { useNavigationTransition } from './transitions/ScreenTransitionProvider';
 
 const navIcons = { dashboard: House, ai: Bot, plants: Camera, market: ShoppingCart, settings: Settings };
+const isWeb = Platform.OS === 'web';
+const itemSize = 44;
 
 interface SidebarProps {
   isCollapsed?: boolean;
@@ -39,6 +40,7 @@ function FloatingTooltip({ visible, title, description, isActive, styles }: Floa
 
   return (
     <View
+      aria-hidden
       style={[
         styles.floatingTooltip,
         {
@@ -78,6 +80,7 @@ function FloatingTooltip({ visible, title, description, isActive, styles }: Floa
 export function Sidebar({ isCollapsed: _unused }: SidebarProps) {
   const pathname = usePathname();
   const navigateWithTransition = useNavigationTransition();
+  const { height } = useWindowDimensions();
   const user = useAppStore((state) => state.user);
   const farmerFeatures = useAppStore((state) => state.farmerFeatures);
   const isDarkMode = useAppStore((state) => state.isDarkMode);
@@ -116,20 +119,36 @@ export function Sidebar({ isCollapsed: _unused }: SidebarProps) {
   }
 
   const navItems = getPrimaryNavigation(user.role, farmerFeatures);
+  const activeIndex = navItems.findIndex(item => isPrimaryDestinationActive(item, pathname));
+  const itemGap = isWeb && height <= 700 ? 4 : 8;
+  const home = navItems[0];
+  const accountHref = '/settings?section=account';
   const userInitial = (user.name || user.email || 'H').charAt(0).toUpperCase();
-  const magnifierLabel = keyboardFocusLabel ?? touchFocusLabel ?? hoveredKey;
+  const magnifierLabel = touchFocusLabel ?? hoveredKey ?? keyboardFocusLabel;
+
+  const navigate = (event: GestureResponderEvent, href: string, name: string, mode: 'sidebar' | 'section' = 'sidebar') => {
+    if (isWeb && event) {
+      const { altKey, button, ctrlKey, metaKey, shiftKey } = event as unknown as MouseEvent;
+      if (altKey || ctrlKey || metaKey || shiftKey || (button != null && button !== 0)) return;
+      event.preventDefault();
+    }
+    navigateWithTransition(href, name, mode);
+  };
 
   return (
-    <View style={styles.floatingContainer} {...({ className: 'hg-magnify-rail' } as any)}>
+    <View style={styles.floatingContainer} {...(isWeb && { dataSet: { hygrowRail: 'true' } })}>
       {/* Brand Header */}
       <View style={styles.header}>
         <Pressable
-          accessibilityLabel="HyGrow OS"
+          accessibilityRole={isWeb && home ? 'link' : 'button'}
+          accessibilityLabel={home ? `HyGrow home, ${home.name}` : 'HyGrow'}
+          onPress={home ? event => navigate(event, home.href, home.name) : undefined}
           onHoverIn={() => setHoveredKey('brand')}
           onHoverOut={() => setHoveredKey(null)}
           onFocus={() => setHoveredKey('brand')}
           onBlur={() => setHoveredKey(null)}
           style={styles.logoBtn}
+          {...(isWeb && home && { href: home.href, dataSet: { hygrowRailAction: 'true' } })}
         >
           <View style={styles.logoBadge}>
             <BrandIcon size={40} />
@@ -148,27 +167,28 @@ export function Sidebar({ isCollapsed: _unused }: SidebarProps) {
       {/* Navigation List - Fixed icons-only with textured floating section boxes */}
       <View style={styles.navContainer}>
         <View
-          style={styles.navGroup}
+          style={[styles.navGroup, { gap: itemGap }]}
+          role={isWeb ? 'navigation' : undefined}
+          accessibilityLabel="Primary navigation"
           testID="desktop-primary-navigation"
-          {...({ className: 'hg-magnify-dock' } as any)}
         >
-          {navItems.map((item) => {
+          {isWeb && activeIndex >= 0 && (
+            <View aria-hidden pointerEvents="none" testID="desktop-sidebar-selection"
+              style={{ transform: [{ translateY: activeIndex * (itemSize + itemGap) + 13 }] }} />
+          )}
+          {navItems.map((item, index) => {
             const Icon = navIcons[item.key];
-            const isActive = isPrimaryDestinationActive(item, pathname);
+            const isActive = index === activeIndex;
             const isTop = magnifierLabel === item.name;
-            const itemClassName = [
-              'hg-magnify-item',
-              isActive && 'on',
-              isTop && 'top',
-            ].filter(Boolean).join(' ');
 
             return (
                 <Pressable
                   key={item.name}
-                  accessibilityRole={Platform.OS === 'web' ? 'link' : 'button'}
+                  accessibilityRole={isWeb ? 'link' : 'button'}
                   accessibilityLabel={item.name}
-                  accessibilityState={{ selected: isActive }}
-                  onPress={() => navigateWithTransition(item.href, item.name, 'sidebar')}
+                  accessibilityState={isWeb ? undefined : { selected: isActive }}
+                  aria-current={isWeb && isActive ? 'page' : undefined}
+                  onPress={event => navigate(event, item.href, item.name)}
                   onHoverIn={() => setHoveredKey(item.name)}
                   onHoverOut={() => setHoveredKey((current) => current === item.name ? null : current)}
                   onFocus={(event) => {
@@ -183,7 +203,10 @@ export function Sidebar({ isCollapsed: _unused }: SidebarProps) {
                     styles.navItem,
                     { zIndex: isTop ? 30 : 1 },
                   ])}
-                  {...({ className: itemClassName } as any)}
+                  {...(isWeb && {
+                    dataSet: { hygrowRailItem: 'true', hgHighlighted: isTop ? 'true' : undefined },
+                    href: item.href,
+                  })}
                 >
                   <View
                     style={[
@@ -197,14 +220,14 @@ export function Sidebar({ isCollapsed: _unused }: SidebarProps) {
                         default: {},
                       }),
                     ]}
-                    {...({ className: 'hg-magnify-icon' } as any)}
+                    {...(isWeb && { dataSet: { hygrowRailIcon: 'true' } })}
                   >
                     <Icon
                       size={20}
                       width={20}
                       height={20}
                       color={
-                        isTop || isActive
+                        isWeb ? 'currentColor' : isTop || isActive
                           ? '#FFFFFF'
                           : themeColors.textSecondary
                       }
@@ -213,6 +236,7 @@ export function Sidebar({ isCollapsed: _unused }: SidebarProps) {
                   </View>
 
                   <View
+                    aria-hidden
                     pointerEvents="none"
                     style={[
                       styles.magnifyLabel,
@@ -223,7 +247,7 @@ export function Sidebar({ isCollapsed: _unused }: SidebarProps) {
                         zIndex: isTop ? 40 : 2,
                       },
                     ]}
-                    className={`hg-magnify-label${isTop ? ' show' : ''}`}
+                    {...(isWeb && { dataSet: { hygrowRailLabel: 'true', hgShown: isTop ? 'true' : undefined } })}
                   >
                     <View style={styles.magnifyLabelArrow} />
                     <Text style={styles.magnifyLabelText} numberOfLines={1}>{item.name}</Text>
@@ -244,17 +268,16 @@ export function Sidebar({ isCollapsed: _unused }: SidebarProps) {
           onBlur={() => setHoveredKey(null)}
           accessibilityRole="button"
           accessibilityLabel={`Switch to ${isDarkMode ? 'light' : 'dark'} theme`}
+          {...(isWeb && { dataSet: { hygrowRailAction: 'true' } })}
           style={({ pressed }) => [
             styles.themeButton,
             hoveredKey === 'theme' && styles.themeButtonHovered,
             pressed && styles.themeButtonPressed,
           ]}
         >
-          {isDarkMode ? (
-            <Sun size={20} color={themeColors.primary} />
-          ) : (
-            <Moon size={18} color={themeColors.primary} />
-          )}
+          <View key={isDarkMode ? 'light' : 'dark'} {...(isWeb && { dataSet: { hygrowRailThemeGlyph: 'true' } })}>
+            {isDarkMode ? <Sun size={20} color={themeColors.primary} /> : <Moon size={18} color={themeColors.primary} />}
+          </View>
 
           <FloatingTooltip
             visible={hoveredKey === 'theme'}
@@ -265,12 +288,15 @@ export function Sidebar({ isCollapsed: _unused }: SidebarProps) {
         </Pressable>
 
         <Pressable
-          accessibilityLabel="User profile"
+          accessibilityRole={isWeb ? 'link' : 'button'}
+          accessibilityLabel="Account settings"
+          onPress={event => navigate(event, accountHref, 'Account', 'section')}
           onHoverIn={() => setHoveredKey('user')}
           onHoverOut={() => setHoveredKey(null)}
           onFocus={() => setHoveredKey('user')}
           onBlur={() => setHoveredKey(null)}
           style={styles.userCard}
+          {...(isWeb && { href: accountHref, dataSet: { hygrowRailAction: 'true' } })}
         >
           <View style={styles.avatarWrap}>
             <Text style={styles.avatarText}>{userInitial}</Text>
@@ -329,6 +355,10 @@ const createStyles = (colors: any) =>
       overflow: 'visible',
     },
     logoBtn: {
+      width: itemSize,
+      height: itemSize,
+      alignItems: 'center',
+      justifyContent: 'center',
       position: 'relative',
       overflow: 'visible',
     },
@@ -358,15 +388,14 @@ const createStyles = (colors: any) =>
       overflow: 'visible',
     },
     navGroup: {
-      gap: 8,
       alignItems: 'center',
       width: '100%',
       position: 'relative',
       overflow: 'visible',
     },
     navItem: {
-      width: 44,
-      height: 44,
+      width: itemSize,
+      height: itemSize,
       borderRadius: 999,
       justifyContent: 'center',
       alignItems: 'center',
@@ -376,27 +405,12 @@ const createStyles = (colors: any) =>
       ...Platform.select({
         web: {
           cursor: 'pointer',
-          transition: 'background-color 0.16s ease, transform 0.14s ease',
         } as any,
       }),
     },
-    navItemActive: {
-      backgroundColor: colors.isDarkMode ? colors.surfaceLight : '#0E4F3B',
-    },
-    navItemHovered: {
-      backgroundColor: colors.isDarkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(14, 79, 59, 0.08)',
-    },
-    activeGlowIndicator: {
-      position: 'absolute',
-      left: -9,
-      width: 3.5,
-      height: 18,
-      borderRadius: 2,
-      backgroundColor: colors.primary,
-    },
     iconWrap: {
-      width: 44,
-      height: 44,
+      width: itemSize,
+      height: itemSize,
       borderRadius: 999,
       position: 'absolute',
       justifyContent: 'center',
@@ -410,14 +424,8 @@ const createStyles = (colors: any) =>
         default: { elevation: 8 },
       }),
     },
-    iconWrapNear: {
-      backgroundColor: colors.isDarkMode ? '#1F3A2E' : '#D9E6E0',
-    },
     iconWrapActive: {
       backgroundColor: colors.isDarkMode ? '#3FB67F' : '#0E4F3B',
-    },
-    iconWrapHovered: {
-      backgroundColor: colors.isDarkMode ? colors.surfaceLight : 'rgba(14, 79, 59, 0.12)',
     },
     magnifyLabel: {
       position: 'absolute',
@@ -432,7 +440,6 @@ const createStyles = (colors: any) =>
       overflow: 'visible',
       ...Platform.select({
         web: {
-          transition: 'opacity 0.18s ease, transform 0.18s cubic-bezier(.2,.9,.3,1.2)',
           whiteSpace: 'nowrap',
         } as any,
       }),
@@ -470,8 +477,8 @@ const createStyles = (colors: any) =>
       overflow: 'visible',
     },
     themeButton: {
-      width: 40,
-      height: 40,
+      width: itemSize,
+      height: itemSize,
       borderRadius: 12,
       backgroundColor: colors.isDarkMode ? 'rgba(255, 255, 255, 0.06)' : 'rgba(14, 79, 59, 0.08)',
       justifyContent: 'center',
@@ -481,7 +488,6 @@ const createStyles = (colors: any) =>
       ...Platform.select({
         web: {
           cursor: 'pointer',
-          transition: 'background-color 0.16s ease, transform 0.14s ease',
         } as any,
       }),
     },
@@ -492,8 +498,8 @@ const createStyles = (colors: any) =>
       opacity: 0.8,
     },
     userCard: {
-      width: 40,
-      height: 40,
+      width: itemSize,
+      height: itemSize,
       justifyContent: 'center',
       alignItems: 'center',
       position: 'relative',
@@ -547,8 +553,6 @@ const createStyles = (colors: any) =>
         web: {
           pointerEvents: 'none',
           whiteSpace: 'nowrap',
-          backdropFilter: 'blur(16px) saturate(180%)',
-          WebkitBackdropFilter: 'blur(16px) saturate(180%)',
           boxShadow: colors.isDarkMode
             ? '0 12px 28px rgba(0, 0, 0, 0.7), 0 2px 8px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.16)'
             : '0 12px 28px rgba(14, 79, 59, 0.15), 0 2px 8px rgba(0, 0, 0, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9)',

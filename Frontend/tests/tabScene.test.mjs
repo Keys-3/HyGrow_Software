@@ -17,25 +17,21 @@ const require = createRequire(import.meta.url);
 const { StackRouter } = require('../node_modules/expo-router/build/react-navigation/routers/StackRouter.js');
 const CommonActions = require('../node_modules/expo-router/build/react-navigation/routers/CommonActions.js');
 
-function mountTabs(platform, { width = 1200, pathname = '/dashboard', index = 0, params } = {}) {
-  let focused = true;
+function mountTabs(platform, { width = 1200, pathname = '/dashboard', index = 0, params, focused = true } = {}) {
   const jsx = (type, props) => ({ type, props });
   const Tabs = Object.assign(() => null, { Screen: 'Screen', Protected: 'Protected' });
   const Stack = Object.assign(() => null, { Screen: 'Screen', Protected: 'Protected' });
-  let drawerOpened = false;
   const modules = {
     'react/jsx-runtime': { jsx, jsxs: jsx },
-    react: { useMemo: (create) => create(), useState: (value) => [value, next => { drawerOpened = next; }] },
+    react: { useMemo: (create) => create() },
     'react-native': {
       Platform: { OS: platform, select: (options) => options[platform] ?? options.default },
       StyleSheet: { create: (styles) => styles },
       useWindowDimensions: () => ({ width }),
-      PanResponder: { create: panHandlers => ({ panHandlers }) },
       Text: 'Text',
       View: 'View',
     },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0 }) },
-    'react-native-reanimated': { useReducedMotion: () => false },
     'expo-router': {
       Tabs,
       Stack,
@@ -47,7 +43,7 @@ function mountTabs(platform, { width = 1200, pathname = '/dashboard', index = 0,
     '../../src/hooks/useAuth': () => ({ user: { role: 'farmer' }, isAuthenticated: true, authInitialized: true }),
     '../../src/store/useAppStore': () => () => {},
     '../../src/theme/theme': { useThemeColors: () => ({}), borderRadius: {} },
-    '../../src/components/transitions/ScreenTransitionProvider': { SCREEN_TRANSITION: { detailPushMs: 140 } },
+    '../../src/components/transitions/ScreenTransitionProvider': { useDetailScreenTransition: () => ({ animation: 'slide_from_right' }) },
     '../../src/utils/appNavigation': { isPrimarySectionRoot },
   };
   const exports = {};
@@ -65,12 +61,12 @@ function mountTabs(platform, { width = 1200, pathname = '/dashboard', index = 0,
   }
 
   const rendered = exports.default();
-  const navigator = findTabs(rendered);
+  const navigator = findTabs(rendered.props.children(() => {}, false));
   return {
     ...navigator.props,
     nativeStack: navigator.type === Stack,
-    edge: rendered.props,
-    drawerOpened: () => drawerOpened,
+    drawerAvailable: rendered.props.enabled,
+    canSwipeOpen: rendered.props.canSwipeOpen,
     focus: (value) => { focused = value; },
   };
 }
@@ -102,27 +98,25 @@ test('native sections use a stack with platform back gestures and native scene h
   }
 });
 
-test('iPhone section roots open the drawer only after a rightward swipe from the left edge', () => {
-  const phone = mountTabs('ios', { width: 390 });
-  const startAt = pageX => phone.edge.onStartShouldSetPanResponderCapture({ nativeEvent: { touches: [{ pageX }] } });
-  const drag = (dx, dy) => phone.edge.onMoveShouldSetPanResponderCapture({}, { dx, dy, numberActiveTouches: 1 });
-  startAt(75);
-  assert.equal(drag(80, 2), false);
-  startAt(12);
-  assert.equal(drag(24, 70), false);
-  assert.equal(drag(-55, 0), false);
-  assert.equal(drag(25, 2), true);
-  phone.edge.onPanResponderRelease({}, { dx: 22, dy: 1 });
-  assert.equal(phone.drawerOpened(), false);
-  phone.edge.onPanResponderRelease({}, { dx: 62, dy: 8 });
-  assert.equal(phone.drawerOpened(), true);
-
-  for (const [platform, input] of [
-    ['android', { width: 390 }], ['web', { width: 390 }], ['ios', { width: 1024 }],
-    ['ios', { width: 390, pathname: '/dashboard/temperature', index: 0 }],
-    ['ios', { width: 390, pathname: '/settings', index: 1 }],
-    ['ios', { width: 390, pathname: '/settings', params: { section: 'account' } }],
-  ]) assert.equal(mountTabs(platform, input).edge.onMoveShouldSetPanResponderCapture, undefined);
+test('the compact drawer can swipe open on primary roots and leaves stacked screens to Back', () => {
+  for (const platform of ['android', 'ios']) {
+    for (const pathname of ['/dashboard', '/ai', '/plants', '/market', '/settings']) {
+      const root = mountTabs(platform, { width: 390, pathname });
+      assert.equal(root.drawerAvailable, true);
+      assert.equal(root.canSwipeOpen, true);
+    }
+    for (const input of [
+      { pathname: '/dashboard/temperature' },
+      { pathname: '/settings', index: 1 },
+      { pathname: '/settings', params: { section: 'account' } },
+    ]) {
+      const detail = mountTabs(platform, { width: 390, ...input });
+      assert.equal(detail.drawerAvailable, true);
+      assert.equal(detail.canSwipeOpen, false);
+    }
+  }
+  assert.equal(mountTabs('ios', { width: 1024 }).drawerAvailable, false);
+  assert.equal(mountTabs('ios', { width: 390, focused: false }).drawerAvailable, false);
 });
 
 test('web tabs retain each visit in browser history', () => {

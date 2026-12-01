@@ -4,6 +4,7 @@ import { Check, ChevronDown, Sprout } from 'lucide-react-native';
 
 import { borderRadius, spacing, typography, useThemeColors } from '../theme/theme';
 import { CROP_OPTIONS, getCropImage } from '../utils/cropImages';
+import { playSelectionHaptic } from '../utils/touchFeedback';
 import { PressableScale } from './PressableScale';
 import SafeImage from './SafeImage';
 
@@ -40,7 +41,13 @@ export default function CropPicker({ choice, name, onChoose, onChangeName, disab
         const thumbnail = option.key === 'custom' ? undefined : getCropImage(option.name);
         return <PressableScale key={option.key} accessibilityRole="button" accessibilityLabel={option.name}
           accessibilityState={{ selected }} disabled={disabled} style={[styles.option, selected && styles.selected]}
-          onPress={() => { if (!selected) onChoose(option.key, option.key === 'custom' ? '' : option.name); setOpen(false); }}>
+          onPress={() => {
+            if (!selected) {
+              playSelectionHaptic();
+              onChoose(option.key, option.key === 'custom' ? '' : option.name);
+            }
+            setOpen(false);
+          }}>
           {thumbnail ? <SafeImage source={thumbnail} style={styles.thumbnail} resizeMode="cover" /> : <Sprout size={18} color={theme.primary} />}
           <Text style={styles.optionText}>{option.name}</Text>
           {selected && <Check size={17} color={theme.primary} />}

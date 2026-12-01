@@ -1,14 +1,15 @@
 import { Stack, ThemeProvider, DarkTheme, DefaultTheme } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { Appearance, Platform, View, StyleSheet } from 'react-native';
+import { Appearance, Platform, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useReducedMotion } from 'react-native-reanimated';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { AuthBootstrap } from '../src/hooks/useAuth';
 import useAppStore from '../src/store/useAppStore';
 import { useThemeColors } from '../src/theme/theme';
-import { SCREEN_TRANSITION, ScreenTransitionProvider } from '../src/components/transitions/ScreenTransitionProvider';
+import { ScreenTransitionProvider } from '../src/components/transitions/ScreenTransitionProvider';
 import '../src/styles/hygrow-motion.css';
 
 export { ErrorBoundary } from 'expo-router';
@@ -31,7 +32,7 @@ export default function RootLayout() {
   }, [isDarkMode]);
 
   return (
-    <View style={StyleSheet.absoluteFill}>
+    <GestureHandlerRootView style={StyleSheet.absoluteFill}>
       <AuthBootstrap />
       <LinearGradient
         colors={themeColors.globalBackground}
@@ -47,7 +48,7 @@ export default function RootLayout() {
               headerShown: false,
               contentStyle: { backgroundColor: 'transparent' },
               animation: reduceMotion ? 'none' : 'fade',
-              animationDuration: SCREEN_TRANSITION.detailPushMs,
+              animationDuration: 180,
             }}
           >
             <Stack.Screen name="index" />
@@ -64,6 +65,6 @@ export default function RootLayout() {
           </Stack>
         </ScreenTransitionProvider>
       </ThemeProvider>
-    </View>
+    </GestureHandlerRootView>
   );
 }

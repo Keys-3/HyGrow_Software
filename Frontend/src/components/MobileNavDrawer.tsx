@@ -1,15 +1,14 @@
 import { BrandIcon } from './BrandIcon';
-import React, { useState } from 'react';
+import React, { useMemo, useState, type ComponentRef, type RefObject } from 'react';
 import {
-  Modal,
   View,
   Text,
   StyleSheet,
   ScrollView,
   Pressable,
   Platform,
-  useWindowDimensions,
 } from 'react-native';
+import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -22,27 +21,27 @@ import {
   Camera,
   X,
   ChevronRight,
-  ShieldCheck,
-  User as UserIcon,
 } from 'lucide-react-native';
 
 import useAppStore from '../store/useAppStore';
 import { useThemeColors, borderRadius, spacing, typography } from '../theme/theme';
 import { getPrimaryNavigation, isPrimaryDestinationActive } from '../utils/appNavigation';
+import { playSelectionHaptic } from '../utils/touchFeedback';
 import { PressableScale } from './PressableScale';
 import { useNavigationTransition } from './transitions/ScreenTransitionProvider';
 
 const navIcons = { dashboard: House, ai: Bot, plants: Camera, market: ShoppingCart, settings: Settings };
 
 interface MobileNavDrawerProps {
-  visible: boolean;
-  onClose: () => void;
+  width: number;
+  progress: SharedValue<number>;
+  closeButtonRef: RefObject<ComponentRef<typeof View> | null>;
+  onClose: (haptic?: boolean) => void;
 }
 
-export function MobileNavDrawer({ visible, onClose }: MobileNavDrawerProps) {
+export function MobileNavDrawer({ width, progress, closeButtonRef, onClose }: MobileNavDrawerProps) {
   const pathname = usePathname();
   const navigateWithTransition = useNavigationTransition();
-  const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const user = useAppStore((state) => state.user);
   const farmerFeatures = useAppStore((state) => state.farmerFeatures);
@@ -50,7 +49,11 @@ export function MobileNavDrawer({ visible, onClose }: MobileNavDrawerProps) {
   const toggleTheme = useAppStore((state) => state.toggleTheme);
   const [hoveredItem, setHoveredItem] = useState<string | null>(null);
   const themeColors = useThemeColors();
-  const styles = createStyles(themeColors, width);
+  const styles = useMemo(() => createStyles(themeColors, width), [themeColors, width]);
+  const panelStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: (progress.value - 1) * width }],
+  }));
+  const backdropStyle = useAnimatedStyle(() => ({ opacity: progress.value * 0.55 }));
 
   if (!user) return null;
 
@@ -58,197 +61,179 @@ export function MobileNavDrawer({ visible, onClose }: MobileNavDrawerProps) {
   const userInitial = (user.name || user.email || 'H').charAt(0).toUpperCase();
 
   const handleNavigate = (href: string, label: string) => {
-    onClose();
+    playSelectionHaptic();
+    onClose(false);
     navigateWithTransition(href, label, 'sidebar');
   };
+  const close = () => onClose();
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      statusBarTranslucent
-      navigationBarTranslucent
-      animationType="fade"
-      onRequestClose={onClose}
-    >
-      <View style={styles.modalRoot}>
-        {/* Dimmed backdrop with touch dismiss */}
-        <Pressable
-          style={styles.backdrop}
-          onPress={onClose}
-          accessibilityLabel="Close navigation drawer"
-        />
+    <>
+      <Animated.View style={[styles.backdrop, backdropStyle]}
+        aria-hidden>
+        <Pressable style={StyleSheet.absoluteFill} onPress={close} accessible={false} tabIndex={-1} />
+      </Animated.View>
 
-        {/* Sliding Drawer Container */}
-        <View style={styles.drawerContainer}>
-          {/* Drawer Header */}
-          <View style={[styles.drawerHeader, { paddingTop: Math.max(spacing.xl, insets.top + spacing.sm) }]}>
-            <View style={styles.brandRow}>
-              <BrandIcon size={42} />
-              <View style={styles.brandTextWrap}>
-                <Text style={styles.brandTitle}>HYGROW</Text>
-                <View style={styles.liveBadge}>
-                  <View style={styles.livePulseDot} />
-                  <Text style={styles.liveBadgeText}>SYSTEM ONLINE</Text>
-                </View>
+      <Animated.View style={[styles.drawerContainer, panelStyle]}
+        role={Platform.OS === 'web' ? 'dialog' : undefined} aria-modal={Platform.OS === 'web' ? true : undefined}
+        accessibilityLabel="Navigation menu" testID="mobile-drawer">
+        {/* Drawer Header */}
+        <View style={[styles.drawerHeader, { paddingTop: Math.max(spacing.xl, insets.top + spacing.sm) }]}>
+          <View style={styles.brandRow}>
+            <BrandIcon size={42} />
+            <View style={styles.brandTextWrap}>
+              <Text style={styles.brandTitle} numberOfLines={1}>HYGROW</Text>
+              <View style={styles.liveBadge}>
+                <View style={styles.livePulseDot} />
+                <Text style={styles.liveBadgeText} numberOfLines={1}>SYSTEM ONLINE</Text>
               </View>
             </View>
-
-            <PressableScale
-              style={styles.closeBtn}
-              onPress={onClose}
-              activeScale={0.9}
-              accessibilityLabel="Close drawer"
-            >
-              <X size={18} color={themeColors.textSecondary} />
-            </PressableScale>
           </View>
 
-          {/* Navigation Items List */}
-          <ScrollView
-            style={styles.navScrollView}
-            contentContainerStyle={styles.navScrollContent}
-            showsVerticalScrollIndicator={false}
+          <PressableScale
+            ref={closeButtonRef}
+            style={styles.closeBtn}
+            onPress={close}
+            activeScale={0.9}
+            accessibilityRole="button"
+            accessibilityLabel="Close drawer"
           >
-            <Text style={styles.sectionLabel}>NAVIGATION</Text>
+            <X size={18} color={themeColors.textSecondary} />
+          </PressableScale>
+        </View>
 
-            <View style={styles.navGroup} testID="mobile-primary-navigation">
-              {navItems.map((item) => {
-                const Icon = navIcons[item.key];
-                const isActive = isPrimaryDestinationActive(item, pathname);
-                const isHovered = hoveredItem === item.name;
+        {/* Navigation Items List */}
+        <ScrollView
+          style={styles.navScrollView}
+          contentContainerStyle={styles.navScrollContent}
+          showsVerticalScrollIndicator={false}
+        >
+          <Text style={styles.sectionLabel}>NAVIGATION</Text>
 
-                return (
-                  <PressableScale
-                    key={item.name}
-                    accessibilityRole="button"
-                    onPress={() => handleNavigate(item.href, item.name)}
-                    onHoverIn={() => setHoveredItem(item.name)}
-                    onHoverOut={() => setHoveredItem(null)}
-                    activeScale={0.97}
+          <View style={styles.navGroup} testID="mobile-primary-navigation">
+            {navItems.map((item) => {
+              const Icon = navIcons[item.key];
+              const isActive = isPrimaryDestinationActive(item, pathname);
+              const isHovered = hoveredItem === item.name;
+
+              return (
+                <PressableScale
+                  key={item.name}
+                  accessibilityRole="button"
+                  onPress={() => handleNavigate(item.href, item.name)}
+                  onHoverIn={() => setHoveredItem(item.name)}
+                  onHoverOut={() => setHoveredItem(null)}
+                  activeScale={0.97}
+                  style={[
+                    styles.navItem,
+                    isActive && styles.navItemActive,
+                    isHovered && !isActive && styles.navItemHovered,
+                  ]}
+                  accessibilityLabel={item.name}
+                  accessibilityState={{ selected: isActive }}
+                >
+                  <View
                     style={[
-                      styles.navItem,
-                      isActive && styles.navItemActive,
-                      isHovered && !isActive && styles.navItemHovered,
+                      styles.iconWrap,
+                      isActive && styles.iconWrapActive,
+                      isHovered && !isActive && styles.iconWrapHovered,
                     ]}
-                    accessibilityLabel={item.name}
-                    accessibilityState={{ selected: isActive }}
                   >
-                    <View
-                      style={[
-                        styles.iconWrap,
-                        isActive && styles.iconWrapActive,
-                        isHovered && !isActive && styles.iconWrapHovered,
-                      ]}
-                    >
-                      <Icon
-                        size={20}
-                        color={
-                          isActive
-                            ? '#FFFFFF'
-                            : isHovered
-                            ? themeColors.primary
-                            : themeColors.textSecondary
-                        }
-                        strokeWidth={isActive ? 2.4 : 1.8}
-                      />
-                    </View>
+                    <Icon
+                      size={20}
+                      color={
+                        isActive
+                          ? '#FFFFFF'
+                          : isHovered
+                          ? themeColors.primary
+                          : themeColors.textSecondary
+                      }
+                      strokeWidth={isActive ? 2.4 : 1.8}
+                    />
+                  </View>
 
-                    <Text
-                      style={[
-                        styles.navText,
-                        isActive && styles.navTextActive,
-                        isHovered && !isActive && styles.navTextHovered,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {item.name}
-                    </Text>
+                  <Text
+                    style={[
+                      styles.navText,
+                      isActive && styles.navTextActive,
+                      isHovered && !isActive && styles.navTextHovered,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {item.name}
+                  </Text>
 
-                    {isActive ? (
-                      <View style={styles.activeDot} />
-                    ) : (
-                      <ChevronRight
-                        size={15}
-                        color={isHovered ? themeColors.text : themeColors.textMuted}
-                        style={{ opacity: isHovered ? 0.8 : 0.3 }}
-                      />
-                    )}
-                  </PressableScale>
-                );
-              })}
+                  {isActive ? (
+                    <View style={styles.activeDot} />
+                  ) : (
+                    <ChevronRight
+                      size={15}
+                      color={isHovered ? themeColors.text : themeColors.textMuted}
+                      style={{ opacity: isHovered ? 0.8 : 0.3 }}
+                    />
+                  )}
+                </PressableScale>
+              );
+            })}
+          </View>
+        </ScrollView>
+
+        {/* Drawer Footer Controls */}
+        <View style={[styles.drawerFooter, { paddingBottom: spacing.lg + insets.bottom }]}>
+          {/* Theme Toggle Pill */}
+          <PressableScale
+            onPress={() => {
+              playSelectionHaptic();
+              toggleTheme();
+            }}
+            onHoverIn={() => setHoveredItem('theme')}
+            onHoverOut={() => setHoveredItem(null)}
+            activeScale={0.96}
+            style={[
+              styles.themeBtn,
+              hoveredItem === 'theme' && styles.themeBtnHovered,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel={`Switch to ${isDarkMode ? 'light' : 'dark'} mode`}
+          >
+            <View style={styles.themeIconCircle}>
+              {isDarkMode ? (
+                <Sun size={16} color={themeColors.primary} />
+              ) : (
+                <Moon size={16} color={themeColors.primary} />
+              )}
             </View>
-          </ScrollView>
+            <Text style={styles.themeBtnText}>
+              {isDarkMode ? 'Light mode' : 'Dark mode'}
+            </Text>
+          </PressableScale>
 
-          {/* Drawer Footer Controls */}
-          <View style={[styles.drawerFooter, { paddingBottom: spacing.lg + insets.bottom }]}>
-            {/* Theme Toggle Pill */}
-            <PressableScale
-              onPress={toggleTheme}
-              onHoverIn={() => setHoveredItem('theme')}
-              onHoverOut={() => setHoveredItem(null)}
-              activeScale={0.96}
-              style={[
-                styles.themeBtn,
-                hoveredItem === 'theme' && styles.themeBtnHovered,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={`Switch to ${isDarkMode ? 'light' : 'dark'} mode`}
-            >
-              <View style={styles.themeIconCircle}>
-                {isDarkMode ? (
-                  <Sun size={16} color={themeColors.primary} />
-                ) : (
-                  <Moon size={16} color={themeColors.primary} />
-                )}
-              </View>
-              <Text style={styles.themeBtnText}>
-                {isDarkMode ? 'Light mode' : 'Dark mode'}
+          {/* User Profile Card */}
+          <View style={styles.userCard}>
+            <View style={styles.avatarWrap}>
+              <Text style={styles.avatarText}>{userInitial}</Text>
+              <View style={styles.userStatusDot} />
+            </View>
+            <View style={styles.userInfo}>
+              <Text style={styles.userName} numberOfLines={1}>
+                {user.name || 'User'}
               </Text>
-            </PressableScale>
-
-            {/* User Profile Card */}
-            <View style={styles.userCard}>
-              <View style={styles.avatarWrap}>
-                <Text style={styles.avatarText}>{userInitial}</Text>
-                <View style={styles.userStatusDot} />
-              </View>
-              <View style={styles.userInfo}>
-                <Text style={styles.userName} numberOfLines={1}>
-                  {user.name || 'User'}
-                </Text>
-                <View style={styles.rolePill}>
-                  <Text style={styles.rolePillText}>{user.role || 'Member'}</Text>
-                </View>
+              <View style={styles.rolePill}>
+                <Text style={styles.rolePillText}>{user.role || 'Member'}</Text>
               </View>
             </View>
           </View>
         </View>
-      </View>
-    </Modal>
+      </Animated.View>
+    </>
   );
 }
 
-const createStyles = (colors: any, windowWidth: number) => {
-  const drawerWidth = Math.min(windowWidth * 0.84, 320);
-
-  return StyleSheet.create({
-    modalRoot: {
-      flex: 1,
-      flexDirection: 'row',
-    },
+const createStyles = (colors: ReturnType<typeof useThemeColors>, drawerWidth: number) =>
+  StyleSheet.create({
     backdrop: {
-      position: 'absolute',
-      top: 0,
-      left: 0,
-      right: 0,
-      bottom: 0,
-      backgroundColor: 'rgba(0, 0, 0, 0.55)',
-      ...Platform.select({
-        web: {
-          backdropFilter: 'blur(4px)',
-        } as any,
-      }),
+      ...StyleSheet.absoluteFill,
+      backgroundColor: '#000',
     },
     drawerContainer: {
       width: drawerWidth,
@@ -262,19 +247,12 @@ const createStyles = (colors: any, windowWidth: number) => {
       zIndex: 10,
       display: 'flex',
       flexDirection: 'column',
-      ...Platform.select({
-        web: {
-          boxShadow: '8px 0 32px rgba(0, 0, 0, 0.35)',
-        },
-        default: {
-          elevation: 16,
-        },
-      }),
     },
     drawerHeader: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
+      gap: spacing.sm,
       paddingHorizontal: spacing.lg,
       paddingBottom: spacing.md,
       borderBottomWidth: 1,
@@ -284,9 +262,13 @@ const createStyles = (colors: any, windowWidth: number) => {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 12,
+      flex: 1,
+      minWidth: 0,
     },
     brandTextWrap: {
       justifyContent: 'center',
+      flex: 1,
+      minWidth: 0,
     },
     brandTitle: {
       fontSize: 18,
@@ -307,14 +289,15 @@ const createStyles = (colors: any, windowWidth: number) => {
       backgroundColor: '#22C55E',
     },
     liveBadgeText: {
+      flexShrink: 1,
       fontSize: 12,
       fontWeight: '700',
       color: colors.primary,
       letterSpacing: 0.6,
     },
     closeBtn: {
-      width: 36,
-      height: 36,
+      width: 48,
+      height: 48,
       borderRadius: borderRadius.full,
       backgroundColor: colors.surfaceLight,
       borderWidth: 1,
@@ -351,7 +334,6 @@ const createStyles = (colors: any, windowWidth: number) => {
       ...Platform.select({
         web: {
           cursor: 'pointer',
-          transition: 'all 0.16s ease',
         },
       }),
     },
@@ -413,10 +395,10 @@ const createStyles = (colors: any, windowWidth: number) => {
       backgroundColor: colors.surface,
       borderWidth: 1,
       borderColor: colors.border,
+      minHeight: 48,
       ...Platform.select({
         web: {
           cursor: 'pointer',
-          transition: 'all 0.15s ease',
         },
       }),
     },
@@ -490,4 +472,3 @@ const createStyles = (colors: any, windowWidth: number) => {
       letterSpacing: 0.4,
     },
   });
-};

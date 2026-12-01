@@ -37,6 +37,7 @@ import CustomAlert from '../../src/components/CustomAlert';
 import permissionManager from '../../src/services/permissionManager';
 
 import PressableScale from '../../src/components/PressableScale';
+import { playSelectionHaptic } from '../../src/utils/touchFeedback';
 import { SettingsCard, SettingsPage, SettingsRow } from '../../src/components/SettingsLayout';
 import { NotificationSettings } from '../../src/components/NotificationSettings';
 import SensorCustomization from '../../src/components/SensorCustomization';
@@ -316,6 +317,7 @@ export default function SettingsScreen() {
   const section = requested;
   const openSection = nextSection => {
     if (section === nextSection) return;
+    playSelectionHaptic();
     setPermissionFeedback('');
     router.push({ pathname: '/settings', params: { section: nextSection } });
   };

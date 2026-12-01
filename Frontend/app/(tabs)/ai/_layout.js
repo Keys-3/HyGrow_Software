@@ -1,11 +1,12 @@
 import { Stack } from 'expo-router';
-import { SCREEN_TRANSITION } from '../../../src/components/transitions/ScreenTransitionProvider';
+import { useDetailScreenTransition } from '../../../src/components/transitions/ScreenTransitionProvider';
 import useAppStore from '../../../src/store/useAppStore';
 
 export const unstable_settings = { anchor: 'index' };
 
 export default function AILayout() {
   const uid = useAppStore(state => state.user?.id);
+  const transition = useDetailScreenTransition();
   return (
     <Stack
       key={uid}
@@ -13,8 +14,7 @@ export default function AILayout() {
         headerShown: false,
         gestureEnabled: true,
         contentStyle: { backgroundColor: 'transparent' },
-        animation: 'slide_from_right',
-        animationDuration: SCREEN_TRANSITION.detailPushMs,
+        ...transition,
       }}
     />
   );

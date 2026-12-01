@@ -8,10 +8,11 @@ const ts = require('typescript');
 const source = fs.readFileSync(new URL('../src/components/PressableScale.tsx', import.meta.url), 'utf8');
 const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
 function render(os, style) {
-  const react = { createElement: (type, props, ...children) => ({ type, props: { ...props, children } }), useRef: (value) => ({ current: value }) };
+  const react = { createElement: (type, props, ...children) => ({ type, props: { ...props, children } }), useState: initialize => [initialize()] };
   const modules = {
     react,
-    'react-native': { Platform: { OS: os }, Pressable: 'Pressable', Animated: { Value: class {}, createAnimatedComponent: () => 'AnimatedPressable' } },
+    'react-native': { Platform: { OS: os }, Pressable: 'Pressable', Easing: { out: easing => easing },
+      Animated: { Value: class {}, createAnimatedComponent: () => 'AnimatedPressable' } },
     'react-native-reanimated': { useReducedMotion: () => true },
   };
   const module = { exports: {} };

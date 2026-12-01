@@ -17,6 +17,7 @@ function mountSidebar() {
   let stateIndex = 0;
   let mounted = false;
   let cleanup;
+  const visits = [];
   const jsx = (type, props) => ({ type, props });
   const modules = {
     'react/jsx-runtime': { jsx, jsxs: jsx },
@@ -36,18 +37,20 @@ function mountSidebar() {
     'react-native': {
       Platform: { OS: 'web', select: options => options.web ?? options.default },
       StyleSheet: { create: styles => styles, flatten: styles => Object.assign({}, ...styles) },
+      useWindowDimensions: () => ({ height: 900 }),
       Pressable: 'Pressable', Text: 'Text', View: 'View',
     },
     'expo-router': { usePathname: () => '/dashboard' },
     '../store/useAppStore': selector => selector({ user: { role: 'farmer', name: 'Test farmer' } }),
     '../theme/theme': { useThemeColors: () => ({}) },
     '../utils/appNavigation': navigation,
-    './transitions/ScreenTransitionProvider': { useNavigationTransition: () => () => {} },
+    './transitions/ScreenTransitionProvider': { useNavigationTransition: () => (...visit) => visits.push(visit) },
   };
   const exports = {};
   runInNewContext(outputText, { exports, window, document, require: name => modules[name] ?? {} });
 
   function find(element, match) {
+    if (Array.isArray(element)) return element.map(child => find(child, match)).find(Boolean);
     if (match(element)) return element;
     const children = element?.props?.children;
     return (Array.isArray(children) ? children : [children]).map(child => child && find(child, match)).find(Boolean);
@@ -56,12 +59,13 @@ function mountSidebar() {
   return {
     window,
     document,
+    visits,
     dashboard() {
       stateIndex = 0;
       const tree = exports.Sidebar({});
       const trigger = find(tree, element => element?.props?.accessibilityLabel === 'Dashboard');
-      const label = find(trigger, element => element?.props?.className?.startsWith('hg-magnify-label'));
-      return { trigger: trigger.props, titleVisible: label.props.className.includes(' show') };
+      const label = find(trigger, element => element?.props?.dataSet?.hygrowRailLabel);
+      return { trigger: trigger.props, titleVisible: label.props.dataSet.hgShown === 'true' };
     },
     unmount: () => cleanup(),
   };
@@ -75,7 +79,7 @@ test('leaving a browser tab clears transient sidebar labels while the current ro
   assert.equal(sidebar.dashboard().titleVisible, true);
   sidebar.window.dispatchEvent(new Event('blur'));
   assert.equal(sidebar.dashboard().titleVisible, false);
-  assert.equal(sidebar.dashboard().trigger.accessibilityState.selected, true);
+  assert.equal(sidebar.dashboard().trigger['aria-current'], 'page');
 
   trigger.onPressIn();
   assert.equal(sidebar.dashboard().titleVisible, true);
@@ -84,7 +88,7 @@ test('leaving a browser tab clears transient sidebar labels while the current ro
   sidebar.document.visibilityState = 'visible';
   sidebar.document.dispatchEvent(new Event('visibilitychange'));
   assert.equal(sidebar.dashboard().titleVisible, false);
-  assert.equal(sidebar.dashboard().trigger.accessibilityState.selected, true);
+  assert.equal(sidebar.dashboard().trigger['aria-current'], 'page');
 
   trigger.onHoverIn();
   assert.equal(sidebar.dashboard().titleVisible, true);
@@ -93,6 +97,22 @@ test('leaving a browser tab clears transient sidebar labels while the current ro
   sidebar.document.visibilityState = 'hidden';
   sidebar.document.dispatchEvent(new Event('visibilitychange'));
   assert.equal(sidebar.dashboard().titleVisible, true);
+});
+
+test('the sidebar keeps real link URLs and leaves modified clicks to the browser', () => {
+  const sidebar = mountSidebar();
+  const { trigger } = sidebar.dashboard();
+  assert.equal(trigger.href, '/dashboard');
+
+  let prevented = 0;
+  const click = { button: 0, preventDefault() { prevented += 1; } };
+  trigger.onPress({ ...click, ctrlKey: true });
+  assert.equal(prevented, 0);
+  assert.deepEqual(sidebar.visits, []);
+  trigger.onPress(click);
+  assert.equal(prevented, 1);
+  assert.deepEqual(sidebar.visits, [['/dashboard', 'Dashboard', 'sidebar']]);
+  sidebar.unmount();
 });
 
 test('pointer focus leaves the sidebar label transient and keyboard focus still reveals it', () => {

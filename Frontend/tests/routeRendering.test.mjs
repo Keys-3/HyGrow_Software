@@ -109,6 +109,7 @@ test('Settings opens focused sections and no longer exposes manual device assign
     '../../src/store/deviceDirectory': { useDeviceDirectory: select => select({ uid: user.id, devices: [], confirmed: true }) },
     '../../src/components/SettingsLayout': { SettingsPage: 'SettingsPage', SettingsRow: 'SettingsRow', SettingsCard: 'SettingsCard' },
     '../../src/components/PressableScale': { default: 'PressableScale', __esModule: true },
+    '../../src/utils/touchFeedback': { playSelectionHaptic: noop },
     '../../src/theme/theme': { useThemeColors: () => theme, borderRadius: scale, spacing: scale, typography: {} },
     '../../src/hooks/useAuth': { __esModule: true, default: () => ({ user }) },
     '../../src/hooks/useGoogleAccount': { useGoogleAccount: () => ({ hasPassword: true }) },

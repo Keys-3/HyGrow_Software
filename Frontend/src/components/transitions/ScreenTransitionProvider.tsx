@@ -2,8 +2,12 @@ import React, { createContext, useCallback, useContext, useEffect, useRef } from
 import { useGlobalSearchParams, useNavigationContainerRef, usePathname, useRouter, type Href } from 'expo-router';
 import { CommonActions } from 'expo-router/react-navigation';
 import { Platform } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 
-export const SCREEN_TRANSITION = { detailPushMs: 140 } as const;
+export function useDetailScreenTransition() {
+  const reduceMotion = useReducedMotion();
+  return { animation: reduceMotion ? 'none' : 'slide_from_right', animationDuration: 220 } as const;
+}
 type Navigate = (href: string, label?: string, mode?: 'section' | 'tab' | 'sidebar', replace?: boolean) => void;
 const NavigationContext = createContext<Navigate | null>(null);
 

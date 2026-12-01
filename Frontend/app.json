@@ -45,6 +45,7 @@
       },
       "userInterfaceStyle": "automatic",
       "infoPlist": {
+        "CADisableMinimumFrameDurationOnPhone": true,
         "ITSAppUsesNonExemptEncryption": false,
         "NSBluetoothAlwaysUsageDescription": "HyGrow connects to nearby boards during device setup.",
         "NSLocalNetworkUsageDescription": "HyGrow reads sensor measurements from your hydroponics device on your local network.",

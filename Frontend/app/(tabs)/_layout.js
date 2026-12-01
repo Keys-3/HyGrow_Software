@@ -1,12 +1,11 @@
 import { BrandIcon } from '../../src/components/BrandIcon';
 import { Redirect, Stack, Tabs, useIsFocused, usePathname, useRootNavigationState, useRouter } from 'expo-router';
 import { House, Menu, Moon, Sun } from 'lucide-react-native';
-import { useMemo, useState } from 'react';
-import { PanResponder, Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import { useReducedMotion } from 'react-native-reanimated';
+import { useMemo } from 'react';
+import { Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Sidebar } from '../../src/components/Sidebar';
-import { MobileNavDrawer } from '../../src/components/MobileNavDrawer';
+import { MobileNavigationShell } from '../../src/components/MobileNavigationShell';
 import { PressableScale } from '../../src/components/PressableScale';
 import AtmosphericBackground from '../../src/components/AtmosphericBackground';
 import { SessionRestoreNotice } from '../../src/components/SessionRestoreNotice';
@@ -20,8 +19,9 @@ import { useThemeColors, borderRadius } from '../../src/theme/theme';
 import useAppStore from '../../src/store/useAppStore';
 import { DeviceDirectoryBootstrap } from '../../src/store/deviceDirectory';
 import { usesCoolifyAccounts } from '../../src/services/coolifyAccount';
-import { SCREEN_TRANSITION, useOpenDeviceScreen } from '../../src/components/transitions/ScreenTransitionProvider';
+import { useDetailScreenTransition, useOpenDeviceScreen } from '../../src/components/transitions/ScreenTransitionProvider';
 import { isPrimarySectionRoot } from '../../src/utils/appNavigation';
+import { playSelectionHaptic } from '../../src/utils/touchFeedback';
 
 function LiveSensorConnection() {
   const { activeSet, activeSetAlerts, measuredAlertKeys, deviceId, usingManagedDevices } = useMultiSensorSets();
@@ -67,34 +67,16 @@ export default function TabLayout() {
   const router = useRouter();
   const pathname = usePathname();
   const navigation = useRootNavigationState();
+  const isFocused = useIsFocused();
   const { user, isAuthenticated, authInitialized, authRestoreError, retryAuthRestore } = useAuth();
-  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
-  const reduceMotion = useReducedMotion();
+  const detailTransition = useDetailScreenTransition();
   const toggleTheme = useAppStore((state) => state.toggleTheme);
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors), [themeColors]);
   const showDesktopNavigation = width >= 768;
   const shell = navigation?.routes[navigation.index]?.state;
   const activeScreen = shell?.routes[shell.index];
-  const canSwipeDrawer = Platform.OS === 'ios' && !showDesktopNavigation && isAuthenticated && !mobileDrawerOpen
-    && shell?.index === 0 && isPrimarySectionRoot(pathname) && !activeScreen?.params?.section;
-  const drawerPan = useMemo(() => {
-    if (!canSwipeDrawer) return null;
-    let startsAtEdge = false;
-    return PanResponder.create({
-      onStartShouldSetPanResponderCapture(event) {
-        const { touches } = event.nativeEvent;
-        startsAtEdge = touches.length === 1 && touches[0].pageX <= 24;
-        return false;
-      },
-      onMoveShouldSetPanResponderCapture(_event, { dx, dy, numberActiveTouches }) {
-        return startsAtEdge && numberActiveTouches === 1 && dx > 16 && dx > Math.abs(dy) * 1.4;
-      },
-      onPanResponderRelease(_event, { dx, dy }) {
-        if (dx > 48 && dx > Math.abs(dy) * 1.4) setMobileDrawerOpen(true);
-      },
-    });
-  }, [canSwipeDrawer]);
+  const canSwipeDrawer = shell?.index === 0 && isPrimarySectionRoot(pathname) && !activeScreen?.params?.section;
 
   if (!authInitialized) {
     return <SessionRestoreNotice error={authRestoreError} retry={retryAuthRestore} />;
@@ -121,13 +103,12 @@ export default function TabLayout() {
       headerShown: false,
       gestureEnabled: true,
       contentStyle: { backgroundColor: themeColors.background },
-      animation: reduceMotion ? 'none' : 'slide_from_right',
-      animationDuration: SCREEN_TRANSITION.detailPushMs,
+      ...detailTransition,
     },
   };
 
-  return (
-    <View {...drawerPan?.panHandlers} style={[styles.desktopContainer, {
+  const renderShell = (openDrawer, drawerExpanded) => (
+    <View style={[styles.desktopContainer, {
       paddingTop: showDesktopNavigation ? insets.top : 0,
       paddingBottom: insets.bottom,
       paddingLeft: insets.left,
@@ -142,10 +123,11 @@ export default function TabLayout() {
           <View style={[styles.mobileTopBar, { paddingTop: Math.max(insets.top, 8) }]}>
             <PressableScale
               style={styles.mobileMenuBtn}
-              onPress={() => isAuthenticated ? setMobileDrawerOpen(true) : router.push('/home')}
+              onPress={() => isAuthenticated ? openDrawer() : router.push('/home')}
               activeScale={0.92}
               accessibilityRole="button"
               accessibilityLabel={isAuthenticated ? 'Open navigation menu' : 'Home'}
+              accessibilityState={isAuthenticated ? { expanded: drawerExpanded } : undefined}
             >
               {isAuthenticated ? <Menu size={22} color={themeColors.text} /> : <House size={20} color={themeColors.text} />}
             </PressableScale>
@@ -156,7 +138,10 @@ export default function TabLayout() {
             <View style={styles.mobileHeaderActions}>
               {canManageFarm ? <MobileDashboardIndicators /> : <PressableScale
                 style={styles.mobileThemeBtn}
-                onPress={toggleTheme}
+                onPress={() => {
+                  playSelectionHaptic();
+                  toggleTheme();
+                }}
                 activeScale={0.92}
                 accessibilityRole="button"
                 accessibilityLabel="Toggle appearance theme"
@@ -187,11 +172,14 @@ export default function TabLayout() {
             <AppNavigator.Screen name="analytics" />
           </AppNavigator.Protected>
         </AppNavigator>
-        {!showDesktopNavigation && isAuthenticated && (
-          <MobileNavDrawer visible={mobileDrawerOpen} onClose={() => setMobileDrawerOpen(false)} />
-        )}
       </AtmosphericBackground>
     </View>
+  );
+
+  return (
+    <MobileNavigationShell enabled={!showDesktopNavigation && isAuthenticated && isFocused} canSwipeOpen={canSwipeDrawer}>
+      {renderShell}
+    </MobileNavigationShell>
   );
 }
 
