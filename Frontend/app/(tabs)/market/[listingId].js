@@ -631,6 +631,9 @@ export default function ListingDetailScreen() {
                 placeholderTextColor={themeColors.textMuted}
                 value={address}
                 onChangeText={setAddress}
+                accessibilityLabel="Shipping address"
+                autoComplete="street-address"
+                maxLength={500}
               />
             </View>
 
@@ -642,6 +645,9 @@ export default function ListingDetailScreen() {
                 placeholderTextColor={themeColors.textMuted}
                 value={city}
                 onChangeText={setCity}
+                accessibilityLabel="Shipping city"
+                autoComplete="address-level2"
+                maxLength={100}
               />
             </View>
 
@@ -654,6 +660,9 @@ export default function ListingDetailScreen() {
                   placeholderTextColor={themeColors.textMuted}
                   value={stateVal}
                   onChangeText={setStateVal}
+                  accessibilityLabel="Shipping state"
+                  autoComplete="address-level1"
+                  maxLength={100}
                 />
               </View>
               <View style={[styles.inputGroup, styles.formField]}>
@@ -664,7 +673,9 @@ export default function ListingDetailScreen() {
                   placeholderTextColor={themeColors.textMuted}
                   value={pincode}
                   onChangeText={setPincode}
-                  keyboardType="number-pad"
+                  accessibilityLabel="Shipping postal code"
+                  autoComplete="postal-code"
+                  maxLength={20}
                 />
               </View>
             </View>

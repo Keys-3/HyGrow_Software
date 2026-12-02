@@ -204,10 +204,13 @@ export default function SettingsScreen() {
     setProfileError('');
     setIsSavingProfile(true);
     try {
-      await updateProfile({ ...editForm, name, phone: editForm.phone.trim() });
+      const details = Object.fromEntries(Object.entries(editForm)
+        .filter(([field, value]) => value.trim() !== (user[field] || ''))
+        .map(([field, value]) => [field, value.trim()]));
+      if (Object.keys(details).length) await updateProfile(details);
       setIsEditingProfile(false);
     } catch (error) {
-      setProfileError('Could not save your profile. Try again.');
+      setProfileError(error.message || 'Could not save your profile. Try again.');
     } finally {
       setIsSavingProfile(false);
     }
@@ -354,6 +357,10 @@ export default function SettingsScreen() {
       onChangeText={value => setEditForm(form => ({ ...form, [field]: value }))}
       editable={!isSavingProfile} placeholderTextColor={themeColors.textMuted} {...options} />
   );
+  const openSignOut = () => {
+    setLogoutError(false);
+    setShowLogoutModal(true);
+  };
 
   const accountActions = section === 'account' && (
     <View style={styles.profileActions}>
@@ -369,10 +376,16 @@ export default function SettingsScreen() {
           </PressableScale>
         </>
       ) : (
-        <PressableScale accessibilityRole="button" style={styles.profileSaveButton} onPress={handleEditProfileOpen}>
-          <Edit3 size={15} color={profileActionText} />
-          <Text style={styles.manageButtonText}>Edit profile</Text>
-        </PressableScale>
+        <>
+          <PressableScale accessibilityRole="button" style={styles.profileSaveButton} onPress={handleEditProfileOpen}>
+            <Edit3 size={15} color={profileActionText} />
+            <Text style={styles.manageButtonText}>Edit profile</Text>
+          </PressableScale>
+          <PressableScale testID="profile-sign-out" accessibilityRole="button"
+            style={[styles.profileSaveButton, styles.profileCancelButton]} onPress={openSignOut}>
+            <Text style={styles.profileCancelText}>Sign out</Text>
+          </PressableScale>
+        </>
       )}
     </View>
 
@@ -442,12 +455,27 @@ export default function SettingsScreen() {
 
   const accountProfile = <>
     <SettingsRow first title="Full name" stacked={(desktop || compact) && isEditingProfile} description={isEditingProfile ? undefined : user?.name || 'Not set'}>
-      {isEditingProfile && profileInput('name', 'Full name', { autoComplete: 'name' })}
+      {isEditingProfile && profileInput('name', 'Full name', { autoComplete: 'name', maxLength: 100 })}
     </SettingsRow>
     <SettingsRow title="Phone" stacked={(desktop || compact) && isEditingProfile} description={isEditingProfile ? undefined : user?.phone || 'Not set'}>
-      {isEditingProfile && profileInput('phone', 'Phone', { keyboardType: 'phone-pad', autoComplete: 'tel' })}
+      {isEditingProfile && profileInput('phone', 'Phone', { keyboardType: 'phone-pad', autoComplete: 'tel', maxLength: 30 })}
     </SettingsRow>
   </>;
+  const locationDetails = [
+    ...(isFarmer && usesCoolifyAccounts ? [
+      { key: 'farm_name', title: 'Farm name', maxLength: 100 },
+      { key: 'farm_location', title: 'Farm location', maxLength: 200 },
+    ] : []),
+    { key: 'address', title: isCustomer ? 'Delivery address' : 'Street address', maxLength: 500, autoComplete: 'street-address' },
+    { key: 'city', title: 'City', maxLength: 100, autoComplete: 'address-level2' },
+    { key: 'state', title: 'State', maxLength: 100, autoComplete: 'address-level1' },
+    { key: 'pincode', title: 'Postal code', maxLength: 20, autoComplete: 'postal-code' },
+  ].map(({ key, title, ...options }, index) => (
+    <SettingsRow key={key} first={index === 0} title={title} stacked={(desktop || compact) && isEditingProfile}
+      description={isEditingProfile ? undefined : user?.[key] || 'Not set'}>
+      {isEditingProfile && profileInput(key, title, options)}
+    </SettingsRow>
+  ));
   const accountInformation = <>
     <SettingsRow first={desktop} title="Email" description={user?.email || 'Unavailable'} />
     <SettingsRow title="Role" description={roleLabel} />
@@ -479,6 +507,8 @@ export default function SettingsScreen() {
             <Text role="heading" aria-level={2} style={styles.accountCardHeading}>Profile</Text>
             {profileFeedback}
             {accountProfile}
+            <Text role="heading" aria-level={2} style={styles.accountCardHeading}>{isCustomer ? 'Delivery details' : 'Address and location'}</Text>
+            {locationDetails}
             {farmFields}
           </SettingsCard>
           <SettingsCard>
@@ -490,6 +520,7 @@ export default function SettingsScreen() {
         <SettingsCard testID="account-details">
           {profileFeedback}
           {accountProfile}
+          {locationDetails}
           {accountInformation}
           {farmFields}
         </SettingsCard>
@@ -564,7 +595,7 @@ export default function SettingsScreen() {
       onBack={section ? () => router.replace('/settings') : undefined}>
       {section ? details : desktop ? desktopOverview : mobileOverview}
       {!section && <PressableScale testID="settings-sign-out" accessibilityRole="button" style={styles.signOutFooter}
-        onPress={() => { setLogoutError(false); setShowLogoutModal(true); }}>
+        onPress={openSignOut}>
         <Text style={styles.signOutLabel}>Sign out</Text>
       </PressableScale>}
 

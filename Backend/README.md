@@ -8,7 +8,7 @@ covers the primary PostgreSQL and Redis stack. Firebase backs the standby deploy
 
 Use Node 22.13 or newer. From this directory run `npm ci`, copy `.env.example` to `.env`, and configure `DATABASE_URL`, `REDIS_URL`, and `HYGROW_DEVICE_TOKEN_KEY` before running `npm start`. Use a separate database for local development. Development uses `npm run dev`, and regression tests use `npm test`.
 
-The legacy backend requires `HYGROW_DATA_BACKEND=firebase`. Firebase Admin uses Application Default Credentials and `FIREBASE_PROJECT_ID` (default `farm-help-383f1`). Configure your host's service identity or an ignored service-account file through `GOOGLE_APPLICATION_CREDENTIALS`. Firebase CLI login alone does not configure Admin SDK credentials. Never place service credentials or Gemini/SMTP/Razorpay secrets in Expo public configuration.
+The current server supports PostgreSQL and Redis. The Firebase code documents the previously deployed standby API and is kept for historical compatibility checks. Never place service credentials or Gemini/SMTP/Razorpay secrets in Expo public configuration.
 
 Standby account routes verify Firebase ID tokens. Standby administrative authorization requires the trusted custom claim `admin: true`. Coolify account routes verify session tokens stored in PostgreSQL. Web origins must appear in `ALLOWED_ORIGINS`. Native clients can omit Origin.
 

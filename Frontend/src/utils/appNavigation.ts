@@ -2,7 +2,6 @@ import type { UserRole } from '../store/slices/authSlice';
 import type { SettingsSlice } from '../store/slices/settingsSlice';
 
 type Features = SettingsSlice['farmerFeatures'] | undefined;
-const usesCoolifyAccounts = process.env.EXPO_PUBLIC_HYGROW_DATA_BACKEND !== 'firebase';
 export const userProfileHref = '/settings?section=account';
 
 const primaryNavigation = [
@@ -27,7 +26,7 @@ export function getPrimaryNavigation(role: UserRole, features?: Features) {
     if (key === 'cart') return role === 'customer';
     if (role === 'admin') return true;
     if (role === 'customer') return key === 'market' || key === 'orders' || key === 'settings';
-    return role === 'farmer' && key !== 'market' && key !== 'orders' && (key !== 'ai' || usesCoolifyAccounts || features?.aiTools?.enabled);
+    return role === 'farmer' && key !== 'market' && key !== 'orders';
   });
 }
 
@@ -43,11 +42,9 @@ export function isPrimaryDestinationActive(destination: PrimaryDestination, path
 }
 
 export function canOpenMarketInventory(role?: UserRole, features?: Features) {
-  if (usesCoolifyAccounts) return role === 'farmer';
-  return role === 'admin' || role === 'farmer';
+  return role === 'farmer';
 }
 
 export function canOpenMarketOrders(role?: UserRole) {
-  if (usesCoolifyAccounts) return role === 'farmer' || role === 'customer';
-  return role === 'customer' || role === 'admin';
+  return role === 'farmer' || role === 'customer';
 }

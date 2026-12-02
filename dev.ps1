@@ -57,7 +57,13 @@ function Select-DevAction {
 function Invoke-PackageNpm([string]$Directory, [string[]]$Arguments) {
     Push-Location -LiteralPath $Directory
     try {
-        & npm @Arguments
+        $node = Get-Command node -CommandType Application | Select-Object -First 1
+        $bundledNpm = Join-Path (Split-Path $node.Source) 'node_modules/npm/bin/npm-cli.js'
+        if (Test-Path -LiteralPath $bundledNpm -PathType Leaf) {
+            & $node.Source $bundledNpm @Arguments
+        } else {
+            & npm @Arguments
+        }
         if ($LASTEXITCODE -ne 0) {
             throw "$(Split-Path $Directory -Leaf): npm exited with code $LASTEXITCODE."
         }

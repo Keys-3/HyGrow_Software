@@ -42,9 +42,9 @@ function fixture(options = {}) {
   return { calls, pool, redis, runtime };
 }
 
-test('Firebase requires explicit selection and does not allocate PostgreSQL or Redis clients', () => {
+test('the current runtime requires Postgres and rejects Firebase configuration', () => {
   const unexpected = () => assert.fail('No Coolify clients should be created');
-  assert.equal(createCoolifyRuntime({ env: { ...env, HYGROW_DATA_BACKEND: 'firebase' }, createPool: unexpected, createRedis: unexpected }), null);
+  assert.throws(() => createCoolifyRuntime({ env: { ...env, HYGROW_DATA_BACKEND: 'firebase' }, createPool: unexpected, createRedis: unexpected }), /Unsupported HYGROW_DATA_BACKEND/);
   assert.throws(() => createCoolifyRuntime({ env: {}, createPool: unexpected, createRedis: unexpected }), /DATABASE_URL must be a PostgreSQL URL/);
 });
 

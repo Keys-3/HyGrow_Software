@@ -72,6 +72,6 @@ The default web build uses the Google sign-in configuration served by Coolify. T
 
 For an existing account, sign in with your current method and choose **Settings → Sign-in and security → Link Google** before using Google on the sign-in page. Set a password before unlinking Google if Google is your only sign-in method.
 
-Explicit legacy Firebase builds use the public OAuth client IDs and Android certificate fingerprint in `googleOAuth.json`. The legacy web host must be in Firebase Authentication's authorized domains. Back up local-only data before uninstalling a build signed with the old debug key.
+Previously deployed Firebase builds use the public OAuth client IDs and Android certificate fingerprint in `googleOAuth.json`. The current app uses Coolify for authentication.
 
 The iPhone build uses `com.hygrow.app`. LiveContainer installs it as a separate app from the old `com.farmhelp.app` build. The HyGrow Cloud iPhone and Android builds support email and password and open HyGrow’s website in the system browser for Google sign-in. The browser returns to the app through `hygrow-auth://google-mobile`. For a separately configured Firebase build, use an OAuth client registered to its iOS bundle identifier or to its Android package and signing certificate, then rebuild the native app.

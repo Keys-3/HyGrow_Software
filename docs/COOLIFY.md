@@ -1,10 +1,12 @@
 # HyGrow on Oracle Coolify
 
-Oracle Coolify is the primary HyGrow deployment. The Expo app and Express API default to Postgres. The legacy Vercel, Render, and Firebase stack has separate accounts and data. A legacy backend rebuild requires `HYGROW_DATA_BACKEND=firebase`, and a legacy frontend build requires `EXPO_PUBLIC_HYGROW_DATA_BACKEND=firebase`.
+Oracle Coolify is the primary HyGrow deployment. The current Expo app and Express server use PostgreSQL exclusively. Existing legacy deployments have separate accounts and data in Firebase.
 
 ## Local development
 
 Run `./dev.ps1 Hosted` to start Expo against the Coolify API. Metro proxies web API requests through the Expo origin, so web sign-in stays same-origin. The Hosted launcher uses production records. For isolated development use `./dev.ps1 Local` with a development PostgreSQL database, Redis, and a development device-token key in `Backend/.env`. Set `EXPO_PUBLIC_BACKEND_URL` in `Frontend/.env` to the Coolify HTTPS origin for native development. Native sign-in requires an HTTPS origin.
+
+Open `http://localhost:8081/readyz` to check the proxy. It should return JSON with `ready`, `postgres`, and `redis` set to `true`. If it returns the Expo page, restart the development server. Signup checks email format and requires an 8–128 character password. The API creates the account and session in one PostgreSQL statement, then the app signs the user in.
 
 ## Legacy data transfer
 

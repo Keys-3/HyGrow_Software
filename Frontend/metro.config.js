@@ -9,7 +9,7 @@ config.resolver.extraNodeModules = {
   punycode: require.resolve('punycode/'),
 };
 
-if (process.env.EXPO_PUBLIC_HYGROW_DATA_BACKEND !== 'firebase') {
+{
   const target = new URL(process.env.EXPO_PUBLIC_BACKEND_URL || 'http://localhost:3000');
   if (!['http:', 'https:'].includes(target.protocol) || target.origin !== target.href.slice(0, -1)) {
     throw new Error('EXPO_PUBLIC_BACKEND_URL must be an API origin without credentials, a path, or a query.');

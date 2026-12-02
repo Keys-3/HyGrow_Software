@@ -155,7 +155,7 @@ test('password recovery uses the same confirmation for known and unknown email a
   }
 });
 
-test('Coolify restores and edits only its server profile and routes customers to Settings', async () => {
+test('Coolify restores and saves the customer delivery address through its server profile', async () => {
   const profile = { id: 'new-buyer', email: 'buyer@example.test', name: 'Buyer', role: 'customer' };
   let uid = null;
   let unavailable = true;
@@ -166,10 +166,11 @@ test('Coolify restores and edits only its server profile and routes customers to
       uid = profile.id;
       return profile;
     },
+    accountDetailsInput: ({ address }) => ({ address }),
     async updateCoolifyProfile(accountUid, fields) {
       assert.equal(accountUid, uid);
-      assert.deepEqual(Object.keys(fields), ['name', 'phone']);
-      return { ...profile, ...fields };
+      assert.equal(fields.profileDetails.address, '123 Market Road');
+      return { ...profile, name: fields.name, phone: fields.phone, ...fields.profileDetails };
     },
     async logoutCoolifyAccount() { uid = null; },
   } });
@@ -181,8 +182,9 @@ test('Coolify restores and edits only its server profile and routes customers to
   await session.settle();
   assert.equal(session.hook().isAuthenticated, true);
   assert.equal(session.signedInHomePath('customer'), '/(tabs)/market');
-  await session.hook().updateProfile({ name: 'Updated', phone: '+91 55501', address: 'Legacy field' });
+  await session.hook().updateProfile({ name: 'Updated', phone: '+91 55501', address: '123 Market Road' });
   assert.equal(session.state.user.name, 'Updated');
+  assert.equal(session.state.user.address, '123 Market Road');
   await assert.rejects(session.hook().resetPassword(profile.email), /unavailable/);
   await session.hook().logout();
   assert.equal(session.hook().isAuthenticated, false);

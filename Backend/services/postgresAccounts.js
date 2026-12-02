@@ -5,7 +5,8 @@ import { text } from '../utils/validation.js';
 
 const derive = promisify(scrypt);
 const scryptParameters = { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
-export const accountColumns = 'uid, email, name, phone, role, created_at, preferences, password_hash, google_subject';
+export const accountColumns = 'uid, email, name, phone, role, created_at, preferences, password_hash, google_subject, profile_details';
+const detailLimits = { address: 500, city: 100, state: 100, pincode: 20, farm_name: 100, farm_location: 200 };
 const sensorFlags = new Set(['temperature', 'humidity', 'ph', 'tds', 'waterLevel', 'lightIntensity', 'vpd', 'waterTemp']);
 const roles = ['farmer', 'customer'];
 const sessionTokenPattern = /^[A-Za-z0-9_-]{43}$/;
@@ -26,6 +27,7 @@ export const postgresAccountsSchema = `
     created_at timestamptz NOT NULL
   );
   ALTER TABLE hygrow_accounts ADD COLUMN IF NOT EXISTS preferences jsonb NOT NULL DEFAULT '{}'::jsonb;
+  ALTER TABLE hygrow_accounts ADD COLUMN IF NOT EXISTS profile_details jsonb NOT NULL DEFAULT '{}'::jsonb;
   ALTER TABLE hygrow_accounts ADD COLUMN IF NOT EXISTS google_subject varchar(255);
   ALTER TABLE hygrow_accounts ALTER COLUMN password_hash DROP NOT NULL;
   CREATE UNIQUE INDEX IF NOT EXISTS hygrow_accounts_google_subject_uidx ON hygrow_accounts (google_subject)
@@ -69,6 +71,7 @@ function hashToken(token) {
 export function publicAccount(row) {
   return { uid: row.uid, email: row.email, name: row.name, phone: row.phone, role: row.role, createdAt: row.created_at.toISOString(),
     hasPassword: row.password_hash != null, googleLinked: row.google_subject != null,
+    ...(Object.keys(row.profile_details ?? {}).length > 0 && { profileDetails: row.profile_details }),
     ...(row.preferences && { preferences: row.preferences }) };
 }
 
@@ -82,6 +85,14 @@ function checkedText(value, field, maxLength, optional = false) {
   const result = text(value, field, maxLength, optional);
   if (/[\u0000-\u001F\u007F]/u.test(result)) throw new HttpError(400, `Invalid ${field}.`);
   return result;
+}
+
+function checkedProfileDetails(details) {
+  if (details === undefined) return {};
+  validateFields(details, Object.keys(detailLimits));
+  return Object.fromEntries(Object.entries(details).map(([field, value]) => [
+    field, checkedText(typeof value === 'string' ? value.trim() : value, field.replace('_', ' '), detailLimits[field], true) || null,
+  ]));
 }
 
 export function normalizeEmail(value) {
@@ -170,10 +181,11 @@ export function createPostgresAccounts(pool, { now = () => new Date(), sessionLi
     },
 
     async register(body) {
-      validateFields(body, ['name', 'email', 'phone', 'role', 'password']);
+      validateFields(body, ['name', 'email', 'phone', 'role', 'password', 'profileDetails']);
       const email = normalizeEmail(body.email);
       const name = checkedText(body.name, 'name', 100);
       const phone = checkedText(body.phone, 'phone', 30, true) || null;
+      const details = checkedProfileDetails(body.profileDetails);
       const { role } = body;
       if (!roles.includes(role)) throw new HttpError(400, 'Choose Farmer or Customer.');
       const passwordHash = await hashPassword(checkedNewPassword(body.password));
@@ -181,8 +193,8 @@ export function createPostgresAccounts(pool, { now = () => new Date(), sessionLi
       const result = await pool.query({
         name: 'hygrow-account-register',
         text: `WITH account AS (
-          INSERT INTO hygrow_accounts (uid, email, name, phone, role, password_hash, created_at)
-          VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (email) DO NOTHING
+          INSERT INTO hygrow_accounts (uid, email, name, phone, role, password_hash, created_at, profile_details)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, jsonb_strip_nulls($10::jsonb)) ON CONFLICT (email) DO NOTHING
           RETURNING ${accountColumns}
         ), session AS (
           INSERT INTO hygrow_account_sessions (token_hash, account_uid, created_at, expires_at)
@@ -190,7 +202,7 @@ export function createPostgresAccounts(pool, { now = () => new Date(), sessionLi
           RETURNING account_uid
         )
         SELECT ${accountColumns} FROM account JOIN session ON account.uid = session.account_uid`,
-        values: [randomUUID(), email, name, phone, role, passwordHash, session.createdAt, session.tokenHash, session.expiresAt],
+        values: [randomUUID(), email, name, phone, role, passwordHash, session.createdAt, session.tokenHash, session.expiresAt, JSON.stringify(details)],
       });
       if (!result.rows[0]) throw new HttpError(409, 'An account already exists for this email. Sign in to continue.');
       onRegistered?.({ email, name, role });
@@ -237,21 +249,23 @@ export function createPostgresAccounts(pool, { now = () => new Date(), sessionLi
 
     async update(token, body) {
       const tokenHash = requireToken(token);
-      validateFields(body, ['name', 'phone']);
+      validateFields(body, ['name', 'phone', 'profileDetails']);
       const hasName = Object.hasOwn(body, 'name');
       const hasPhone = Object.hasOwn(body, 'phone');
-      if (!hasName && !hasPhone) throw new HttpError(400, 'Provide a name or phone to update.');
+      const details = checkedProfileDetails(body.profileDetails);
+      if (!hasName && !hasPhone && !Object.keys(details).length) throw new HttpError(400, 'Provide profile details to update.');
       const name = hasName ? checkedText(body.name, 'name', 100) : null;
       const phone = hasPhone ? checkedText(body.phone, 'phone', 30, true) || null : null;
       const result = await pool.query({
         name: 'hygrow-account-update',
         text: `UPDATE hygrow_accounts AS account
           SET name = CASE WHEN $3 THEN $4 ELSE account.name END,
-              phone = CASE WHEN $5 THEN $6 ELSE account.phone END
+              phone = CASE WHEN $5 THEN $6 ELSE account.phone END,
+              profile_details = jsonb_strip_nulls(account.profile_details || $7::jsonb)
           WHERE account.uid = (
             SELECT account_uid FROM hygrow_account_sessions WHERE token_hash = $1 AND expires_at > $2
           ) RETURNING ${accountColumns}`,
-        values: [tokenHash, now(), hasName, name, hasPhone, phone],
+        values: [tokenHash, now(), hasName, name, hasPhone, phone, JSON.stringify(details)],
       });
       return signedInAccount(result.rows[0]);
     },

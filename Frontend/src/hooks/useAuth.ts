@@ -17,7 +17,7 @@ import { offlineFarmer, isOfflineFailure, profileDeadline } from '../utils/offli
 import { googleAccountEmail } from '../services/googleAccountProfile';
 import {
   usesCoolifyAccounts, getCoolifySessionUid, isCoolifySessionOffline, loginCoolifyAccount, logoutCoolifyAccount,
-  registerCoolifyAccount, restoreCoolifyAccount, supportsCoolifyOfflineRestore, updateCoolifyProfile,
+  accountDetailsInput, registerCoolifyAccount, restoreCoolifyAccount, supportsCoolifyOfflineRestore, updateCoolifyProfile,
 } from '../services/coolifyAccount';
 
 export interface SignupData {
@@ -274,7 +274,7 @@ export default function useAuth() {
     if (usesCoolifyAccounts) {
       const { name, email, role, phone, password } = data;
       try {
-        const profile = await registerCoolifyAccount({ name, email, role, phone, password });
+        const profile = await registerCoolifyAccount({ name, email, role, phone, password, profileDetails: accountDetailsInput(data) });
         store.login(profile);
         return profile;
       } finally {
@@ -360,9 +360,12 @@ export default function useAuth() {
     if (usesCoolifyAccounts) {
       if (!user || getCoolifySessionUid() !== user.id) throw new Error('Sign in to edit your profile.');
       try {
-        const profile = await updateCoolifyProfile(user.id, { name: updates.name, phone: updates.phone });
+        const profile = await updateCoolifyProfile(user.id, {
+          name: updates.name, phone: updates.phone, profileDetails: accountDetailsInput(updates),
+        });
         if (useAppStore.getState().user?.id === profile.id) {
-          useAppStore.getState().updateUser({ name: profile.name, phone: profile.phone });
+          const { name, phone, address, city, state, pincode, farm_name, farm_location } = profile;
+          useAppStore.getState().updateUser({ name, phone, address, city, state, pincode, farm_name, farm_location });
         }
       } catch (error) {
         if (!getCoolifySessionUid() && useAppStore.getState().user?.id === user.id) useAppStore.getState().logout();

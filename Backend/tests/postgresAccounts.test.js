@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import test from 'node:test';
 import express from 'express';
-import { createPostgresAccounts } from '../services/postgresAccounts.js';
+import { createPostgresAccounts, postgresAccountsSchema } from '../services/postgresAccounts.js';
 import { createPostgresAccountsRouter } from '../routes/postgresAccounts.js';
 import { errorHandler } from '../utils/errors.js';
 import { request } from './helpers.js';
@@ -23,7 +23,8 @@ function fixture({ onRegistered } = {}) {
       switch (name) {
         case 'hygrow-account-register':
           if (accounts.has(second)) return { rows: [] };
-          account = { uid: first, email: second, name: third, phone: fourth, role: fifth, password_hash: sixth, created_at: seventh };
+          account = { uid: first, email: second, name: third, phone: fourth, role: fifth, password_hash: sixth, created_at: seventh,
+            profile_details: JSON.parse(values[9]) };
           accounts.set(account.email, account);
           sessions.set(eighth, { uid: account.uid, expiresAt: values[8] });
           break;
@@ -63,6 +64,7 @@ function fixture({ onRegistered } = {}) {
 
 test('registration creates an empty account and stores password and session digests only', async () => {
   const { send, accounts, sessions } = fixture();
+  assert.equal((await send('/register', { ...defaultAccount, email: 'invalid-email' })).status, 400);
   assert.equal((await send('/register', { ...defaultAccount, password: '1234567' })).status, 400);
   const response = await send('/register', defaultAccount);
   assert.equal(response.status, 201);
@@ -78,6 +80,42 @@ test('registration creates an empty account and stores password and session dige
   assert.equal(sessions.has(token), false);
   assert.equal(sessions.get(createHash('sha256').update(token).digest('hex')).uid, user.uid);
   assert.equal(JSON.stringify(response.body).includes(defaultAccount.password), false);
+});
+
+test('PostgreSQL persists optional signup details and merges subsequent address edits', {
+  skip: !process.env.HYGROW_TEST_POSTGRES_URL,
+}, async () => {
+  const { Pool } = await import('pg');
+  const connectionString = process.env.HYGROW_TEST_POSTGRES_URL;
+  const schema = 'account_test_' + randomUUID().replaceAll('-', '');
+  const admin = new Pool({ connectionString });
+  const pool = new Pool({ connectionString, options: '-c search_path=' + schema });
+  let created = false;
+  try {
+    await admin.query('CREATE SCHEMA ' + schema);
+    created = true;
+    await pool.query(postgresAccountsSchema);
+    const accounts = createPostgresAccounts(pool);
+    const registration = await accounts.register(defaultAccount);
+    assert.equal(registration.user.profileDetails, undefined);
+    const login = await accounts.login({ email: defaultAccount.email, password: defaultAccount.password });
+    assert.equal(login.user.uid, registration.user.uid);
+    assert.equal(login.user.email, defaultAccount.email.toLowerCase());
+    assert.notEqual(login.token, registration.token);
+    const buyer = await accounts.register({ ...defaultAccount, email: 'buyer@example.test', role: 'customer',
+      profileDetails: { address: ' 123 Market Road ', city: 'Pune', state: 'Maharashtra', pincode: '411001' } });
+    assert.equal(buyer.user.profileDetails.address, '123 Market Road');
+    await accounts.update(buyer.token, { profileDetails: { address: '456 Market Road', pincode: '' } });
+    assert.deepEqual((await accounts.verifyToken(buyer.token)).profileDetails,
+      { address: '456 Market Road', city: 'Pune', state: 'Maharashtra' });
+    assert.equal((await accounts.verifyToken(registration.token)).profileDetails, undefined);
+    await accounts.update(registration.token, { profileDetails: { farm_name: 'North Farm', farm_location: 'Pune' } });
+    assert.equal((await accounts.verifyToken(registration.token)).profileDetails.farm_name, 'North Farm');
+  } finally {
+    await pool.end();
+    if (created) await admin.query('DROP SCHEMA ' + schema + ' CASCADE');
+    await admin.end();
+  }
 });
 
 test('duplicates and unsupported roles cannot create competing accounts', async () => {

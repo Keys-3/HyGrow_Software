@@ -1,5 +1,4 @@
 import 'dotenv/config';
-import { createApp } from './app.js';
 import { coolifyAuthLimits, createCoolifyApp } from './coolifyApp.js';
 import { createRequireAuth } from './middleware/auth.js';
 import { createDeviceSetupRouter } from './routes/deviceSetup.js';
@@ -91,7 +90,7 @@ async function startCoolify() {
     throw new Error('Could not initialize Coolify storage or device credentials.');
   }
 }
-const app = runtime ? await startCoolify() : createApp();
+const app = await startCoolify();
 const server = app.listen(port, error => {
   if (error) {
     console.error(`HyGrow backend could not listen on port ${port}: ${error.message}`);

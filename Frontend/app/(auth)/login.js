@@ -1,7 +1,7 @@
 import { BrandIcon } from '../../src/components/BrandIcon';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useRef } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -31,7 +31,6 @@ import {
   CheckCircle2,
 } from 'lucide-react-native';
 import useAuth, { signedInHomePath } from '../../src/hooks/useAuth';
-import { googleAccountError, useGoogleAccount } from '../../src/hooks/useGoogleAccount';
 import { coolifyMinimumPasswordLength, loginCoolifyGoogle, redeemCoolifyGoogleMobile, usesCoolifyAccounts } from '../../src/services/coolifyAccount';
 import { coolifyGoogleMobileAvailable, openCoolifyGoogleMobile } from '../../src/services/coolifyGoogleMobile';
 import useAppStore from '../../src/store/useAppStore';
@@ -56,7 +55,6 @@ export default function AuthScreen() {
   const styles = useMemo(() => createStyles(themeColors, isMobile), [themeColors, isMobile]);
 
   const { login, signup, resetPassword, authInitialized, authRestoreError, retryAuthRestore, user, isAuthenticated } = useAuth();
-  const googleAccount = useGoogleAccount();
 
   const [isLoginState, setIsLoginState] = useState(mode !== 'signup');
   const [signupStep, setSignupStep] = useState(1);
@@ -84,6 +82,7 @@ export default function AuthScreen() {
   const [farmLocation, setFarmLocation] = useState('');
 
   const [loading, setLoading] = useState(false);
+  const signupPending = useRef(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState('');
   const minimumPasswordLength = usesCoolifyAccounts ? coolifyMinimumPasswordLength : 6;
@@ -150,21 +149,17 @@ export default function AuthScreen() {
     setGoogleLoading(true);
     try {
       const signupRole = isLoginState ? undefined : role;
-      if (usesCoolifyAccounts) {
-        const authorization = await openCoolifyGoogleMobile(signupRole);
-        if (authorization) useAppStore.getState().login(await redeemCoolifyGoogleMobile(authorization));
-      } else {
-        await googleAccount.signIn(signupRole);
-      }
+      const authorization = await openCoolifyGoogleMobile(signupRole);
+      if (authorization) useAppStore.getState().login(await redeemCoolifyGoogleMobile(authorization));
     } catch (err) {
-      setError(usesCoolifyAccounts ? err.message || 'Could not sign in with Google.' : googleAccountError(err, 'Could not sign in with Google.'));
+      setError(err.message || 'Could not sign in with Google.');
     } finally {
       setGoogleLoading(false);
     }
   };
 
-  const canUseGoogleButton = usesCoolifyAccounts ? coolifyGoogleMobileAvailable || Platform.OS === 'web' : googleAccount.configured;
-  const renderGoogleButton = () => usesCoolifyAccounts && Platform.OS === 'web' ? (
+  const canUseGoogleButton = coolifyGoogleMobileAvailable || Platform.OS === 'web';
+  const renderGoogleButton = () => Platform.OS === 'web' ? (
     <CoolifyGoogleButton mode={isLoginState ? 'signin' : 'signup'}
       onError={error => setError(error.message || 'Could not sign in with Google.')}
       onCredential={async (credential, nonce) => {
@@ -187,15 +182,18 @@ export default function AuthScreen() {
   );
 
   const validateSignup = () => {
-    const message = !name.trim() || !email.trim() ? 'Enter your full name and email address.'
+    const address = email.trim();
+    const message = !name.trim() ? 'Enter your full name.'
+      : address.length > 254 || !/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/u.test(address) ? 'Enter a valid email address.'
       : password.length < minimumPasswordLength ? `Choose a password with at least ${minimumPasswordLength} characters.`
-      : password !== confirmPassword ? 'Passwords must match.' : '';
+      : !usesCoolifyAccounts && password !== confirmPassword ? 'Passwords must match.' : '';
     setError(message);
     return !message;
   };
 
-  const handleSignup = async () => {
-    if (loading || googleLoading || !validateSignup()) return;
+  const handleSignup = async (skipDetails = false) => {
+    if (signupPending.current || loading || googleLoading || !validateSignup()) return;
+    signupPending.current = true;
     try {
       setLoading(true);
       setError('');
@@ -204,17 +202,20 @@ export default function AuthScreen() {
         email: email.trim().toLowerCase(),
         password,
         role,
-        phone: phone.trim() || undefined,
-        address: address.trim() || undefined,
-        city: city.trim() || undefined,
-        state: state.trim() || undefined,
-        pincode: pincode.trim() || undefined,
-        farm_name: role === 'farmer' ? farmName.trim() : undefined,
-        farm_location: role === 'farmer' ? farmLocation.trim() : undefined,
+        ...(!skipDetails && {
+          phone: phone.trim() || undefined,
+          address: address.trim() || undefined,
+          city: city.trim() || undefined,
+          state: state.trim() || undefined,
+          pincode: pincode.trim() || undefined,
+          farm_name: role === 'farmer' ? farmName.trim() || undefined : undefined,
+          farm_location: role === 'farmer' ? farmLocation.trim() || undefined : undefined,
+        }),
       });
     } catch (err) {
       setError(err.message || 'Signup failed');
     } finally {
+      signupPending.current = false;
       setLoading(false);
     }
   };
@@ -224,94 +225,35 @@ export default function AuthScreen() {
   }
 
   const renderRoleSpecificFields = () => {
-    if (role === 'farmer') {
-      return (
-        <View style={styles.fieldsGroup}>
-          <Text style={styles.sectionSubtitle}>Farm Profile Details</Text>
-          <View style={styles.inputWrapper}>
-            <Warehouse size={18} color={themeColors.textMuted} style={styles.inputIcon} />
+    const fields = [
+      ...(role === 'farmer' ? [
+        { label: 'Farm name', value: farmName, setValue: setFarmName, icon: Warehouse, maxLength: 100 },
+        { label: 'Farm location', value: farmLocation, setValue: setFarmLocation, icon: MapPin, maxLength: 200 },
+      ] : []),
+      { label: role === 'farmer' ? 'Street address' : 'Delivery address', value: address, setValue: setAddress, icon: MapPin, maxLength: 500, autoComplete: 'street-address' },
+      { label: 'City', value: city, setValue: setCity, maxLength: 100, autoComplete: 'address-level2' },
+      { label: 'State', value: state, setValue: setState, maxLength: 100, autoComplete: 'address-level1' },
+      { label: 'Postal code', value: pincode, setValue: setPincode, maxLength: 20, autoComplete: 'postal-code' },
+      { label: 'Contact phone', value: phone, setValue: setPhone, icon: Phone, maxLength: 30, autoComplete: 'tel', keyboardType: 'phone-pad' },
+    ];
+    return (
+      <View style={styles.fieldsGroup}>
+        {fields.map(({ label, value, setValue, icon: Icon, ...options }) => (
+          <View key={label} style={styles.inputWrapper}>
+            {Icon && <Icon size={18} color={themeColors.textMuted} style={styles.inputIcon} />}
             <TextInput
-              style={styles.inputWithIcon}
-              placeholder="Farm or Facility Name"
+              accessibilityLabel={label}
+              style={[styles.inputWithIcon, !Icon && styles.inputWithoutIcon]}
+              placeholder={label}
               placeholderTextColor={themeColors.textMuted}
-              value={farmName}
-              onChangeText={setFarmName}
+              value={value}
+              onChangeText={setValue}
+              {...options}
             />
           </View>
-
-          <View style={styles.inputWrapper}>
-            <MapPin size={18} color={themeColors.textMuted} style={styles.inputIcon} />
-            <TextInput
-              style={styles.inputWithIcon}
-              placeholder="Farm Location (e.g. Pune, MH)"
-              placeholderTextColor={themeColors.textMuted}
-              value={farmLocation}
-              onChangeText={setFarmLocation}
-            />
-          </View>
-        </View>
-      );
-    }
-    if (role === 'customer') {
-      return (
-        <View style={styles.fieldsGroup}>
-          <Text style={styles.sectionSubtitle}>Delivery Details</Text>
-          <View style={styles.inputWrapper}>
-            <MapPin size={18} color={themeColors.textMuted} style={styles.inputIcon} />
-            <TextInput
-              style={styles.inputWithIcon}
-              placeholder="Delivery Street Address"
-              placeholderTextColor={themeColors.textMuted}
-              value={address}
-              onChangeText={setAddress}
-            />
-          </View>
-
-          <View style={styles.row}>
-            <TextInput
-              style={[styles.input, { flex: isMobile ? undefined : 2, flexGrow: isMobile ? 0 : 2, flexShrink: isMobile ? 0 : 1, flexBasis: isMobile ? 'auto' : 0, marginRight: isMobile ? 0 : spacing.sm }]}
-              placeholder="City"
-              placeholderTextColor={themeColors.textMuted}
-              value={city}
-              onChangeText={setCity}
-            />
-            <TextInput
-              style={[styles.input, { flex: isMobile ? undefined : 1, flexGrow: isMobile ? 0 : 1, flexShrink: isMobile ? 0 : 1, flexBasis: isMobile ? 'auto' : 0 }]}
-              placeholder="State"
-              placeholderTextColor={themeColors.textMuted}
-              value={state}
-              onChangeText={setState}
-              maxLength={4}
-              autoCapitalize="characters"
-            />
-          </View>
-
-          <View style={styles.row}>
-            <TextInput
-              style={[styles.input, { flex: isMobile ? undefined : 1, flexGrow: isMobile ? 0 : 1, flexShrink: isMobile ? 0 : 1, flexBasis: isMobile ? 'auto' : 0, marginRight: isMobile ? 0 : spacing.sm }]}
-              placeholder="Pincode"
-              placeholderTextColor={themeColors.textMuted}
-              value={pincode}
-              onChangeText={setPincode}
-              keyboardType="numeric"
-              maxLength={6}
-            />
-            <View style={[styles.inputWrapper, { flex: isMobile ? undefined : 2, flexGrow: isMobile ? 0 : 2, flexShrink: isMobile ? 0 : 1, flexBasis: isMobile ? 'auto' : 0 }]}>
-              <Phone size={16} color={themeColors.textMuted} style={styles.inputIcon} />
-              <TextInput
-                style={styles.inputWithIcon}
-                placeholder="Mobile Phone"
-                placeholderTextColor={themeColors.textMuted}
-                value={phone}
-                onChangeText={setPhone}
-                keyboardType="phone-pad"
-              />
-            </View>
-          </View>
-        </View>
-      );
-    }
-    return null;
+        ))}
+      </View>
+    );
   };
 
   return (
@@ -466,14 +408,8 @@ export default function AuthScreen() {
                 <View style={styles.header}>
                   <BrandIcon size={isMobile ? 46 : 52} style={styles.logoBadge} />
                   <Text style={styles.brandTitle}>HYGROW</Text>
-                  <Text style={styles.title}>
-                    {signupStep === 1 ? 'Create Account' : 'Complete Setup'}
-                  </Text>
-                  {!usesCoolifyAccounts && (
-                    <Text style={styles.subtitle}>
-                      {signupStep === 1 ? 'Step 1 of 2: Basic credentials' : 'Step 2 of 2: Profile settings'}
-                    </Text>
-                  )}
+                  <Text style={styles.title}>{signupStep === 1 ? 'Create account' : role === 'farmer' ? 'Farm details' : 'Delivery details'}</Text>
+                  <Text style={styles.subtitle}>{signupStep === 1 ? 'Step 1 of 2 · Credentials' : 'Step 2 of 2 · Optional details'}</Text>
                 </View>
 
                 {/* Error Banner */}
@@ -518,6 +454,8 @@ export default function AuthScreen() {
                           placeholderTextColor={themeColors.textMuted}
                           value={name}
                           onChangeText={setName}
+                          autoComplete="name"
+                          maxLength={100}
                         />
                       </View>
 
@@ -531,31 +469,16 @@ export default function AuthScreen() {
                           onChangeText={setEmail}
                           keyboardType="email-address"
                           autoCapitalize="none"
+                          autoComplete="email"
+                          maxLength={254}
                         />
                       </View>
-
-                      {usesCoolifyAccounts && (
-                        <View style={styles.inputWrapper}>
-                          <Phone size={18} color={themeColors.textMuted} style={styles.inputIcon} />
-                          <TextInput
-                            style={styles.inputWithIcon}
-                            accessibilityLabel="Phone (optional)"
-                            placeholder="Phone (optional)"
-                            placeholderTextColor={themeColors.textMuted}
-                            value={phone}
-                            onChangeText={setPhone}
-                            keyboardType="phone-pad"
-                            autoComplete="tel"
-                            maxLength={30}
-                          />
-                        </View>
-                      )}
 
                       <View style={styles.row}>
                         <View style={[styles.inputWrapper, { flex: isMobile ? undefined : 1, flexGrow: isMobile ? 0 : 1, flexShrink: isMobile ? 0 : 1, flexBasis: isMobile ? 'auto' : 0, marginRight: isMobile ? 0 : spacing.sm }]}>
                           <Lock size={16} color={themeColors.textMuted} style={styles.inputIcon} />
                           <TextInput
-                            style={styles.inputWithIcon}
+                            style={[styles.inputWithIcon, { paddingRight: 44 }]}
                             accessibilityLabel="New password"
                             placeholder={`Password (${minimumPasswordLength}+)`}
                             placeholderTextColor={themeColors.textMuted}
@@ -565,8 +488,13 @@ export default function AuthScreen() {
                             autoComplete="new-password"
                             maxLength={usesCoolifyAccounts ? 128 : undefined}
                           />
+                          <Pressable onPress={() => setShowSignupPassword(value => !value)} hitSlop={8}
+                            accessibilityRole="button" accessibilityLabel={showSignupPassword ? 'Hide password' : 'Show password'}
+                            style={styles.eyeIcon}>
+                            {showSignupPassword ? <EyeOff size={18} color={themeColors.textMuted} /> : <Eye size={18} color={themeColors.textMuted} />}
+                          </Pressable>
                         </View>
-                        <View style={[styles.inputWrapper, { flex: 1 }]}>
+                        {!usesCoolifyAccounts && <View style={[styles.inputWrapper, { flex: 1 }]}>
                           <Lock size={16} color={themeColors.textMuted} style={styles.inputIcon} />
                           <TextInput
                             style={styles.inputWithIcon}
@@ -579,21 +507,21 @@ export default function AuthScreen() {
                             autoComplete="new-password"
                             maxLength={usesCoolifyAccounts ? 128 : undefined}
                           />
-                        </View>
+                        </View>}
                       </View>
 
                       <PressableScale
                         style={styles.primaryButton}
-                        onPress={usesCoolifyAccounts ? handleSignup : () => {
+                        onPress={() => {
                           if (validateSignup()) setSignupStep(2);
                         }}
-                        disabled={loading}
+                        disabled={loading || googleLoading}
                         accessibilityRole="button"
                         activeScale={0.97}
                       >
                         {loading ? <ActivityIndicator color={themeColors.actionText} /> : (
                           <View style={styles.buttonInner}>
-                            <Text style={styles.primaryButtonText}>{usesCoolifyAccounts ? 'Create account' : 'Continue to Step 2'}</Text>
+                            <Text style={styles.primaryButtonText}>Continue</Text>
                             <ArrowRight size={16} color="#090D16" />
                           </View>
                         )}
@@ -607,6 +535,8 @@ export default function AuthScreen() {
                         <PressableScale
                           style={[styles.secondaryButton, { flex: isMobile ? undefined : 1, flexGrow: isMobile ? 0 : 1, flexShrink: isMobile ? 0 : 1, flexBasis: isMobile ? 'auto' : 0, marginRight: isMobile ? 0 : spacing.sm }]}
                           onPress={() => setSignupStep(1)}
+                          disabled={loading}
+                          accessibilityRole="button"
                           activeScale={0.97}
                         >
                           <View style={styles.buttonInner}>
@@ -617,20 +547,25 @@ export default function AuthScreen() {
 
                         <PressableScale
                           style={[styles.primaryButton, { flex: 2 }]}
-                          onPress={handleSignup}
+                          onPress={() => handleSignup()}
                           disabled={loading}
+                          accessibilityRole="button"
                           activeScale={0.97}
                         >
                           {loading ? (
                             <ActivityIndicator color="#090D16" />
                           ) : (
                             <View style={styles.buttonInner}>
-                              <Text style={styles.primaryButtonText}>Complete Setup</Text>
+                              <Text style={styles.primaryButtonText}>Create account</Text>
                               <CheckCircle2 size={16} color="#090D16" />
                             </View>
                           )}
                         </PressableScale>
                       </View>
+                      <Pressable onPress={() => handleSignup(true)} disabled={loading}
+                        style={styles.switchModeButton} accessibilityRole="button" accessibilityLabel="Skip details and create account">
+                        <Text style={styles.switchModeHighlight}>Skip for now</Text>
+                      </Pressable>
                     </>
                   )}
 
@@ -866,19 +801,7 @@ const createStyles = (colors, isMobile) =>
 
       minWidth: 0
     },
-    input: {
-      backgroundColor: colors.surfaceLight,
-      borderWidth: 1,
-      borderColor: colors.border,
-      borderRadius: 12,
-      paddingHorizontal: 14,
-      paddingVertical: 13,
-      fontSize: 15,
-      color: colors.text,
-      marginBottom: spacing.md,
-
-      minWidth: 0
-    },
+    inputWithoutIcon: { paddingLeft: 14, paddingRight: 14 },
     eyeIcon: {
       position: 'absolute',
       right: 14,

@@ -1,6 +1,5 @@
 import 'dotenv/config';
 import { createCoolifyRuntime } from '../services/coolifyRuntime.js';
-import { getDatabase } from '../services/firebase.js';
 import { identifier, requiredText } from '../services/deviceCycles.js';
 import { createPostgresDeviceStore } from '../services/postgresDeviceStore.js';
 
@@ -23,17 +22,16 @@ async function main() {
 
   const runtime = createCoolifyRuntime();
   try {
-    const db = runtime ? createPostgresDeviceStore(runtime.pool) : await getDatabase();
+    const db = createPostgresDeviceStore(runtime.pool);
     await db.collection('deviceRegistry').doc(deviceId).create({
       deviceId, hardwareId, defaultName, bootstrapKey,
       ownerUid: null, ownershipEpoch: 0, resetCounter: -1, createdAt: new Date(),
     });
   } catch (error) {
     if (error.code === 6 || error.code === 'already-exists') throw new Error('This Device ID is already enrolled. Existing records are preserved.');
-    throw new Error(runtime ? 'Enrollment failed. Verify the PostgreSQL connection.'
-      : 'Enrollment failed. Verify the backend service identity and Firebase project.');
+    throw new Error('Enrollment failed. Verify the PostgreSQL connection.');
   } finally {
-    if (runtime) await runtime.close();
+    await runtime.close();
   }
   console.log('Enrolled ' + deviceId + '.');
 }

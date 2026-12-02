@@ -260,9 +260,7 @@ test('desktop and mobile separate farmer inventory from admin and customer marke
   assert.deepEqual(customer.filter(item => isPrimaryDestinationActive(item, '/market/cart', 'customer')).map(item => item.name), ['Cart']);
   assert.equal(customer.find(item => item.name === 'Cart').href, '/market/cart');
   assert.equal(customer.find(item => isPrimaryDestinationActive(item, '/orders/order-id', 'customer')).name, 'Orders');
-  const legacyBackend = process.env.EXPO_PUBLIC_HYGROW_DATA_BACKEND === 'firebase';
-  assert.deepEqual(getPrimaryNavigation('farmer', { aiTools: { enabled: false } }).map(item => item.name),
-    legacyBackend ? ['Dashboard', 'Plant Logs', 'Inventory', 'Settings'] : expected);
+  assert.deepEqual(getPrimaryNavigation('farmer', { aiTools: { enabled: false } }).map(item => item.name), expected);
 
   const items = getPrimaryNavigation('admin');
   for (const path of ['/market/listing-id']) {
@@ -279,5 +277,5 @@ test('desktop and mobile separate farmer inventory from admin and customer marke
   assert.equal(canOpenMarketInventory('customer', features), false);
   assert.equal(canOpenMarketInventory('farmer', { inventory: { enabled: false } }), true);
   assert.equal(canOpenMarketOrders('customer'), true);
-  assert.equal(canOpenMarketOrders('admin'), legacyBackend);
+  assert.equal(canOpenMarketOrders('admin'), false);
 });

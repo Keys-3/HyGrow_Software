@@ -6,7 +6,7 @@ import { openCoolifyGoogleMobile, type CoolifyGoogleMobileCode, type CoolifyGoog
 
 export { supportsCoolifyOfflineRestore };
 
-export const usesCoolifyAccounts = process.env.EXPO_PUBLIC_HYGROW_DATA_BACKEND !== 'firebase';
+export const usesCoolifyAccounts = true;
 export const coolifyMinimumPasswordLength = 8;
 
 const sessionPattern = /^[A-Za-z0-9_-]{43}$/;
@@ -20,8 +20,15 @@ export type NotificationSettings = {
 };
 type SessionRecord = Credentials & { profile?: CachedProfile };
 type ActiveSession = Credentials & { uid: string; profile: CachedProfile; offline: boolean };
-type Signup = Pick<User, 'name' | 'email' | 'phone' | 'role'> & { password: string };
-type ProfileUpdate = { name?: string; phone?: string | null };
+const profileDetailKeys = ['address', 'city', 'state', 'pincode', 'farm_name', 'farm_location'] as const;
+type ProfileDetails = Pick<User, (typeof profileDetailKeys)[number]>;
+type Signup = Pick<User, 'name' | 'email' | 'phone' | 'role'> & { password: string; profileDetails?: ProfileDetails };
+type ProfileUpdate = { name?: string; phone?: string | null; profileDetails?: ProfileDetails };
+
+export function accountDetailsInput(user: Partial<User>): ProfileDetails | undefined {
+  const fields = profileDetailKeys.filter(key => user[key] !== undefined);
+  return fields.length ? Object.fromEntries(fields.map(key => [key, user[key]])) : undefined;
+}
 
 let activeSession: ActiveSession | null = null;
 let revision = 0;
@@ -43,7 +50,7 @@ function validCredentials(value: unknown): Credentials | null {
 }
 
 function accountUser(value: unknown): User {
-  const { uid, name, email, phone, role, createdAt, preferences, hasPassword, googleLinked } = record(value);
+  const { uid, name, email, phone, role, createdAt, preferences, hasPassword, googleLinked, profileDetails } = record(value);
   if (typeof uid !== 'string' || !uid || typeof name !== 'string' || typeof email !== 'string' ||
     (phone !== null && typeof phone !== 'string') || (role !== 'farmer' && role !== 'customer') ||
     typeof createdAt !== 'string' || !Number.isFinite(Date.parse(createdAt))) {
@@ -58,7 +65,9 @@ function accountUser(value: unknown): User {
     ...(typeof settings.isDarkMode === 'boolean' && { isDarkMode: settings.isDarkMode }),
     ...(Object.keys(savedSensors).length > 0 && { farmerFeatures: { sensors: savedSensors } }),
   } as User['preferences'];
-  return { id: uid, name, email, phone: phone ?? undefined, role, created_at: createdAt, preferences: savedPreferences,
+  const details = record(profileDetails);
+  const savedDetails = Object.fromEntries(profileDetailKeys.map(key => [key, typeof details[key] === 'string' ? details[key] : undefined]));
+  return { id: uid, name, email, phone: phone ?? undefined, role, created_at: createdAt, preferences: savedPreferences, ...savedDetails,
     ...(typeof hasPassword === 'boolean' && { hasPassword }), ...(typeof googleLinked === 'boolean' && { googleLinked }) };
 }
 
@@ -115,6 +124,9 @@ async function requestAccount(path = '', method = 'GET', body?: unknown, token?:
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
+    if (response.headers?.get('content-type')?.includes('text/html')) {
+      throw new AccountRequestError(502, 'The account API is not connected. Restart the HyGrow development server or open the hosted site.');
+    }
     const payload = record(await response.json().catch(() => null));
     if (!response.ok) {
       const message = typeof payload.message === 'string' && payload.message.length <= 300 ? payload.message : 'The account service could not complete the request.';
