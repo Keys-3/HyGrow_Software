@@ -4,6 +4,7 @@ import {
   Bot,
   House,
   Settings,
+  ShoppingBag,
   ShoppingCart,
   Boxes,
   ClipboardList,
@@ -16,10 +17,10 @@ import { useEffect, useMemo, useState } from 'react';
 
 import useAppStore from '../store/useAppStore';
 import { useThemeColors } from '../theme/theme';
-import { getPrimaryNavigation, isPrimaryDestinationActive } from '../utils/appNavigation';
+import { getPrimaryNavigation, isPrimaryDestinationActive, userProfileHref } from '../utils/appNavigation';
 import { useNavigationTransition } from './transitions/ScreenTransitionProvider';
 
-const navIcons = { dashboard: House, ai: Bot, plants: Camera, inventory: Boxes, market: ShoppingCart, orders: ClipboardList, settings: Settings };
+const navIcons = { dashboard: House, ai: Bot, plants: Camera, inventory: Boxes, market: ShoppingBag, cart: ShoppingCart, orders: ClipboardList, settings: Settings };
 const isWeb = Platform.OS === 'web';
 const itemSize = 44;
 
@@ -113,7 +114,6 @@ export function Sidebar() {
   const activeIndex = navItems.findIndex(item => isPrimaryDestinationActive(item, pathname, user.role));
   const itemGap = isWeb && height <= 700 ? 4 : 8;
   const home = navItems[0];
-  const accountHref = '/settings?section=account';
   const userInitial = (user.name || user.email || 'H').charAt(0).toUpperCase();
   const magnifierLabel = touchFocusLabel ?? hoveredKey ?? keyboardFocusLabel;
 
@@ -179,7 +179,7 @@ export function Sidebar() {
                   accessibilityLabel={item.name}
                   accessibilityState={isWeb ? undefined : { selected: isActive }}
                   aria-current={isWeb && isActive ? 'page' : undefined}
-                  onPress={event => navigate(event, item.href, item.name)}
+                  onPress={event => navigate(event, item.href, item.name, item.key === 'cart' ? 'section' : 'sidebar')}
                   onHoverIn={() => setHoveredKey(item.name)}
                   onHoverOut={() => setHoveredKey((current) => current === item.name ? null : current)}
                   onFocus={(event) => {
@@ -280,14 +280,14 @@ export function Sidebar() {
 
         <Pressable
           accessibilityRole={isWeb ? 'link' : 'button'}
-          accessibilityLabel="Account settings"
-          onPress={event => navigate(event, accountHref, 'Account', 'section')}
+          accessibilityLabel="User profile"
+          onPress={event => navigate(event, userProfileHref, 'User profile', 'section')}
           onHoverIn={() => setHoveredKey('user')}
           onHoverOut={() => setHoveredKey(null)}
           onFocus={() => setHoveredKey('user')}
           onBlur={() => setHoveredKey(null)}
           style={styles.userCard}
-          {...(isWeb && { href: accountHref, dataSet: { hygrowRailAction: 'true' } })}
+          {...(isWeb && { href: userProfileHref, dataSet: { hygrowRailAction: 'true' } })}
         >
           <View style={styles.avatarWrap}>
             <Text style={styles.avatarText}>{userInitial}</Text>

@@ -417,7 +417,7 @@ export default function SettingsScreen() {
         </View>
         <View style={styles.overviewIdentity}>
           <Text numberOfLines={1} style={styles.desktopProfileName}>{user?.name || 'Your account'}</Text>
-          {user?.email && <Text numberOfLines={1} style={styles.overviewRole}>{user.email}</Text>}
+          {user?.email ? <Text numberOfLines={1} style={styles.overviewRole}>{user.email}</Text> : null}
         </View>
         <Text style={styles.desktopRole}>{roleLabel}</Text>
         <Text style={styles.overviewAction}>View account</Text>
@@ -468,7 +468,9 @@ export default function SettingsScreen() {
       </SettingsRow>
     ))}
   </>;
-  const profileFeedback = profileError && <Text accessibilityRole="alert" style={styles.profileError}>{profileError}</Text>;
+  const profileFeedback = profileError
+    ? <Text accessibilityRole="alert" style={styles.profileError}>{profileError}</Text>
+    : null;
 
   const details = <>
       {section === 'account' && (desktop ? (
@@ -536,7 +538,7 @@ export default function SettingsScreen() {
           <SettingsRow icon={Bell} title="Notifications" description="Telemetry notifications and critical sensor alerts">
             {permissionAction('notifications', requestNotificationPermission)}
           </SettingsRow>
-          {permissionFeedback && <Text role="status" style={styles.permissionFeedback}>{permissionFeedback}</Text>}
+          {permissionFeedback ? <Text role="status" style={styles.permissionFeedback}>{permissionFeedback}</Text> : null}
         </SettingsCard>
       )}
 
@@ -551,7 +553,7 @@ export default function SettingsScreen() {
       )}
 
       {section === 'sensors' && <SensorCustomization />}
-      {section === 'notifications' && user?.id && <NotificationSettings key={user.id} uid={user.id} />}
+      {section === 'notifications' && user?.id ? <NotificationSettings key={user.id} uid={user.id} /> : null}
   </>;
 
   return (

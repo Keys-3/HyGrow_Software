@@ -15,7 +15,7 @@ function toneColor(theme, tone) {
   return theme.text;
 }
 
-export default function PlantLogsCatalog({ crops, summary = [], compactSummary = summary, onOpen, loading, emptyMessage, footer }) {
+export default function PlantLogsCatalog({ crops, summary = [], compactSummary = summary, onOpen, loading, emptyMessage, emptyAction, footer }) {
   const theme = useThemeColors();
   const { width } = useWindowDimensions();
   const compact = width < 768;
@@ -26,6 +26,7 @@ export default function PlantLogsCatalog({ crops, summary = [], compactSummary =
   const hasDevices = crops.some(crop => crop.device);
   const searchLabel = hasDevices ? 'Search devices and crops' : 'Search crops';
   const query = search.trim().toLocaleLowerCase();
+  const nextAction = query ? { label: 'Clear search', onPress: () => setSearch('') } : emptyAction;
   const matchingCrops = query ? crops.filter((crop) => [
     crop.name, crop.cropName, crop.variety, crop.category, crop.growingSystem, crop.deviceName, crop.deviceLabel, crop.stage, crop.status,
   ].some(value => typeof value === 'string' && value.toLocaleLowerCase().includes(query))) : crops;
@@ -74,9 +75,14 @@ export default function PlantLogsCatalog({ crops, summary = [], compactSummary =
           {loading && crops.length === 0 ? <ActivityIndicator color={theme.primary} /> : matchingCrops.map(crop => (
             <CropCard key={crop.key} crop={crop} width={cardWidth} onOpen={onOpen} styles={styles} theme={theme} />
           ))}
-          {!loading && matchingCrops.length === 0 && <Text style={styles.emptyMessage}>
-            {query ? 'No results match your search.' : (emptyMessage ?? 'No plant records yet.')}
-          </Text>}
+          {!loading && matchingCrops.length === 0 && <View>
+            <Text style={styles.emptyMessage}>
+              {query ? 'No results match your search.' : (emptyMessage ?? 'No plant records yet.')}
+            </Text>
+            {nextAction && <PressableScale accessibilityRole="button" style={styles.emptyButton} onPress={nextAction.onPress}>
+              <Text style={styles.emptyButtonText}>{nextAction.label}</Text>
+            </PressableScale>}
+          </View>}
         </View>
         {footer}
       </ScrollView>
@@ -161,6 +167,11 @@ function makeStyles(theme, compact) {
     count: { ...typography.bodySmall, color: theme.textSecondary, fontWeight: '600' },
     grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
     emptyMessage: { ...typography.bodySmall, color: theme.textSecondary, paddingVertical: spacing.sm },
+    emptyButton: {
+      minHeight: 44, alignSelf: 'flex-start', justifyContent: 'center', paddingHorizontal: spacing.md,
+      backgroundColor: theme.action, borderRadius: borderRadius.md,
+    },
+    emptyButtonText: { ...typography.bodySmall, fontWeight: '700', color: theme.actionText },
     card: { ...panel, borderRadius: borderRadius.xl, overflow: 'hidden', flexShrink: 0, flexGrow: 0 },
     imageFrame: { height: 180, backgroundColor: theme.surfaceLight, alignItems: 'center', justifyContent: 'center' },
     image: { width: '100%', height: '100%' },

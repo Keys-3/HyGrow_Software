@@ -102,6 +102,7 @@ export default function InventoryWorkspace({ section = 'available' }) {
 
   const listedCount = scopedInventory.filter(item => item.is_listed === true).length;
   const availableCount = scopedInventory.length - listedCount;
+  const canPublishExistingStock = section === 'listed' && availableCount > 0;
   const filteredInventory = selectInventorySection(scopedInventory, section, stockFilter, search);
   const sectionItems = selectInventorySection(scopedInventory, section);
   const inStockCount = sectionItems.filter(item => Number.isFinite(item.quantity) && item.quantity > 0).length;
@@ -182,14 +183,14 @@ export default function InventoryWorkspace({ section = 'available' }) {
                 <PackageOpen size={36} color={themeColors.textSecondary} />
               </View>
               <Text style={styles.emptyTitle}>{filtersApplied ? 'No matching batches' : sectionItems.length ? 'No in-stock batches' : section === 'listed' ? 'No listed items yet' : 'No unlisted stock yet'}</Text>
-              <Text style={styles.emptySubtitle}>{filtersApplied ? 'Try a different search or stock filter.' : sectionItems.length ? 'Use Out of stock to restock existing batches.' : section === 'listed' ? 'Publish a batch from Available stock to see it here.' : 'Add a harvest batch, then publish it when ready.'}</Text>
+              <Text style={styles.emptySubtitle}>{filtersApplied ? 'Try a different search or stock filter.' : sectionItems.length ? 'Use Out of stock to restock existing batches.' : canPublishExistingStock ? 'Publish a batch from Available stock to see it here.' : 'Add a harvest batch, then publish it when ready.'}</Text>
               <PressableScale accessibilityRole="button" style={styles.emptyBtn} onPress={() => {
                 if (filtersApplied) { setSearch(''); setStockFilter(section === 'available' ? 'in-stock' : 'all'); }
                 else if (sectionItems.length) setStockFilter('out-of-stock');
-                else if (section === 'listed') router.replace('/inventory');
+                else if (canPublishExistingStock) router.replace('/inventory');
                 else navigateToEdit();
               }}>
-                <Text style={styles.emptyBtnText}>{filtersApplied ? 'Clear filters' : sectionItems.length ? 'View out of stock' : section === 'listed' ? 'Open available stock' : 'Add first batch'}</Text>
+                <Text style={styles.emptyBtnText}>{filtersApplied ? 'Clear filters' : sectionItems.length ? 'View out of stock' : canPublishExistingStock ? 'Open available stock' : 'Add first batch'}</Text>
               </PressableScale>
             </View>
           ) : null

@@ -82,10 +82,10 @@ For a fresh clone, choose **1**, then **2** if you have the private age key, the
 
 | Stack | Website | API and data |
 | --- | --- | --- |
-| Primary | [HyGrow Cloud](https://hygrow-india.duckdns.org/) | Oracle Coolify frontend, Express, PostgreSQL, and Redis. Current mobile releases use this stack. |
-| Standby | [HyGrow on Vercel](https://hygrow-virid.vercel.app/) | [Render API](https://hygrow.onrender.com/) and Firebase Authentication and Firestore. |
+| Primary | [HyGrow Cloud](https://hygrow-india.duckdns.org/) | Oracle Coolify frontend, Express, PostgreSQL, and Redis. The Expo app and API default to this stack. |
+| Legacy | [HyGrow on Vercel](https://hygrow-virid.vercel.app/) | [Render API](https://hygrow.onrender.com/) and Firebase Authentication and Firestore. |
 
-The stacks have independent accounts and data. A Coolify account, device claim, crop cycle, or order is available in the stack where it was created. The standby site opens separately.
+Accounts, device claims, crop cycles, and orders are independent across the two stacks. See the [Coolify guide](docs/COOLIFY.md) for local development and legacy data transfer.
 
 Android and iOS can read live sensor measurements directly from a paired ESP32 on the same local Wi-Fi network while the internet is down. The primary website reads measurements and crop history through the Coolify API.
 

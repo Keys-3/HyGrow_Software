@@ -28,8 +28,8 @@ export function createCoolifyRuntime({
   createRedis = createClient,
   timeoutMs = 2500,
 } = {}) {
-  const backend = env.HYGROW_DATA_BACKEND?.trim();
-  if (!backend || backend === 'firebase') return null;
+  const backend = env.HYGROW_DATA_BACKEND?.trim() || 'postgres';
+  if (backend === 'firebase') return null;
   if (backend !== 'postgres') throw new Error('Unsupported HYGROW_DATA_BACKEND.');
 
   const connectionString = connectionUrl(env.DATABASE_URL, ['postgres:', 'postgresql:'], 'DATABASE_URL must be a PostgreSQL URL.');

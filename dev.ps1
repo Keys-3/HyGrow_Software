@@ -17,7 +17,7 @@ param(
     [int]$ApiPort = 3000,
     [ValidateRange(1, 65535)]
     [int]$ExpoPort = 8081,
-    [string]$BackendUrl = 'https://hygrow.onrender.com'
+    [string]$BackendUrl = 'https://hygrow-india.duckdns.org'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -84,7 +84,9 @@ console.log(key ? values[key] || '' : Object.keys(values).join('\n'));
 function Assert-EnvKeys([string]$Directory, [string]$Path) {
     $expected = @(Read-DotEnv (Join-Path $Directory '.env.example'))
     $actual = @(Read-DotEnv $Path)
-    $missing = @($expected | Where-Object { $_ -cnotin $actual })
+    # Old encrypted backups predate the settings needed by a local Postgres backend.
+    $localPostgresKeys = if ($Directory -eq $backend) { @('DATABASE_URL', 'REDIS_URL', 'HYGROW_DEVICE_TOKEN_KEY') } else { @() }
+    $missing = @($expected | Where-Object { $_ -cnotin $actual -and $_ -cnotin $localPostgresKeys })
     $extra = @($actual | Where-Object { $_ -cnotin $expected })
     if ($missing.Count -or $extra.Count) {
         $difference = @()
@@ -167,6 +169,7 @@ function Start-LocalBackend {
     $start.UseShellExecute = $false
     $start.Arguments = 'server.js'
     $start.EnvironmentVariables['PORT'] = [string]$ApiPort
+    $start.EnvironmentVariables['HYGROW_DATA_BACKEND'] = 'postgres'
 
     # Keep configured origins and allow the exact addresses used by this Expo session.
     $allowed = $env:ALLOWED_ORIGINS
@@ -205,16 +208,16 @@ function Wait-LocalBackend([System.Diagnostics.Process]$Process) {
 
 function Start-HyGrow([bool]$UseLocalApi) {
     $url = $BackendUrl
+    if ($UseLocalApi -and $Native) {
+        throw 'Use Hosted -Native with an HTTPS Coolify origin for account and device development.'
+    }
     if ($UseLocalApi) {
         if ($LanAddress -notmatch '^[A-Za-z0-9][A-Za-z0-9.-]*$') {
             throw 'Provide the LAN host name or IPv4 address without a protocol or port.'
         }
-        if ($Native -and $LanAddress -in @('localhost', '127.0.0.1', '10.0.2.2')) {
-            throw 'For a native development build, set -LanAddress to this computer''s LAN address.'
-        }
         if ($Tunnel) { throw 'Use Hosted -Tunnel when working from another network.' }
         if (Test-LocalApiListener) { throw "Port $ApiPort is already in use. Choose a different -ApiPort." }
-        $url = "http://${LanAddress}:${ApiPort}"
+        $url = "http://127.0.0.1:${ApiPort}"
     } else {
         $hosted = $null
         if (![uri]::TryCreate($url, [UriKind]::Absolute, [ref]$hosted) -or
@@ -227,6 +230,7 @@ function Start-HyGrow([bool]$UseLocalApi) {
     $api = $null
     $previousBackend = [Environment]::GetEnvironmentVariable('EXPO_PUBLIC_BACKEND_URL')
     $previousContact = [Environment]::GetEnvironmentVariable('EXPO_PUBLIC_CONTACT_BACKEND_URL')
+    $previousMode = [Environment]::GetEnvironmentVariable('EXPO_PUBLIC_HYGROW_DATA_BACKEND')
     try {
         if ($UseLocalApi) {
             $api = Start-LocalBackend
@@ -234,6 +238,7 @@ function Start-HyGrow([bool]$UseLocalApi) {
         }
         [Environment]::SetEnvironmentVariable('EXPO_PUBLIC_BACKEND_URL', $url)
         [Environment]::SetEnvironmentVariable('EXPO_PUBLIC_CONTACT_BACKEND_URL', $url)
+        [Environment]::SetEnvironmentVariable('EXPO_PUBLIC_HYGROW_DATA_BACKEND', 'postgres')
         Write-Host "Expo will use the API at $url" -ForegroundColor Cyan
         $expo = @('start', '--', '--port', [string]$ExpoPort)
         if ($Native) { $expo += '--dev-client' } else { $expo += '--web' }
@@ -242,6 +247,7 @@ function Start-HyGrow([bool]$UseLocalApi) {
     } finally {
         [Environment]::SetEnvironmentVariable('EXPO_PUBLIC_BACKEND_URL', $previousBackend)
         [Environment]::SetEnvironmentVariable('EXPO_PUBLIC_CONTACT_BACKEND_URL', $previousContact)
+        [Environment]::SetEnvironmentVariable('EXPO_PUBLIC_HYGROW_DATA_BACKEND', $previousMode)
         if ($api) {
             try {
                 if (!$api.HasExited) { $api.Kill() }

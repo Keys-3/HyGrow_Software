@@ -90,13 +90,16 @@ const formatLogRange = (min, max, metric) => isMeasured(min) && isMeasured(max)
 const GROWTH_STAGES = ['Seedling', 'Vegetative', 'Flowering', 'Fruiting', 'Harvest Ready'];
 
 export default function PlantLogsRoute({ isDetail = false }) {
+  const router = useRouter();
   const { mode, plantId, deviceId, cycleId, view } = useLocalSearchParams();
   if (!isDetail && (plantId !== undefined || deviceId !== undefined || cycleId !== undefined || mode === 'paired')) {
     return <Redirect href={{ pathname: '/plant-log', params: { mode, plantId, deviceId, cycleId, view } }} />;
   }
   return <DeviceCropWorkspace isDetail={isDetail}
     renderLegacy={props => usesCoolifyAccounts
-      ? <PlantLogsCatalog crops={[]} emptyMessage="Pair a device to start tracking a crop." {...props?.managedCatalog} />
+      ? <PlantLogsCatalog crops={[]} emptyMessage="Pair a device to start tracking a crop."
+          emptyAction={{ label: 'Manage devices', onPress: () => router.push('/manage-devices') }}
+          {...props?.managedCatalog} />
       : <PlantPhotosScreen key={typeof plantId === 'string' ? plantId : 'catalog'} isDetail={isDetail} {...props} />} />;
 }
 
@@ -715,7 +718,8 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
       onOpen={crop => {
         if (crop.plantId) handleOpenPlantRecord(crop.plantId);
         else managedCatalog.onOpen(crop);
-      }} emptyMessage={managedCatalog?.emptyMessage ?? 'No plant records yet.'} />;
+      }} emptyMessage={managedCatalog?.emptyMessage ?? 'No plant records yet.'}
+      emptyAction={{ label: 'Start a crop', onPress: handleOpenCropStart }} />;
   }
 
   // =========================================================================

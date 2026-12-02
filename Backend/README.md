@@ -6,9 +6,9 @@ covers the primary PostgreSQL and Redis stack. Firebase backs the standby deploy
 
 ## Run and verify
 
-Use Node 22.13 or newer. From this directory run `npm ci`, copy `.env.example` to `.env`, configure the services you use, then run `npm start`. Development uses `npm run dev`; regression tests use `npm test`. Tests exercise handlers in process without sockets, payments, emails or live model requests.
+Use Node 22.13 or newer. From this directory run `npm ci`, copy `.env.example` to `.env`, and configure `DATABASE_URL`, `REDIS_URL`, and `HYGROW_DEVICE_TOKEN_KEY` before running `npm start`. Use a separate database for local development. Development uses `npm run dev`, and regression tests use `npm test`.
 
-In standby mode, Firebase Admin uses Application Default Credentials and `FIREBASE_PROJECT_ID` (default `farm-help-383f1`). Configure your host's service identity or an ignored service-account file through `GOOGLE_APPLICATION_CREDENTIALS`. Firebase CLI login alone does not configure Admin SDK credentials. Never place service credentials or Gemini/SMTP/Razorpay secrets in Expo public configuration.
+The legacy backend requires `HYGROW_DATA_BACKEND=firebase`. Firebase Admin uses Application Default Credentials and `FIREBASE_PROJECT_ID` (default `farm-help-383f1`). Configure your host's service identity or an ignored service-account file through `GOOGLE_APPLICATION_CREDENTIALS`. Firebase CLI login alone does not configure Admin SDK credentials. Never place service credentials or Gemini/SMTP/Razorpay secrets in Expo public configuration.
 
 Standby account routes verify Firebase ID tokens. Standby administrative authorization requires the trusted custom claim `admin: true`. Coolify account routes verify session tokens stored in PostgreSQL. Web origins must appear in `ALLOWED_ORIGINS`. Native clients can omit Origin.
 
@@ -152,6 +152,6 @@ No live email, gateway, Gemini or Hugging Face calls run during the regression s
 
 Public contact forms post to `POST /api/contact` with `{subject,text,replyTo,attachments?}`. This endpoint does not require login and limits submissions to five per hour per source IP. It sends only to `SUPPORT_EMAIL` (or `SMTP_USER` when unset); caller-selected recipients are rejected. Optional attachments use validated inline images. Deploy the updated backend before releasing the frontend forms. SMTP credentials remain backend-only.
 
-From the software root, run `./dev.ps1 Local` to test web feedback against the local API. When starting each package separately, run `npm --prefix Backend run dev` and set `EXPO_PUBLIC_CONTACT_BACKEND_URL=http://localhost:3000` for the frontend. Reload Expo after changing public environment variables. Local HTTP contact overrides apply only to browser development.
+From the software root, run `./dev.ps1 Local` to test web feedback against the local API. When starting each package separately, run `npm --prefix Backend run dev` and set `EXPO_PUBLIC_BACKEND_URL=http://localhost:3000` for the frontend. Metro uses it to proxy web API requests. Restart Expo after changing public environment variables.
 
 Android/iOS contact forms use the HTTPS `EXPO_PUBLIC_CONTACT_BACKEND_URL` from EAS/release configuration, with `EXPO_PUBLIC_BACKEND_URL` as fallback. Deploy `POST /api/contact` and configure SMTP on that hosted backend before releasing the app. Localhost contact settings are ignored by native/release builds. Forms wait up to 90 seconds for a response, preserve fields after failures, and never automatically retry an uncertain delivery. Native keyboard avoidance and handled keyboard taps are enabled on contact screens.

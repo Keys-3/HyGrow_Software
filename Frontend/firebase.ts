@@ -17,7 +17,7 @@ const firebaseConfig = {
   measurementId: "G-45ERXPGKTZ"
 };
 
-const isolatedDeployment = process.env.EXPO_PUBLIC_HYGROW_DATA_BACKEND === 'postgres';
+const isolatedDeployment = process.env.EXPO_PUBLIC_HYGROW_DATA_BACKEND !== 'firebase';
 const app = (isolatedDeployment ? null : getApps().length === 0 ? initializeApp(firebaseConfig) : getApp()) as FirebaseApp;
 
 const auth = (app ? createFirebaseAuth(app) : null) as Auth;

@@ -44,9 +44,10 @@ import { isInventoryMarketListing } from '../../../src/utils/marketListings';
 import { useNavigationTransition } from '../../../src/components/transitions/ScreenTransitionProvider';
 import { usesCoolifyAccounts } from '../../../src/services/coolifyAccount';
 import { requestCoolifyMarketplace } from '../../../src/services/coolifyMarketplace';
+import { MarketCartBar, useMarketCart } from '../../../src/components/MarketCart';
 
 export default function ListingDetailScreen() {
-  const { listingId } = useLocalSearchParams();
+  const { listingId, checkout } = useLocalSearchParams();
   const router = useRouter();
   const goBack = () => router.canGoBack() ? router.back() : router.replace('/market');
   const navigateWithTransition = useNavigationTransition();
@@ -59,6 +60,8 @@ export default function ListingDetailScreen() {
 
   const user = useAppStore((state) => state.user);
   const { createOrder } = useOrders();
+  const cart = useMarketCart();
+  const inCart = cart.items.some(item => item.id === listingId);
 
   const [isBuyModalVisible, setIsBuyModalVisible] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('COD');
@@ -69,6 +72,7 @@ export default function ListingDetailScreen() {
   const [pincode, setPincode] = useState('');
   const [placingOrder, setPlacingOrder] = useState(false);
   const checkoutKey = useRef(null);
+  const openedCartCheckout = useRef(false);
   const [customAlert, setCustomAlert] = useState({ visible: false, title: '', message: '', buttons: [] });
 
   useEffect(() => {
@@ -148,6 +152,14 @@ export default function ListingDetailScreen() {
 
     return () => unsubscribe();
   }, [listingId]);
+
+  useEffect(() => {
+    if (checkout !== 'cart' || openedCartCheckout.current || loading || error || !inCart ||
+        !user || listing?.id !== listingId || listing.farmer_id === user.id || !(listing.stock > 0) ||
+        (usesCoolifyAccounts && user.role !== 'customer')) return;
+    openedCartCheckout.current = true;
+    setIsBuyModalVisible(true);
+  }, [checkout, loading, error, inCart, user, listing, listingId]);
 
   if (loading) {
     return (
@@ -371,6 +383,7 @@ export default function ListingDetailScreen() {
   };
 
   const handlePlaceOrder = async (transactionId = null) => {
+    if (!user?.id || useAppStore.getState().user?.id !== user.id) return;
     try {
       setPlacingOrder(true);
 
@@ -404,6 +417,8 @@ export default function ListingDetailScreen() {
         await createOrder(orderData);
       }
 
+      if (useAppStore.getState().user?.id !== user.id) return;
+      cart.remove(listing.id);
       setCustomAlert({
         visible: true,
         title: 'Success',
@@ -433,6 +448,7 @@ export default function ListingDetailScreen() {
   const imageSource = getProduceImageSource(listing.title, listing.category, listing.image_url);
 
   return (
+    <View style={styles.container}>
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <Pressable onPress={goBack} style={styles.backBtn}>
         <ArrowLeft size={16} color={themeColors.primary} />
@@ -549,6 +565,15 @@ export default function ListingDetailScreen() {
             </Text>
           </Pressable>
         </View>
+      )}
+
+      {user && listing.farmer_id !== user.id && (!usesCoolifyAccounts || user.role === 'customer') && listing.stock > 0 && (
+        <Pressable accessibilityRole="button" style={styles.addToCart}
+          onPress={() => inCart
+            ? router.push('/market/cart')
+            : cart.add({ id: listing.id, title: listing.title })}>
+          <Text style={styles.contactBtnHalfText}>{inCart ? 'In cart' : 'Add to cart'}</Text>
+        </Pressable>
       )}
 
       {/* Checkout Modal */}
@@ -725,8 +750,10 @@ export default function ListingDetailScreen() {
         onDismiss={() => setCustomAlert(prev => ({ ...prev, visible: false }))}
       />
 
-      <View style={{ height: 40 }} />
+      <View style={{ height: cart.items.length > 0 ? 90 : 40 }} />
     </ScrollView>
+    <MarketCartBar />
+    </View>
   );
 }
 
@@ -929,6 +956,10 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
     flexDirection: 'row',
     gap: spacing.md,
     marginTop: spacing.md,
+  },
+  addToCart: {
+    minHeight: 44, marginTop: spacing.sm, alignItems: 'center', justifyContent: 'center',
+    borderWidth: 1, borderColor: colors.primary, borderRadius: borderRadius.md,
   },
   contactBtnHalf: {
     flex: 1,

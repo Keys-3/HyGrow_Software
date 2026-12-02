@@ -1,7 +1,7 @@
 const googleOAuth = require('./googleOAuth.json');
 
 module.exports = ({ config }) => {
-  if (process.env.EXPO_PUBLIC_HYGROW_DATA_BACKEND === 'postgres') return config;
+  if (process.env.EXPO_PUBLIC_HYGROW_DATA_BACKEND !== 'firebase') return config;
 
   const clientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim() || googleOAuth.iosClientId;
   const suffix = '.apps.googleusercontent.com';

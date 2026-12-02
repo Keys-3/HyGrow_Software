@@ -240,14 +240,24 @@ export default function DashboardScreen() {
             {!activeSet && !loading ? <View style={styles.notice}>
               <Text style={styles.noticeTitle}>No sensor readings yet</Text>
               <Text style={styles.secondary}>{Platform.OS === 'web' ? 'Use the mobile app to pair a device.' : 'Pair a device in Manage devices.'}</Text>
+              <PressableScale accessibilityRole="button" onPress={manageDevices} style={[styles.deviceSwitch, styles.noticeAction]}>
+                <Text style={styles.deviceSwitchText}>Manage devices</Text>
+              </PressableScale>
             </View> : null}
             {activeSet && offline && !current && sensors.length > 0 ? <View style={styles.notice}>
               <Text style={styles.noticeTitle}>No readings yet</Text>
               <Text style={styles.secondary}>Check the reading source and device connection.</Text>
+              <PressableScale accessibilityRole="button" onPress={manageDevices} style={[styles.deviceSwitch, styles.noticeAction]}>
+                <Text style={styles.deviceSwitchText}>Check device connection</Text>
+              </PressableScale>
             </View> : null}
             {activeSet && !sensors.length ? <View style={styles.notice}>
               <Text style={styles.noticeTitle}>No enabled sensor channels</Text>
               <Text style={styles.secondary}>Check sensor visibility and device settings.</Text>
+              <PressableScale accessibilityRole="button" onPress={() => router.push('/settings?section=sensors')}
+                style={[styles.deviceSwitch, styles.noticeAction]}>
+                <Text style={styles.deviceSwitchText}>Open sensor settings</Text>
+              </PressableScale>
             </View> : null}
             {firstLoad && sensors.length > 0 ? <View style={styles.grid} accessibilityState={{ busy: true }}>
               {sensors.map(({ key }) => <View key={key} style={[styles.gridItem, { flexBasis: cardWidth }]}>
@@ -369,6 +379,7 @@ function createStyles(theme, desktop, inset, cardGap, safeBottom) {
     actionCard: { ...surface, minHeight: 44, flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.md, paddingVertical: spacing.xs },
     actionLabel: { flex: 1, color: theme.text, fontSize: 16, fontWeight: '700', lineHeight: 20 },
     notice: { ...surface, padding: spacing.md, gap: spacing.sm },
+    noticeAction: { alignSelf: 'flex-start' },
     noticeTitle: { ...typography.h4, color: theme.text },
     readings: { gap: spacing.sm },
     sectionTitle: { ...typography.h2, color: theme.text },

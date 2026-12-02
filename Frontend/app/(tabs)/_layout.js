@@ -6,6 +6,7 @@ import { Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-nat
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Sidebar } from '../../src/components/Sidebar';
 import { MobileNavigationShell } from '../../src/components/MobileNavigationShell';
+import { MarketCartProvider } from '../../src/components/MarketCart';
 import { PressableScale } from '../../src/components/PressableScale';
 import AtmosphericBackground from '../../src/components/AtmosphericBackground';
 import { SessionRestoreNotice } from '../../src/components/SessionRestoreNotice';
@@ -175,9 +176,11 @@ export default function TabLayout() {
   );
 
   return (
-    <MobileNavigationShell enabled={!showDesktopNavigation && isAuthenticated && isFocused} canSwipeOpen={canSwipeDrawer}>
-      {renderShell}
-    </MobileNavigationShell>
+    <MarketCartProvider key={(isAuthenticated && user?.id) || 'guest'}>
+      <MobileNavigationShell enabled={!showDesktopNavigation && isAuthenticated && isFocused} canSwipeOpen={canSwipeDrawer}>
+        {renderShell}
+      </MobileNavigationShell>
+    </MarketCartProvider>
   );
 }
 

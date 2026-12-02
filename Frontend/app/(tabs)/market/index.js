@@ -6,6 +6,7 @@ import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment
 import MarketListingCard from '../../../src/components/MarketListingCard';
 import SkeletonLoader from '../../../src/components/SkeletonLoader';
 import { PressableScale } from '../../../src/components/PressableScale';
+import { MarketCartBar, useMarketCart } from '../../../src/components/MarketCart';
 import useInventory from '../../../src/hooks/useInventory';
 import useAdminUsers from '../../../src/hooks/useAdminUsers';
 import useAppStore from '../../../src/store/useAppStore';
@@ -13,7 +14,7 @@ import useAppStore from '../../../src/store/useAppStore';
 
 import { CommercePageHeader, CommerceToolbar } from '../../../src/components/CommercePage';
 import { useNavigationTransition } from '../../../src/components/transitions/ScreenTransitionProvider';
-import { canOpenMarketOrders } from '../../../src/utils/appNavigation';
+import { canOpenMarketInventory, canOpenMarketOrders } from '../../../src/utils/appNavigation';
 import { usesCoolifyAccounts } from '../../../src/services/coolifyAccount';
 
 export default function MarketScreen() {
@@ -29,6 +30,8 @@ export default function MarketScreen() {
   const user = useAppStore((state) => state.user);
   const isAuthenticated = useAppStore((state) => state.isAuthenticated);
   const canBrowse = isAuthenticated || usesCoolifyAccounts;
+  const canPublish = isAuthenticated && canOpenMarketInventory(user?.role);
+  const { items } = useMarketCart();
   const showOrders = isAuthenticated && user?.role !== 'admin' && canOpenMarketOrders(user?.role);
   const [search, setSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState('All');
@@ -57,6 +60,13 @@ export default function MarketScreen() {
   const firstLoad = canBrowse && loading && availableListings.length === 0;
   const searchTerm = search.trim().toLowerCase();
   const filtersApplied = Boolean(searchTerm || activeCategory !== 'All');
+  const emptyAction = !canBrowse
+    ? { label: 'Sign in', run: () => navigateWithTransition('/login', 'Sign In', 'section') }
+    : filtersApplied
+      ? { label: 'Clear filters', run: () => { setSearch(''); setActiveCategory('All'); } }
+      : canPublish
+        ? { label: 'Open available stock', run: () => navigateWithTransition('/inventory', 'Inventory', 'tab') }
+        : { label: 'Refresh listings', run: onRefresh };
   const filteredListings = availableListings.filter((l) => {
     const matchesSearch = (l.title || '').toLowerCase().includes(searchTerm) ||
                           (l.category || '').toLowerCase().includes(searchTerm) ||
@@ -143,7 +153,7 @@ export default function MarketScreen() {
               />
             </View>
           )}
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={[styles.listContent, items.length > 0 && styles.withCart]}
           showsVerticalScrollIndicator={false}
           refreshControl={canBrowse ? (
             <RefreshControl
@@ -159,14 +169,15 @@ export default function MarketScreen() {
                 <Text style={styles.emptyTitle}>{canBrowse
                   ? filtersApplied ? 'No matching listings' : 'No listings available'
                   : 'Sign in to see available produce'}</Text>
-                {canBrowse && filtersApplied && <PressableScale accessibilityRole="button"
-                  style={styles.retryBtn} onPress={() => { setSearch(''); setActiveCategory('All'); }}>
-                  <Text style={styles.retryBtnText}>Clear filters</Text>
-                </PressableScale>}
+                <PressableScale accessibilityRole="button" style={styles.retryBtn}
+                  onPress={emptyAction.run} disabled={refreshing}>
+                  <Text style={styles.retryBtnText}>{emptyAction.label}</Text>
+                </PressableScale>
               </View>
             ) : null
           }
         />
+      <MarketCartBar />
     </View>
   );
 }
@@ -437,6 +448,7 @@ const createStyles = (colors, isMobile = false) => StyleSheet.create({
   webListHeader: {
     width: '100%',
   },
+  withCart: { paddingBottom: 90 },
   listingCell: {
     width: '100%',
     alignItems: 'center',

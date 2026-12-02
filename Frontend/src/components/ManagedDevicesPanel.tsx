@@ -374,7 +374,11 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
       {checkingDevices && <View style={styles.statusRow} accessibilityLiveRegion="polite">
         <ActivityIndicator color={theme.primary} /><Text style={styles.secondary}>Checking for paired devices…</Text>
       </View>}
-      {confirmed && !loading && !listError && !devices.length && <View style={styles.card}><Text style={styles.secondary}>No paired devices yet.</Text></View>}
+      {confirmed && !loading && !listError && !devices.length && <View style={styles.card}>
+        <Text style={styles.secondary}>No paired devices yet.</Text>
+        {canPair && !pairingActive && <Button label="Add device" onPress={() => scan()} primary
+          theme={theme} styles={styles} disabled={busy} />}
+      </View>}
       {listError && <View style={styles.card}>
         <Text accessibilityRole="alert" style={styles.error}>{listError}</Text>
         {devices.length > 0 && <Text style={styles.secondary}>Showing your last saved device list.</Text>}

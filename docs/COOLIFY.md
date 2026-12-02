@@ -1,6 +1,14 @@
 # HyGrow on Oracle Coolify
 
-The new stack starts with a clean database. The current Render application and Firebase project continue to serve their existing clients during the transition.
+Oracle Coolify is the primary HyGrow deployment. The Expo app and Express API default to Postgres. The legacy Vercel, Render, and Firebase stack has separate accounts and data. A legacy backend rebuild requires `HYGROW_DATA_BACKEND=firebase`, and a legacy frontend build requires `EXPO_PUBLIC_HYGROW_DATA_BACKEND=firebase`.
+
+## Local development
+
+Run `./dev.ps1 Hosted` to start Expo against the Coolify API. Metro proxies web API requests through the Expo origin, so web sign-in stays same-origin. The Hosted launcher uses production records. For isolated development use `./dev.ps1 Local` with a development PostgreSQL database, Redis, and a development device-token key in `Backend/.env`. Set `EXPO_PUBLIC_BACKEND_URL` in `Frontend/.env` to the Coolify HTTPS origin for native development. Native sign-in requires an HTTPS origin.
+
+## Legacy data transfer
+
+Changing the runtime does not import legacy records. Before retiring the legacy stack, obtain a read-only Firebase Authentication, Firestore, and Storage export and a backup of the target PostgreSQL database. Rehearse the import on a separate database and reconcile account identities before importing linked records. Validate counts and ownership for grower inventory and orders, device registrations and readings, and crop logs and photo bytes. Verify sign-in and device pairing with test accounts and test boards. Keep legacy credentials and records available until the transfer is reconciled.
 
 ## Deploy from GitHub
 

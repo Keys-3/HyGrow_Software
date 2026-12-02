@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   House,
   Bot,
+  ShoppingBag,
   ShoppingCart,
   Boxes,
   ClipboardList,
@@ -27,12 +28,12 @@ import {
 
 import useAppStore from '../store/useAppStore';
 import { useThemeColors, borderRadius, spacing, typography } from '../theme/theme';
-import { getPrimaryNavigation, isPrimaryDestinationActive } from '../utils/appNavigation';
+import { getPrimaryNavigation, isPrimaryDestinationActive, userProfileHref } from '../utils/appNavigation';
 import { playSelectionHaptic } from '../utils/touchFeedback';
 import { PressableScale } from './PressableScale';
 import { useNavigationTransition } from './transitions/ScreenTransitionProvider';
 
-const navIcons = { dashboard: House, ai: Bot, plants: Camera, inventory: Boxes, market: ShoppingCart, orders: ClipboardList, settings: Settings };
+const navIcons = { dashboard: House, ai: Bot, plants: Camera, inventory: Boxes, market: ShoppingBag, cart: ShoppingCart, orders: ClipboardList, settings: Settings };
 
 interface MobileNavDrawerProps {
   width: number;
@@ -62,10 +63,10 @@ export function MobileNavDrawer({ width, progress, closeButtonRef, onClose }: Mo
   const navItems = getPrimaryNavigation(user.role, farmerFeatures);
   const userInitial = (user.name || user.email || 'H').charAt(0).toUpperCase();
 
-  const handleNavigate = (href: string, label: string) => {
+  const handleNavigate = (href: string, label: string, mode: 'sidebar' | 'section' = 'sidebar') => {
     playSelectionHaptic();
     onClose(false);
-    navigateWithTransition(href, label, 'sidebar');
+    navigateWithTransition(href, label, mode);
   };
   const close = () => onClose();
 
@@ -122,7 +123,7 @@ export function MobileNavDrawer({ width, progress, closeButtonRef, onClose }: Mo
                 <PressableScale
                   key={item.name}
                   accessibilityRole="button"
-                  onPress={() => handleNavigate(item.href, item.name)}
+                  onPress={() => handleNavigate(item.href, item.name, item.key === 'cart' ? 'section' : 'sidebar')}
                   onHoverIn={() => setHoveredItem(item.name)}
                   onHoverOut={() => setHoveredItem(null)}
                   activeScale={0.97}
@@ -211,7 +212,8 @@ export function MobileNavDrawer({ width, progress, closeButtonRef, onClose }: Mo
           </PressableScale>
 
           {/* User Profile Card */}
-          <View style={styles.userCard}>
+          <PressableScale style={styles.userCard} accessibilityRole="button" accessibilityLabel="User profile"
+            onPress={() => handleNavigate(userProfileHref, 'User profile', 'section')}>
             <View style={styles.avatarWrap}>
               <Text style={styles.avatarText}>{userInitial}</Text>
               <View style={styles.userStatusDot} />
@@ -224,7 +226,7 @@ export function MobileNavDrawer({ width, progress, closeButtonRef, onClose }: Mo
                 <Text style={styles.rolePillText}>{user.role || 'Member'}</Text>
               </View>
             </View>
-          </View>
+          </PressableScale>
         </View>
       </Animated.View>
     </>

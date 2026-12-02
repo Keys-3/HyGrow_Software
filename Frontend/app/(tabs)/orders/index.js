@@ -243,8 +243,9 @@ function OrdersScreen({ ordersState, adminUsers = noAdminUsers }) {
               <PressableScale accessibilityRole="button" style={styles.shopBtn} onPress={filtersApplied ? () => {
                 setSearch('');
                 setSelectedStatus('all');
-              } : () => navigateWithTransition('/market', 'Marketplace', 'tab')}>
-                <Text style={styles.shopBtnText}>{filtersApplied ? 'Clear filters' : 'Browse marketplace'}</Text>
+              } : isSeller ? () => router.push('/inventory/listed')
+                : () => navigateWithTransition('/market', 'Marketplace', 'tab')}>
+                <Text style={styles.shopBtnText}>{filtersApplied ? 'Clear filters' : isSeller ? 'Manage listings' : 'Browse marketplace'}</Text>
               </PressableScale>
             </View>
           ) : null

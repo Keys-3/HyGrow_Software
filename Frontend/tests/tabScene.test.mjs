@@ -60,7 +60,7 @@ function mountTabs(platform, { width = 1200, pathname = '/dashboard', index = 0,
     ).find(Boolean);
   }
 
-  const rendered = exports.default();
+  const rendered = exports.default().props.children;
   const navigator = findTabs(rendered.props.children(() => {}, false));
   return {
     ...navigator.props,
@@ -255,8 +255,14 @@ test('desktop and mobile separate farmer inventory from admin and customer marke
   const expected = ['Dashboard', 'AI Tools', 'Plant Logs', 'Inventory', 'Settings'];
   assert.deepEqual(getPrimaryNavigation('farmer', features).map(item => item.name), expected);
   assert.deepEqual(getPrimaryNavigation('admin').map(item => item.name), ['Dashboard', 'AI Tools', 'Plant Logs', 'Inventory', 'Marketplace', 'Orders', 'Settings']);
-  assert.deepEqual(getPrimaryNavigation('customer').map(item => item.name), ['Marketplace', 'Settings']);
-  assert.deepEqual(getPrimaryNavigation('farmer', { aiTools: { enabled: false } }).map(item => item.name), ['Dashboard', 'Plant Logs', 'Inventory', 'Settings']);
+  const customer = getPrimaryNavigation('customer');
+  assert.deepEqual(customer.map(item => item.name), ['Marketplace', 'Cart', 'Orders', 'Settings']);
+  assert.deepEqual(customer.filter(item => isPrimaryDestinationActive(item, '/market/cart', 'customer')).map(item => item.name), ['Cart']);
+  assert.equal(customer.find(item => item.name === 'Cart').href, '/market/cart');
+  assert.equal(customer.find(item => isPrimaryDestinationActive(item, '/orders/order-id', 'customer')).name, 'Orders');
+  const legacyBackend = process.env.EXPO_PUBLIC_HYGROW_DATA_BACKEND === 'firebase';
+  assert.deepEqual(getPrimaryNavigation('farmer', { aiTools: { enabled: false } }).map(item => item.name),
+    legacyBackend ? ['Dashboard', 'Plant Logs', 'Inventory', 'Settings'] : expected);
 
   const items = getPrimaryNavigation('admin');
   for (const path of ['/market/listing-id']) {
@@ -273,5 +279,5 @@ test('desktop and mobile separate farmer inventory from admin and customer marke
   assert.equal(canOpenMarketInventory('customer', features), false);
   assert.equal(canOpenMarketInventory('farmer', { inventory: { enabled: false } }), true);
   assert.equal(canOpenMarketOrders('customer'), true);
-  assert.equal(canOpenMarketOrders('admin'), true);
+  assert.equal(canOpenMarketOrders('admin'), legacyBackend);
 });

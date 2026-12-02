@@ -107,7 +107,12 @@ test('an existing tab session is kept when a browser upgrades to persistent sign
   assert.equal((await current.api.restoreCoolifyAccount()).id, user.uid);
   assert.equal(current.values.get(key), saved);
   assert.equal(tabValues.size, 0);
-  assert.equal((await client(response, current.values).api.restoreCoolifyAccount()).id, user.uid);
+  const reopened = client(response, current.values);
+  assert.equal((await reopened.api.restoreCoolifyAccount()).id, user.uid);
+  await reopened.api.logoutCoolifyAccount();
+  assert.equal(current.values.size, 0);
+  const signedOut = client(async () => assert.fail('Signed-out browser must not restore'), current.values);
+  assert.equal(await signedOut.api.restoreCoolifyAccount(), null);
 });
 
 test('a browser that blocks persistent storage can still restore within the open tab', async () => {
@@ -116,6 +121,7 @@ test('a browser that blocks persistent storage can still restore within the open
   const browser = client(response, new Map(), { tabValues, persistentStorage: false });
   await browser.api.loginCoolifyAccount(user.email, 'fixture-password');
   assert.equal(browser.values.size, 0);
+  assert.equal(tabValues.size, 1);
   const reloaded = client(response, browser.values, { tabValues, persistentStorage: false });
   assert.equal((await reloaded.api.restoreCoolifyAccount()).id, user.uid);
   await reloaded.api.logoutCoolifyAccount();

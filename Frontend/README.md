@@ -1,7 +1,7 @@
 # HyGrow app
 
 Use Node 22 LTS (22.13+) and `npm ci` in this directory. Copy `.env.example` to
-`.env`, configure the backend and device ID, then run `npm start` or `npm run web`.
+`.env`, then run `npm start` or `npm run web`. The sample environment points to the Oracle Coolify deployment. Use the [Coolify guide](../docs/COOLIFY.md) to run against a separate local database.
 For complete setup, device/network caveats and mobile release instructions, see
 [the software guide](../README.md). Security rules and provisioning are described
 in [SECURITY.md](SECURITY.md).
@@ -68,10 +68,10 @@ HyGrow measures TDS in ppm. Older records can still contain a retired EC field. 
 
 ## Google sign-in
 
-Web sign-in uses the Firebase Google provider. The web host must be in the Firebase Authentication authorized domains list.
+The default web build uses the Google sign-in configuration served by Coolify. The web origin must be authorized for that Google OAuth client.
 
-For an existing account, sign in with your current method and choose **Settings → Sign-in and security → Link Google** before using Google on the sign-in page. Firebase data belongs to the account UID, which stays the same when you link a provider. Set a password before unlinking Google if Google is your only sign-in method.
+For an existing account, sign in with your current method and choose **Settings → Sign-in and security → Link Google** before using Google on the sign-in page. Set a password before unlinking Google if Google is your only sign-in method.
 
-Native builds use the same Firebase project. `googleOAuth.json` holds the public OAuth client IDs and the registered Android release certificate fingerprint. Android enables the project’s default Google client only when the APK is signed with that certificate. GitHub Actions signs and verifies releases using the `HYGROW_ANDROID_RELEASE_KEYSTORE` (base64 PKCS12) and `HYGROW_ANDROID_RELEASE_PASSWORD` repository secrets. Back up any local-only data before uninstalling a build signed with the old debug key. Your account and cloud data carry over to the new APK.
+Explicit legacy Firebase builds use the public OAuth client IDs and Android certificate fingerprint in `googleOAuth.json`. The legacy web host must be in Firebase Authentication's authorized domains. Back up local-only data before uninstalling a build signed with the old debug key.
 
 The iPhone build uses `com.hygrow.app`. LiveContainer installs it as a separate app from the old `com.farmhelp.app` build. The HyGrow Cloud iPhone and Android builds support email and password and open HyGrow’s website in the system browser for Google sign-in. The browser returns to the app through `hygrow-auth://google-mobile`. For a separately configured Firebase build, use an OAuth client registered to its iOS bundle identifier or to its Android package and signing certificate, then rebuild the native app.

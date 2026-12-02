@@ -109,6 +109,26 @@ test('login uses the same response for wrong credentials and unknown email', asy
   assert.notEqual(next.token, first.token);
 });
 
+test('simultaneous device logins keep independent sessions and logging out affects only that device', async () => {
+  const { send } = fixture();
+  const { body: browser } = await send('/register', defaultAccount);
+  const devices = await Promise.all([1, 2].map(() => send('/login', {
+    email: defaultAccount.email, password: defaultAccount.password,
+  })));
+  const tokens = [browser.token, ...devices.map(device => device.body.token)];
+  assert.equal(new Set(tokens).size, 3);
+  for (const token of tokens) {
+    const response = await send('/', {}, { method: 'GET', token });
+    assert.equal(response.status, 200);
+    assert.equal(response.body.user.uid, browser.user.uid);
+  }
+  await send('/logout', {}, { token: tokens[1] });
+  assert.equal((await send('/', {}, { method: 'GET', token: tokens[1] })).status, 401);
+  for (const token of [tokens[0], tokens[2]]) {
+    assert.equal((await send('/', {}, { method: 'GET', token })).status, 200);
+  }
+});
+
 test('account updates are scoped to the session with immutable email, UID, and role', async () => {
   const { send, service } = fixture();
   const { body: first } = await send('/register', defaultAccount);
