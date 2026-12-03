@@ -9,6 +9,7 @@ import { DashboardAlerts } from '../../../src/components/DashboardAlerts';
 import { TelemetrySourceIcon } from '../../../src/components/TelemetrySourceIcon';
 import DashboardDeviceIllustration from '../../../src/components/DashboardDeviceIllustration';
 import { DashboardLoadingSkeleton } from '../../../src/components/DashboardLoadingSkeleton';
+import { DashboardDeviceSetup } from '../../../src/components/DashboardDeviceSetup';
 import { PressableScale } from '../../../src/components/PressableScale';
 import SensorCard from '../../../src/components/SensorCard';
 import SkeletonLoader from '../../../src/components/SkeletonLoader';
@@ -16,6 +17,7 @@ import { playSelectionHaptic } from '../../../src/utils/touchFeedback';
 import StatusBadge from '../../../src/components/StatusBadge';
 import { useNavigationTransition, useOpenDeviceScreen } from '../../../src/components/transitions/ScreenTransitionProvider';
 import { useMultiSensorSets } from '../../../src/hooks/useMultiSensorSets';
+import { refreshOwnedDevices } from '../../../src/store/deviceDirectory';
 import { borderRadius, buttonLabelAlignment, spacing, typography, useThemeColors } from '../../../src/theme/theme';
 import { SENSOR_CONFIG } from '../../../src/utils/constants';
 import { formatSensorValue } from '../../../src/utils/helpers';
@@ -62,7 +64,7 @@ export default function DashboardScreen() {
   const {
     sensorSets, activeSet, activeTelemetry: current, source,
     localError, cloudError, activeSetAlerts, history, visibleSensorKeys,
-    loading, mode, switchingTo, isOffline, isLastKnown, selectDevice,
+    loading, deviceDirectoryConfirmed, deviceDirectoryError, mode, switchingTo, isOffline, isLastKnown, selectDevice,
   } = useMultiSensorSets();
 
   const connected = source === 'local' || source === 'cloud';
@@ -93,11 +95,14 @@ export default function DashboardScreen() {
       : localError.includes('Bonjour discovery') ? 'Local discovery unavailable' : 'Device not found on local Wi-Fi'
     : null;
   const pendingMode = switchingTo ?? mode;
+  const noDevices = deviceDirectoryConfirmed && !deviceDirectoryError && !loading && !sensorSets.length;
+  const directoryUnavailable = !activeSet && Boolean(deviceDirectoryError);
+  const showDeviceDashboard = !noDevices && !directoryUnavailable;
   const status = activeSet
     ? switchingTo || loading ? pendingMode === 'auto' ? 'Connecting…' : 'Connecting to ' + telemetrySourceName(pendingMode) + '…'
       : connected ? telemetrySourceName(activeSource) + ' connected'
       : mode !== 'auto' ? telemetrySourceName(mode) + ' unavailable' : isLastKnown ? 'Saved readings' : 'Device offline'
-    : loading ? 'Loading devices' : 'No device paired';
+    : directoryUnavailable ? 'Device list unavailable' : noDevices ? 'No device paired' : 'Loading devices';
 
   const sensors = useMemo(() => {
     const recent = recentDashboardHistory(history);
@@ -164,7 +169,16 @@ export default function DashboardScreen() {
             {desktop && windowHeight >= 650 && <Text style={styles.subtitle}>View the latest readings from your growing operation.</Text>}
           </View>
 
-          <View style={[styles.overview, wideOverview && styles.horizontalOverview]}>
+          {noDevices && <DashboardDeviceSetup wide={wideOverview} compact={!showQuickActions} onAddDevice={manageDevices} />}
+          {directoryUnavailable && <View style={styles.notice}>
+            <Text role="alert" style={styles.noticeTitle}>Could not load your devices</Text>
+            <Text style={styles.secondary}>{deviceDirectoryError}</Text>
+            <PressableScale accessibilityRole="button" disabled={loading} onPress={() => { void refreshOwnedDevices(); }}
+              style={[styles.deviceSwitch, styles.noticeAction]}>
+              <Text style={styles.deviceSwitchText}>Retry device list</Text>
+            </PressableScale>
+          </View>}
+          {showDeviceDashboard && <View style={[styles.overview, wideOverview && styles.horizontalOverview]}>
             <View style={[styles.deviceCard, wideOverview && styles.deviceWide]} testID="dashboard-device">
               <View style={styles.deviceBody}>
                 <View style={styles.deviceCopy}>
@@ -231,17 +245,10 @@ export default function DashboardScreen() {
                 <ArrowRight size={17} color={theme.textSecondary} />
               </PressableScale>
             </View>}
-          </View>
+          </View>}
 
-          <View style={styles.readings}>
+          {showDeviceDashboard && <View style={styles.readings}>
             <Text accessibilityRole="header" style={styles.sectionTitle}>Sensor readings</Text>
-            {!activeSet && !loading ? <View style={styles.notice}>
-              <Text style={styles.noticeTitle}>No sensor readings yet</Text>
-              <Text style={styles.secondary}>{Platform.OS === 'web' ? 'Use the mobile app to pair a device.' : 'Pair a device in Manage devices.'}</Text>
-              <PressableScale accessibilityRole="button" onPress={manageDevices} style={[styles.deviceSwitch, styles.noticeAction]}>
-                <Text style={styles.deviceSwitchText}>Manage devices</Text>
-              </PressableScale>
-            </View> : null}
             {activeSet && offline && !current && sensors.length > 0 ? <View style={styles.notice}>
               <Text style={styles.noticeTitle}>No readings yet</Text>
               <Text style={styles.secondary}>Check the reading source and device connection.</Text>
@@ -287,7 +294,7 @@ export default function DashboardScreen() {
                 </View>)}
               </View>)}
             </View>}
-          </View>
+          </View>}
         </View>
       </ScrollView>
 

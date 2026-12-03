@@ -9,11 +9,15 @@ separately.
 
 1. Have an operator enroll and flash the board. Follow the
    [backend enrollment instructions](../Backend/README.md#device-pairing-and-crop-history).
-2. Sign in to the mobile app and open **Settings → Manage devices**. Bluetooth
-   search starts on this screen and continues until you select a board, cancel,
-   or leave. Select the board, enter the current Web Doctor admin password, and
-   supply the 2.4 GHz Wi-Fi network details. First pairing requires internet.
-3. Select the device from the Dashboard or Plant Logs. The display name can
+2. Sign in and open **Settings → Manage devices**. In the mobile app, Bluetooth
+   search continues until you select a board, cancel, or leave. On a supported
+   HTTPS browser, select **Add device** and choose the board in the browser’s
+   Bluetooth picker. Safari and browsers without Web Bluetooth show instructions
+   for pairing from the mobile app.
+3. Select the board, enter the current Web Doctor admin password, and supply
+   the 2.4 GHz Wi-Fi network details. First pairing requires internet. Use the
+   mobile app to update Wi-Fi or the Web Doctor password on a paired board.
+4. Select the device from the Dashboard or Plant Logs. The display name can
    change. The Device ID, derived from the ESP32 hardware UID on current
    firmware, stays with the board across reboots and ownership transfers.
 
@@ -23,7 +27,8 @@ in a single operation. Earlier observations and readings remain in Plant Logs.
 
 For a first claim, the app reads a signed challenge over Bluetooth and sends
 it to the backend. The backend returns a sealed claim. The phone sends the
-claim and encrypted setup details to the board. The board checks the Web
+claim and encrypted setup details to the board. The browser uses the same
+signed challenge and encrypted credential format as the mobile app. The board checks the Web
 Doctor password, joins Wi-Fi, and completes the claim with the backend.
 
 For a new network, hold the running board's BOOT button for at least 3 seconds

@@ -1,3 +1,5 @@
+import { checkClaim, parsePairingInfo, parseWifiNetworks } from './pairingProtocol';
+
 export interface PairingDevice {
   id: string;
   name: string;
@@ -17,8 +19,42 @@ export interface DeviceEnvelope {
   tag: string;
 }
 
+const characteristicId = (number: string) => `3cee${number}-4819-4b53-83bd-3ba4284b1fb5`;
+const serviceId = characteristicId('0001');
+const infoId = characteristicId('0002');
+const writeId = characteristicId('0003');
+const replyId = characteristicId('0004');
+const wifiId = characteristicId('0005');
+
+interface GattCharacteristic {
+  readValue(): Promise<DataView>;
+  writeValueWithResponse(data: Uint8Array<ArrayBuffer>): Promise<void>;
+}
+interface GattService { getCharacteristic(uuid: string): Promise<GattCharacteristic> }
+interface GattServer {
+  readonly connected: boolean;
+  connect(): Promise<GattServer>;
+  disconnect(): void;
+  getPrimaryService(uuid: string): Promise<GattService>;
+}
+interface BluetoothDevice extends PairingDevice { readonly gatt?: GattServer }
+interface BluetoothChooser {
+  requestDevice(options: { filters: { services: string[] }[] }): Promise<BluetoothDevice>;
+}
+interface PairingSession { id: string; gatt: GattServer; service?: GattService; controller: AbortController }
+
+let selected: PairingSession | null = null;
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+const hex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+
+function webBluetooth() {
+  return typeof navigator !== 'undefined' && globalThis.isSecureContext && globalThis.crypto?.subtle
+    ? (navigator as Navigator & { bluetooth?: BluetoothChooser }).bluetooth : undefined;
+}
+
 export function isDeviceTransportAvailable(): boolean {
-  return false;
+  return typeof webBluetooth()?.requestDevice === 'function';
 }
 
 export function isWebDoctorAvailable(_byAddress = false): boolean {
@@ -29,32 +65,133 @@ function nativeOnly(): never {
   throw new Error('Use the HyGrow mobile app to pair or discover devices.');
 }
 
-export async function listPairingDevices(_signal?: AbortSignal, _onFound?: (device: PairingDevice) => void): Promise<PairingDevice[]> {
-  return nativeOnly();
+export async function listPairingDevices(signal?: AbortSignal, _onFound?: (device: PairingDevice) => void): Promise<PairingDevice[]> {
+  const bluetooth = webBluetooth();
+  if (!bluetooth) return nativeOnly();
+  if (signal?.aborted) return [];
+  let device: BluetoothDevice;
+  try {
+    device = await bluetooth.requestDevice({ filters: [{ services: [serviceId] }] });
+  } catch (failure) {
+    if (signal?.aborted || (failure as { name?: string }).name === 'NotFoundError') return [];
+    throw new Error('Bluetooth setup is unavailable. Check Bluetooth and browser permissions, or use the HyGrow mobile app.');
+  }
+  if (signal?.aborted) return [];
+  if (!device.gatt) throw new Error('Could not access the selected board’s Bluetooth service.');
+  selected = { id: device.id, gatt: device.gatt, controller: new AbortController() };
+  return [{ id: device.id, name: device.name || 'HyGrow board' }];
 }
 
-export async function readPairingInfo(_id: string): Promise<PairingInfo> {
-  return nativeOnly();
+function currentSession(id: string) {
+  if (!selected || selected.id !== id) throw new Error('Select the HyGrow board again to continue.');
+  return selected;
 }
 
-export async function listWifiNetworks(_id: string): Promise<string[]> {
-  return nativeOnly();
+async function bluetoothOperation<T>(session: PairingSession, run: () => Promise<T>) {
+  const { signal } = session.controller;
+  if (signal.aborted) throw new Error('Bluetooth setup was cancelled.');
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  let abort: (() => void) | undefined;
+  const interruption = new Promise<never>((_resolve, reject) => {
+    abort = () => reject(new Error('Bluetooth setup was cancelled.'));
+    signal.addEventListener('abort', abort, { once: true });
+    timeout = setTimeout(() => reject(new Error('The board did not respond. Keep it nearby and try again.')), 12000);
+  });
+  try {
+    return await Promise.race([run(), interruption]);
+  } finally {
+    clearTimeout(timeout);
+    if (abort) signal.removeEventListener('abort', abort);
+  }
+}
+
+async function characteristic(session: PairingSession, uuid: string) {
+  return bluetoothOperation(session, async () => {
+    if (!session.gatt.connected) {
+      session.service = undefined;
+      await session.gatt.connect();
+      if (session.controller.signal.aborted) {
+        session.gatt.disconnect();
+        throw new Error('Bluetooth setup was cancelled.');
+      }
+    }
+    session.service ??= await session.gatt.getPrimaryService(serviceId);
+    return session.service.getCharacteristic(uuid);
+  });
+}
+
+async function read(session: PairingSession, uuid: string) {
+  const reader = await characteristic(session, uuid);
+  return decoder.decode(await bluetoothOperation(session, () => reader.readValue()));
+}
+
+async function write(session: PairingSession, payload: object) {
+  const frame = encoder.encode(JSON.stringify(payload) + '\n');
+  if (frame.length > 2500) throw new Error('The Bluetooth setup message is too large.');
+  const writer = await characteristic(session, writeId);
+  // Web Bluetooth does not expose the negotiated MTU. Twenty payload bytes fit the default ATT MTU.
+  for (let offset = 0; offset < frame.length; offset += 20) {
+    await bluetoothOperation(session, () => writer.writeValueWithResponse(frame.slice(offset, offset + 20)));
+  }
+}
+
+export async function readPairingInfo(id: string): Promise<PairingInfo> {
+  return parsePairingInfo(await read(currentSession(id), infoId));
+}
+
+export async function listWifiNetworks(id: string): Promise<string[]> {
+  try { return parseWifiNetworks(await read(currentSession(id), wifiId)); }
+  catch { return []; }
 }
 
 export async function getConnectedWifiSsid(): Promise<string | null> {
   return null;
 }
 
-export async function identifyPairingDevice(_id: string): Promise<void> {
-  return nativeOnly();
+export async function identifyPairingDevice(id: string): Promise<void> {
+  await write(currentSession(id), { action: 'identify' });
 }
 
-export function cancelPairing(): void {}
+export function cancelPairing(): void {
+  const session = selected;
+  selected = null;
+  session?.controller.abort();
+  session?.gatt.disconnect();
+}
+
+function pairingError(code: string) {
+  if (code === 'admin_password') return 'The Web Doctor admin password is incorrect.';
+  if (['invalid_wifi', 'wifi_connection', 'wifi_invalid', 'wifi_auth', 'wifi_failed', 'wifi_join_failed'].includes(code)) {
+    return 'The board could not join Wi-Fi. Check the name and password.';
+  }
+  if (['claim_expired', 'invalid_claim', 'claim_invalid'].includes(code)) return 'This pairing attempt expired. Select the board and try again.';
+  if (['cloud_failed', 'claim_failed'].includes(code)) return 'The board joined Wi-Fi but could not finish online setup.';
+  return 'The board could not finish setup. Try pairing again.';
+}
 
 export async function configureWifi(
-  _id: string, _pairingKey: string, _sealed: DeviceEnvelope, _ssid: string, _password: string, _adminPassword: string,
+  id: string, pairingKey: string, sealed: DeviceEnvelope, ssid: string, password: string, adminPassword: string,
 ): Promise<void> {
-  return nativeOnly();
+  const session = currentSession(id);
+  checkClaim(pairingKey, sealed, ssid, password, adminPassword);
+  const keyBytes = Uint8Array.from(pairingKey.match(/../g)!, byte => Number.parseInt(byte, 16));
+  const key = await crypto.subtle.importKey('raw', keyBytes, 'AES-GCM', false, ['encrypt']);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, tagLength: 128 }, key,
+    encoder.encode(JSON.stringify({ ssid, password, adminPassword }))));
+  const reply = await characteristic(session, replyId);
+  await write(session, { sealed, wifi: { iv: hex(iv), ciphertext: hex(encrypted.slice(0, -16)), tag: hex(encrypted.slice(-16)) } });
+  const deadline = Date.now() + 65000;
+  while (Date.now() < deadline) {
+    if (!session.gatt.connected) throw new Error('Bluetooth disconnected during setup. Check Manage devices before trying again.');
+    const value = decoder.decode(await bluetoothOperation(session, () => reply.readValue()));
+    let update;
+    try { update = JSON.parse(value); } catch { /* A partial board status can be checked again. */ }
+    if (update?.state === 'paired') return;
+    if (update?.state === 'error') throw new Error(pairingError(update.code));
+    await new Promise(resolve => setTimeout(resolve, 650));
+  }
+  throw new Error('The board did not finish Wi-Fi setup in time. Check Manage devices before trying again.');
 }
 
 export async function recoverWifi(

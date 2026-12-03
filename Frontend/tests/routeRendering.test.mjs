@@ -457,6 +457,8 @@ test('native discovery continues across scan windows, stops on navigation and cl
 });
 
 test('Dashboard has no selected crop or sensor cards before a device is paired', () => {
+  const directory = { deviceDirectoryConfirmed: true, loading: false, deviceDirectoryError: null };
+  const destinations = [];
   const Dashboard = loadRoute('(tabs)/dashboard/index.js', {
     '../../../src/utils/dashboardTelemetry': dashboardTelemetry,
     '../../../src/utils/dashboardLayout': dashboardLayout,
@@ -465,16 +467,28 @@ test('Dashboard has no selected crop or sensor cards before a device is paired',
     'zustand/react/shallow': { useShallow: select => select },
     '../../../src/store/useAppStore': { __esModule: true, default: select => select({}) },
     '../../../src/hooks/useMultiSensorSets': { useMultiSensorSets: () => ({
-      sensorSets: [], activeSetAlerts: [], visibleSensorKeys: [], history: [],
+      sensorSets: [], activeSetAlerts: [], visibleSensorKeys: [], history: [], ...directory,
     }) },
+    '../../../src/components/DashboardDeviceSetup': { DashboardDeviceSetup: 'DashboardDeviceSetup' },
     '../../../src/theme/theme': { useThemeColors: () => theme, borderRadius: scale, spacing: scale, typography: {} },
-    '../../../src/components/transitions/ScreenTransitionProvider': { useNavigationTransition: () => noop, useOpenDeviceScreen: () => noop },
+    '../../../src/components/transitions/ScreenTransitionProvider': { useNavigationTransition: () => noop,
+      useOpenDeviceScreen: () => pathname => destinations.push(pathname) },
   });
 
-  const empty = JSON.stringify(Dashboard());
+  const screen = Dashboard();
+  const [setup] = collect(screen, node => node.type === 'DashboardDeviceSetup');
+  const empty = JSON.stringify(screen);
+  setup.onAddDevice();
+  assert.deepEqual(destinations, ['/manage-devices']);
   assert.match(empty, /No device paired/);
-  assert.match(empty, /Use the mobile app to pair a device/);
-  assert.doesNotMatch(empty, /dashboard-sensor-grid|No enabled sensor channels|Methi|Genovese Basil|Baby Spinach/);
+  assert.doesNotMatch(empty, /dashboard-device-control|dashboard-sensor-grid|Sensor readings/);
+  directory.deviceDirectoryConfirmed = false;
+  directory.deviceDirectoryError = 'Fixture load failed';
+  assert.match(JSON.stringify(Dashboard()), /Retry device list/);
+  assert.equal(collect(Dashboard(), node => node.type === 'DashboardDeviceSetup').length, 0);
+  directory.deviceDirectoryError = null;
+  directory.loading = true;
+  assert.equal(collect(Dashboard(), node => node.type === 'DashboardDeviceSetup').length, 0);
 });
 
 test('a direct logout waits for Firebase and signs out before leaving the route', async () => {

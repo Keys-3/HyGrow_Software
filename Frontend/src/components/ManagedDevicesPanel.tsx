@@ -18,6 +18,7 @@ import useAppStore from '../store/useAppStore';
 import useSensorData from '../hooks/useSensorData';
 import { useOwnedDevicePresence } from '../hooks/useOwnedDevicePresence';
 import { getCropImage } from '../utils/cropImages';
+import { captureAuthSession } from '../services/authHeaders';
 
 const defaultDoctorPassword = 'hygrowadmin';
 type DeviceTarget = Pick<OwnedDevice, 'deviceId' | 'name'>;
@@ -70,10 +71,13 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
   const alive = useRef(false);
+  const pageFocused = useRef(focused);
+  pageFocused.current = focused;
   const working = useRef(false);
   const activeScan = useRef<PairingScan | null>(null);
   const shouldAutoScan = useRef(true);
   const canPair = isDeviceTransportAvailable();
+  const webPairing = Platform.OS === 'web' && canPair;
   const canOpenWebDoctor = isWebDoctorAvailable();
   const canOpenWebDoctorByAddress = isWebDoctorAvailable(true);
   const actionDevice = devices.find(device => device.deviceId === deviceId);
@@ -98,13 +102,14 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
     if (!focused) {
       shouldAutoScan.current = true;
       if (activeScan.current && !activeScan.current.controller.signal.aborted) stopPairing();
+      else if (webPairing && pairingActive) stopPairing();
       return;
     }
-    if (!deviceId && canPair && uid && !busy && shouldAutoScan.current) {
+    if (!deviceId && canPair && !webPairing && uid && !busy && shouldAutoScan.current) {
       shouldAutoScan.current = false;
       void scan();
     }
-  }, [focused, deviceId, canPair, uid, busy]);
+  }, [focused, deviceId, canPair, webPairing, uid, busy, pairingActive]);
 
   function stopPairing() {
     if (activeScan.current) {
@@ -158,6 +163,12 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
       activeScan.current = attempt;
       try {
         const { signal } = attempt.controller;
+        if (webPairing) {
+          const [chosen] = await listPairingDevices(signal);
+          if (!signal.aborted && chosen) attempt.selected = chosen;
+          if (alive.current && !signal.aborted) setNearby(null);
+          return;
+        }
         while (alive.current && !signal.aborted) {
           const found = await listPairingDevices(signal, device => {
             if (!alive.current || signal.aborted) return;
@@ -187,11 +198,23 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
       return;
     }
     return work(async () => {
-      if (setup) {
-        const proof = await readPairingInfo(device.id);
-        if (proof.deviceId !== setup.device.deviceId) {
-          throw new Error('Select the Bluetooth entry for ' + setup.device.name + '.');
+      try {
+        if (setup || webPairing) {
+          const proof = await readPairingInfo(device.id);
+          if (setup && proof.deviceId !== setup.device.deviceId) {
+            throw new Error('Select the Bluetooth entry for ' + setup.device.name + '.');
+          }
+          if (webPairing && devices.some(item => item.deviceId === proof.deviceId && item.ownershipEpoch === proof.ownershipEpoch)) {
+            throw new Error('This device is already paired. Use the mobile app to update its Wi-Fi or Web Doctor password.');
+          }
         }
+      } catch (error) {
+        if (webPairing) cancelPairing();
+        throw error;
+      }
+      if (!alive.current || (webPairing && !pageFocused.current)) {
+        if (webPairing) cancelPairing();
+        return;
       }
       setPairing(device);
       await identifyPairingDevice(device.id).catch(() => {});
@@ -224,6 +247,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
     if (!pairing || !readyToSubmit) return;
     Keyboard.dismiss();
     return work(async () => {
+      const isCurrent = webPairing && uid ? captureAuthSession(uid) : () => true;
       const proof = await readPairingInfo(pairing.id);
       if (setup && proof.deviceId !== setup.device.deviceId) {
         throw new Error('Select the Bluetooth entry for ' + setup.device.name + '.');
@@ -242,8 +266,10 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
           await recoverWifi(pairing.id, key, owned.ownershipEpoch, proof.challenge, ssid, password, adminPassword);
         } else {
           if (setup?.action === 'wifi') throw new Error('This board’s pairing changed. Use Add device to pair it again.');
+          if (!isCurrent() || !alive.current || (webPairing && !pageFocused.current)) throw new Error('Reopen Manage devices to pair this board.');
           const { deviceId, resetCounter, challenge, proof: signature } = proof;
           const claim = await beginDeviceClaim({ deviceId, resetCounter, challenge, proof: signature });
+          if (!isCurrent() || !alive.current || (webPairing && !pageFocused.current)) throw new Error('Reopen Manage devices to pair this board.');
           await configureWifi(pairing.id, claim.pairingKey, claim.sealed, ssid, password, adminPassword);
         }
       } finally {
@@ -251,7 +277,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
       }
       if (!alive.current) return;
       stopPairing();
-      if (usedDefaultPassword) setPasswordPrompt({ deviceId: proof.deviceId, name: pairing.name, ownerUid: uid });
+      if (usedDefaultPassword && !webPairing) setPasswordPrompt({ deviceId: proof.deviceId, name: pairing.name, ownerUid: uid });
       if (changeFor) setPasswordPrompt(prompt => prompt?.deviceId === changeFor.deviceId ? null : prompt);
       if (!changeFor) {
         if (!owned) {
@@ -260,7 +286,8 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
         }
         selectManagedDevice(proof.deviceId);
       }
-      setFeedback(changeFor ? 'Web Doctor password updated.' : owned ? 'Device connected to Wi-Fi.' : pairing.name + ' paired.');
+      setFeedback(changeFor ? 'Web Doctor password updated.' : owned ? 'Device connected to Wi-Fi.'
+        : `${pairing.name} paired.${usedDefaultPassword && webPairing ? ' Change the default Web Doctor password in the mobile app.' : ''}`);
     });
   }
 
@@ -329,13 +356,14 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
   </View>;
 
   const newDevices = (
-    <View style={[styles.card, !canPair && styles.webPairingCard, wide && !deviceId && styles.widePairingCard]} testID="new-devices-card">
+    <View style={[styles.card, Platform.OS === 'web' && !pairingActive && styles.webPairingCard,
+      wide && !deviceId && styles.widePairingCard]} testID="new-devices-card">
       <View style={styles.header}>
         <View style={[styles.headerMain, styles.newDeviceHeader]}>
           <View style={styles.iconTile}><Bluetooth size={19} color={theme.primary} /></View>
           <View style={styles.itemCopy}>
             <Text role="heading" aria-level={2} style={styles.overviewTitle}>{setup ? setup.device.name : 'Add a new device'}</Text>
-            {canPair && !pairingActive && <Text style={styles.secondary}>Hold BOOT for 3 seconds, then release.</Text>}
+            {canPair && !webPairing && !pairingActive && <Text style={styles.secondary}>Hold BOOT for 3 seconds, then release.</Text>}
           </View>
         </View>
         {canPair && !pairingActive && <PressableScale accessibilityRole="button" accessibilityLabel="Add device" disabled={busy} onPress={() => scan()}
@@ -344,6 +372,10 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
         </PressableScale>}
       </View>
 
+      {webPairing && !pairingActive && <View style={styles.pairingInstructions}>
+        <Text style={styles.pairingCopy}>Hold BOOT for 3 seconds, then release. Select Add device and choose the board in your browser’s Bluetooth picker.</Text>
+        <Text style={styles.secondary}>You can also pair from Manage devices in the HyGrow mobile app.</Text>
+      </View>}
       {!canPair && (Platform.OS === 'web' ? <>
         <Text style={styles.pairingCopy}>Pair your board over Bluetooth in the HyGrow mobile app.</Text>
         <View style={styles.pairingGuide}>
@@ -357,7 +389,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
             {[
               <>Open the <Text style={styles.stepEmphasis}>HyGrow app</Text></>,
               <>Go to <Text style={styles.stepEmphasis}>Manage devices</Text></>,
-              <>Tap <Text style={styles.stepEmphasis}>Add device</Text></>,
+              <>Select your <Text style={styles.stepEmphasis}>HyGrow board</Text></>,
             ].map((step, index) => <View key={index} style={styles.pairingStep}>
               <View style={styles.stepNumber}><Text style={styles.stepText}>{index + 1}</Text></View>
               <Text style={styles.pairingStepLabel}>{step}</Text>
@@ -377,22 +409,24 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
       </View>}
 
       {nearby !== null && !pairing && <View style={styles.subpanel}>
-        {scanning ? <BluetoothScanStatus found={nearby.length} />
+        {scanning ? webPairing ? <Text role="status" style={styles.secondary}>Choose your board in the browser’s Bluetooth picker.</Text>
+          : <BluetoothScanStatus found={nearby.length} />
           : busy ? <View style={styles.statusRow}><ActivityIndicator color={theme.primary} />
             <Text style={styles.secondary}>Checking device…</Text></View>
           : !nearby.length && !error && <Text accessibilityLiveRegion="polite" style={styles.secondary}>No devices found.</Text>}
         {nearby.length > 0 && <View style={styles.optionList}>
           {nearby.map(device => <OptionCard key={device.id} title={device.name} icon={Cpu} onPress={() => choose(device)} disabled={busy && !scanning} styles={styles} theme={theme} />)}
         </View>}
-        {scanning ? <Button label="Cancel search" onPress={stopPairing} theme={theme} styles={styles} stretch />
+        {scanning ? !webPairing && <Button label="Cancel search" onPress={stopPairing} theme={theme} styles={styles} stretch />
           : <View style={styles.actions}><Button label="Cancel search" onPress={stopPairing} theme={theme} styles={styles} disabled={busy} />
             {!busy && <Button label="Scan again" onPress={() => scan(setup, true)} primary theme={theme} styles={styles} />}</View>}
-        <Text style={styles.secondary}>Can’t find your device? Hold BOOT for 3 seconds, then release it to enter pairing mode.</Text>
+        {!webPairing && <Text style={styles.secondary}>Can’t find your device? Hold BOOT for 3 seconds, then release it to enter pairing mode.</Text>}
       </View>}
 
       {pairing && !changeFor && !dialog && <View style={styles.subpanel} testID="device-wifi-networks">
         <Text role="heading" aria-level={3} style={styles.title}>Choose Wi-Fi</Text>
-        <Text style={styles.secondary}>Connect {pairing.name} to the same Wi-Fi as your phone for local readings.</Text>
+        <Text style={styles.secondary}>{webPairing ? `Choose a 2.4 GHz Wi-Fi network for ${pairing.name}.`
+          : `Connect ${pairing.name} to the same Wi-Fi as your phone for local readings.`}</Text>
         {busy && !dialog ? <View style={styles.statusRow}>
           <ActivityIndicator color={theme.primary} /><Text style={styles.secondary}>Looking for Wi-Fi networks…</Text>
         </View> : <>
@@ -408,7 +442,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
         <Button label="Cancel setup" onPress={stopPairing} theme={theme} styles={styles} disabled={busy} />
       </View>}
       {setupForm}
-      {pairingActive && !dialog && error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+      {(pairingActive || webPairing) && !dialog && error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     </View>
   );
 
@@ -443,7 +477,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
             : <DeviceStatus status={reportStatus(device.deviceId, device.ownershipEpoch)} styles={styles} theme={theme} />} />)}
       </View>}
 
-      {!actionDevice && !pairingActive && error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+      {!webPairing && !actionDevice && !pairingActive && error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       {feedback ? <Text accessibilityLiveRegion="polite" style={styles.secondary}>{feedback}</Text> : null}
     </View>
   );
@@ -498,7 +532,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
             onPress={() => onOpenThresholds(actionDevice.deviceId)} />}
           <DeviceAction icon={Droplets} label="Calibrate water level" theme={theme} styles={styles}
             onPress={() => showActionsView('calibration')} />
-          {(canPair || canOpenWebDoctor) && <DeviceAction icon={Wifi} label="Connection settings" theme={theme} styles={styles}
+          {((canPair && !webPairing) || canOpenWebDoctor) && <DeviceAction icon={Wifi} label="Connection settings" theme={theme} styles={styles}
             onPress={() => showActionsView('connection')} />}
           <DeviceAction icon={Users} label="Device owners" theme={theme} styles={styles} onPress={() => showActionsView('owners')} />
           <DeviceAction icon={Info} label="Device information" theme={theme} styles={styles} onPress={() => showActionsView('info')} />
