@@ -33,6 +33,10 @@ export function createPostgresAiRouter({ authenticate, getRedis, providers = {} 
       if (!turns.length) throw new HttpError(404, 'Conversation was not found.');
       res.json({ turns });
     });
+    router.delete('/api/chat/conversations/:id', authenticate, requireFarmer, limit('chat-delete', 30), async (req, res) => {
+      await archive.remove(req.user.uid, req.params.id);
+      res.status(204).end();
+    });
   }
   if (retrieve) {
     router.get('/api/chat/suggestions', authenticate, requireFarmer, limit('chat-history', 30), async (req, res) => {

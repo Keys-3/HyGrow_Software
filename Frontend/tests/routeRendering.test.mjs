@@ -295,7 +295,7 @@ test('the mobile disease scan fills the page and cycles flash beside capture and
 test('Ask HyGrow measures the native route origin for iOS keyboard avoidance', () => {
   let keyboardOffset = null;
   const Ask = loadRoute('(tabs)/ai/ask.js', {
-    react: { useMemo: callback => callback(), useEffect: noop,
+    react: { useMemo: callback => callback(), useCallback: callback => callback, useEffect: noop,
       useRef: current => ({ current }), useState: value => value === null
         ? [keyboardOffset, next => { keyboardOffset = next; }] : [value, noop] },
     'react-native': { ...native, Platform: { ...native.Platform, OS: 'ios' }, KeyboardAvoidingView: 'KeyboardAvoidingView',

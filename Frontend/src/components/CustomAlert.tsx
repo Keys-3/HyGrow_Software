@@ -6,6 +6,7 @@ export interface AlertButton {
   text: string;
   style?: 'default' | 'cancel' | 'destructive';
   onPress?: () => void;
+  disabled?: boolean;
 }
 
 interface CustomAlertProps {
@@ -52,10 +53,12 @@ export default function CustomAlert({ visible, title, message, buttons = [], onD
                 <Pressable
                   key={index}
                   accessibilityRole="button"
+                  disabled={btn.disabled}
                   style={({ pressed }) => [
                     styles.button,
                     isCancel ? styles.buttonCancel : styles.buttonDefault,
                     isDestructive && styles.buttonDestructive,
+                    btn.disabled && styles.buttonPressed,
                     pressed && styles.buttonPressed,
                     activeButtons.length === 2 && styles.buttonHalf
                   ]}

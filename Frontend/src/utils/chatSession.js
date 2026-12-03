@@ -1,6 +1,8 @@
+export const legacyChatKey = uid => `chat_history_${uid}`;
+
 export async function readLegacyChat(storage, uid) {
   try {
-    const saved = JSON.parse(await storage.getItem(`chat_history_${uid}`));
+    const saved = JSON.parse(await storage.getItem(legacyChatKey(uid)));
     return Array.isArray(saved) ? saved.filter(m => m && typeof m.id === 'string' && ['user', 'assistant'].includes(m.role)
       && typeof m.text === 'string' && m.text.length <= 20000).slice(-100) : [];
   } catch { return []; }

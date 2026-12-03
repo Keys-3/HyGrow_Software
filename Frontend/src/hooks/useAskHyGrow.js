@@ -3,7 +3,7 @@ import { randomUUID } from 'expo-crypto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { captureAuthSession, fetchWithAuth } from '../services/authHeaders';
 import { useDeviceDirectory } from '../store/deviceDirectory';
-import { chatRequestHistory, chatTitle, readLegacyChat } from '../utils/chatSession';
+import { chatRequestHistory, chatTitle, legacyChatKey, readLegacyChat } from '../utils/chatSession';
 
 const legacyId = 'saved-on-this-device';
 const noMessages = [];
@@ -25,7 +25,7 @@ async function request(path, options) {
     error.status = res.status;
     throw error;
   }
-  return res.json();
+  if (res.status !== 204) return res.json();
 }
 
 export function useAskHyGrow(uid) {
@@ -34,6 +34,7 @@ export function useAskHyGrow(uid) {
   const [archive, setArchive] = useState(null);
   const [chat, setChat] = useState(null);
   const [pending, setPending] = useState(null);
+  const [deletingUid, setDeletingUid] = useState(null);
   const [suggestionData, setSuggestionData] = useState(null);
   const [revision, setRevision] = useState(0);
   const [archiveError, setArchiveError] = useState(false);
@@ -42,7 +43,8 @@ export function useAskHyGrow(uid) {
   const current = chat?.uid === uid ? chat : null;
   const messages = current?.messages ?? noMessages;
   const sending = Boolean(uid && pending?.uid === uid);
-  const isBusy = sending || current?.loading === true;
+  const isDeleting = Boolean(uid && deletingUid === uid && controllers.current.remove);
+  const isBusy = sending || isDeleting || current?.loading === true;
   const refresh = () => setRevision(n => n + 1);
 
   useEffect(() => () => {
@@ -54,6 +56,7 @@ export function useAskHyGrow(uid) {
   useEffect(() => {
     if (!uid) return;
     const controller = new AbortController();
+    controllers.current.archive = controller;
     const isCurrent = captureAuthSession(uid);
     setArchiveError(false);
     void readLegacyChat(AsyncStorage, uid).then(legacy => {
@@ -85,7 +88,7 @@ export function useAskHyGrow(uid) {
   }, [uid, deviceId]);
 
   function startNew() {
-    if (!uid || controllers.current.send) return false;
+    if (!uid || controllers.current.send || controllers.current.remove) return false;
     controllers.current.open?.abort();
     retry.current = null;
     setChat({ uid, id: null, messages: noMessages });
@@ -93,7 +96,7 @@ export function useAskHyGrow(uid) {
   }
 
   async function open(id) {
-    if (!uid || controllers.current.send) return;
+    if (!uid || controllers.current.send || controllers.current.remove) return;
     const isCurrent = captureAuthSession(uid);
     if (!isCurrent()) return;
     controllers.current.open?.abort();
@@ -122,9 +125,43 @@ export function useAskHyGrow(uid) {
     }
   }
 
+  function forgetConversation(id) {
+    // Ignore an archive refresh that started before deletion completed.
+    controllers.current.archive?.abort();
+    setArchive(previous => previous?.uid === uid ? {
+      ...previous,
+      ...(id === legacyId ? { legacy: [] } : { conversations: previous.conversations.filter(item => item.id !== id) }),
+    } : previous);
+    if (retry.current?.id === id) retry.current = null;
+    setChat(previous => previous?.uid === uid && previous.id === id ? null : previous);
+    refresh();
+  }
+
+  async function remove(id) {
+    const isCurrent = captureAuthSession(uid);
+    if (!uid || !isCurrent() || controllers.current.remove || controllers.current.send || controllers.current.open) return false;
+    const controller = new AbortController();
+    controllers.current.remove = controller;
+    setDeletingUid(uid);
+    const timeout = setTimeout(() => controller.abort(), 12000);
+    try {
+      if (id === legacyId) await AsyncStorage.removeItem(legacyChatKey(uid));
+      else await request('/conversations/' + encodeURIComponent(id), { method: 'DELETE', signal: controller.signal });
+      if (!isCurrent() || controllers.current.remove !== controller) return false;
+      forgetConversation(id);
+      return true;
+    } finally {
+      clearTimeout(timeout);
+      if (controllers.current.remove === controller) {
+        controllers.current.remove = null;
+        setDeletingUid(null);
+      }
+    }
+  }
+
   async function send(question) {
     const isCurrent = captureAuthSession(uid);
-    if (!uid || !isCurrent() || controllers.current.send || current?.loading || current?.error) return false;
+    if (!uid || !isCurrent() || controllers.current.remove || controllers.current.send || current?.loading || current?.error) return false;
     const from = current?.id ?? null;
     const attempt = retry.current?.question === question && retry.current?.from === from
       ? retry.current
@@ -163,6 +200,11 @@ export function useAskHyGrow(uid) {
       }
     } catch (error) {
       if (controllers.current.send === controller && isCurrent()) {
+        if (error.status === 410) {
+          forgetConversation(attempt.id);
+          setChat({ uid, id: null, messages: noMessages, notice: 'This chat was deleted. Send your question to start a new one.' });
+          return false;
+        }
         const notice = error.status === 429 ? 'Too many questions in a short time. Try again in a minute.'
           : 'Could not send the question. Try again when you’re connected.';
         setChat({ uid, id: from, title: current?.title, messages, unfinished: current?.unfinished, notice });
@@ -187,12 +229,12 @@ export function useAskHyGrow(uid) {
     thread: current,
     messages: sending ? [...messages.filter(item => item.id !== pending.message.id), pending.message] : messages,
     selectedConversationId: sending ? pending.id : current?.id,
-    sending, isBusy, archiveError, deviceName: device?.name,
+    sending, isBusy, isDeleting, archiveError, deviceName: device?.name,
     observationTarget: device?.activeCycleId ? {
       deviceId: device.deviceId, cycleId: device.activeCycleId, label: device.activeCrop || device.name,
     } : null,
     conversations: legacy ? [...conversations, { id: legacyId, title: 'Saved on this device' }] : conversations,
     suggestions: suggestionData?.uid === uid && suggestionData.deviceId === deviceId ? suggestionData.suggestions : defaultSuggestions,
-    open, startNew, send, refresh,
+    open, startNew, send, refresh, remove,
   };
 }

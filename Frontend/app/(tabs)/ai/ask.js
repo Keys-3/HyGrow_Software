@@ -1,10 +1,11 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useCallback, useState, useRef, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TextInput,
   TouchableOpacity,
+  Pressable,
   FlatList,
   Modal,
   ScrollView,
@@ -16,7 +17,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowUp, ArrowUpRight, ClipboardList, MessageSquare, PanelLeft, PanelLeftClose, Plus, Sparkles, Sprout, X } from 'lucide-react-native';
+import { ArrowUp, ArrowUpRight, ClipboardList, MessageSquare, PanelLeft, PanelLeftClose, Plus, Sparkles, Sprout, Trash2, X } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Markdown from 'react-native-markdown-display';
 import { useReducedMotion } from 'react-native-reanimated';
@@ -25,6 +26,7 @@ import useAppStore from '../../../src/store/useAppStore';
 import { useAskHyGrow } from '../../../src/hooks/useAskHyGrow';
 import { AskObservationDraft, observationDraftText } from '../../../src/components/ai/AskObservationDraft';
 import { AskFlowchart } from '../../../src/components/ai/AskFlowchart';
+import CustomAlert from '../../../src/components/CustomAlert';
 
 const markdownRules = {
   image: () => null,
@@ -76,6 +78,7 @@ export default function AskAIScreen() {
   const wideSidebar = width >= 1024 * Math.max(1, fontScale) && height <= width;
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const showSidebar = wideSidebar && !sidebarCollapsed;
+  const historyWidth = width >= 1280 ? 272 : 256;
   const themeColors = useThemeColors();
   const compact = width < 600;
   const styles = useMemo(() => createStyles(themeColors, compact, showSidebar), [themeColors, compact, showSidebar]);
@@ -84,12 +87,15 @@ export default function AskAIScreen() {
   const [inputText, setInputText] = useState('');
   const [composerFocused, setComposerFocused] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const deletion = deleteTarget?.uid === uid ? deleteTarget : null;
   const [draft, setDraft] = useState(null);
   const [agentStatus, setAgentStatus] = useState(null);
   const [keyboardOffset, setKeyboardOffset] = useState(null);
   const keyboardFrameRef = useRef(null);
   const flatListRef = useRef(null);
   const followLatest = useRef(true);
+  const lastScroll = useRef({ offset: 0, contentHeight: 0 });
   const inputRef = useRef(null);
   const openedComposer = useRef(false);
   const currentUid = useRef(uid);
@@ -98,6 +104,7 @@ export default function AskAIScreen() {
   useEffect(() => {
     setInputText('');
     setHistoryOpen(false);
+    setDeleteTarget(null);
     setDraft(null);
     setAgentStatus(null);
     openedComposer.current = false;
@@ -114,11 +121,18 @@ export default function AskAIScreen() {
   }, [compose, focused, keyboardOffset, uid]);
 
   const lastMessageId = chat.messages.at(-1)?.id;
+  const scrollToLatest = useCallback(() => {
+    if (!followLatest.current) return;
+    // Scroll to the rendered content edge. VirtualizedList estimates the heights of unmeasured replies.
+    flatListRef.current?.getScrollResponder()?.scrollToEnd({ animated: false });
+  }, []);
+
   useEffect(() => {
     followLatest.current = true;
-    const frame = requestAnimationFrame(() => flatListRef.current?.scrollToEnd({ animated: true }));
+    lastScroll.current = { offset: 0, contentHeight: 0 };
+    const frame = requestAnimationFrame(scrollToLatest);
     return () => cancelAnimationFrame(frame);
-  }, [lastMessageId, chat.sending, chat.thread?.notice]);
+  }, [lastMessageId, chat.sending, chat.thread?.notice, agentStatus?.text, scrollToLatest]);
 
   function measureKeyboardFrame() {
     // The app header sits outside this route. iOS keyboard coordinates are in the window.
@@ -166,15 +180,45 @@ export default function AskAIScreen() {
     void chat.open(id);
   };
 
-  const suggestions = (items, starter = false) => items.length ? (
-    <View style={[styles.starterQuestions, starter && styles.starterActions]}>
+  function requestDelete(item) {
+    if (chat.isBusy) return;
+    Keyboard.dismiss();
+    setDeleteTarget({ ...item, uid });
+  }
+
+  async function confirmDelete() {
+    if (!deletion || chat.isBusy) return;
+    const wasSelected = chat.selectedConversationId === deletion.id;
+    try {
+      if (!await chat.remove(deletion.id) || currentUid.current !== uid) return;
+      setDeleteTarget(null);
+      if (wasSelected) {
+        setInputText('');
+        setAgentStatus(null);
+      }
+    } catch (error) {
+      if (currentUid.current !== uid) return;
+      const message = error.status === 429 ? 'Try again in a minute.' : 'Please try again.';
+      setDeleteTarget({ ...deletion, error: `Could not delete this conversation. ${message}` });
+    }
+  }
+
+  const suggestions = (items, starter = false) => {
+    const canLogObservation = starter && Boolean(chat.observationTarget);
+    if (!items.length && !canLogObservation) return null;
+    return <View style={[styles.starterQuestions, starter && styles.starterActions]}>
       {items.map(({ label, question }) => <TouchableOpacity key={question} accessibilityRole="button"
         style={[styles.prompt, starter && styles.starterAction]} onPress={() => { setInputText(question); inputRef.current?.focus(); }}>
         <Text style={styles.promptText}>{label}</Text>
         <ArrowUpRight size={16} color={themeColors.primary} />
       </TouchableOpacity>)}
-    </View>
-  ) : null;
+      {canLogObservation && <TouchableOpacity accessibilityRole="button" disabled={chat.isBusy}
+        style={[styles.prompt, styles.starterAction]} onPress={() => draftObservation()}>
+        <Text style={styles.promptText}>Log an observation</Text>
+        <ClipboardList size={16} color={themeColors.primary} />
+      </TouchableOpacity>}
+    </View>;
+  };
   const latestQuestion = chat.messages.findLast(message => message.role === 'user')?.text;
   const followUps = chat.suggestions.filter(item => item.question !== latestQuestion).slice(0, 2);
   const sidebarExpanded = wideSidebar ? showSidebar : historyOpen;
@@ -195,14 +239,26 @@ export default function AskAIScreen() {
         </TouchableOpacity>}
       </View>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.historyList} testID="ask-hygrow-history">
-        {chat.conversations.map(item => (
-          <TouchableOpacity key={item.id} accessibilityRole="button" accessibilityState={{ selected: chat.selectedConversationId === item.id, disabled: chat.isBusy }}
-            aria-current={chat.selectedConversationId === item.id ? 'true' : undefined}
-            onPress={() => selectChat(item.id)} disabled={chat.isBusy} style={[styles.historyRow, chat.selectedConversationId === item.id && styles.selectedHistory]}>
-            <MessageSquare size={16} color={themeColors.primary} />
-            <Text numberOfLines={2} style={styles.historyLabel}>{item.title}</Text>
-          </TouchableOpacity>
-        ))}
+        {chat.conversations.map(item => {
+          const selected = chat.selectedConversationId === item.id;
+          return <View key={item.id} style={[styles.historyCard, selected && styles.selectedHistory]}>
+            <Pressable accessibilityRole="button" accessibilityState={{ selected }} aria-current={selected ? 'true' : undefined}
+              onPress={() => selectChat(item.id)} onLongPress={() => requestDelete(item)} disabled={chat.isBusy}
+              {...(Platform.OS === 'web' && { onContextMenu: event => {
+                event.preventDefault();
+                requestDelete(item);
+              } })}
+              style={styles.historyCardLabel}>
+              <MessageSquare size={16} color={themeColors.primary} />
+              <Text numberOfLines={2} style={styles.historyLabel}>{item.title}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${item.title}`}
+              onPress={() => requestDelete(item)} disabled={chat.isBusy}
+              style={({ pressed }) => [styles.historyDelete, pressed && styles.selectedHistory]}>
+              <Trash2 size={15} color={themeColors.textMuted} />
+            </Pressable>
+          </View>;
+        })}
         {chat.archiveError ? <TouchableOpacity accessibilityRole="button" onPress={chat.refresh} style={styles.historyRow}>
           <Text style={styles.promptText}>Retry loading conversations</Text>
         </TouchableOpacity> : !chat.conversations.length && <Text style={styles.historyEmpty}>Saved chats will appear here.</Text>}
@@ -247,7 +303,7 @@ export default function AskAIScreen() {
       <KeyboardAvoidingView style={styles.container} enabled={focused && Platform.OS === 'ios'}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={keyboardOffset ?? 0}>
         <View style={styles.workspace} testID="ask-hygrow-workspace">
-          {showSidebar && <View style={styles.historyRail}>{historyPanel}</View>}
+          {showSidebar && <View style={[styles.historyRail, { width: historyWidth }]}>{historyPanel}</View>}
           <View style={styles.conversationPanel}>
             <LinearGradient
               colors={themeColors.isDarkMode ? ['#292929', '#202020'] : ['#123C2E', '#215C46']}
@@ -281,12 +337,13 @@ export default function AskAIScreen() {
               style={styles.chatList}
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={[styles.chatContainer, chat.messages.length > 0 ? styles.activeChat : styles.emptyChat]}
-              onContentSizeChange={() => {
-                if (followLatest.current) flatListRef.current?.scrollToEnd({ animated: false });
-              }}
+              onContentSizeChange={scrollToLatest}
               onScroll={event => {
                 const { contentSize, contentOffset, layoutMeasurement } = event.nativeEvent;
-                followLatest.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 64;
+                const atBottom = contentSize.height - contentOffset.y - layoutMeasurement.height < 64;
+                const scrolledUp = contentSize.height === lastScroll.current.contentHeight && contentOffset.y < lastScroll.current.offset;
+                if (atBottom || scrolledUp) followLatest.current = atBottom;
+                lastScroll.current = { offset: contentOffset.y, contentHeight: contentSize.height };
               }}
               scrollEventThrottle={32}
               ListEmptyComponent={chat.thread?.loading ? <Text role="status" style={styles.starterCopy}>Loading conversation…</Text>
@@ -300,26 +357,27 @@ export default function AskAIScreen() {
               </View>}
               ListFooterComponent={chat.sending ? <View style={styles.typingIndicatorContainer}>
                 <TypingDots color={themeColors.primary} styles={styles} />
-              </View> : chat.thread?.notice ? <Text role="status" style={styles.notice}>{chat.thread.notice}</Text>
-                : null}
+              </View> : <View style={styles.chatFollowUps}>
+                {chat.thread?.notice && <Text role="status" style={styles.notice}>{chat.thread.notice}</Text>}
+                {agentStatus && <View style={styles.agentStatus}>
+                  <Text role="status" style={styles.agentCopy}>{agentStatus.text}</Text>
+                  {agentStatus.target && <TouchableOpacity accessibilityRole="button" style={styles.prompt}
+                    onPress={() => router.push({ pathname: '/plant-log', params: { mode: 'paired',
+                      deviceId: agentStatus.target.deviceId, cycleId: agentStatus.target.cycleId } })}>
+                    <Text style={styles.promptText}>View Plant Logs</Text>
+                    <ArrowUpRight size={16} color={themeColors.primary} />
+                  </TouchableOpacity>}
+                </View>}
+                {chat.thread?.unfinished && !chat.isBusy && !inputText.trim() && <TouchableOpacity style={[styles.prompt, styles.retryPrompt]}
+                  accessibilityRole="button" onPress={() => { void submitQuestion(chat.thread.unfinished); }}>
+                  <Text style={styles.promptText}>Retry last question</Text>
+                  <ArrowUpRight size={16} color={themeColors.primary} />
+                </TouchableOpacity>}
+                {latestQuestion && !chat.isBusy && !inputText.trim() ? suggestions(followUps) : null}
+              </View>}
             />
 
             <View style={styles.inputContainer}>
-              {agentStatus && <View style={styles.agentStatus}>
-                <Text role="status" style={styles.agentCopy}>{agentStatus.text}</Text>
-                {agentStatus.target && <TouchableOpacity accessibilityRole="button" style={styles.prompt}
-                  onPress={() => router.push({ pathname: '/plant-log', params: { mode: 'paired',
-                    deviceId: agentStatus.target.deviceId, cycleId: agentStatus.target.cycleId } })}>
-                  <Text style={styles.promptText}>View Plant Logs</Text>
-                  <ArrowUpRight size={16} color={themeColors.primary} />
-                </TouchableOpacity>}
-              </View>}
-              {chat.thread?.unfinished && !chat.isBusy && !inputText.trim() && <TouchableOpacity style={styles.prompt}
-                accessibilityRole="button" onPress={() => { void submitQuestion(chat.thread.unfinished); }}>
-                <Text style={styles.promptText}>Retry last question</Text>
-                <ArrowUpRight size={16} color={themeColors.primary} />
-              </TouchableOpacity>}
-              {latestQuestion && !chat.isBusy && !inputText.trim() ? suggestions(followUps) : null}
               <View style={[styles.inputWrapper, composerFocused && styles.inputWrapperFocused]} testID="ask-hygrow-input-wrapper">
                 <TextInput
                   ref={inputRef}
@@ -353,19 +411,23 @@ export default function AskAIScreen() {
                   <ArrowUp color={sendDisabled ? themeColors.textMuted : themeColors.adapt('#0D1C14', '#FFFFFF')} size={20} />
                 </TouchableOpacity>
               </View>
-              {chat.observationTarget && !chat.isBusy && <TouchableOpacity accessibilityRole="button"
-                onPress={() => draftObservation()} style={styles.draftAction}>
-                <ClipboardList size={16} color={themeColors.primary} />
-                <Text style={styles.promptText}>Draft a plant note</Text>
-              </TouchableOpacity>}
             </View>
           </View>
         </View>
-        <Modal visible={historyOpen && !wideSidebar} transparent animationType="fade" onRequestClose={() => setHistoryOpen(false)}>
-          <View style={styles.historyOverlay}>
+        <Modal visible={Boolean(deletion) || (historyOpen && !wideSidebar)} transparent animationType="fade" onRequestClose={() => {
+          if (chat.isDeleting) return;
+          if (deletion) setDeleteTarget(null);
+          else setHistoryOpen(false);
+        }}>
+          {deletion ? <CustomAlert embedded visible title="Delete conversation?"
+            message={deletion.error ?? `“${deletion.title}” and all its messages will be permanently deleted.`}
+            buttons={[
+              { text: 'Cancel', style: 'cancel', disabled: chat.isDeleting, onPress: () => setDeleteTarget(null) },
+              { text: chat.isDeleting ? 'Deleting…' : 'Delete', style: 'destructive', disabled: chat.isDeleting, onPress: confirmDelete },
+            ]} /> : <View style={styles.historyOverlay}>
             <TouchableOpacity accessible={false} onPress={() => setHistoryOpen(false)} style={StyleSheet.absoluteFill} />
             <View accessibilityViewIsModal style={styles.historySheet}>{historyPanel}</View>
-          </View>
+          </View>}
         </Modal>
         {draft?.uid === uid && draft && <AskObservationDraft uid={uid} target={draft.target} initialText={draft.text}
           onClose={() => setDraft(null)} onSaved={target => {
@@ -480,12 +542,12 @@ const createStyles = (theme, compact, showSidebar) => StyleSheet.create({
     alignSelf: 'center',
     minHeight: 0,
     paddingHorizontal: showSidebar ? spacing.md : compact ? spacing.sm : spacing.lg,
-    paddingVertical: compact ? spacing.sm : spacing.lg,
+    paddingVertical: spacing.sm,
     gap: spacing.md,
   },
   conversationPanel: { flex: 1, minWidth: 0, minHeight: 0, overflow: 'hidden', borderRadius: borderRadius.xl,
     borderWidth: 1, borderColor: theme.borderStrong, backgroundColor: theme.adapt('#181818', '#F5F7F0') },
-  historyRail: { width: 240, backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border,
+  historyRail: { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border,
     borderRadius: borderRadius.xl, overflow: 'hidden' },
   historyHeader: { minHeight: 68, flexDirection: showSidebar ? 'column' : 'row',
     alignItems: showSidebar ? 'stretch' : 'center', gap: spacing.sm, padding: spacing.md,
@@ -496,6 +558,10 @@ const createStyles = (theme, compact, showSidebar) => StyleSheet.create({
   historyList: { padding: spacing.sm, gap: spacing.xs },
   historyRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
     padding: spacing.sm, minHeight: 44, borderRadius: borderRadius.md },
+  historyCard: { flexDirection: 'row', alignItems: 'center', borderRadius: borderRadius.md },
+  historyCardLabel: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
+    paddingVertical: spacing.sm, paddingLeft: spacing.sm, borderRadius: borderRadius.md, userSelect: 'none' },
+  historyDelete: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: borderRadius.md },
   selectedHistory: { backgroundColor: theme.activeTint },
   historyLabel: { ...typography.bodySmall, color: theme.text, flex: 1, minWidth: 0 },
   historyEmpty: { ...typography.bodySmall, padding: spacing.sm, color: theme.textSecondary },
@@ -508,8 +574,8 @@ const createStyles = (theme, compact, showSidebar) => StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
     paddingHorizontal: compact ? spacing.sm : spacing.md,
-    paddingVertical: spacing.sm,
-    minHeight: compact ? 62 : 76,
+    paddingVertical: spacing.xs,
+    minHeight: compact ? 52 : 60,
   },
   iconButton: {
     width: 44,
@@ -519,7 +585,7 @@ const createStyles = (theme, compact, showSidebar) => StyleSheet.create({
   },
   headerTitle: {
     ...typography.h3,
-    fontSize: compact ? 20 : 25,
+    fontSize: compact ? 20 : 23,
     color: '#F6FBF6',
   },
   headerButton: { borderRadius: borderRadius.md, backgroundColor: 'rgba(246,251,246,0.12)' },
@@ -527,12 +593,14 @@ const createStyles = (theme, compact, showSidebar) => StyleSheet.create({
   headerDevice: { ...typography.bodySmall, color: '#D7EAD8', flexShrink: 1 },
   deviceLabel: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs, maxWidth: '42%', borderRadius: borderRadius.full, backgroundColor: 'rgba(246,251,246,0.12)' },
-  chatList: { flex: 1, minHeight: 0 },
+  chatList: { flex: 1, minHeight: 0, ...(Platform.OS === 'web' && { overflowAnchor: 'none' }) },
   chatContainer: {
     width: '100%',
-    maxWidth: 760,
+    maxWidth: 832,
     alignSelf: 'center',
-    padding: compact ? spacing.md : spacing.lg,
+    paddingHorizontal: compact ? spacing.md : spacing.lg,
+    paddingTop: compact ? spacing.sm : spacing.md,
+    paddingBottom: spacing.xs,
     flexGrow: 1,
   },
   activeChat: { justifyContent: 'flex-end' },
@@ -555,11 +623,11 @@ const createStyles = (theme, compact, showSidebar) => StyleSheet.create({
   starterCopy: { ...typography.body, color: theme.textSecondary, maxWidth: 420, textAlign: 'center' },
   notice: { ...typography.bodySmall, color: theme.textSecondary, padding: spacing.md, backgroundColor: theme.surface,
     borderRadius: borderRadius.lg, borderWidth: 1, borderColor: theme.border },
+  chatFollowUps: { gap: spacing.sm },
   agentStatus: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm,
     padding: spacing.sm, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.md, backgroundColor: theme.surface },
   agentCopy: { ...typography.bodySmall, color: theme.text, flexGrow: 1, flexShrink: 1 },
-  draftAction: { flexDirection: 'row', alignSelf: 'flex-start', alignItems: 'center', gap: spacing.sm,
-    minHeight: 44, paddingHorizontal: spacing.xs },
+  retryPrompt: { alignSelf: 'flex-start' },
   starterQuestions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.xs },
   starterActions: { justifyContent: 'center', marginTop: spacing.md, alignSelf: 'stretch' },
   starterAction: { minHeight: 52, paddingHorizontal: spacing.md, borderRadius: borderRadius.lg },
@@ -632,14 +700,14 @@ const createStyles = (theme, compact, showSidebar) => StyleSheet.create({
   typingDot: { width: 6, height: 6, borderRadius: 3 },
   inputContainer: {
     width: '100%',
-    maxWidth: 760,
+    maxWidth: 832,
     alignSelf: 'center',
     paddingHorizontal: compact ? spacing.md : spacing.lg,
     paddingTop: spacing.xs,
-    paddingBottom: compact ? spacing.md : spacing.lg,
-    gap: spacing.sm,
+    paddingBottom: spacing.sm,
   },
   inputWrapper: {
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: theme.card,

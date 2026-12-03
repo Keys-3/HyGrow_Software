@@ -128,6 +128,7 @@ test('Ask HyGrow retrieves measured data for the signed-in farmer, fails over, a
         id: key.split('/')[1], title: listTurns(uid, key.split('/')[1])[0].question,
       }));
     },
+    async remove(uid, id) { stored.delete(uid + '/' + id); },
     async saveTurn(uid, id, requestId, question, reply) {
       const key = uid + '/' + id;
       if (!stored.has(key)) stored.set(key, new Map());
@@ -200,6 +201,16 @@ test('Ask HyGrow retrieves measured data for the signed-in farmer, fails over, a
   assert.match((await sendWithoutArchive('Show a hydroponic flow diagram')).body.reply, /flowchart TD/);
   assert.equal(calls.length, 3);
   assert.match((await sendWithoutArchive('How much light does lettuce need?')).body.reply, /couldn’t verify a reliable answer/);
+
+  const deletePath = '/api/chat/conversations/' + conversationId;
+  const remove = uid => request(app, deletePath, undefined, { ...auth(uid), method: 'DELETE' });
+  assert.equal((await request(app, deletePath, undefined, { method: 'DELETE' })).status, 401);
+  assert.equal((await remove('farmer-b')).status, 204);
+  assert.equal((await get('/conversations/' + conversationId)).body.turns.length, 2);
+  assert.equal((await remove(account)).status, 204);
+  assert.equal((await remove(account)).status, 204);
+  assert.equal((await get('/conversations/' + conversationId)).status, 404);
+  assert.deepEqual((await get('/conversations')).body.conversations, []);
 });
 
 test('conversation titles summarize common first questions and cap long titles', () => {
