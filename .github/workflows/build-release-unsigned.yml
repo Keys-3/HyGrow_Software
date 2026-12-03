@@ -17,7 +17,6 @@ on:
     paths:
       - 'Frontend/**'
       - '!Frontend/**/*.md'
-      - '!Frontend/vercel.json'
       - 'scripts/release_version.py'
       - 'scripts/ios_source.py'
       - 'scripts/gradle_release.py'
@@ -165,7 +164,8 @@ jobs:
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
       APP_VERSION: ${{ needs.prepare.outputs.version }}
       BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
-    runs-on: macos-latest
+    # The standard Intel pool still builds the arm64 iPhone artifact with the iPhoneOS SDK.
+    runs-on: macos-26-intel
     timeout-minutes: 45
 
     steps:
@@ -215,7 +215,7 @@ jobs:
           path: |
             ${{ env.FRONTEND_DIR }}/ios/Pods
             ~/Library/Caches/CocoaPods
-          key: ${{ runner.os }}-${{ runner.arch }}-pods-${{ steps.xcode.outputs.version }}-${{ needs.prepare.outputs.config_hash }}-${{ hashFiles('Frontend/package-lock.json', 'Frontend/app.config.js', 'Frontend/native/modules/**/*.podspec') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-pods-${{ steps.xcode.outputs.version }}-${{ needs.prepare.outputs.config_hash }}-${{ hashFiles('Frontend/package-lock.json', 'Frontend/native/modules/**/*.podspec') }}
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-pods-${{ steps.xcode.outputs.version }}-
             ${{ runner.os }}-pods-
