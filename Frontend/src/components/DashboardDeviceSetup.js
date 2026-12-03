@@ -1,5 +1,6 @@
-import { Image, Platform, StyleSheet, Text, View } from 'react-native';
+import { Animated, Image, Platform, StyleSheet, Text, View } from 'react-native';
 import { Plus, Smartphone, Sprout } from 'lucide-react-native';
+import { useIllustrationProgress } from '../hooks/useIllustrationProgress';
 import { getCropImage } from '../utils/cropImages';
 import { isDeviceTransportAvailable } from '../services/deviceTransport';
 import { borderRadius, spacing, typography, useThemeColors } from '../theme/theme';
@@ -14,6 +15,7 @@ const appSteps = [
 
 export function DashboardDeviceSetup({ wide, compact, windowHeight, onAddDevice }) {
   const theme = useThemeColors();
+  const leafMotion = useIllustrationProgress({ duration: 2600 });
   const imageHeight = compact ? Math.min(160, Math.max(108, windowHeight * 0.18))
     : Math.min(440, Math.max(216, windowHeight - (wide ? 410 : 605)));
   const styles = createStyles(theme, wide, compact, imageHeight);
@@ -46,7 +48,13 @@ export function DashboardDeviceSetup({ wide, compact, windowHeight, onAddDevice 
             <Image source={cropPhoto} resizeMode="cover" style={styles.cropPhoto} />
           </View>
           <View style={styles.cropBadge}>
-            <Sprout size={26} color={theme.primary} />
+            <Animated.View testID="dashboard-setup-sprout" style={{
+              transform: [{ rotate: leafMotion.interpolate({
+                inputRange: [0, 0.22, 0.48, 0.72, 1], outputRange: ['0deg', '-8deg', '6deg', '-3deg', '0deg'],
+              }) }],
+            }}>
+              <Sprout size={26} color={theme.primary} />
+            </Animated.View>
             <View style={styles.plusBadge}><Plus size={13} color={buttonText} /></View>
           </View>
         </View>

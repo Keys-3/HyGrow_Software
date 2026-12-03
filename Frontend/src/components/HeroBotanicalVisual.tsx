@@ -1,4 +1,4 @@
-import { View, Text, StyleSheet, Platform, useWindowDimensions } from 'react-native';
+import { Animated, View, Text, StyleSheet, Platform, useWindowDimensions } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, {
   Circle,
@@ -9,6 +9,7 @@ import Svg, {
   G,
 } from 'react-native-svg';
 import { Activity, Droplets, Zap, Wind } from 'lucide-react-native';
+import { useIllustrationProgress } from '../hooks/useIllustrationProgress';
 import { useThemeColors } from '../theme/theme';
 
 export function HeroBotanicalVisual() {
@@ -17,6 +18,7 @@ export function HeroBotanicalVisual() {
   const isSmall = width < 440;
   const svgSize = isSmall ? Math.max(260, Math.min(width - 56, 320)) : 360;
   const styles = createStyles(theme, isSmall);
+  const orbit = useIllustrationProgress({ duration: 4800 });
   return (
     <View style={styles.container}>
       <LinearGradient
@@ -125,6 +127,17 @@ export function HeroBotanicalVisual() {
           <Circle cx="90" cy="210" r="3.5" fill={theme.primary} />
           <Circle cx="270" cy="210" r="3.5" fill={theme.primary} />
         </Svg>
+        <Animated.View aria-hidden pointerEvents="none" testID="home-botanical-orbit"
+          style={[StyleSheet.absoluteFill, {
+            opacity: orbit.interpolate({ inputRange: [0, 0.24, 0.78, 1], outputRange: [0.35, 1, 1, 0.35] }),
+            transform: [{ rotate: orbit.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }],
+          }]}>
+          <Svg width={svgSize} height={svgSize} viewBox="0 0 360 360" fill="none">
+            <Path d="M157 47q11-2 23-2" stroke={theme.primary} strokeOpacity=".58" strokeWidth="2" strokeLinecap="round" />
+            <Circle cx="180" cy="45" r="7" fill={theme.primary} fillOpacity=".23" />
+            <Circle cx="180" cy="45" r="3" fill={theme.primary} />
+          </Svg>
+        </Animated.View>
       </View>
 
       {/* Floating Telemetry Chips */}

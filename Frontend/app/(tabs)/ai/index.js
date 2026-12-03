@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { useIsFocused, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { ArrowRight, ArrowUpRight, Sparkles } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { CropToolArt, cropToolPalettes } from '../../../src/components/CropToolArt';
@@ -16,7 +16,6 @@ const cropTools = [
 
 export default function AIToolsScreen() {
   const router = useRouter();
-  const focused = useIsFocused();
   const theme = useThemeColors();
   const { width, height, fontScale = 1 } = useWindowDimensions();
   const tablet = width >= 768 && width <= 1366;
@@ -48,7 +47,7 @@ export default function AIToolsScreen() {
           accessibilityHint={tool.description} testID={`crop-tool-${tool.kind}`} activeScale={0.988}
           style={[styles.card, { backgroundColor: palette.start }]} onPress={() => router.push(tool.route)}>
           <LinearGradient colors={[palette.start, palette.end]} style={StyleSheet.absoluteFill} pointerEvents="none" />
-          <View style={styles.art} pointerEvents="none"><CropToolArt kind={tool.kind} active={focused} /></View>
+          <View style={styles.art} pointerEvents="none"><CropToolArt kind={tool.kind} /></View>
           <View style={styles.cardBody} pointerEvents="none">
             <View style={styles.cardCopy}>
               <Text style={[styles.cardTitle, { color: textColor }]}>{tool.title}</Text>

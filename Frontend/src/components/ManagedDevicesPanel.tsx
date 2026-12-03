@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Keyboard, Linking, Platform, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Animated, Image, Keyboard, Linking, Platform, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import { ArrowRight, Bluetooth, ChevronRight, Cpu, Droplets, ExternalLink, Eye, EyeOff, Info, KeyRound, NotebookPen, Pencil, Plus, SlidersHorizontal, Sprout, Trash2, Users, Wifi } from 'lucide-react-native';
 import { BrandIcon } from './BrandIcon';
@@ -16,6 +16,7 @@ import { beginDeviceClaim, fetchDeviceOwners, releaseOwnedDevice, removeDeviceOw
 import { managedSetId, refreshOwnedDevices, selectManagedDevice, useDeviceDirectory } from '../store/deviceDirectory';
 import useAppStore from '../store/useAppStore';
 import useSensorData from '../hooks/useSensorData';
+import { useIllustrationProgress } from '../hooks/useIllustrationProgress';
 import { useOwnedDevicePresence } from '../hooks/useOwnedDevicePresence';
 import { getCropImage } from '../utils/cropImages';
 import { captureAuthSession } from '../services/authHeaders';
@@ -401,12 +402,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
       {!canPair && (Platform.OS === 'web' ? <>
         <Text style={styles.pairingCopy}>Pair your board over Bluetooth in the HyGrow mobile app.</Text>
         <View style={styles.pairingGuide}>
-          <View aria-hidden style={styles.pairingPhone}>
-            <View style={styles.pairingPhoneSpeaker} />
-            <BrandIcon size={38} />
-            <View style={styles.pairingPhonePlus}><Plus size={13} color={theme.primary} /></View>
-            <View style={styles.phoneBluetooth}><Bluetooth size={16} color={styles.primaryActionText.color} /></View>
-          </View>
+          <PairingPhone styles={styles} theme={theme} />
           <View style={styles.pairingInstructions}>
             {[
               <>Open the <Text style={styles.stepEmphasis}>HyGrow app</Text></>,
@@ -628,6 +624,25 @@ function CropPhoto({ crop, styles, theme, large = false }: {
   return <View style={[styles.cropPhoto, large && styles.largeCropPhoto]}>
     {image ? <Image source={image} accessibilityLabel={`${crop} reference photo`} resizeMode="cover" style={styles.cropImage} />
       : <Sprout size={large ? 56 : 30} color={theme.primary} />}
+  </View>;
+}
+
+function PairingPhone({ styles, theme }: { styles: ThemedStyles; theme: DeviceTheme }) {
+  const signal = useIllustrationProgress({ duration: 2800 });
+  return <View aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+    pointerEvents="none" style={styles.pairingPhone}>
+    <View style={styles.pairingPhoneSpeaker} />
+    <BrandIcon size={38} />
+    <View style={styles.pairingPhonePlus}><Plus size={13} color={theme.primary} /></View>
+    <View style={styles.phoneBluetooth}>
+      <Animated.View testID="pairing-phone-pulse" style={[styles.phoneBluetoothPulse, {
+        opacity: signal.interpolate({ inputRange: [0, 0.18, 0.49, 0.6, 1], outputRange: [0, 0.7, 0, 0.55, 0] }),
+        transform: [{ scale: signal.interpolate({
+          inputRange: [0, 0.18, 0.49, 0.6, 1], outputRange: [1, 1, 1.55, 1.06, 1.55],
+        }) }],
+      }]} />
+      <Bluetooth size={16} color={styles.primaryActionText.color} />
+    </View>
   </View>;
 }
 
@@ -859,6 +874,8 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean, c
   pairingPhonePlus: { borderRadius: borderRadius.full, padding: 2, borderWidth: 1, borderColor: theme.primary },
   phoneBluetooth: { position: 'absolute', top: 12, right: -12, width: 28, height: 28, alignItems: 'center', justifyContent: 'center',
     borderRadius: borderRadius.full, backgroundColor: theme.primary },
+  phoneBluetoothPulse: { ...StyleSheet.absoluteFill, borderRadius: borderRadius.full, borderWidth: 1.5,
+    borderColor: theme.primary },
   pairingInstructions: { flex: 1, minWidth: 0, gap: spacing.sm },
   pairingStep: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
   pairingStepLabel: { ...typography.bodySmall, color: theme.text, flex: 1, alignSelf: 'center' },

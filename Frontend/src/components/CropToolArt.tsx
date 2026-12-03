@@ -1,7 +1,7 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { Animated, Easing, Platform, StyleSheet, View } from 'react-native';
-import { useReducedMotion } from 'react-native-reanimated';
+import { useId, useState } from 'react';
+import { Animated, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Defs, G, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
+import { useIllustrationProgress } from '../hooks/useIllustrationProgress';
 import { useThemeColors } from '../theme/theme';
 
 const viewBox = '0 0 320 164';
@@ -24,29 +24,12 @@ export const cropToolPalettes = {
 
 type Palette = (typeof cropToolPalettes)['light']['scan'];
 
-export function CropToolArt({ kind, active = true }: { kind: 'scan' | 'harvest'; active?: boolean }) {
+export function CropToolArt({ kind }: { kind: 'scan' | 'harvest' }) {
   const theme = useThemeColors();
-  const reduceMotion = useReducedMotion();
   const id = useId().replace(/[^\w-]/g, '');
-  const progress = useRef(new Animated.Value(1)).current;
+  const progress = useIllustrationProgress({ duration: kind === 'scan' ? 2400 : 2900, restartKey: kind });
   const [scale, setScale] = useState(0);
   const palette = cropToolPalettes[theme.isDarkMode ? 'dark' : 'light'][kind];
-
-  useEffect(() => {
-    progress.setValue(1);
-    if (reduceMotion || !active) return;
-
-    progress.setValue(0);
-    const motion = Animated.timing(progress, {
-      toValue: 1,
-      duration: kind === 'scan' ? 1800 : 2200,
-      easing: Easing.inOut(Easing.sin),
-      useNativeDriver: Platform.OS !== 'web',
-      isInteraction: false,
-    });
-    motion.start();
-    return () => motion.stop();
-  }, [active, kind, progress, reduceMotion]);
 
   return (
     <View style={styles.art} onLayout={({ nativeEvent: { layout } }) => setScale(Math.min(layout.width / 320, layout.height / 164))}
@@ -61,26 +44,29 @@ export function CropToolArt({ kind, active = true }: { kind: 'scan' | 'harvest';
         {kind === 'scan' ? <ScanArt palette={palette} leafId={`${id}-leaf`} /> : <HarvestArt palette={palette} />}
       </Svg>
 
-      {!reduceMotion && active && (kind === 'scan' ? (
-        <Animated.View style={[StyleSheet.absoluteFill, {
-          opacity: progress.interpolate({ inputRange: [0, 0.16, 0.85, 1], outputRange: [0, 0.9, 0.9, 0] }),
-          transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [-36 * scale, 36 * scale] }) }],
+      {kind === 'scan' ? (
+        <Animated.View testID="crop-art-scan-needle" style={[StyleSheet.absoluteFill, {
+          opacity: progress.interpolate({ inputRange: [0, 0.14, 0.73, 0.94, 1], outputRange: [0, 0.76, 0.9, 0.22, 0] }),
+          transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [-42 * scale, 42 * scale] }) }],
         }]}>
           <Svg width="100%" height="100%" viewBox={viewBox}>
-            <Rect x="92" y="75" width="136" height="7" rx="3" fill={palette.ink} fillOpacity=".15" />
+            <Rect x="92" y="69" width="136" height="13" rx="5" fill={palette.ink} fillOpacity=".14" />
             <Path d="M92 82h136" stroke={palette.ink} strokeWidth="1.5" />
+            <Circle cx="92" cy="82" r="2.6" fill={palette.ink} />
+            <Circle cx="228" cy="82" r="2.6" fill={palette.ink} />
           </Svg>
         </Animated.View>
       ) : growthPoints.map(({ x, y, peak }) => (
-        <Animated.View key={x} style={[StyleSheet.absoluteFill, {
+        <Animated.View key={x} testID={`crop-art-harvest-${x}`} style={[StyleSheet.absoluteFill, {
           opacity: progress.interpolate({ inputRange: [0, peak - 0.15, peak, peak + 0.16, 1], outputRange: [0, 0, 0.9, 0, 0] }),
         }]}>
           <Svg width="100%" height="100%" viewBox={viewBox}>
+            <Circle cx={x} cy={y} r="17" stroke={palette.ink} strokeOpacity=".45" strokeWidth="1.4" fill="none" />
             <Circle cx={x} cy={y} r="13" fill={palette.leaf} fillOpacity=".3" />
             <Circle cx={x} cy={y} r="7" fill={palette.ink} />
           </Svg>
         </Animated.View>
-      )))}
+      ))}
     </View>
   );
 }

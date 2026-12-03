@@ -1,8 +1,6 @@
-import { useEffect, useState } from 'react';
-import { Animated, AppState, Easing, Platform, StyleSheet, View } from 'react-native';
-import { useIsFocused } from 'expo-router';
-import { useReducedMotion } from 'react-native-reanimated';
+import { Animated, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import { useIllustrationProgress } from '../hooks/useIllustrationProgress';
 import type { useThemeColors } from '../theme/theme';
 
 const LEAVES = [
@@ -25,36 +23,7 @@ export default function DashboardDeviceIllustration({ theme, width, deviceKey }:
 }) {
   const scale = width / 240;
   const height = 158 * scale;
-  const isFocused = useIsFocused();
-  const reduceMotion = useReducedMotion();
-  const [phase] = useState(() => new Animated.Value(0));
-
-  useEffect(() => {
-    phase.setValue(0);
-    if (!isFocused || reduceMotion) return;
-
-    // One loop drives every part of the illustration without re-rendering the Dashboard.
-    let motion: Animated.CompositeAnimation | undefined;
-    function syncMotion(active: boolean) {
-      if (!active) {
-        motion?.stop();
-        motion = undefined;
-      } else if (!motion) {
-        phase.setValue(0);
-        motion = Animated.loop(Animated.timing(phase, {
-          toValue: 1, duration: 6400, easing: Easing.linear,
-          useNativeDriver: Platform.OS !== 'web', isInteraction: false,
-        }));
-        motion.start();
-      }
-    }
-    syncMotion(!AppState.currentState || AppState.currentState === 'active');
-    const subscription = AppState.addEventListener('change', state => syncMotion(state === 'active'));
-    return () => {
-      subscription.remove();
-      motion?.stop();
-    };
-  }, [isFocused, reduceMotion, phase, deviceKey]);
+  const phase = useIllustrationProgress({ duration: 6400, loop: true, restartKey: deviceKey });
 
   return (
     <View
