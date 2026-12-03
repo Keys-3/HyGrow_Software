@@ -102,8 +102,40 @@ export function passwordResetEmail(resetUrl) {
   return renderEmail({
     subject: 'Reset your HyGrow password',
     title: 'Reset your password',
-    paragraphs: ['Use the link below to choose a new password for your HyGrow account.'],
+    paragraphs: ['Use the link below to choose a new password for your HyGrow account. It expires in 20 minutes.'],
     action: { label: 'Reset password', url },
     note: 'If you did not request a password reset, you can ignore this email.',
+  });
+}
+
+export function accountEmailVerification(url) {
+  return renderEmail({
+    subject: 'Verify your HyGrow sign-in email',
+    title: 'Verify your email',
+    paragraphs: ['Confirm that you can receive email at this address so you can use it to recover your HyGrow account. This link expires in 20 minutes.'],
+    action: { label: 'Verify email', url },
+    note: 'If you did not request this link, you can ignore it.',
+  });
+}
+
+export function accountEmailChange(url, currentAddress, newEmail) {
+  return renderEmail({
+    subject: 'Confirm your HyGrow email change',
+    title: 'Confirm your email change',
+    paragraphs: [currentAddress
+      ? `HyGrow received a request to change your sign-in email to ${newEmail}. Approve it here if you requested the change.`
+      : 'HyGrow received a request to use this address as the new sign-in email for an account.',
+    'Both inboxes must approve within 20 minutes.'],
+    action: { label: 'Review email change', url },
+    note: 'If you did not request this change, leave the link unopened. Your sign-in email stays the same until both addresses approve.',
+  });
+}
+
+export function passwordResetNotice() {
+  return renderEmail({
+    subject: 'Your HyGrow password changed',
+    title: 'Your password was reset',
+    paragraphs: ['HyGrow signed your account out on all devices. Sign in again using your new password.'],
+    note: 'If you did not reset your password, contact HyGrow support.',
   });
 }

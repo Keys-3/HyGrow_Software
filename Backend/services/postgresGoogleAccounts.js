@@ -54,7 +54,8 @@ export function createPostgresGoogleAccounts({ pool, getRedis, accounts, clientI
     }
     const used = await useRedis(redis => redis.getDel(nonceKey(body.nonce)));
     if (used !== 'pending') throw new HttpError(401, 'Your Google sign-in expired. Start again.');
-    return { subject: payload.sub, email, name: accountName(payload.name, email) };
+    const mailboxVerified = email.endsWith('@gmail.com') || (typeof payload.hd === 'string' && payload.hd.length > 0);
+    return { subject: payload.sub, email, name: accountName(payload.name, email), mailboxVerified };
   }
 
   async function consumeMobileProof(input, purpose) {
@@ -70,23 +71,25 @@ export function createPostgresGoogleAccounts({ pool, getRedis, accounts, clientI
     return JSON.parse(stored);
   }
 
-  async function existingSession(subject) {
+  async function existingSession(identity) {
     const session = createAccountSession(now);
     const { rows } = await pool.query({
       name: 'hygrow-google-login-session',
       text: `WITH account AS (
-          SELECT ${accountColumns} FROM hygrow_accounts WHERE google_subject = $1 FOR UPDATE
+          UPDATE hygrow_accounts SET email_verified_at = CASE
+            WHEN email = $5 AND $6 THEN COALESCE(email_verified_at, $3) ELSE email_verified_at END
+          WHERE google_subject = $1 RETURNING ${accountColumns}
         ), session AS (
           INSERT INTO hygrow_account_sessions (token_hash, account_uid, created_at, expires_at)
           SELECT $2, uid, $3, $4 FROM account RETURNING account_uid
         ) SELECT ${accountColumns} FROM account JOIN session ON account.uid = session.account_uid`,
-      values: [subject, session.tokenHash, session.createdAt, session.expiresAt],
+      values: [identity.subject, session.tokenHash, session.createdAt, session.expiresAt, identity.email, identity.mailboxVerified],
     });
     return rows[0] ? accountSessionResult(rows[0], session) : null;
   }
 
   async function signInIdentity(identity, role) {
-    const existing = await existingSession(identity.subject);
+    const existing = await existingSession(identity);
     if (existing) return existing;
     const emailAccount = await pool.query({
       name: 'hygrow-google-email-exists', text: 'SELECT 1 FROM hygrow_accounts WHERE email = $1', values: [identity.email],
@@ -98,20 +101,20 @@ export function createPostgresGoogleAccounts({ pool, getRedis, accounts, clientI
     const { rows } = await pool.query({
       name: 'hygrow-google-register-session',
       text: `WITH account AS (
-        INSERT INTO hygrow_accounts (uid, email, name, role, google_subject, created_at)
-        VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING RETURNING ${accountColumns}
+        INSERT INTO hygrow_accounts (uid, email, name, role, google_subject, created_at, email_verified_at)
+        VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $9 THEN $6::timestamptz END) ON CONFLICT DO NOTHING RETURNING ${accountColumns}
       ), session AS (
         INSERT INTO hygrow_account_sessions (token_hash, account_uid, created_at, expires_at)
         SELECT $7, uid, $6, $8 FROM account RETURNING account_uid
       ) SELECT ${accountColumns} FROM account JOIN session ON account.uid = session.account_uid`,
       values: [randomUUID(), identity.email, identity.name, role, identity.subject,
-        session.createdAt, session.tokenHash, session.expiresAt],
+        session.createdAt, session.tokenHash, session.expiresAt, identity.mailboxVerified],
     });
     if (rows[0]) {
       onRegistered?.({ email: identity.email, name: identity.name, role });
       return accountSessionResult(rows[0], session);
     }
-    const concurrent = await existingSession(identity.subject);
+    const concurrent = await existingSession(identity);
     if (concurrent) return concurrent;
     throw new HttpError(409, 'An account already exists for this email. Sign in with your current method.');
   }
@@ -134,7 +137,7 @@ export function createPostgresGoogleAccounts({ pool, getRedis, accounts, clientI
     async authorizeMobile(input) {
       const { challenge, purpose, ...fields } = input ?? {};
       if (typeof challenge !== 'string' || challenge.length !== 43 || !proofKeyChallengePattern.test(challenge) ||
-          (purpose !== undefined && purpose !== 'password')) {
+          (purpose !== undefined && purpose !== 'password' && purpose !== 'account')) {
         throw new HttpError(400, 'Invalid mobile Google sign-in request.');
       }
       const body = credentials(fields, purpose === undefined);
@@ -162,11 +165,13 @@ export function createPostgresGoogleAccounts({ pool, getRedis, accounts, clientI
       try {
         ({ rows } = await pool.query({
           name: 'hygrow-google-link',
-          text: `UPDATE hygrow_accounts SET google_subject = $3 WHERE uid = $1 AND email = $2
+          text: `UPDATE hygrow_accounts SET google_subject = $3,
+            email_verified_at = CASE WHEN $6 THEN COALESCE(email_verified_at, $5) ELSE email_verified_at END
+            WHERE uid = $1 AND email = $2
             AND (google_subject IS NULL OR google_subject = $3)
             AND EXISTS (SELECT 1 FROM hygrow_account_sessions WHERE account_uid = $1 AND token_hash = $4 AND expires_at > $5)
             RETURNING ${accountColumns}`,
-          values: [account.uid, identity.email, identity.subject, requireToken(token), now()],
+          values: [account.uid, identity.email, identity.subject, requireToken(token), now(), identity.mailboxVerified],
         }));
       } catch (error) {
         if (error.code === '23505') throw new HttpError(409, 'This Google account is already linked.');
@@ -198,6 +203,14 @@ export function createPostgresGoogleAccounts({ pool, getRedis, accounts, clientI
         ? (await consumeMobileProof(proof, 'password')).identity
         : await verify(credentials(proof, false));
       return accounts.changePassword(token, { password }, subject);
+    },
+
+    async reauthenticate(token, proof) {
+      await accounts.verifyToken(token);
+      const identity = proof && Object.hasOwn(proof, 'code')
+        ? (await consumeMobileProof(proof, 'account')).identity
+        : await verify(credentials(proof, false));
+      await accounts.reauthenticateGoogle(token, identity.subject);
     },
   };
 }

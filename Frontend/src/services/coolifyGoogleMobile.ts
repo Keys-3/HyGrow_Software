@@ -1,6 +1,6 @@
 export type CoolifyGoogleRole = 'farmer' | 'customer';
 export type CoolifyGoogleMobileCode = { code: string; verifier: string };
-export type CoolifyGoogleMobilePurpose = 'password';
+export type CoolifyGoogleMobilePurpose = 'password' | 'account';
 
 export const coolifyGoogleMobileAvailable = false;
 

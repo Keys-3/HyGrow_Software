@@ -17,7 +17,7 @@ import { offlineFarmer, isOfflineFailure, profileDeadline } from '../utils/offli
 import { googleAccountEmail } from '../services/googleAccountProfile';
 import {
   usesCoolifyAccounts, getCoolifySessionUid, isCoolifySessionOffline, loginCoolifyAccount, logoutCoolifyAccount,
-  accountDetailsInput, registerCoolifyAccount, restoreCoolifyAccount, supportsCoolifyOfflineRestore, updateCoolifyProfile,
+  accountDetailsInput, registerCoolifyAccount, requestCoolifyPasswordReset, restoreCoolifyAccount, supportsCoolifyOfflineRestore, updateCoolifyProfile,
 } from '../services/coolifyAccount';
 
 export interface SignupData {
@@ -26,6 +26,8 @@ export interface SignupData {
   password: string;
   role: UserRole;
   phone?: string;
+  phoneRegion?: string;
+  phoneNumber?: string;
   address?: string;
   city?: string;
   state?: string;
@@ -272,9 +274,9 @@ export default function useAuth() {
     const store = useAppStore.getState();
     store.setLoading(true);
     if (usesCoolifyAccounts) {
-      const { name, email, role, phone, password } = data;
+      const { name, email, role, phone, phoneRegion, phoneNumber, password } = data;
       try {
-        const profile = await registerCoolifyAccount({ name, email, role, phone, password, profileDetails: accountDetailsInput(data) });
+        const profile = await registerCoolifyAccount({ name, email, role, phone, phoneRegion, phoneNumber, password, profileDetails: accountDetailsInput(data) });
         store.login(profile);
         return profile;
       } finally {
@@ -336,7 +338,7 @@ export default function useAuth() {
   }, []);
 
   const resetPassword = useCallback(async (email: string) => {
-    if (usesCoolifyAccounts) throw new Error('Password recovery is unavailable on this deployment.');
+    if (usesCoolifyAccounts) return requestCoolifyPasswordReset(email.trim());
     try {
       await sendPasswordResetEmail(auth, email.trim(), {
         url: 'https://hygrow-virid.vercel.app/login',

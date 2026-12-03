@@ -12,6 +12,8 @@ import { createCoolifyRuntime } from './services/coolifyRuntime.js';
 import { createDeviceCredentials } from './services/deviceCredentials.js';
 import { createDeviceSetupService } from './services/deviceSetup.js';
 import { configuredEmailSender } from './services/mailTransport.js';
+import { createAccountRecovery } from './services/accountRecovery.js';
+import { createRedisRateLimit } from './services/redisRateLimit.js';
 import { createPostgresAccounts, postgresAccountsSchema } from './services/postgresAccounts.js';
 import { createPostgresDeviceStore, postgresCropPhotoSchema } from './services/postgresDeviceStore.js';
 import { createPostgresGoogleAccounts } from './services/postgresGoogleAccounts.js';
@@ -57,6 +59,17 @@ async function startCoolify() {
       }).catch(() => console.warn('Could not deliver the HyGrow welcome email.'));
     } : undefined;
     const accounts = createPostgresAccounts(runtime.pool, { onRegistered });
+    const recovery = createAccountRecovery({ pool: runtime.pool, sendEmail, publicOrigin: process.env.HYGROW_PUBLIC_ORIGIN });
+    const recoveryLimit = (scope, max, key) => createRedisRateLimit(runtime.getRedis, {
+      scope, max, key, windowMs: 20 * 60_000,
+    });
+    const resetEmailKey = req => typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : 'invalid';
+    const recoveryLimits = {
+      reset: [recoveryLimit('reset-ip', 25), recoveryLimit('reset-email', 4, resetEmailKey)],
+      confirm: recoveryLimit('account-link-confirm', 30),
+      verify: recoveryLimit('sign-in-email-verification', 12),
+      contact: recoveryLimit('account-contact-change', 18),
+    };
     const { HYGROW_GOOGLE_CLIENT_ID: googleClientId } = process.env;
     const google = googleClientId ? createPostgresGoogleAccounts({
       pool: runtime.pool, getRedis: runtime.getRedis, accounts, clientId: googleClientId, onRegistered,
@@ -86,13 +99,15 @@ async function startCoolify() {
     function pruneExpiredData() {
       void database.pruneExpiredSamples().catch(() => console.warn('Could not prune expired sensor samples.'));
       void database.pruneExpiredCropPhotos().catch(() => console.warn('Could not prune expired crop photos.'));
+      void runtime.pool.query('DELETE FROM hygrow_account_email_links WHERE expires_at <= now()')
+        .catch(() => console.warn('Could not prune expired HyGrow account links.'));
     }
     pruneSamples = setInterval(pruneExpiredData, 15 * 60_000).unref();
     pruneExpiredData();
     return createCoolifyApp(runtime, {
       behindCoolifyProxy: process.env.HYGROW_BEHIND_COOLIFY_PROXY === 'true',
       telemetryArchive,
-      accountRouter: createPostgresAccountsRouter({ accounts, authLimits }),
+      accountRouter: createPostgresAccountsRouter({ accounts, authLimits, recovery, recoveryLimits }),
       googleRouter: google ? createPostgresGoogleAccountsRouter({ google, authLimits: authLimits.slice(0, 1) }) : undefined,
       aiRouter: createPostgresAiRouter({
         authenticate: authenticateAccount, getRedis: runtime.getRedis,

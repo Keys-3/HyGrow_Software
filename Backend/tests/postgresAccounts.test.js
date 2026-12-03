@@ -71,7 +71,7 @@ test('registration creates an empty account and stores password and session dige
   const { user, token, expiresAt } = response.body;
   assert.deepEqual(user, {
     uid: user.uid, email: 'grower@example.test', name: 'Grower', phone: '+91 55501', role: 'farmer', createdAt: '2026-11-30T02:00:00.000Z',
-    hasPassword: true, googleLinked: false,
+    hasPassword: true, googleLinked: false, emailVerified: false,
   });
   assert.match(user.uid, /^[\da-f-]{36}$/);
   assert.match(token, /^[\w-]{43}$/);

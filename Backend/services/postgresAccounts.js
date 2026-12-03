@@ -2,10 +2,11 @@ import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'no
 import { promisify } from 'node:util';
 import { HttpError } from '../utils/errors.js';
 import { text } from '../utils/validation.js';
+import { normalizePhone } from './accountPhone.js';
 
 const derive = promisify(scrypt);
 const scryptParameters = { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
-export const accountColumns = 'uid, email, name, phone, role, created_at, preferences, password_hash, google_subject, profile_details';
+export const accountColumns = 'uid, email, email_verified_at, name, phone, phone_region, phone_country_code, phone_national_number, role, created_at, preferences, password_hash, google_subject, profile_details';
 const detailLimits = { address: 500, city: 100, state: 100, pincode: 20, farm_name: 100, farm_location: 200 };
 const sensorFlags = new Set(['temperature', 'humidity', 'ph', 'tds', 'waterLevel', 'lightIntensity', 'vpd', 'waterTemp']);
 const roles = ['farmer', 'customer'];
@@ -29,6 +30,10 @@ export const postgresAccountsSchema = `
   ALTER TABLE hygrow_accounts ADD COLUMN IF NOT EXISTS preferences jsonb NOT NULL DEFAULT '{}'::jsonb;
   ALTER TABLE hygrow_accounts ADD COLUMN IF NOT EXISTS profile_details jsonb NOT NULL DEFAULT '{}'::jsonb;
   ALTER TABLE hygrow_accounts ADD COLUMN IF NOT EXISTS google_subject varchar(255);
+  ALTER TABLE hygrow_accounts ADD COLUMN IF NOT EXISTS email_verified_at timestamptz;
+  ALTER TABLE hygrow_accounts ADD COLUMN IF NOT EXISTS phone_region varchar(2);
+  ALTER TABLE hygrow_accounts ADD COLUMN IF NOT EXISTS phone_country_code varchar(4);
+  ALTER TABLE hygrow_accounts ADD COLUMN IF NOT EXISTS phone_national_number varchar(15);
   ALTER TABLE hygrow_accounts ALTER COLUMN password_hash DROP NOT NULL;
   CREATE UNIQUE INDEX IF NOT EXISTS hygrow_accounts_google_subject_uidx ON hygrow_accounts (google_subject)
     WHERE google_subject IS NOT NULL;
@@ -49,15 +54,32 @@ export const postgresAccountsSchema = `
   );
   CREATE INDEX IF NOT EXISTS hygrow_account_sessions_account_uid ON hygrow_account_sessions (account_uid);
   CREATE INDEX IF NOT EXISTS hygrow_account_sessions_expires_at ON hygrow_account_sessions (expires_at);
+  ALTER TABLE hygrow_account_sessions ADD COLUMN IF NOT EXISTS reauthenticated_at timestamptz;
+  CREATE TABLE IF NOT EXISTS hygrow_account_email_links (
+    token_hash text PRIMARY KEY CHECK (token_hash ~ '^[0-9a-f]{64}$'),
+    account_uid uuid NOT NULL REFERENCES hygrow_accounts(uid) ON DELETE CASCADE,
+    purpose text NOT NULL CHECK (purpose IN ('reset', 'verify', 'email-current', 'email-new')),
+    current_email varchar(254) NOT NULL,
+    new_email varchar(254),
+    expires_at timestamptz NOT NULL,
+    approved_at timestamptz,
+    UNIQUE (account_uid, purpose)
+  );
+  CREATE INDEX IF NOT EXISTS hygrow_account_email_links_expiry_idx ON hygrow_account_email_links (expires_at);
 `;
 
-async function hashPassword(password) {
+export function recentlyAuthenticated(account, now) {
+  return Math.max(account.session_created_at?.getTime() ?? 0, account.reauthenticated_at?.getTime() ?? 0)
+    > now.getTime() - 5 * 60_000;
+}
+
+export async function hashPassword(password) {
   const salt = randomBytes(16);
   const key = await derive(password, salt, 64, scryptParameters);
   return `scrypt-v1$${salt.toString('hex')}$${key.toString('hex')}`;
 }
 
-async function verifyPassword(password, encoded) {
+export async function verifyPassword(password, encoded) {
   const match = passwordPattern.exec(encoded);
   if (!match) return false;
   const key = await derive(password, Buffer.from(match[1], 'hex'), 64, scryptParameters);
@@ -70,18 +92,19 @@ function hashToken(token) {
 
 export function publicAccount(row) {
   return { uid: row.uid, email: row.email, name: row.name, phone: row.phone, role: row.role, createdAt: row.created_at.toISOString(),
-    hasPassword: row.password_hash != null, googleLinked: row.google_subject != null,
+    hasPassword: row.password_hash != null, googleLinked: row.google_subject != null, emailVerified: row.email_verified_at != null,
+    ...(row.phone_region && { phoneRegion: row.phone_region, phoneCountryCode: row.phone_country_code, phoneNationalNumber: row.phone_national_number }),
     ...(Object.keys(row.profile_details ?? {}).length > 0 && { profileDetails: row.profile_details }),
     ...(row.preferences && { preferences: row.preferences }) };
 }
 
-function validateFields(body, allowed) {
+export function validateFields(body, allowed) {
   if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !allowed.includes(key))) {
     throw new HttpError(400, 'Unexpected account fields.');
   }
 }
 
-function checkedText(value, field, maxLength, optional = false) {
+export function checkedText(value, field, maxLength, optional = false) {
   const result = text(value, field, maxLength, optional);
   if (/[\u0000-\u001F\u007F]/u.test(result)) throw new HttpError(400, `Invalid ${field}.`);
   return result;
@@ -101,7 +124,7 @@ export function normalizeEmail(value) {
   return email;
 }
 
-function checkedPassword(password, minimum = 1) {
+export function checkedPassword(password, minimum = 1) {
   if (typeof password !== 'string' || password.length < minimum || password.length > 128) {
     throw new HttpError(400, minimum > 1 ? `Use a password between ${minimum} and 128 characters.` : 'Invalid password.');
   }
@@ -169,6 +192,7 @@ export function createPostgresAccounts(pool, { now = () => new Date(), sessionLi
           values: [account.uid, tokenHash, now(), replacementHash, account.password_hash, googleSubject ?? null],
         });
         if (!updated) throw new HttpError(409, 'Your sign-in details changed. Try again.');
+        await client.query("DELETE FROM hygrow_account_email_links WHERE account_uid = $1 AND purpose <> 'verify'", [account.uid]);
         await client.query('DELETE FROM hygrow_account_sessions WHERE account_uid = $1 AND token_hash <> $2', [account.uid, tokenHash]);
         await client.query('COMMIT');
         return publicAccount(updated);
@@ -181,10 +205,12 @@ export function createPostgresAccounts(pool, { now = () => new Date(), sessionLi
     },
 
     async register(body) {
-      validateFields(body, ['name', 'email', 'phone', 'role', 'password', 'profileDetails']);
+      validateFields(body, ['name', 'email', 'phone', 'phoneRegion', 'phoneNumber', 'role', 'password', 'profileDetails']);
       const email = normalizeEmail(body.email);
       const name = checkedText(body.name, 'name', 100);
-      const phone = checkedText(body.phone, 'phone', 30, true) || null;
+      const splitPhone = Object.hasOwn(body, 'phoneRegion') || Object.hasOwn(body, 'phoneNumber')
+        ? normalizePhone(body.phoneRegion, body.phoneNumber) : null;
+      const phone = splitPhone ? splitPhone.international : checkedText(body.phone, 'phone', 30, true) || null;
       const details = checkedProfileDetails(body.profileDetails);
       const { role } = body;
       if (!roles.includes(role)) throw new HttpError(400, 'Choose Farmer or Customer.');
@@ -193,8 +219,9 @@ export function createPostgresAccounts(pool, { now = () => new Date(), sessionLi
       const result = await pool.query({
         name: 'hygrow-account-register',
         text: `WITH account AS (
-          INSERT INTO hygrow_accounts (uid, email, name, phone, role, password_hash, created_at, profile_details)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, jsonb_strip_nulls($10::jsonb)) ON CONFLICT (email) DO NOTHING
+          INSERT INTO hygrow_accounts (uid, email, name, phone, role, password_hash, created_at, profile_details,
+            phone_region, phone_country_code, phone_national_number)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, jsonb_strip_nulls($10::jsonb), $11, $12, $13) ON CONFLICT (email) DO NOTHING
           RETURNING ${accountColumns}
         ), session AS (
           INSERT INTO hygrow_account_sessions (token_hash, account_uid, created_at, expires_at)
@@ -202,7 +229,8 @@ export function createPostgresAccounts(pool, { now = () => new Date(), sessionLi
           RETURNING account_uid
         )
         SELECT ${accountColumns} FROM account JOIN session ON account.uid = session.account_uid`,
-        values: [randomUUID(), email, name, phone, role, passwordHash, session.createdAt, session.tokenHash, session.expiresAt, JSON.stringify(details)],
+        values: [randomUUID(), email, name, phone, role, passwordHash, session.createdAt, session.tokenHash, session.expiresAt, JSON.stringify(details),
+          splitPhone?.region ?? null, splitPhone?.countryCode ?? null, splitPhone?.nationalNumber ?? null],
       });
       if (!result.rows[0]) throw new HttpError(409, 'An account already exists for this email. Sign in to continue.');
       onRegistered?.({ email, name, role });
@@ -223,14 +251,14 @@ export function createPostgresAccounts(pool, { now = () => new Date(), sessionLi
       const issued = await pool.query({
         name: 'hygrow-account-login-session',
         text: `WITH account AS (
-          SELECT ${accountColumns} FROM hygrow_accounts WHERE uid = $1 AND password_hash = $2 FOR UPDATE
+          SELECT ${accountColumns} FROM hygrow_accounts WHERE uid = $1 AND password_hash = $2 AND email = $6 FOR UPDATE
         ), session AS (
           INSERT INTO hygrow_account_sessions (token_hash, account_uid, created_at, expires_at)
           SELECT $3, uid, $4, $5 FROM account
           RETURNING account_uid
         )
         SELECT ${accountColumns} FROM account JOIN session ON account.uid = session.account_uid`,
-        values: [account.uid, account.password_hash, session.tokenHash, session.createdAt, session.expiresAt],
+        values: [account.uid, account.password_hash, session.tokenHash, session.createdAt, session.expiresAt, email],
       });
       if (!issued.rows[0]) throw new HttpError(401, 'Email or password is incorrect.');
       return accountSessionResult(issued.rows[0], session);
@@ -247,6 +275,17 @@ export function createPostgresAccounts(pool, { now = () => new Date(), sessionLi
       return signedInAccount(result.rows[0]);
     },
 
+    async reauthenticateGoogle(token, subject) {
+      const { rows: [account] } = await pool.query({
+        text: `UPDATE hygrow_account_sessions AS session SET reauthenticated_at = $3
+          FROM hygrow_accounts AS account WHERE account.uid = session.account_uid
+            AND account.google_subject = $2 AND session.token_hash = $1 AND session.expires_at > $3
+          RETURNING account.uid`,
+        values: [requireToken(token), subject, now()],
+      });
+      if (!account) throw new HttpError(403, 'Choose the Google account linked to this HyGrow account.');
+    },
+
     async update(token, body) {
       const tokenHash = requireToken(token);
       validateFields(body, ['name', 'phone', 'profileDetails']);
@@ -261,12 +300,22 @@ export function createPostgresAccounts(pool, { now = () => new Date(), sessionLi
         text: `UPDATE hygrow_accounts AS account
           SET name = CASE WHEN $3 THEN $4 ELSE account.name END,
               phone = CASE WHEN $5 THEN $6 ELSE account.phone END,
+              phone_region = CASE WHEN $5 AND account.phone IS DISTINCT FROM $6 THEN NULL ELSE account.phone_region END,
+              phone_country_code = CASE WHEN $5 AND account.phone IS DISTINCT FROM $6 THEN NULL ELSE account.phone_country_code END,
+              phone_national_number = CASE WHEN $5 AND account.phone IS DISTINCT FROM $6 THEN NULL ELSE account.phone_national_number END,
               profile_details = jsonb_strip_nulls(account.profile_details || $7::jsonb)
           WHERE account.uid = (
             SELECT account_uid FROM hygrow_account_sessions WHERE token_hash = $1 AND expires_at > $2
-          ) RETURNING ${accountColumns}`,
+          ) AND (NOT $5 OR account.phone IS NOT DISTINCT FROM $6 OR EXISTS (
+            SELECT 1 FROM hygrow_account_sessions WHERE token_hash = $1
+              AND GREATEST(created_at, reauthenticated_at) > $2::timestamptz - INTERVAL '5 minutes'
+          )) RETURNING ${accountColumns}`,
         values: [tokenHash, now(), hasName, name, hasPhone, phone, JSON.stringify(details)],
       });
+      if (!result.rows[0] && hasPhone) {
+        const { rows } = await pool.query('SELECT 1 FROM hygrow_account_sessions WHERE token_hash = $1 AND expires_at > $2', [tokenHash, now()]);
+        if (rows.length) throw new HttpError(403, 'Change your phone in Sign-in and security.');
+      }
       return signedInAccount(result.rows[0]);
     },
 

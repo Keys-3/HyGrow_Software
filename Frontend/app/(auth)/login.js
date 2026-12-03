@@ -35,6 +35,8 @@ import { coolifyMinimumPasswordLength, loginCoolifyGoogle, redeemCoolifyGoogleMo
 import { coolifyGoogleMobileAvailable, openCoolifyGoogleMobile } from '../../src/services/coolifyGoogleMobile';
 import useAppStore from '../../src/store/useAppStore';
 import CoolifyGoogleButton from '../../src/components/CoolifyGoogleButton';
+import { GoogleMark } from '../../src/components/GoogleMark';
+import { MobileNumberField } from '../../src/components/MobileNumberField';
 import { borderRadius, buttonLabelAlignment, useThemeColors, spacing, typography, shadows } from '../../src/theme/theme';
 import { PressableScale } from '../../src/components/PressableScale';
 import AtmosphericBackground from '../../src/components/AtmosphericBackground';
@@ -74,6 +76,7 @@ export default function AuthScreen() {
   const [showSignupPassword, setShowSignupPassword] = useState(false);
   const [role, setRole] = useState('farmer');
   const [phone, setPhone] = useState('');
+  const [phoneRegion, setPhoneRegion] = useState('IN');
   const [address, setAddress] = useState('');
   const [city, setCity] = useState('');
   const [state, setState] = useState('');
@@ -175,6 +178,7 @@ export default function AuthScreen() {
       accessibilityRole="button"
       accessibilityState={{ busy: googleLoading, disabled: loading || googleLoading || !canUseGoogleButton }}
     >
+      {!googleLoading && canUseGoogleButton && <GoogleMark size={17} />}
       {googleLoading ? <ActivityIndicator color={themeColors.primary} /> : <Text style={styles.googleButtonText}>
         {canUseGoogleButton ? 'Continue with Google' : 'Google sign-in unavailable in this build'}
       </Text>}
@@ -203,7 +207,7 @@ export default function AuthScreen() {
         password,
         role,
         ...(!skipDetails && {
-          phone: phone.trim() || undefined,
+          ...(usesCoolifyAccounts ? { phoneRegion, phoneNumber: phone.trim() } : { phone: phone.trim() || undefined }),
           address: address.trim() || undefined,
           city: city.trim() || undefined,
           state: state.trim() || undefined,
@@ -234,7 +238,8 @@ export default function AuthScreen() {
       { label: 'City', value: city, setValue: setCity, maxLength: 100, autoComplete: 'address-level2' },
       { label: 'State', value: state, setValue: setState, maxLength: 100, autoComplete: 'address-level1' },
       { label: 'Postal code', value: pincode, setValue: setPincode, maxLength: 20, autoComplete: 'postal-code' },
-      { label: 'Contact phone', value: phone, setValue: setPhone, icon: Phone, maxLength: 30, autoComplete: 'tel', keyboardType: 'phone-pad' },
+      ...(!usesCoolifyAccounts ? [{ label: 'Contact phone', value: phone, setValue: setPhone, icon: Phone,
+        maxLength: 30, autoComplete: 'tel', keyboardType: 'phone-pad' }] : []),
     ];
     return (
       <View style={styles.fieldsGroup}>
@@ -252,6 +257,8 @@ export default function AuthScreen() {
             />
           </View>
         ))}
+        {usesCoolifyAccounts && <MobileNumberField region={phoneRegion} number={phone} onRegion={setPhoneRegion}
+          onNumber={setPhone} disabled={loading} />}
       </View>
     );
   };
@@ -313,7 +320,7 @@ export default function AuthScreen() {
                     <>
                       {resetSent && (
                         <Text style={styles.resetStatus} accessibilityLiveRegion="polite">
-                          If a HyGrow account uses this email, you’ll receive a password reset link.
+                          If this email is verified for a HyGrow password account, you’ll receive a reset link.
                         </Text>
                       )}
                       <PressableScale
@@ -358,16 +365,14 @@ export default function AuthScreen() {
                     </Pressable>
                   </View>
 
-                  {!usesCoolifyAccounts && (
-                    <Pressable
-                      onPress={() => { setError(''); setResetOpen(true); }}
-                      disabled={loading || googleLoading}
-                      style={[styles.resetAction, styles.forgotAction]}
-                      accessibilityRole="button"
-                    >
-                      <Text style={styles.switchModeHighlight}>Forgot password?</Text>
-                    </Pressable>
-                  )}
+                  <Pressable
+                    onPress={() => { setError(''); setResetOpen(true); }}
+                    disabled={loading || googleLoading}
+                    style={[styles.resetAction, styles.forgotAction]}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.switchModeHighlight}>Forgot password?</Text>
+                  </Pressable>
 
                   {/* Sign In Button */}
                   <PressableScale
@@ -634,6 +639,8 @@ const createStyles = (colors, isMobile) =>
     },
     googleButton: {
       minHeight: 48,
+      flexDirection: 'row',
+      gap: spacing.sm,
       alignItems: 'center',
       justifyContent: 'center',
       borderWidth: 1,

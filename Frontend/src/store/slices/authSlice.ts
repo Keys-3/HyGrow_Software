@@ -15,8 +15,12 @@ export interface User {
   role: UserRole;
   hasPassword?: boolean;
   googleLinked?: boolean;
+  emailVerified?: boolean;
   avatar_url?: string;
   phone?: string;
+  phoneRegion?: string;
+  phoneCountryCode?: string;
+  phoneNationalNumber?: string;
   address?: string;
   city?: string;
   state?: string;

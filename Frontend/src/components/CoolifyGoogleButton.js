@@ -19,6 +19,7 @@ function loadGoogleIdentity() {
   return loadingIdentity;
 }
 
+/** @param {{ mode?: 'signin' | 'signup', onCredential: (credential: string, nonce: string) => Promise<unknown>, onError: (error: Error) => void, onAvailable?: () => void }} props */
 export default function CoolifyGoogleButton({ mode = 'signin', onCredential, onError, onAvailable }) {
   const theme = useThemeColors();
   const host = useRef(null);

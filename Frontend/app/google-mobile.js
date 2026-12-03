@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
 import { Redirect, useLocalSearchParams } from 'expo-router';
-import { ShieldCheck } from 'lucide-react-native';
 import CoolifyGoogleButton from '../src/components/CoolifyGoogleButton';
+import { GoogleMark } from '../src/components/GoogleMark';
 import { PressableScale } from '../src/components/PressableScale';
 import { authorizeCoolifyGoogleMobile, usesCoolifyAccounts } from '../src/services/coolifyAccount';
 import { borderRadius, spacing, typography, useThemeColors } from '../src/theme/theme';
@@ -23,7 +23,7 @@ function GoogleMobileCard({ children, title = 'Continue with Google' }) {
   return (
     <View style={[styles.page, { backgroundColor: theme.background }]}>
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-        <ShieldCheck size={24} color={theme.primary} />
+        <GoogleMark />
         <Text accessibilityRole="header" style={[typography.h2, { color: theme.text }]}>
           {title}
         </Text>
@@ -36,11 +36,15 @@ function GoogleMobileCard({ children, title = 'Continue with Google' }) {
 function GoogleMobileHandoff({ challenge, state, role, purpose }) {
   const theme = useThemeColors();
   const [callback, setCallback] = useState('');
+  const [showReturn, setShowReturn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (callback) openApp(callback);
+    if (!callback) return undefined;
+    openApp(callback);
+    const timer = setTimeout(() => setShowReturn(true), 1200);
+    return () => clearTimeout(timer);
   }, [callback]);
 
   async function authorize(credential, nonce) {
@@ -56,20 +60,20 @@ function GoogleMobileHandoff({ challenge, state, role, purpose }) {
   }
 
   return (
-    <GoogleMobileCard title={purpose === 'password' ? 'Verify your Google account' : undefined}>
+    <GoogleMobileCard title={purpose ? 'Verify your Google account' : undefined}>
       <Text accessibilityLiveRegion="polite" style={[typography.body, { color: theme.textSecondary }]}>
-        {callback ? 'Return to the HyGrow app to finish.' : busy ? 'Checking your Google sign-in…'
-          : purpose === 'password' ? 'Choose the Google account linked to HyGrow to set your password.'
+        {callback ? 'Returning to HyGrow…' : busy ? 'Checking your Google sign-in…'
+          : purpose ? 'Choose the Google account linked to HyGrow.'
             : 'Choose your Google account to continue to the HyGrow app.'}
       </Text>
       {error ? (
         <Text accessibilityRole="alert" style={[typography.body, { color: theme.danger }]}>{error}</Text>
       ) : null}
-      {callback ? (
+      {callback && showReturn ? (
         <PressableScale accessibilityRole="button" onPress={() => openApp(callback)} style={[styles.action, { backgroundColor: theme.action }]}>
           <Text style={[typography.body, { color: theme.actionText }]}>Return to HyGrow</Text>
         </PressableScale>
-      ) : (
+      ) : callback ? <ActivityIndicator color={theme.primary} /> : (
         <>
           {busy && <ActivityIndicator color={theme.primary} />}
           <CoolifyGoogleButton
@@ -89,7 +93,7 @@ export default function GoogleMobileRoute() {
   if (Platform.OS !== 'web' || !usesCoolifyAccounts) return <Redirect href="/login" />;
 
   if (!hasHandoffValue(challenge) || !hasHandoffValue(state) || (role !== undefined && role !== 'farmer' && role !== 'customer') ||
-      (purpose !== undefined && (purpose !== 'password' || role !== undefined))) {
+      (purpose !== undefined && ((purpose !== 'password' && purpose !== 'account') || role !== undefined))) {
     return (
       <GoogleMobileCard>
         <Text accessibilityRole="alert" style={[typography.body, { color: theme.textSecondary }]}>

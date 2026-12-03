@@ -159,6 +159,7 @@ test('Coolify restores and saves the customer delivery address through its serve
   const profile = { id: 'new-buyer', email: 'buyer@example.test', name: 'Buyer', role: 'customer' };
   let uid = null;
   let unavailable = true;
+  const recoveryRequests = [];
   const session = harness({ coolifyAccounts: {
     getCoolifySessionUid: () => uid,
     async restoreCoolifyAccount() {
@@ -173,6 +174,7 @@ test('Coolify restores and saves the customer delivery address through its serve
       return { ...profile, name: fields.name, phone: fields.phone, ...fields.profileDetails };
     },
     async logoutCoolifyAccount() { uid = null; },
+    async requestCoolifyPasswordReset(email) { recoveryRequests.push(email); },
   } });
   await session.settle();
   assert.equal(session.hook().isAuthenticated, false);
@@ -185,7 +187,8 @@ test('Coolify restores and saves the customer delivery address through its serve
   await session.hook().updateProfile({ name: 'Updated', phone: '+91 55501', address: '123 Market Road' });
   assert.equal(session.state.user.name, 'Updated');
   assert.equal(session.state.user.address, '123 Market Road');
-  await assert.rejects(session.hook().resetPassword(profile.email), /unavailable/);
+  await session.hook().resetPassword(' ' + profile.email + ' ');
+  assert.deepEqual(recoveryRequests, [profile.email]);
   await session.hook().logout();
   assert.equal(session.hook().isAuthenticated, false);
 });

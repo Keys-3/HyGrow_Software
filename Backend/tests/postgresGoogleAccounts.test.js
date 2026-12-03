@@ -195,18 +195,24 @@ test('Google signup and explicit linking share PostgreSQL sessions and prevent r
     const linked = await google.link(passwordAccount.token, await proof(google));
     assert.equal(linked.uid, passwordAccount.user.uid);
     assert.equal(linked.googleLinked, true);
+    assert.equal(linked.emailVerified, false);
     assert.equal((await accounts.verifyToken(passwordAccount.token)).googleLinked, true);
     const linkedSignIn = await google.signIn(await proof(google));
     assert.equal(linkedSignIn.user.uid, passwordAccount.user.uid);
     assert.equal((await google.unlink(passwordAccount.token)).googleLinked, false);
     await assert.rejects(google.signIn(await proof(google)), { status: 409 });
 
-    const fields = { sub: 'customer-subject', email: 'customer@example.test' };
+    const fields = { sub: 'customer-subject', email: 'customer@example.test', hd: 'example.test' };
     await assert.rejects(google.signIn(await proof(google, fields)), { status: 404 });
     const signup = await google.signIn({ ...await proof(google, fields), role: 'customer' });
     assert.equal(signup.user.role, 'customer');
     assert.equal(signup.user.hasPassword, false);
     assert.equal(signup.user.googleLinked, true);
+    assert.equal(signup.user.emailVerified, true);
+    await assert.rejects(google.reauthenticate(signup.token, await proof(google, { ...fields, sub: 'different-google-account' })), { status: 403 });
+    await google.reauthenticate(signup.token, await proof(google, fields));
+    assert.equal((await pool.query('SELECT reauthenticated_at IS NOT NULL AS recent FROM hygrow_account_sessions WHERE account_uid = $1',
+      [signup.user.uid])).rows[0].recent, true);
     assert.equal((await accounts.verifyToken(signup.token)).uid, signup.user.uid);
     const stored = await pool.query('SELECT token_hash FROM hygrow_account_sessions WHERE account_uid = $1', [signup.user.uid]);
     assert.deepEqual(stored.rows, [{ token_hash: sha256(signup.token) }]);

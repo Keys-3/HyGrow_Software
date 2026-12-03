@@ -25,7 +25,9 @@ function returnedCode(url: string, state: string) {
 export async function openCoolifyGoogleMobile(role?: CoolifyGoogleRole, purpose?: CoolifyGoogleMobilePurpose): Promise<CoolifyGoogleMobileCode | null> {
   if (!coolifyGoogleMobileAvailable) throw new Error('Mobile Google sign-in is unavailable on this platform.');
   if (role !== undefined && role !== 'farmer' && role !== 'customer') throw new Error('Choose Farmer or Customer.');
-  if (purpose !== undefined && (purpose !== 'password' || role !== undefined)) throw new Error('This Google verification request is invalid.');
+  if (purpose !== undefined && ((purpose !== 'password' && purpose !== 'account') || role !== undefined)) {
+    throw new Error('This Google verification request is invalid.');
+  }
   if (sessionOpen) throw new Error('Google sign-in is already open.');
   sessionOpen = true;
   try {

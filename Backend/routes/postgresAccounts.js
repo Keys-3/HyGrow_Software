@@ -5,7 +5,7 @@ function bearer(req) {
   return /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(req.get('Authorization') || '')?.[1];
 }
 
-export function createPostgresAccountsRouter({ accounts, authLimits }) {
+export function createPostgresAccountsRouter({ accounts, authLimits, recovery, recoveryLimits = {} }) {
   const router = Router();
   router.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');
@@ -15,7 +15,12 @@ export function createPostgresAccountsRouter({ accounts, authLimits }) {
   const registrationLimits = authLimits ?? [createRateLimit({ max: 10, windowMs: 300000 })];
   const loginLimits = authLimits ?? [createRateLimit({ max: 30, windowMs: 300000 })];
   router.post('/register', ...registrationLimits, async (req, res) => {
-    res.status(201).json(await accounts.register(req.body));
+    const registration = await accounts.register(req.body);
+    res.status(201).json(registration);
+    if (recovery?.available) {
+      void recovery.requestVerification(registration.token)
+        .catch(() => console.warn('Could not deliver the HyGrow sign-in email verification.'));
+    }
   });
   router.post('/login', ...loginLimits, async (req, res) => {
     res.json(await accounts.login(req.body));
@@ -29,5 +34,25 @@ export function createPostgresAccountsRouter({ accounts, authLimits }) {
   router.patch('/password', ...loginLimits.slice(0, 1), async (req, res) =>
     res.json({ user: await accounts.changePassword(bearer(req), req.body) }));
   router.patch('/preferences', async (req, res) => res.json({ user: await accounts.updatePreferences(bearer(req), req.body) }));
+  if (recovery) {
+    const verificationLimit = recoveryLimits.verify ?? createRateLimit({ max: 15 });
+    const contactLimit = recoveryLimits.contact ?? createRateLimit({ max: 15 });
+    const confirmLimit = recoveryLimits.confirm ?? createRateLimit({ max: 15 });
+    const resetLimits = recoveryLimits.reset ?? [createRateLimit({ max: 10 })];
+    router.post('/recovery/request', ...resetLimits, (req, res) => {
+      res.status(202).json({ success: true });
+      void recovery.requestReset(req.body).catch(() => console.warn('Could not deliver a HyGrow password reset link.'));
+    });
+    router.post('/recovery/confirm', confirmLimit, async (req, res) =>
+      res.json(await recovery.confirm(req.body)));
+    router.post('/email/verify', verificationLimit, async (req, res) =>
+      res.json(await recovery.requestVerification(bearer(req))));
+    router.post('/email/change', contactLimit, async (req, res) => {
+      await recovery.requestEmailChange(bearer(req), req.body);
+      res.status(202).json({ success: true });
+    });
+    router.patch('/phone', contactLimit, async (req, res) =>
+      res.json({ user: await recovery.changePhone(bearer(req), req.body) }));
+  }
   return router;
 }

@@ -22,7 +22,9 @@ type SessionRecord = Credentials & { profile?: CachedProfile };
 type ActiveSession = Credentials & { uid: string; profile: CachedProfile; offline: boolean };
 const profileDetailKeys = ['address', 'city', 'state', 'pincode', 'farm_name', 'farm_location'] as const;
 type ProfileDetails = Pick<User, (typeof profileDetailKeys)[number]>;
-type Signup = Pick<User, 'name' | 'email' | 'phone' | 'role'> & { password: string; profileDetails?: ProfileDetails };
+type Signup = Pick<User, 'name' | 'email' | 'phone' | 'role'> & {
+  password: string; profileDetails?: ProfileDetails; phoneRegion?: string; phoneNumber?: string;
+};
 type ProfileUpdate = { name?: string; phone?: string | null; profileDetails?: ProfileDetails };
 
 export function accountDetailsInput(user: Partial<User>): ProfileDetails | undefined {
@@ -50,7 +52,8 @@ function validCredentials(value: unknown): Credentials | null {
 }
 
 function accountUser(value: unknown): User {
-  const { uid, name, email, phone, role, createdAt, preferences, hasPassword, googleLinked, profileDetails } = record(value);
+  const { uid, name, email, phone, role, createdAt, preferences, hasPassword, googleLinked, profileDetails,
+    emailVerified, phoneRegion, phoneCountryCode, phoneNationalNumber } = record(value);
   if (typeof uid !== 'string' || !uid || typeof name !== 'string' || typeof email !== 'string' ||
     (phone !== null && typeof phone !== 'string') || (role !== 'farmer' && role !== 'customer') ||
     typeof createdAt !== 'string' || !Number.isFinite(Date.parse(createdAt))) {
@@ -68,7 +71,10 @@ function accountUser(value: unknown): User {
   const details = record(profileDetails);
   const savedDetails = Object.fromEntries(profileDetailKeys.map(key => [key, typeof details[key] === 'string' ? details[key] : undefined]));
   return { id: uid, name, email, phone: phone ?? undefined, role, created_at: createdAt, preferences: savedPreferences, ...savedDetails,
-    ...(typeof hasPassword === 'boolean' && { hasPassword }), ...(typeof googleLinked === 'boolean' && { googleLinked }) };
+    ...(typeof hasPassword === 'boolean' && { hasPassword }), ...(typeof googleLinked === 'boolean' && { googleLinked }),
+    ...(typeof emailVerified === 'boolean' && { emailVerified }),
+    ...(typeof phoneRegion === 'string' && typeof phoneCountryCode === 'string' && typeof phoneNationalNumber === 'string' &&
+      { phoneRegion, phoneCountryCode, phoneNationalNumber }) };
 }
 
 function cacheProfile(user: User): CachedProfile {
@@ -206,6 +212,51 @@ export async function coolifyNotificationSettings(uid: string, preferences?: Not
 
 export function registerCoolifyAccount(data: Signup) { return authenticate('/register', data); }
 export function loginCoolifyAccount(email: string, password: string) { return authenticate('/login', { email, password }); }
+
+export async function requestCoolifyPasswordReset(email: string) {
+  await requestAccount('/recovery/request', 'POST', { email });
+}
+
+export async function confirmCoolifyAccountLink(token: string, password?: string) {
+  const { status } = await requestAccount('/recovery/confirm', 'POST', { token, ...(password !== undefined && { password }) });
+  if (status === 'password-reset' || status === 'email-verified' || status === 'email-changed' || status === 'email-pending') return status;
+  throw new Error('HyGrow could not confirm this link. Try again.');
+}
+
+async function requestSignedInAccount(path: string, method: string, body?: unknown, expectedToken?: string) {
+  const current = activeSession;
+  if (!current || (expectedToken && current.token !== expectedToken)) throw new Error('Your sign-in session changed.');
+  const result = await requestAccount(path, method, body, current.token);
+  if (getCoolifyToken() !== current.token) throw new Error('Your sign-in session changed.');
+  return result;
+}
+
+export async function sendCoolifyEmailVerification() {
+  const result = await requestSignedInAccount('/email/verify', 'POST');
+  return result.verified === true;
+}
+
+export async function changeCoolifyEmail(email: string, currentPassword?: string) {
+  await requestSignedInAccount('/email/change', 'POST', { email, ...(currentPassword !== undefined && { currentPassword }) });
+}
+
+export async function changeCoolifyPhone(phoneRegion: string, phoneNumber: string, currentPassword?: string) {
+  return accountUser((await requestSignedInAccount('/phone', 'PATCH',
+    { phoneRegion, phoneNumber, ...(currentPassword !== undefined && { currentPassword }) })).user);
+}
+
+export async function verifyCoolifyGoogleAccount(proof: { credential: string; nonce: string } | CoolifyGoogleMobileCode) {
+  await requestSignedInAccount('/google/reauthenticate', 'POST', proof);
+}
+
+export async function verifyCoolifyGoogleAccountOnMobile() {
+  const token = getCoolifyToken();
+  if (!token) throw new Error('Sign in to continue.');
+  const proof = await openCoolifyGoogleMobile(undefined, 'account');
+  if (!proof) return false;
+  await requestSignedInAccount('/google/reauthenticate', 'POST', proof, token);
+  return true;
+}
 
 export async function fetchCoolifyGoogleChallenge() {
   try {

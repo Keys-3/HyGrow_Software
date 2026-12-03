@@ -41,6 +41,8 @@ import { SettingsCard, SettingsGroup, SettingsPage, SettingsRow } from '../../sr
 import { NotificationSettings } from '../../src/components/NotificationSettings';
 import SensorCustomization from '../../src/components/SensorCustomization';
 import CoolifyGoogleButton from '../../src/components/CoolifyGoogleButton';
+import { GoogleMark } from '../../src/components/GoogleMark';
+import { AccountContactSettings } from '../../src/components/AccountContactSettings';
 import { coolifyMinimumPasswordLength, saveCoolifyPassword, saveCoolifyPasswordWithMobileGoogle, updateCoolifyGoogle, usesCoolifyAccounts } from '../../src/services/coolifyAccount';
 import { coolifyGoogleMobileAvailable } from '../../src/services/coolifyGoogleMobile';
 import useAppStore from '../../src/store/useAppStore';
@@ -204,7 +206,7 @@ export default function SettingsScreen() {
     setIsSavingProfile(true);
     try {
       const details = Object.fromEntries(Object.entries(editForm)
-        .filter(([field, value]) => value.trim() !== (user[field] || ''))
+        .filter(([field, value]) => (!usesCoolifyAccounts || field !== 'phone') && value.trim() !== (user[field] || ''))
         .map(([field, value]) => [field, value.trim()]));
       if (Object.keys(details).length) await updateProfile(details);
       setIsEditingProfile(false);
@@ -456,8 +458,10 @@ export default function SettingsScreen() {
     <SettingsRow first title="Full name" style={styles.accountRow} stacked={isEditingProfile} description={isEditingProfile ? undefined : user?.name || 'Not set'}>
       {isEditingProfile && profileInput('name', 'Full name', { autoComplete: 'name', maxLength: 100 })}
     </SettingsRow>
-    <SettingsRow title="Phone" style={styles.accountRow} stacked={isEditingProfile} description={isEditingProfile ? undefined : user?.phone || 'Not set'}>
-      {isEditingProfile && profileInput('phone', 'Phone', { keyboardType: 'phone-pad', autoComplete: 'tel', maxLength: 30 })}
+    <SettingsRow title="Phone" style={styles.accountRow} stacked={isEditingProfile && !usesCoolifyAccounts}
+      onPress={usesCoolifyAccounts && !isEditingProfile ? () => router.replace('/settings?section=security') : undefined}
+      description={isEditingProfile && !usesCoolifyAccounts ? undefined : user?.phone || 'Not set'}>
+      {isEditingProfile && !usesCoolifyAccounts && profileInput('phone', 'Phone', { keyboardType: 'phone-pad', autoComplete: 'tel', maxLength: 30 })}
     </SettingsRow>
   </>;
   const locationDetails = [
@@ -526,7 +530,7 @@ export default function SettingsScreen() {
         <View style={styles.detailStack}>
           <View style={styles.detailStack} testID="settings-security-groups">
             <SettingsGroup title="Sign-in methods">
-              <SettingsRow first icon={ShieldCheck} title="Google"
+              <SettingsRow first icon={GoogleMark} title="Google"
                 description={googleLinked ? (hasPassword ? 'Linked' : 'Linked · Set a password to unlink') : canVerifyGoogle ? 'Unlinked' : 'Link Google on the HyGrow website'}>
                 <PressableScale accessibilityRole="button" style={styles.grantBtn}
                   disabled={googleBusy || (googleLinked ? !hasPassword : !canVerifyGoogle)}
@@ -546,6 +550,12 @@ export default function SettingsScreen() {
                 description={verifyGoogleForPassword ? (canOpenPassword ? 'Confirm your Google account to continue' : 'Set your password on the HyGrow website') : undefined}
                 onPress={googleBusy || !canOpenPassword ? undefined : openPassword} />
             </SettingsGroup>
+            {usesCoolifyAccounts && user && <AccountContactSettings key={user.id} user={user}
+              onProfile={profile => {
+                if (useAppStore.getState().user?.id !== profile.id) return;
+                useAppStore.getState().updateUser({ ...profile, phoneRegion: profile.phoneRegion,
+                  phoneCountryCode: profile.phoneCountryCode, phoneNationalNumber: profile.phoneNationalNumber });
+              }} />}
             <SettingsGroup title="Account management">
               <SettingsRow first icon={Trash2} title="Request account deletion" description="Contact support to delete your data"
                 onPress={() => router.push('/contact-team')} />
@@ -591,7 +601,7 @@ export default function SettingsScreen() {
 
   return (
     <SettingsPage key={section || 'overview'} title={titles[section] || 'Settings'}
-      testID="settings-page" keyboardAware={section === 'notifications' || (section === 'account' && isEditingProfile)}
+      testID="settings-page" keyboardAware={section === 'notifications' || section === 'security' || (section === 'account' && isEditingProfile)}
       contentContainerStyle={section ? styles.detailPage : desktop ? styles.desktopPage : undefined}
       onBack={section ? () => router.replace('/settings') : undefined}>
       {section ? details : desktop ? desktopOverview : mobileOverview}
@@ -700,7 +710,10 @@ export default function SettingsScreen() {
                 {isChangingPassword ? (
                   <ActivityIndicator size="small" color={themeColors.adapt('#101914', '#FFFFFF')} />
                 ) : (
-                  <Text style={[styles.modalBtnConfirmText, styles.passwordConfirmText]}>{verifyPasswordOnMobile ? 'Confirm with Google' : 'Save password'}</Text>
+                  <>
+                    {verifyPasswordOnMobile && <GoogleMark />}
+                    <Text style={[styles.modalBtnConfirmText, styles.passwordConfirmText]}>{verifyPasswordOnMobile ? 'Confirm with Google' : 'Save password'}</Text>
+                  </>
                 )}
               </PressableScale>}
             </View>
@@ -912,7 +925,7 @@ const createStyles = (theme, compact) =>
       justifyContent: 'center',
     },
     passwordConfirm: { backgroundColor: theme.primary },
-    googleConfirm: { flex: 1.5 },
+    googleConfirm: { flex: 1.5, flexDirection: 'row', gap: spacing.xs },
     modalBtnDisabled: { opacity: 0.55 },
     modalBtnConfirmText: {
       ...typography.bodySmall,
