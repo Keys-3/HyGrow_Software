@@ -1,451 +1,215 @@
-import React, { useState, useMemo } from 'react';
-import { KeyboardAvoidingView, Platform, View, Text, StyleSheet, ScrollView, Pressable, TextInput, ActivityIndicator } from 'react-native';
+import React, { useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useThemeColors, spacing, borderRadius, typography, shadows, buttonLabelAlignment } from '../../src/theme/theme';
-import { LinearGradient } from 'expo-linear-gradient';
+import { CircleHelp, FileText, Mail, Send, UsersRound } from 'lucide-react-native';
+import { BrandIcon } from '../../src/components/BrandIcon';
+import { SettingsCard, SettingsPage } from '../../src/components/SettingsLayout';
 import { sendContactMessage } from '../../src/services/contactMessages';
+import { borderRadius, spacing, typography, useThemeColors } from '../../src/theme/theme';
+
+const tabs = [
+  { id: 'team', label: 'Our Team', shortLabel: 'Team', icon: UsersRound },
+  { id: 'contact', label: 'Contact Us', shortLabel: 'Contact', icon: Mail },
+  { id: 'faq', label: 'FAQ', icon: CircleHelp },
+  { id: 'legal', label: 'Legal', icon: FileText },
+];
+const team = [
+  { name: 'Prithvi Singh', initials: 'PS', role: 'Software Developer' },
+  { name: 'Vaibhav Sharma', initials: 'VS', role: 'Hardware Developer' },
+  { name: 'Samarth Sharma', initials: 'SS', role: 'AI Developer' },
+  { name: 'Ekta Jain', initials: 'EJ', role: 'Team Lead' },
+];
+const questions = [
+  { title: 'How does HyGrow use sensor data?', text: 'HyGrow reads data from your IoT sensors to provide real-time updates and AI-driven insights on your crops.' },
+  { title: 'Can I sell my produce on HyGrow?', text: 'Yes. Farmers can list produce in the Market, where customers can buy it directly.' },
+  { title: 'How do I change my farm details?', text: 'Open Settings, choose View account, then select Edit profile to update your farm name, location, and other details.' },
+];
+const terms = [
+  { title: 'Introduction', text: 'Welcome to HyGrow. By accessing our app, you agree to these Terms and Conditions. Please read them carefully.' },
+  { title: 'Use of Service', text: 'You must use this app responsibly and in accordance with all local laws. Any misuse may result in account termination.' },
+  { title: 'Data Privacy', text: 'Your sensor and personal data are stored securely. We do not sell your data to third parties. By using the app, you consent to our data processing practices necessary for providing our services.' },
+  { title: 'Market Transactions', text: 'HyGrow acts as a platform connecting farmers and customers. We are not responsible for the quality, safety, or legality of the items advertised.' },
+  { title: 'Limitation of Liability', text: 'In no event shall HyGrow or its team be liable for any indirect, incidental, or consequential damages arising out of your use of the app.' },
+];
+const emptyForm = { name: '', email: '', subject: '', message: '' };
 
 export default function ContactTeamScreen() {
   const router = useRouter();
-  const themeColors = useThemeColors();
-  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
-
+  const theme = useThemeColors();
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width < 600 * Math.max(1, fontScale);
+  const styles = useMemo(() => createStyles(theme, compact), [theme, compact]);
   const [activeTab, setActiveTab] = useState('team');
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [subject, setSubject] = useState('');
-  const [message, setMessage] = useState('');
-  const [isSending, setIsSending] = useState(false);
-  const [successMessage, setSuccessMessage] = useState('');
-  const [formError, setFormError] = useState('');
+  const [form, setForm] = useState(emptyForm);
+  const [sending, setSending] = useState(false);
+  const [status, setStatus] = useState(null);
+  const sendingRef = useRef(false);
+  const tabRefs = useRef({});
 
-  const TABS = [
-    { key: 'team', label: 'Our Team' },
-    { key: 'contact', label: 'Contact Us' },
-    { key: 'faq', label: 'FAQ' },
-    { key: 'legal', label: 'Legal' },
-  ];
+  function navigateTabs(event, index) {
+    const last = tabs.length - 1;
+    const destinations = { ArrowLeft: index === 0 ? last : index - 1, ArrowRight: index === last ? 0 : index + 1, Home: 0, End: last };
+    const nextIndex = destinations[event.nativeEvent.key];
+    if (nextIndex === undefined) return;
+    event.preventDefault();
+    const nextTab = tabs[nextIndex].id;
+    setActiveTab(nextTab);
+    tabRefs.current[nextTab]?.focus();
+  }
 
-  const handleSendEmail = async () => {
-    setSuccessMessage('');
-    setFormError('');
-    if (!name.trim() || !email.trim() || !subject.trim() || !message.trim()) {
-      setFormError('Fill in all fields before sending.');
+  async function send() {
+    if (sendingRef.current) return;
+    const { name, email, subject, message } = Object.fromEntries(Object.entries(form).map(([key, value]) => [key, value.trim()]));
+    if (!name || !email || !subject || !message) {
+      setStatus({ error: true, text: 'Fill in all fields before sending.' });
       return;
     }
-
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email.trim())) {
-      setFormError('Enter a valid email address.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setStatus({ error: true, text: 'Enter a valid email address.' });
       return;
     }
-
-    setIsSending(true);
+    sendingRef.current = true;
+    setSending(true);
+    setStatus(null);
     try {
-      await sendContactMessage({
-          subject: subject,
-          text: `From: ${name} (${email})\n\nMessage:\n${message}`,
-          replyTo: email
-        });
-
-      setSuccessMessage('Your message has been sent to our team!');
-      setName('');
-      setEmail('');
-      setSubject('');
-      setMessage('');
+      await sendContactMessage({ subject, text: `From: ${name} (${email})\n\nMessage:\n${message}`, replyTo: email });
+      setForm(emptyForm);
+      setStatus({ error: false, text: 'Your message was sent to the HyGrow team.' });
     } catch (error) {
-      setFormError(error.message || 'Your message could not be sent. Check your connection and try again.');
+      setStatus({ error: true, text: error.message || 'Could not send your message. Please try again.' });
     } finally {
-      setIsSending(false);
+      sendingRef.current = false;
+      setSending(false);
     }
-  };
+  }
 
+  function field(key, label, options = {}) {
+    return <View style={styles.inputGroup}>
+      <Text style={styles.inputLabel}>{label}</Text>
+      <TextInput accessibilityLabel={label} aria-required={true} editable={!sending}
+        value={form[key]} onChangeText={value => setForm(previous => ({ ...previous, [key]: value }))}
+        style={[styles.input, options.multiline && styles.textArea]} {...options} />
+    </View>;
+  }
 
+  function textSections(items, numbered = false) {
+    return items.map(({ title, text }, index) => <View key={title} style={[styles.textSection, index > 0 && styles.separated]}>
+      <Text role="heading" aria-level={3} style={styles.sectionTitle}>{numbered ? `${index + 1}. ${title}` : title}</Text>
+      <Text style={styles.body}>{text}</Text>
+    </View>);
+  }
 
+  return <SettingsPage title="Support & Info" backLabel="Back" keyboardAware testID="support-page"
+    onBack={() => router.canGoBack() ? router.back() : router.replace('/settings')}
+    contentContainerStyle={styles.page} actions={<BrandIcon size={compact ? 40 : 52} />}>
+    <View accessibilityRole="tablist" accessibilityLabel="Support sections" style={styles.tabs}>
+      {tabs.map(({ id, label, shortLabel, icon: Icon }, index) => {
+        const selected = activeTab === id;
+        return <Pressable key={id} ref={element => { tabRefs.current[id] = element; }} nativeID={`support-tab-${id}`}
+          accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected }} aria-controls="support-panel"
+          onPress={() => setActiveTab(id)}
+          {...(Platform.OS === 'web' && { tabIndex: selected ? 0 : -1, onKeyDown: event => navigateTabs(event, index) })}
+          style={({ pressed }) => [styles.tab, selected && styles.selectedTab, pressed && styles.pressed]}>
+          {!compact && <Icon size={17} color={selected ? theme.primary : theme.textSecondary} />}
+          <Text style={[styles.tabLabel, selected && styles.selectedLabel]}>{compact ? shortLabel ?? label : label}</Text>
+        </Pressable>;
+      })}
+    </View>
 
-  // -----------------------------------Team Memeber Details Over Here ---------------------------
-
-
-
-
-  const renderTeamTab = () => (
-    <View style={styles.tabContent}>
-      <Text style={styles.sectionHeader}>Meet the Creators</Text>
-      <View style={styles.teamGrid}>
-        {[
-          { name: 'Prithvi Singh', role: 'Software Developer' },
-          { name: 'Vaibhav Sharma', role: 'Hardware Developer' },
-          { name: 'Samarth Sharma', role: 'AI Developer' },
-          { name: 'Ekta Jain', role: 'Team Lead' },
-        ].map((member, index) => (
-          <View key={index} style={[styles.teamCard, { borderColor: themeColors.border, backgroundColor: themeColors.surfaceLight }]}>
-            <View style={[styles.avatar, { backgroundColor: themeColors.primary + '20' }]}>
-              <Text style={[styles.avatarText, { color: themeColors.primary }]}>{member.name.charAt(0)}</Text>
+    <View role="tabpanel" nativeID="support-panel" aria-labelledby={`support-tab-${activeTab}`} style={styles.panel}>
+      {activeTab === 'team' && <>
+        <Text role="heading" aria-level={2} style={styles.heading}>Meet the creators</Text>
+        <View style={styles.teamGrid}>
+          {team.map(member => <SettingsCard key={member.name} style={styles.member}>
+            <View accessible={false} aria-hidden style={styles.avatar}><Text style={styles.initials}>{member.initials}</Text></View>
+            <View style={styles.memberCopy}>
+              <Text role="heading" aria-level={3} style={styles.memberName}>{member.name}</Text>
+              <Text style={styles.role}>{member.role}</Text>
             </View>
-            <Text style={styles.teamName}>{member.name}</Text>
-            <Text style={styles.teamRole}>{member.role}</Text>
-          </View>
-        ))}
-      </View>
-    </View>
-  );
-
-  const renderContactTab = () => (
-    <View style={styles.tabContent}>
-      <Text style={styles.sectionHeader}>Get In Touch</Text>
-      <Text style={styles.sectionDesc}>Fill out the form below to send us an email directly.</Text>
-
-      {Boolean(formError) && <Text accessibilityRole="alert" style={[styles.successText, { color: themeColors.danger }]}>{formError}</Text>}
-      {!!successMessage && (
-        <View style={styles.successContainer}>
-          <Text style={styles.successText} accessibilityLiveRegion="polite">{successMessage}</Text>
+          </SettingsCard>)}
         </View>
-      )}
+      </>}
 
-      <View style={styles.inputGroup}>
-        <Text style={styles.inputLabel}>Your Name</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="Enter your name"
-          placeholderTextColor={themeColors.textMuted}
-          value={name}
-          onChangeText={setName}
-          editable={!isSending}
-        />
-      </View>
-
-      <View style={styles.inputGroup}>
-        <Text style={styles.inputLabel}>Your Email</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="Enter your email address"
-          placeholderTextColor={themeColors.textMuted}
-          value={email}
-          onChangeText={setEmail}
-          keyboardType="email-address"
-          autoCapitalize="none"
-          editable={!isSending}
-        />
-      </View>
-
-      <View style={styles.inputGroup}>
-        <Text style={styles.inputLabel}>Subject</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="What is this regarding?"
-          placeholderTextColor={themeColors.textMuted}
-          value={subject}
-          onChangeText={setSubject}
-          editable={!isSending}
-        />
-      </View>
-
-      <View style={styles.inputGroup}>
-        <Text style={styles.inputLabel}>Message</Text>
-        <TextInput
-          style={[styles.input, styles.textArea]}
-          placeholder="How can we help you?"
-          placeholderTextColor={themeColors.textMuted}
-          value={message}
-          onChangeText={setMessage}
-          multiline
-          numberOfLines={6}
-          textAlignVertical="top"
-          editable={!isSending}
-        />
-      </View>
-
-      <Pressable
-        style={({ pressed }) => [styles.submitBtnWrap, pressed && styles.pressed, isSending && { opacity: 0.7 }]}
-        onPress={handleSendEmail}
-        disabled={isSending}
-      >
-        <LinearGradient
-          colors={themeColors.gradients.primary}
-          style={styles.submitBtn}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 0 }}
-        >
-          {isSending ? (
-            <ActivityIndicator color="#ffffff" />
-          ) : (
-            <Text style={styles.submitBtnText}>Send Message</Text>
-          )}
-        </LinearGradient>
-      </Pressable>
-    </View>
-  );
-
-  const renderFAQTab = () => (
-    <View style={styles.tabContent}>
-      <Text style={styles.sectionHeader}>Frequently Asked Questions</Text>
-      <View style={styles.faqList}>
-        {[
-          { q: 'How does HyGrow use sensor data?', a: 'HyGrow reads data from your IoT sensors to provide real-time updates and AI-driven insights on your crops.' },
-          { q: 'Can I sell my produce on HyGrow?', a: 'Yes! Farmers can list their inventory in our Market section, and customers can easily buy them directly.' },
-          { q: 'How do I change my farm details?', a: 'Go to Settings > Edit Profile to update your farm name, location, and other details.' },
-        ].map((item, index) => (
-          <View key={index} style={[styles.faqItem, { borderColor: themeColors.border, backgroundColor: themeColors.surfaceLight }]}>
-            <Text style={styles.faqQuestion}>{item.q}</Text>
-            <Text style={styles.faqAnswer}>{item.a}</Text>
+      {activeTab === 'contact' && <>
+        <View style={styles.intro}>
+          <Text role="heading" aria-level={2} style={styles.heading}>Contact the team</Text>
+          <Text style={styles.body}>Tell us how we can help. We’ll reply to the email address you provide.</Text>
+        </View>
+        <SettingsCard style={styles.form}>
+          <View style={styles.fieldsRow}>
+            {field('name', 'Name', { autoComplete: 'name', maxLength: 120 })}
+            {field('email', 'Email', { autoComplete: 'email', keyboardType: 'email-address', autoCapitalize: 'none', maxLength: 254 })}
           </View>
-        ))}
-      </View>
+          {field('subject', 'Subject', { maxLength: 200 })}
+          {field('message', 'Message', { multiline: true, maxLength: 9500 })}
+          {status && <Text role={status.error ? 'alert' : 'status'} accessibilityLiveRegion="polite"
+            style={[styles.status, status.error && styles.error]}>{status.text}</Text>}
+          <Pressable accessibilityRole="button" disabled={sending} onPress={send}
+            style={({ pressed }) => [styles.submit, pressed && styles.pressed, sending && styles.pressed]}>
+            {sending ? <ActivityIndicator color={theme.actionText} /> : <Send size={16} color={theme.actionText} />}
+            <Text style={styles.submitLabel}>{sending ? 'Sending…' : 'Send message'}</Text>
+          </Pressable>
+        </SettingsCard>
+      </>}
+
+      {activeTab === 'faq' && <>
+        <Text role="heading" aria-level={2} style={styles.heading}>Frequently asked questions</Text>
+        <SettingsCard>{textSections(questions)}</SettingsCard>
+      </>}
+
+      {activeTab === 'legal' && <>
+        <Text role="heading" aria-level={2} style={styles.heading}>Terms and conditions</Text>
+        <SettingsCard>
+          {textSections(terms, true)}
+          <View style={[styles.textSection, styles.separated]}>
+            <Pressable accessibilityRole="button" onPress={() => setActiveTab('contact')} style={styles.termsLink}>
+              <Mail size={17} color={theme.primary} />
+              <Text style={styles.selectedLabel}>Contact us about these terms</Text>
+            </Pressable>
+          </View>
+        </SettingsCard>
+      </>}
     </View>
-  );
-
-  const renderLegalTab = () => (
-    <View style={styles.tabContent}>
-      <Text style={styles.sectionHeader}>Terms and Conditions</Text>
-      <View style={[styles.legalContainer, { backgroundColor: themeColors.surfaceLight, borderColor: themeColors.border }]}>
-        <Text style={styles.legalText}>
-          Last Updated: {new Date().toLocaleDateString()}{'\n\n'}
-          1. Introduction{'\n'}
-          Welcome to HyGrow. By accessing our app, you agree to these Terms and Conditions. Please read them carefully.{'\n\n'}
-          2. Use of Service{'\n'}
-          You must use this app responsibly and in accordance with all local laws. Any misuse may result in account termination.{'\n\n'}
-          3. Data Privacy{'\n'}
-          Your sensor and personal data are stored securely. We do not sell your data to third parties. By using the app, you consent to our data processing practices necessary for providing our services.{'\n\n'}
-          4. Market Transactions{'\n'}
-          HyGrow acts as a platform connecting farmers and customers. We are not responsible for the quality, safety, or legality of the items advertised.{'\n\n'}
-          5. Limitation of Liability{'\n'}
-          In no event shall HyGrow or its team be liable for any indirect, incidental, or consequential damages arising out of your use of the app.{'\n\n'}
-          Please contact our support team if you have any questions regarding these terms.
-        </Text>
-      </View>
-    </View>
-  );
-
-  return (
-    <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <View style={styles.header}>
-        <Pressable onPress={() => router.canGoBack() ? router.back() : router.replace('/settings')} style={styles.backBtn}>
-          <Text style={styles.backBtnText}>← Back</Text>
-        </Pressable>
-        <Text style={styles.headerTitle}>Support & Info</Text>
-        <View style={{ width: 60 }} />
-      </View>
-
-      <View style={styles.tabsContainer}>
-        <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabsScroll}>
-          {TABS.map((tab) => {
-            const isActive = activeTab === tab.key;
-            return (
-              <Pressable
-                key={tab.key}
-                style={[
-                  styles.tabBtn,
-                  isActive && { backgroundColor: themeColors.primary + '20', borderColor: themeColors.primary },
-                  !isActive && { borderColor: themeColors.border }
-                ]}
-                onPress={() => setActiveTab(tab.key)}
-              >
-                <Text style={[
-                  styles.tabBtnText,
-                  isActive && { color: themeColors.primary, fontWeight: '700' },
-                  !isActive && { color: themeColors.textSecondary }
-                ]}>
-                  {tab.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      </View>
-
-      <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={styles.scrollContent} contentContainerStyle={styles.scrollContentInner}>
-        {activeTab === 'team' && renderTeamTab()}
-        {activeTab === 'contact' && renderContactTab()}
-        {activeTab === 'faq' && renderFAQTab()}
-        {activeTab === 'legal' && renderLegalTab()}
-        <View style={{ height: 40 }} />
-      </ScrollView>
-    </KeyboardAvoidingView>
-  );
+  </SettingsPage>;
 }
 
-const createStyles = (theme) => StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: theme.background,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.border,
-  },
-  backBtn: {
-    paddingVertical: spacing.sm,
-    paddingRight: spacing.sm,
-  },
-  backBtnText: {
-    ...typography.body,
-    color: theme.primary,
-    fontWeight: '600',
-  },
-  headerTitle: {
-    ...typography.h2,
-    color: theme.text,
-  },
-  tabsContainer: {
-    borderBottomWidth: 1,
-    borderBottomColor: theme.border,
-    paddingVertical: spacing.sm,
-  },
-  tabsScroll: {
-    paddingHorizontal: spacing.md,
-    gap: spacing.sm,
-  },
-  tabBtn: {
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-    borderRadius: borderRadius.full,
-    borderWidth: 1,
-  },
-  tabBtnText: {
-    ...buttonLabelAlignment,
-    ...typography.bodySmall,
-  },
-  scrollContent: {
-    flex: 1,
-  },
-  scrollContentInner: {
-    padding: spacing.lg,
-  },
-  tabContent: {
-    flex: 1,
-  },
-  sectionHeader: {
-    ...typography.h2,
-    color: theme.text,
-    marginBottom: spacing.sm,
-  },
-  sectionDesc: {
-    ...typography.body,
-    color: theme.textSecondary,
-    marginBottom: spacing.xl,
-  },
-  teamGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.md,
-  },
-  teamCard: {
-    width: '47%',
-    borderWidth: 1,
-    borderRadius: borderRadius.lg,
-    padding: spacing.lg,
-    alignItems: 'center',
-    ...shadows.sm,
-  },
-  avatar: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: spacing.md,
-  },
-  avatarText: {
-    fontSize: 24,
-    fontWeight: '700',
-  },
-  teamName: {
-    ...typography.body,
-    fontWeight: '700',
-    color: theme.text,
-    textAlign: 'center',
-    marginBottom: 4,
-  },
-  teamRole: {
-    ...typography.caption,
-    color: theme.textSecondary,
-    textAlign: 'center',
-  },
-  successContainer: {
-    backgroundColor: theme.adapt(theme.surfaceLight, theme.success + '20'),
-    padding: spacing.md,
-    borderRadius: borderRadius.md,
-    marginBottom: spacing.lg,
-    borderWidth: 1,
-    borderColor: theme.success + '50',
-  },
-  successText: {
-    ...typography.body,
-    color: theme.success,
-    textAlign: 'center',
-    fontWeight: '600',
-  },
-  inputGroup: {
-    marginBottom: spacing.lg,
-  },
-  inputLabel: {
-    ...typography.label,
-    color: theme.text,
-    marginBottom: spacing.sm,
-  },
-  input: {
-    backgroundColor: theme.surfaceLight,
-    borderWidth: 1,
-    borderColor: theme.border,
-    borderRadius: borderRadius.md,
-    padding: spacing.md,
-    color: theme.text,
-    fontSize: 18,
-  },
-  textArea: {
-    minHeight: 120,
-  },
-  submitBtnWrap: {
-    borderRadius: borderRadius.md,
-    overflow: 'hidden',
-    marginTop: spacing.md,
-  },
-  submitBtn: {
-    padding: spacing.lg,
-    alignItems: 'center',
-  },
-  submitBtnText: {
-    ...buttonLabelAlignment,
-    ...typography.body,
-    color: theme.adapt('#ffffff', theme.text),
-    fontWeight: '700',
-  },
-  faqList: {
-    gap: spacing.md,
-  },
-  faqItem: {
-    padding: spacing.lg,
-    borderWidth: 1,
-    borderRadius: borderRadius.lg,
-  },
-  faqQuestion: {
-    ...typography.h3,
-    color: theme.text,
-    marginBottom: spacing.xs,
-  },
-  faqAnswer: {
-    ...typography.body,
-    color: theme.textSecondary,
-    lineHeight: 24,
-  },
-  legalContainer: {
-    padding: spacing.lg,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
-  },
-  legalText: {
-    ...typography.body,
-    color: theme.textSecondary,
-    lineHeight: 24,
-  },
-  pressed: {
-    opacity: 0.8,
-    transform: [{ scale: 0.98 }],
-  },
+const createStyles = (theme, compact) => StyleSheet.create({
+  page: { maxWidth: 960, paddingTop: compact ? spacing.md : spacing.xl },
+  tabs: { flexDirection: 'row', gap: spacing.xs, padding: spacing.xs, backgroundColor: theme.surface,
+    borderColor: theme.border, borderWidth: 1, borderRadius: borderRadius.lg },
+  tab: { flex: 1, minHeight: 44, minWidth: 0, paddingVertical: spacing.sm, alignItems: 'center', justifyContent: 'center',
+    flexDirection: 'row', gap: spacing.sm, borderRadius: borderRadius.md },
+  selectedTab: { backgroundColor: theme.activeTint },
+  tabLabel: { ...typography.bodySmall, color: theme.textSecondary, fontWeight: '600', textAlign: 'center' },
+  selectedLabel: { ...typography.bodySmall, color: theme.primary, fontWeight: '700' },
+  panel: { marginTop: compact ? spacing.lg : spacing.xl, gap: spacing.md },
+  intro: { gap: spacing.xs },
+  heading: { ...typography.h2, color: theme.text },
+  teamGrid: { flexDirection: compact ? 'column' : 'row', flexWrap: compact ? 'nowrap' : 'wrap', gap: spacing.md },
+  member: { flexBasis: compact ? 'auto' : '46%', flexGrow: compact ? 0 : 1, flexDirection: 'row', alignItems: 'center',
+    gap: spacing.md, padding: compact ? spacing.md : spacing.lg, minHeight: compact ? 82 : 112 },
+  avatar: { width: compact ? 48 : 56, height: compact ? 48 : 56, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: theme.activeTint, borderRadius: borderRadius.lg },
+  initials: { ...typography.h3, color: theme.primary },
+  memberCopy: { flex: 1, minWidth: 0, gap: spacing.xs },
+  memberName: { ...typography.h3, color: theme.text },
+  role: { ...typography.bodySmall, color: theme.textSecondary },
+  form: { padding: compact ? spacing.md : spacing.lg, gap: spacing.md },
+  fieldsRow: { flexDirection: compact ? 'column' : 'row', gap: spacing.md },
+  inputGroup: { flex: 1, minWidth: 0, gap: spacing.sm },
+  inputLabel: { ...typography.bodySmall, color: theme.text, fontWeight: '700' },
+  input: { ...typography.body, color: theme.text, fontSize: 16, minHeight: 48, paddingHorizontal: spacing.md, paddingVertical: spacing.sm,
+    backgroundColor: theme.surfaceLight, borderColor: theme.borderStrong, borderWidth: 1, borderRadius: borderRadius.md },
+  textArea: { minHeight: 132, textAlignVertical: 'top', paddingTop: 12 },
+  status: { ...typography.bodySmall, color: theme.text },
+  error: { color: theme.danger },
+  submit: { alignSelf: compact ? 'stretch' : 'flex-start', flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    gap: spacing.sm, minHeight: 48, paddingHorizontal: spacing.lg, backgroundColor: theme.action, borderRadius: borderRadius.md },
+  submitLabel: { ...typography.bodySmall, fontWeight: '700', color: theme.actionText },
+  pressed: { opacity: 0.72 },
+  textSection: { padding: compact ? spacing.md : spacing.lg, gap: spacing.sm },
+  separated: { borderTopWidth: 1, borderTopColor: theme.border },
+  sectionTitle: { ...typography.h3, color: theme.text },
+  body: { ...typography.body, color: theme.textSecondary, lineHeight: 24 },
+  termsLink: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44, alignSelf: 'flex-start' },
 });
