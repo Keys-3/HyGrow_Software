@@ -16,7 +16,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowLeft, ArrowUp, ArrowUpRight, ClipboardList, History, MessageSquare, Plus, Sparkles, Sprout, X } from 'lucide-react-native';
+import { ArrowUp, ArrowUpRight, ClipboardList, MessageSquare, PanelLeft, PanelLeftClose, Plus, Sparkles, Sprout, X } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Markdown from 'react-native-markdown-display';
 import { useReducedMotion } from 'react-native-reanimated';
@@ -24,8 +24,20 @@ import { useThemeColors, spacing, borderRadius, typography } from '../../../src/
 import useAppStore from '../../../src/store/useAppStore';
 import { useAskHyGrow } from '../../../src/hooks/useAskHyGrow';
 import { AskObservationDraft, observationDraftText } from '../../../src/components/ai/AskObservationDraft';
+import { AskFlowchart } from '../../../src/components/ai/AskFlowchart';
 
-const markdownRules = { image: () => null };
+const markdownRules = {
+  image: () => null,
+  fence: node => node.sourceInfo?.trim().toLowerCase() === 'mermaid'
+    ? <AskFlowchart key={node.key} source={node.content} /> : null,
+  table: (node, children, _parents, styles) => {
+    const columns = node.children?.[0]?.children?.[0]?.children?.length ?? 2;
+    return <ScrollView key={node.key} horizontal testID="ask-hygrow-table"
+      contentContainerStyle={{ flexGrow: 1 }} style={styles._VIEW_SAFE_tableScroll}>
+      <View style={[styles._VIEW_SAFE_table, { minWidth: Math.max(184, columns * 92) }]}>{children}</View>
+    </ScrollView>;
+  },
+};
 
 function TypingDots({ color, styles }) {
   const reducedMotion = useReducedMotion();
@@ -61,7 +73,9 @@ export default function AskAIScreen() {
   const focused = useIsFocused();
   const { compose } = useLocalSearchParams();
   const { width, height, fontScale = 1 } = useWindowDimensions();
-  const showSidebar = width >= 1024 * Math.max(1, fontScale) && height <= width;
+  const wideSidebar = width >= 1024 * Math.max(1, fontScale) && height <= width;
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const showSidebar = wideSidebar && !sidebarCollapsed;
   const themeColors = useThemeColors();
   const compact = width < 600;
   const styles = useMemo(() => createStyles(themeColors, compact, showSidebar), [themeColors, compact, showSidebar]);
@@ -75,8 +89,11 @@ export default function AskAIScreen() {
   const [keyboardOffset, setKeyboardOffset] = useState(null);
   const keyboardFrameRef = useRef(null);
   const flatListRef = useRef(null);
+  const followLatest = useRef(true);
   const inputRef = useRef(null);
   const openedComposer = useRef(false);
+  const currentUid = useRef(uid);
+  currentUid.current = uid;
 
   useEffect(() => {
     setInputText('');
@@ -96,6 +113,13 @@ export default function AskAIScreen() {
     return () => cancelAnimationFrame(frame);
   }, [compose, focused, keyboardOffset, uid]);
 
+  const lastMessageId = chat.messages.at(-1)?.id;
+  useEffect(() => {
+    followLatest.current = true;
+    const frame = requestAnimationFrame(() => flatListRef.current?.scrollToEnd({ animated: true }));
+    return () => cancelAnimationFrame(frame);
+  }, [lastMessageId, chat.sending, chat.thread?.notice]);
+
   function measureKeyboardFrame() {
     // The app header sits outside this route. iOS keyboard coordinates are in the window.
     keyboardFrameRef.current?.measureInWindow((_x, y) => setKeyboardOffset(y));
@@ -113,17 +137,18 @@ export default function AskAIScreen() {
     setDraft({ uid, target: chat.observationTarget, text });
   }
 
-  const handleSend = async () => {
-    if (sendDisabled) return;
-    const question = inputText.trim();
+  const submitQuestion = async question => {
     const notes = observationDraftText(question);
     if (notes !== null) {
       draftObservation(notes);
       return;
     }
     Keyboard.dismiss();
-    if (await chat.send(question)) setInputText('');
+    setInputText('');
+    const sent = await chat.send(question);
+    if (!sent && currentUid.current === uid) setInputText(previous => previous || question);
   };
+  const handleSend = () => { if (!sendDisabled) void submitQuestion(inputText.trim()); };
 
   const newChat = () => {
     if (!chat.startNew()) return;
@@ -152,6 +177,8 @@ export default function AskAIScreen() {
   ) : null;
   const latestQuestion = chat.messages.findLast(message => message.role === 'user')?.text;
   const followUps = chat.suggestions.filter(item => item.question !== latestQuestion).slice(0, 2);
+  const sidebarExpanded = wideSidebar ? showSidebar : historyOpen;
+  const SidebarIcon = sidebarExpanded ? PanelLeftClose : PanelLeft;
 
   const historyPanel = (
     <>
@@ -169,8 +196,9 @@ export default function AskAIScreen() {
       </View>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.historyList} testID="ask-hygrow-history">
         {chat.conversations.map(item => (
-          <TouchableOpacity key={item.id} accessibilityRole="button" accessibilityState={{ selected: chat.thread?.id === item.id, disabled: chat.isBusy }}
-            onPress={() => selectChat(item.id)} disabled={chat.isBusy} style={[styles.historyRow, chat.thread?.id === item.id && styles.selectedHistory]}>
+          <TouchableOpacity key={item.id} accessibilityRole="button" accessibilityState={{ selected: chat.selectedConversationId === item.id, disabled: chat.isBusy }}
+            aria-current={chat.selectedConversationId === item.id ? 'true' : undefined}
+            onPress={() => selectChat(item.id)} disabled={chat.isBusy} style={[styles.historyRow, chat.selectedConversationId === item.id && styles.selectedHistory]}>
             <MessageSquare size={16} color={themeColors.primary} />
             <Text numberOfLines={2} style={styles.historyLabel}>{item.title}</Text>
           </TouchableOpacity>
@@ -198,7 +226,7 @@ export default function AskAIScreen() {
     return (
       <View style={[styles.messageBubble, styles.aiBubble]}>
         <View style={styles.assistantIcon} accessible={false}><Sparkles size={16} color={themeColors.primary} /></View>
-        <View style={[styles.messageContent, styles.aiMessageContent]}>
+        <View style={[styles.messageContent, styles.aiMessageContent, /(?:^|\n)\s*(?:\||```mermaid\b)/i.test(item.text) && styles.richMessage]}>
           <Text style={styles.assistantLabel}>HyGrow</Text>
           <Markdown
             style={markdownStyles(themeColors)}
@@ -222,12 +250,17 @@ export default function AskAIScreen() {
           {showSidebar && <View style={styles.historyRail}>{historyPanel}</View>}
           <View style={styles.conversationPanel}>
             <LinearGradient
-              colors={themeColors.isDarkMode ? ['#24332B', '#284238'] : ['#123C2E', '#215C46']}
+              colors={themeColors.isDarkMode ? ['#292929', '#202020'] : ['#123C2E', '#215C46']}
               start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
               style={styles.headerRow} testID={showSidebar ? 'ask-hygrow-header' : 'ask-hygrow-mobile-header'}>
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back to AI Tools"
-                onPress={() => router.dismissTo('/ai')} style={[styles.iconButton, styles.headerButton]}>
-                <ArrowLeft color="#F2F9F2" size={21} />
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel={sidebarExpanded ? 'Hide conversations' : 'Show conversations'}
+                accessibilityState={{ expanded: sidebarExpanded }} testID="ask-conversations-toggle"
+                onPress={() => {
+                  Keyboard.dismiss();
+                  if (wideSidebar) setSidebarCollapsed(value => !value);
+                  else setHistoryOpen(value => !value);
+                }} style={[styles.iconButton, styles.headerButton]}>
+                <SidebarIcon color="#F2F2F2" size={21} />
               </TouchableOpacity>
               <View style={styles.headerCopy}>
                 <Text role="heading" aria-level={1} style={styles.headerTitle}>Ask HyGrow</Text>
@@ -237,22 +270,25 @@ export default function AskAIScreen() {
                 <Sprout color="#C3E1C7" size={18} />
                 <Text numberOfLines={1} style={styles.headerDevice}>{chat.deviceName}</Text>
               </View>}
-              {!showSidebar && <TouchableOpacity accessibilityRole="button" accessibilityLabel="Saved conversations"
-                style={[styles.iconButton, styles.headerButton]} onPress={() => { Keyboard.dismiss(); setHistoryOpen(true); }}>
-                <History color="#F2F9F2" size={21} />
-              </TouchableOpacity>}
             </LinearGradient>
 
             <FlatList
               ref={flatListRef}
+              testID="ask-hygrow-message-list"
               data={chat.messages}
               keyExtractor={item => item.id}
               renderItem={renderMessage}
               style={styles.chatList}
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={[styles.chatContainer, chat.messages.length > 0 ? styles.activeChat : styles.emptyChat]}
-              onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
-              onLayout={() => flatListRef.current?.scrollToEnd({ animated: true })}
+              onContentSizeChange={() => {
+                if (followLatest.current) flatListRef.current?.scrollToEnd({ animated: false });
+              }}
+              onScroll={event => {
+                const { contentSize, contentOffset, layoutMeasurement } = event.nativeEvent;
+                followLatest.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 64;
+              }}
+              scrollEventThrottle={32}
               ListEmptyComponent={chat.thread?.loading ? <Text role="status" style={styles.starterCopy}>Loading conversation…</Text>
                 : chat.thread?.error ? <TouchableOpacity style={styles.prompt} onPress={() => chat.open(chat.thread.id)} accessibilityRole="button">
                   <Text style={styles.promptText}>Retry loading conversation</Text>
@@ -278,6 +314,11 @@ export default function AskAIScreen() {
                   <ArrowUpRight size={16} color={themeColors.primary} />
                 </TouchableOpacity>}
               </View>}
+              {chat.thread?.unfinished && !chat.isBusy && !inputText.trim() && <TouchableOpacity style={styles.prompt}
+                accessibilityRole="button" onPress={() => { void submitQuestion(chat.thread.unfinished); }}>
+                <Text style={styles.promptText}>Retry last question</Text>
+                <ArrowUpRight size={16} color={themeColors.primary} />
+              </TouchableOpacity>}
               {latestQuestion && !chat.isBusy && !inputText.trim() ? suggestions(followUps) : null}
               <View style={[styles.inputWrapper, composerFocused && styles.inputWrapperFocused]} testID="ask-hygrow-input-wrapper">
                 <TextInput
@@ -320,7 +361,7 @@ export default function AskAIScreen() {
             </View>
           </View>
         </View>
-        <Modal visible={historyOpen && !showSidebar} transparent animationType="fade" onRequestClose={() => setHistoryOpen(false)}>
+        <Modal visible={historyOpen && !wideSidebar} transparent animationType="fade" onRequestClose={() => setHistoryOpen(false)}>
           <View style={styles.historyOverlay}>
             <TouchableOpacity accessible={false} onPress={() => setHistoryOpen(false)} style={StyleSheet.absoluteFill} />
             <View accessibilityViewIsModal style={styles.historySheet}>{historyPanel}</View>
@@ -399,6 +440,12 @@ const markdownStyles = (theme) => ({
   },
   code_block: markdownCodeBlock(theme),
   fence: markdownCodeBlock(theme),
+  tableScroll: { alignSelf: 'stretch', marginVertical: spacing.sm },
+  table: { flexGrow: 1, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.md, overflow: 'hidden' },
+  thead: { backgroundColor: theme.surfaceLight },
+  tr: { borderBottomColor: theme.border, paddingHorizontal: spacing.xs },
+  th: { flex: 1, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
+  td: { flex: 1, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
   list_item: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -428,7 +475,7 @@ const createStyles = (theme, compact, showSidebar) => StyleSheet.create({
   workspace: { flex: 1, flexDirection: 'row', width: '100%', maxWidth: 1280, alignSelf: 'center', minHeight: 0,
     padding: compact ? spacing.sm : spacing.lg, gap: spacing.md },
   conversationPanel: { flex: 1, minWidth: 0, minHeight: 0, overflow: 'hidden', borderRadius: borderRadius.xl,
-    borderWidth: 1, borderColor: theme.borderStrong, backgroundColor: theme.adapt('#202622', '#F5F7F0') },
+    borderWidth: 1, borderColor: theme.borderStrong, backgroundColor: theme.adapt('#181818', '#F5F7F0') },
   historyRail: { width: 240, backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border,
     borderRadius: borderRadius.xl, overflow: 'hidden' },
   historyHeader: { minHeight: 68, flexDirection: showSidebar ? 'column' : 'row',
@@ -546,7 +593,7 @@ const createStyles = (theme, compact, showSidebar) => StyleSheet.create({
   },
   userMessageContent: {
     borderBottomRightRadius: 4,
-    backgroundColor: theme.primary,
+    backgroundColor: theme.adapt('#3A3A3A', theme.primary),
   },
   aiMessageContent: {
     backgroundColor: theme.card,
@@ -554,9 +601,10 @@ const createStyles = (theme, compact, showSidebar) => StyleSheet.create({
     borderColor: theme.border,
     borderBottomLeftRadius: 4,
   },
+  richMessage: { flex: 1 },
   userMessageText: {
     ...typography.body,
-    color: theme.adapt('#152219', '#FFFFFF'),
+    color: '#F5F5F5',
     lineHeight: 22,
   },
   typingIndicatorContainer: {

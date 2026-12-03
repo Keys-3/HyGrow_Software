@@ -95,7 +95,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
       style={[
         styles.badge,
         {
-          backgroundColor: colors.bg,
+          backgroundColor: theme.isDarkMode ? theme.surfaceLight : colors.bg,
           borderColor: colors.border,
         },
         style,

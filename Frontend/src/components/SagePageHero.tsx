@@ -192,10 +192,10 @@ const createStyles = (theme: any, compact: boolean, showPlant: boolean, width: n
       paddingVertical: 8,
       paddingHorizontal: 14,
       borderRadius: borderRadius.full,
-      backgroundColor: theme.isDarkMode ? 'rgba(169,189,155,.14)' : 'rgba(255,255,255,.52)',
+      backgroundColor: theme.isDarkMode ? 'rgba(210,210,210,.14)' : 'rgba(255,255,255,.52)',
       marginBottom: spacing.md,
     },
-    marketEyebrow: { backgroundColor: theme.isDarkMode ? 'rgba(169,189,155,.14)' : 'rgba(217,230,224,.72)' },
+    marketEyebrow: { backgroundColor: theme.isDarkMode ? 'rgba(210,210,210,.14)' : 'rgba(217,230,224,.72)' },
     eyebrowText: {
       color: theme.isDarkMode ? theme.primary : '#0E4F3B',
       fontSize: 12,
@@ -270,7 +270,7 @@ const createStyles = (theme: any, compact: boolean, showPlant: boolean, width: n
     equalizer: { height: 20, flexDirection: 'row', alignItems: 'center', gap: 3 },
     equalizerBar: { width: 3, borderRadius: 3, backgroundColor: '#A9BD9B' },
     sticker: { position: 'absolute', width: 92, height: 92, right: -64, top: -40, borderRadius: 999, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', zIndex: 6 },
-    marketSticker: { right: -34, top: -38, backgroundColor: theme.isDarkMode ? '#EAF2EC' : '#FFFFFF' },
+    marketSticker: { right: -34, top: -38, backgroundColor: theme.isDarkMode ? '#EEEEEE' : '#FFFFFF' },
     stickerStar: { position: 'absolute', color: '#A855F7', fontSize: 20, fontWeight: '800' },
     actionText: {
       ...buttonLabelAlignment,
@@ -293,7 +293,7 @@ const createStyles = (theme: any, compact: boolean, showPlant: boolean, width: n
       borderColor: theme.isDarkMode ? theme.borderStrong : 'rgba(14,79,59,.38)',
       backgroundColor: theme.isDarkMode ? 'rgba(255,255,255,.03)' : 'rgba(255,255,255,.12)',
     },
-    marketChip: { backgroundColor: theme.isDarkMode ? 'rgba(31,58,46,.7)' : 'rgba(217,230,224,.35)' },
+    marketChip: { backgroundColor: theme.isDarkMode ? 'rgba(43,43,43,.7)' : 'rgba(217,230,224,.35)' },
     chipText: {
       color: theme.isDarkMode ? theme.textSecondary : '#164A38',
       fontSize: isSmallMobile ? 11 : 12,

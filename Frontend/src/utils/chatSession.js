@@ -6,6 +6,15 @@ export async function readLegacyChat(storage, uid) {
   } catch { return []; }
 }
 
+// Match the saved title before the conversation list refreshes.
+export function chatTitle(question) {
+  const subject = question.trim().replace(/\s+/g, ' ').replace(
+    /^(?:please\s+)?(?:show(?: me)?|summarize|check|can you (?:show(?: me)?|tell me)) (?:my |the )?/i, '',
+  ).replace(/[?.!]+$/, '');
+  const short = subject.length > 64 ? subject.slice(0, 62).replace(/\s+\S*$/, '') + '…' : subject;
+  return short ? short[0].toUpperCase() + short.slice(1) : 'New chat';
+}
+
 // The backend accepts complete user/model pairs only, with at most 20 entries.
 export function chatRequestHistory(messages) {
   const pairs = [];

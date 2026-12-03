@@ -368,7 +368,7 @@ const createStyles = (theme) => StyleSheet.create({
     textAlign: 'center',
   },
   successContainer: {
-    backgroundColor: theme.success + '20',
+    backgroundColor: theme.adapt(theme.surfaceLight, theme.success + '20'),
     padding: spacing.md,
     borderRadius: borderRadius.md,
     marginBottom: spacing.lg,

@@ -13,6 +13,7 @@
 - Build on the existing theme, components, and navigation. For UI work, start with Better Design’s `find-design-system`, load `get-ui-principle` before styling and `get-ux-principle` before behavior, then review with `get-review-rules`, `check-comprehension`, and `inspect-spacing`. Use the React Native guide for app-specific work.
 - When asked about a library, framework, SDK, API, CLI, or cloud service, use Context7’s `resolve-library-id` and `query-docs`. Report unavailable tools or unfinished verification explicitly.
 - Check narrow and wide layouts, including loading, error, empty, and populated states where relevant. Use accessible names for icon controls and indicate the selected filter. Keep cancel and destructive confirmation actions visually distinct.
+- Use black, neutral grey, or charcoal for dark-mode surfaces, cards, gradients, and control backgrounds. Green belongs in foreground accents and chart marks.
 - Keep interface copy short. Let headings, control labels, and visual states carry the message. Include setup instructions where the user needs them.
 - Use production screenshots to identify the feature. Check the actual build or deployed revision before reporting verification. Use fixtures or test accounts to validate write paths and confirmations without changing real user records.
 

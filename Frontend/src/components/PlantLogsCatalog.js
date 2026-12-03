@@ -183,7 +183,7 @@ function makeStyles(theme, compact) {
       ...typography.caption, fontWeight: '800', color: '#FFFFFF', borderRadius: borderRadius.sm,
       paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, flexShrink: 1,
     },
-    stage: { backgroundColor: theme.successDark, color: theme.adapt('#111914', '#FFFFFF') },
+    stage: { backgroundColor: theme.adapt(theme.surfaceLight, theme.successDark), color: theme.adapt(theme.success, '#FFFFFF') },
     category: { backgroundColor: 'rgba(0, 0, 0, 0.68)', marginLeft: 'auto' },
     cardBody: { padding: spacing.md, gap: spacing.sm },
     cardTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },

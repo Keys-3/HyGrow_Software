@@ -2184,7 +2184,7 @@ const createStyles = (colors, windowWidth) =>
     readingsToLock: {
       padding: 12,
       borderRadius: borderRadius.md,
-      backgroundColor: colors.isDarkMode ? 'rgba(16, 185, 129, 0.08)' : 'rgba(14, 79, 59, 0.05)',
+      backgroundColor: colors.isDarkMode ? colors.surfaceLight : 'rgba(14, 79, 59, 0.05)',
       borderWidth: 1,
       borderColor: colors.isDarkMode ? 'rgba(16, 185, 129, 0.2)' : 'rgba(14, 79, 59, 0.15)',
       gap: 8,
@@ -2411,7 +2411,7 @@ const createStyles = (colors, windowWidth) =>
     autoDailyModalBadge: {
       padding: 12,
       borderRadius: borderRadius.md,
-      backgroundColor: colors.isDarkMode ? 'rgba(16, 185, 129, 0.08)' : 'rgba(14, 79, 59, 0.06)',
+      backgroundColor: colors.isDarkMode ? colors.surfaceLight : 'rgba(14, 79, 59, 0.06)',
       borderWidth: 1,
       borderColor: colors.isDarkMode ? 'rgba(16, 185, 129, 0.25)' : 'rgba(14, 79, 59, 0.18)',
       gap: 6,

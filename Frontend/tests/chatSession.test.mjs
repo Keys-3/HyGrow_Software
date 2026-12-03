@@ -2,7 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 const source = await readFile(new URL('../src/utils/chatSession.js', import.meta.url), 'utf8');
-const { readLegacyChat, chatRequestHistory } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+const { readLegacyChat, chatRequestHistory, chatTitle } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+
+test('the in-progress conversation title summarizes the first message', () => {
+  assert.equal(chatTitle('Show my latest sensor readings'), 'Latest sensor readings');
+  assert.equal(chatTitle('Summarize my current crop.'), 'Current crop');
+});
 
 test('older conversations are read for the current account and malformed entries are discarded', async () => {
   const keys = [];

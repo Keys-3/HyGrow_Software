@@ -409,14 +409,14 @@ const createStyles = (colors: any) =>
       backgroundColor: 'transparent',
     },
     iconWrapTop: {
-      backgroundColor: colors.isDarkMode ? '#3FB67F' : '#0E4F3B',
+      backgroundColor: colors.isDarkMode ? '#414141' : '#0E4F3B',
       ...Platform.select({
         web: { boxShadow: 'none' } as any,
         default: { elevation: 8 },
       }),
     },
     iconWrapActive: {
-      backgroundColor: colors.isDarkMode ? '#3FB67F' : '#0E4F3B',
+      backgroundColor: colors.isDarkMode ? '#414141' : '#0E4F3B',
     },
     magnifyLabel: {
       position: 'absolute',
@@ -424,7 +424,7 @@ const createStyles = (colors: any) =>
       height: 38,
       paddingHorizontal: 18,
       borderRadius: 99,
-      backgroundColor: colors.isDarkMode ? '#35513F' : '#A9BD9B',
+      backgroundColor: colors.isDarkMode ? '#3B3B3B' : '#A9BD9B',
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
@@ -442,7 +442,7 @@ const createStyles = (colors: any) =>
       width: 10,
       height: 10,
       borderRadius: 2,
-      backgroundColor: colors.isDarkMode ? '#35513F' : '#A9BD9B',
+      backgroundColor: colors.isDarkMode ? '#3B3B3B' : '#A9BD9B',
       transform: [{ rotate: '45deg' }],
     },
     magnifyLabelText: {

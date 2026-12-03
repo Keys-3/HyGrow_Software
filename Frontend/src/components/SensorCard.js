@@ -59,7 +59,7 @@ export default function SensorCard({
   const statusColor = getStatusColor(status, theme);
   const IconComponent = SENSOR_ICONS[sensorKey] || Thermometer;
 
-  const cardGradient = theme.cardGradients?.[sensorKey] || [
+  const cardGradient = (theme.isDarkMode ? theme.cardGradients?.default : theme.cardGradients?.[sensorKey]) || [
     theme.surface,
     theme.surfaceLight,
   ];
@@ -101,7 +101,7 @@ export default function SensorCard({
 
         <View style={styles.header}>
           <View style={styles.sensorLabel}>
-            <View style={[styles.iconBadge, { backgroundColor: `${color}18` }]}>
+            <View style={[styles.iconBadge, { backgroundColor: theme.isDarkMode ? theme.surfaceLight : `${color}18` }]}>
               <IconComponent color={color} size={compact ? 14 : 17} strokeWidth={2.2} />
             </View>
             <Text style={styles.label}>{label}</Text>

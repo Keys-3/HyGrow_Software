@@ -36,6 +36,7 @@ export function chatIntent(question) {
   const normalized = question.trim().toLowerCase().replace(/[?.!]+$/, '');
   const action = Object.keys(actions).find(key => actions[key].question.toLowerCase().replace(/[?.!]+$/, '') === normalized);
   if (action) return action;
+  if (/^(?:show|draw)(?: me)? a (?:basic )?hydroponic (?:flow )?diagram$/.test(normalized)) return 'diagram';
   const target = normalized.match(targetQuestion)?.[1];
   if (target) return 'target:' + target;
   const metric = normalized.match(readingQuestion)?.[1];
@@ -106,6 +107,8 @@ export function recommendations(context) {
 
 export function groundedReply(intent, context) {
   if (!intent) return null;
+  if (intent === 'diagram') return 'A basic recirculating hydroponic setup moves nutrient solution through the root zone and back to the reservoir.\n\n' +
+    '```mermaid\nflowchart TD\nR[Reservoir] --> P[Pump]\nP --> G[Grow tray and roots]\nG --> D[Return drain]\nD --> R\n```';
   if (!context || context.state === 'unavailable') return 'I couldn’t load your growing data. Check your connection and try again.';
   if (context.state === 'choose-device') return 'Select a paired device on the Dashboard, then ask again.';
   if (context.state !== 'selected') return 'Pair a HyGrow device to see its saved readings and crop details here.';
@@ -135,7 +138,8 @@ export function groundedReply(intent, context) {
     return measured + ' This reading was ' + comparison + ' the configured ' + min + '–' + max + (match.unit ? ' ' + match.unit : '') + ' range.';
   }
   if (!context.readings.length) return 'I couldn’t find measured readings for the selected device. Check the device connection and sensor status in the Dashboard.';
-  if (intent === 'readings') return source + '\n\n' + context.readings.map(entry => '- ' + reading(entry)).join('\n');
+  if (intent === 'readings') return source + '\n\n| Sensor | Reading |\n| --- | --- |\n' +
+    context.readings.map(({ label, value, unit }) => '| ' + label + ' | ' + value + (unit ? ' ' + unit : '') + ' |').join('\n');
   if (intent === 'targets') {
     const tracked = context.readings.filter(entry => entry.target);
     if (!tracked.length) return 'No target ranges are configured for the sensors with measured readings.';

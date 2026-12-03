@@ -799,7 +799,7 @@ const createStyles = (theme, compact) =>
       justifyContent: 'center',
     },
     grantBtnSuccess: {
-      backgroundColor: theme.success + '15',
+      backgroundColor: theme.adapt(theme.surfaceLight, theme.success + '15'),
       borderColor: theme.success + '30',
     },
     grantBtnText: {

@@ -2,8 +2,8 @@
  * HyGrow — Nature-Tech SaaS Design System & Tokens
  *
  * Visual Identity: Modern Nature-Tech SaaS
- * - Primary: Deep Forest Green (#0A4D3C / Dark #10B981)
- * - Secondary: Sage Green (#4D7C6F / Dark #84A98C)
+ * - Primary: Deep Forest Green (#0A4D3C) or Neutral Grey (#D2D2D2)
+ * - Secondary: Sage Green (#4D7C6F) or Neutral Grey (#AAA)
  * - Background: Soft Sage (#E5EBE1) or Neutral Charcoal (#121212)
  * - Cards: Pure White with subtle nature-neutral hairline borders (#E1E8E2)
  * - Typography: Inter / Geist aesthetic with tight negative tracking
@@ -20,17 +20,16 @@ export const darkColors = {
   activeTint: '#2D2D2D',
   purple: '#A855F7',
   purpleTint: '#2A1B3B',
-  // Brand accents: Deep Nature Forest to Emerald
-  primary: '#A9BD9B', // Muted sage accent from the light palette
-  primaryDark: '#789377',
-  primaryLight: '#C0D0B4',
-  primaryGlow: 'rgba(169, 189, 155, 0.18)',
-  action: '#A9BD9B',
-  actionText: '#111914',
+  primary: '#D2D2D2',
+  primaryDark: '#8E8E8E',
+  primaryLight: '#E4E4E4',
+  primaryGlow: 'rgba(210, 210, 210, 0.14)',
+  action: '#D2D2D2',
+  actionText: '#151515',
   
-  secondary: '#84A98C', // Sage green
-  secondaryDark: '#52796F',
-  secondaryLight: '#A3B18A',
+  secondary: '#AAAAAA',
+  secondaryDark: '#777777',
+  secondaryLight: '#C2C2C2',
 
   success: '#10B981',
   warning: '#F59E0B',
@@ -90,19 +89,9 @@ export const darkColors = {
     co2: ['#14B8A6', '#0F766E'],
   },
 
-  cardGradients: {
-    default: ['#1C1C1C', '#121212'],
-    temperature: ['rgba(249, 115, 22, 0.12)', 'rgba(234, 88, 12, 0.02)'],
-    humidity: ['rgba(6, 182, 212, 0.12)', 'rgba(2, 132, 199, 0.02)'],
-    ph: ['rgba(168, 85, 247, 0.12)', 'rgba(126, 34, 206, 0.02)'],
-    waterLevel: ['rgba(16, 185, 129, 0.12)', 'rgba(5, 150, 105, 0.02)'],
-    lightIntensity: ['rgba(245, 158, 11, 0.12)', 'rgba(180, 83, 9, 0.02)'],
-    vpd: ['rgba(236, 72, 153, 0.12)', 'rgba(190, 24, 93, 0.02)'],
-    waterTemp: ['rgba(2, 132, 199, 0.12)', 'rgba(3, 105, 161, 0.02)'],
-    co2: ['rgba(20, 184, 166, 0.12)', 'rgba(15, 118, 110, 0.02)'],
-  },
+  cardGradients: { default: ['#1C1C1C', '#121212'] },
 
-  successLight: 'rgba(16, 185, 129, 0.15)',
+  successLight: 'rgba(210, 210, 210, 0.12)',
   warningLight: 'rgba(245, 158, 11, 0.15)',
   dangerLight: 'rgba(239, 68, 68, 0.15)',
   infoLight: 'rgba(56, 189, 248, 0.15)',

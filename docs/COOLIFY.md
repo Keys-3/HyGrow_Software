@@ -37,8 +37,10 @@ trends can be answered directly from the records.
 The API authorizes each request as a Farmer account and looks up its selected
 paired device. The model can use the relevant measurements, timestamps, crop
 details, and configured targets supplied by the backend. Conversation turns are
-saved in PostgreSQL under the authenticated account. Earlier chats saved by the
-app are available in **Saved on this device** on the original installation.
+saved in PostgreSQL under the authenticated account. The first question appears
+in history while the reply is pending and supplies the conversation title.
+Replies can include Markdown tables and simple flowcharts. Earlier chats saved
+by the app are available in **Saved on this device** on the original installation.
 
 Ask HyGrow can draft a text observation for the selected device’s active
 crop. The grower reviews the draft before it is saved through the existing

@@ -7,6 +7,7 @@ import { createPostgresAiRouter } from '../routes/postgresAi.js';
 import { errorHandler } from '../utils/errors.js';
 import { request } from './helpers.js';
 import { createChatGrounding } from '../services/chatGrounding.js';
+import { chatTitle } from '../services/chatArchive.js';
 
 const requests = [
   ['/api/disease-detect', { imageBase64: 'iVBORw0KGgo=' }],
@@ -137,6 +138,9 @@ test('Ask HyGrow retrieves measured data for the signed-in farmer, fails over, a
   };
   const calls = [];
   let allModelsDown = false;
+  let permitAnswer, startAnswer;
+  const answerReady = new Promise(resolve => { startAnswer = resolve; });
+  const answerGate = new Promise(resolve => { permitAnswer = resolve; });
   app.use(createPostgresAiRouter({
     authenticate: createRequireAuth(async uid => ({ uid, role: 'farmer' })),
     getRedis: async () => ({ withAbortSignal: () => ({ eval: async () => 1 }) }),
@@ -146,6 +150,10 @@ test('Ask HyGrow retrieves measured data for the signed-in farmer, fails over, a
         const scope = Boolean(body.generationConfig.responseJsonSchema);
         calls.push({ url, body, scope });
         if (allModelsDown || url.includes('/primary:')) return new Response(null, { status: 503 });
+        if (!scope) {
+          startAnswer();
+          await answerGate;
+        }
         const text = scope ? '{"allowed":true}' : 'Your pH of 6.1 was within your target.';
         return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }));
       },
@@ -163,7 +171,11 @@ test('Ask HyGrow retrieves measured data for the signed-in farmer, fails over, a
   assert.match((await send("What's my latest pH?", direct)).body.reply, /6\.1/);
   assert.equal(calls.length, 0);
   const question = 'What does my reservoir pH mean for lettuce?';
-  assert.equal((await send(question)).body.saved, true);
+  const answering = send(question);
+  await answerReady;
+  assert.equal((await get('/conversations/' + conversationId)).body.turns.at(-1).reply, '');
+  permitAnswer();
+  assert.equal((await answering).body.saved, true);
   assert.deepEqual(calls.map(call => [call.url.includes('/backup:'), call.scope]), [[false, true], [true, true], [true, false]]);
   assert.doesNotMatch(JSON.stringify(calls[0].body), /savedAccountData|private-lan-key/);
   const grounded = JSON.parse(calls.at(-1).body.contents.at(-1).parts[0].text);
@@ -184,6 +196,14 @@ test('Ask HyGrow retrieves measured data for the signed-in farmer, fails over, a
   assert.match((await sendWithoutArchive('what do you like?')).body.reply, /helps with hydroponics/);
   assert.match((await sendWithoutArchive('Which readings are outside my targets?')).body.reply, /within range/);
   assert.match((await sendWithoutArchive('Is my pH in range?')).body.reply, /within the configured 5\.8–6\.2 range/);
+  assert.match((await sendWithoutArchive('Show my latest sensor readings')).body.reply, /\| pH \| 6\.1 \|/);
+  assert.match((await sendWithoutArchive('Show a hydroponic flow diagram')).body.reply, /flowchart TD/);
   assert.equal(calls.length, 3);
   assert.match((await sendWithoutArchive('How much light does lettuce need?')).body.reply, /couldn’t verify a reliable answer/);
+});
+
+test('conversation titles summarize common first questions and cap long titles', () => {
+  assert.equal(chatTitle('Show my latest sensor readings'), 'Latest sensor readings');
+  assert.equal(chatTitle('Summarize my current crop.'), 'Current crop');
+  assert.ok(chatTitle('How can I check the extra long but valid hydroponic explanation about nutrient reservoirs?').length <= 64);
 });

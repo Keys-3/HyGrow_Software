@@ -17,8 +17,8 @@ export const cropToolPalettes = {
     harvest: { start: '#EDEADD', end: '#DCE8D4', ink: '#315540', leaf: '#729E71', field: '#F6F5E9' },
   },
   dark: {
-    scan: { start: '#1B3028', end: '#254637', ink: '#D5F2D8', leaf: '#80B98D', field: '#20392F' },
-    harvest: { start: '#30382C', end: '#354A38', ink: '#DFECDD', leaf: '#99BE90', field: '#313F31' },
+    scan: { start: '#191919', end: '#303030', ink: '#E4E4E4', leaf: '#80B98D', field: '#272727' },
+    harvest: { start: '#242424', end: '#363636', ink: '#E4E4E4', leaf: '#99BE90', field: '#2D2D2D' },
   },
 };
 

@@ -514,7 +514,7 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(8, 18, 13, 0.85)',
+    backgroundColor: colors.adapt('rgba(12, 12, 12, 0.85)', 'rgba(8, 18, 13, 0.85)'),
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 6,
@@ -553,7 +553,7 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
   },
   presetCardActive: {
     borderColor: colors.adapt('#10B981', colors.borderActive),
-    backgroundColor: colors.adapt('rgba(16, 185, 129, 0.2)', colors.primaryGlow),
+    backgroundColor: colors.primaryGlow,
   },
   presetThumb: {
     width: 42,

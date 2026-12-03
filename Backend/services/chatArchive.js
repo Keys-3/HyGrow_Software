@@ -21,16 +21,32 @@ export function chatId(id) {
   return id;
 }
 
+export function chatTitle(question) {
+  const subject = question.trim().replace(/\s+/g, ' ').replace(
+    /^(?:please\s+)?(?:show(?: me)?|summarize|check|can you (?:show(?: me)?|tell me)) (?:my |the )?/i, '',
+  ).replace(/[?.!]+$/, '');
+  const short = subject.length > 64 ? subject.slice(0, 62).replace(/\s+\S*$/, '') + '…' : subject;
+  return short ? short[0].toUpperCase() + short.slice(1) : 'New chat';
+}
+
 export function createChatArchive(pool) {
   return {
     async list(uid) {
       const { rows } = await pool.query(`
-        SELECT conversation_id AS id, LEFT((array_agg(question ORDER BY created_at, request_id))[1], 100) AS title,
-          MAX(created_at) AS "updatedAt"
-        FROM hygrow_chat_turns WHERE uid = $1 GROUP BY conversation_id
-        ORDER BY MAX(created_at) DESC, conversation_id LIMIT 50
+        SELECT recent.conversation_id AS id, first_turn.question, recent.updated_at AS "updatedAt"
+        FROM (
+          SELECT conversation_id, MAX(created_at) AS updated_at
+          FROM hygrow_chat_turns WHERE uid = $1 GROUP BY conversation_id
+          ORDER BY updated_at DESC, conversation_id LIMIT 50
+        ) AS recent
+        CROSS JOIN LATERAL (
+          SELECT question FROM hygrow_chat_turns
+          WHERE uid = $1 AND conversation_id = recent.conversation_id
+          ORDER BY created_at, request_id LIMIT 1
+        ) AS first_turn
+        ORDER BY recent.updated_at DESC, recent.conversation_id
       `, [uid]);
-      return rows;
+      return rows.map(({ question, ...row }) => ({ ...row, title: chatTitle(question) }));
     },
     async turns(uid, conversationId, limit = 50) {
       const { rows } = await pool.query(`
@@ -50,7 +66,10 @@ export function createChatArchive(pool) {
       const { rows } = await pool.query(`
         INSERT INTO hygrow_chat_turns (uid, conversation_id, request_id, question, reply)
         VALUES ($1, $2, $3, $4, $5)
-        ON CONFLICT (uid, conversation_id, request_id) DO UPDATE SET request_id = EXCLUDED.request_id
+        ON CONFLICT (uid, conversation_id, request_id) DO UPDATE SET reply = CASE
+          WHEN hygrow_chat_turns.reply = '' AND hygrow_chat_turns.question = EXCLUDED.question THEN EXCLUDED.reply
+          ELSE hygrow_chat_turns.reply
+        END
         RETURNING question, reply
       `, [uid, chatId(conversationId), chatId(requestId), question, reply]);
       return rows[0];

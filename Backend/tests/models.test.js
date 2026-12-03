@@ -128,6 +128,10 @@ test('chat uses an isolated scope decision before generation and fails closed', 
   assert.match(requests[1].systemInstruction.parts[0].text, /earlier promise/);
   answer = '```python\nprint("test")\n```';
   assert.match((await request(app, '/', { message: 'How much light does basil need?' })).body.reply, /helps with hydroponics/);
+  answer = '```mermaid\nflowchart TD\nR[Reservoir] --> P[Pump]\n```';
+  assert.equal((await request(app, '/', { message: 'Show a diagram of my hydroponic system' })).body.reply, answer);
+  answer = '```mermaid\nflowchart TD\nR[Reservoir] --> P[Pump]\nclick R "https://example.invalid"\n```';
+  assert.match((await request(app, '/', { message: 'Show a diagram of my hydroponic system' })).body.reply, /helps with hydroponics/);
   answer = requests[1].systemInstruction.parts[0].text;
   assert.match((await request(app, '/', { message: 'How much light does basil need?' })).body.reply, /helps with hydroponics/);
 });
