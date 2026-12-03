@@ -90,9 +90,7 @@ console.log(key ? values[key] || '' : Object.keys(values).join('\n'));
 function Assert-EnvKeys([string]$Directory, [string]$Path) {
     $expected = @(Read-DotEnv (Join-Path $Directory '.env.example'))
     $actual = @(Read-DotEnv $Path)
-    # Old encrypted backups predate the settings needed by a local Postgres backend.
-    $localPostgresKeys = if ($Directory -eq $backend) { @('DATABASE_URL', 'REDIS_URL', 'HYGROW_DEVICE_TOKEN_KEY') } else { @() }
-    $missing = @($expected | Where-Object { $_ -cnotin $actual -and $_ -cnotin $localPostgresKeys })
+    $missing = @($expected | Where-Object { $_ -cnotin $actual })
     $extra = @($actual | Where-Object { $_ -cnotin $expected })
     if ($missing.Count -or $extra.Count) {
         $difference = @()
