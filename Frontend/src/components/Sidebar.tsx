@@ -25,7 +25,7 @@ const isWeb = Platform.OS === 'web';
 const itemSize = 44;
 
 interface FloatingTooltipProps {
-  visible: boolean;
+  visible?: boolean;
   title: string;
   description?: string;
   styles: any;
@@ -39,15 +39,15 @@ function FloatingTooltip({ visible, title, description, styles }: FloatingToolti
   return (
     <View
       aria-hidden
+      {...(visible === undefined && { dataSet: { hygrowRailTooltip: 'true' } })}
       style={[
         styles.floatingTooltip,
-        {
+        visible !== undefined && {
           opacity: visible ? 1 : 0,
           transform: [
             { translateX: visible ? 0 : -8 },
             { translateY: -25 },
           ],
-          pointerEvents: 'none' as const,
         },
       ]}
     >
@@ -253,13 +253,13 @@ export function Sidebar() {
       <View style={styles.footer}>
         <Pressable
           onPress={toggleTheme}
-          onHoverIn={() => setHoveredKey('theme')}
-          onHoverOut={() => setHoveredKey(null)}
-          onFocus={() => setHoveredKey('theme')}
-          onBlur={() => setHoveredKey(null)}
+          onHoverIn={isWeb ? undefined : () => setHoveredKey('theme')}
+          onHoverOut={isWeb ? undefined : () => setHoveredKey(null)}
+          onFocus={isWeb ? undefined : () => setHoveredKey('theme')}
+          onBlur={isWeb ? undefined : () => setHoveredKey(null)}
           accessibilityRole="button"
           accessibilityLabel={`Switch to ${isDarkMode ? 'light' : 'dark'} theme`}
-          {...(isWeb && { dataSet: { hygrowRailAction: 'true' } })}
+          {...(isWeb && { dataSet: { hygrowRailAction: 'true', hygrowRailTheme: 'true' } })}
           style={({ pressed }) => [
             styles.themeButton,
             hoveredKey === 'theme' && styles.themeButtonHovered,
@@ -271,7 +271,7 @@ export function Sidebar() {
           </View>
 
           <FloatingTooltip
-            visible={hoveredKey === 'theme'}
+            visible={isWeb ? undefined : hoveredKey === 'theme'}
             title={isDarkMode ? 'Light Mode' : 'Dark Mode'}
             description={`Switch to ${isDarkMode ? 'light daylight' : 'dark night'} theme`}
             styles={styles}
@@ -529,6 +529,7 @@ const createStyles = (colors: any) =>
     // Floating Textured Tooltip Box
     floatingTooltip: {
       position: 'absolute',
+      pointerEvents: 'none',
       left: 56,
       top: '50%',
       zIndex: 9999,
@@ -542,7 +543,6 @@ const createStyles = (colors: any) =>
       backgroundColor: colors.isDarkMode ? 'rgba(25, 25, 25, 0.94)' : 'rgba(255, 255, 255, 0.96)',
       ...Platform.select({
         web: {
-          pointerEvents: 'none',
           whiteSpace: 'nowrap',
           boxShadow: colors.isDarkMode
             ? '0 12px 28px rgba(0, 0, 0, 0.7), 0 2px 8px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.16)'

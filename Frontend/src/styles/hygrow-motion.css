@@ -36,6 +36,15 @@ html, body { min-height:100%; margin:0; background:var(--hg-bg); color:var(--hg-
 [data-hygrow-rail-action] { text-decoration:none; transition:transform .14s ease,background-color .14s ease; }
 [data-hygrow-rail-action]:active { transform:scale(.95); }
 [data-hygrow-rail-theme-glyph] { animation:hg-rail-glyph-in .17s ease-out; }
+[data-hygrow-rail-theme] { --hg-rail-theme-hover:rgba(14,79,59,.14); }
+:root[data-theme="dark"] [data-hygrow-rail-theme] { --hg-rail-theme-hover:rgba(255,255,255,.12); }
+[data-hygrow-rail-tooltip] { opacity:0; transform:translate(-8px,-25px); }
+[data-hygrow-rail-theme]:focus-visible { background-color:var(--hg-rail-theme-hover); }
+[data-hygrow-rail-theme]:focus-visible > [data-hygrow-rail-tooltip] { opacity:1; transform:translate(0,-25px); }
+@media (any-hover:hover) {
+  [data-hygrow-rail-theme]:hover { background-color:var(--hg-rail-theme-hover); }
+  [data-hygrow-rail-theme]:hover > [data-hygrow-rail-tooltip] { opacity:1; transform:translate(0,-25px); }
+}
 
 @keyframes hg-rail-glyph-in { from { opacity:.55; transform:rotate(-12deg) scale(.9); } to { opacity:1; transform:none; } }
 @keyframes hg-scene-in { from { opacity:.9; } to { opacity:1; } }
