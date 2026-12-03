@@ -11,7 +11,8 @@ export const settingsContentStyle = {
   paddingBottom: spacing.xxl,
 };
 
-export function SettingsHeading({ title, onBack, backLabel = 'Settings', actions }) {
+/** @param {{ title: string, description?: string, onBack?: () => void, backLabel?: string, actions?: import('react').ReactNode }} props */
+export function SettingsHeading({ title, description, onBack, backLabel = 'Settings', actions }) {
   const theme = useThemeColors();
   return (
     <View style={styles.heading}>
@@ -24,6 +25,7 @@ export function SettingsHeading({ title, onBack, backLabel = 'Settings', actions
         <Text role="heading" aria-level={1} style={[styles.title, { color: theme.text }]}>{title}</Text>
         {actions}
       </View>
+      {description && <Text style={[styles.headingDescription, { color: theme.textSecondary }]}>{description}</Text>}
     </View>
   );
 }
@@ -85,6 +87,7 @@ const styles = StyleSheet.create({
   heading: { gap: spacing.sm, marginBottom: spacing.lg },
   titleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   title: { ...typography.display, fontSize: 36, lineHeight: 44, flexShrink: 1 },
+  headingDescription: { ...typography.body },
   back: { alignSelf: 'flex-start', minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   backLabel: { ...typography.body, fontWeight: '600' },
   group: { minWidth: 0, gap: spacing.sm },

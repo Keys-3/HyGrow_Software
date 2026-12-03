@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useIsFocused, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import { useIsFocused, useLocalSearchParams, useNavigation, useRouter, type Href } from 'expo-router';
 import { ArrowLeft, Check, ChevronDown, Cpu, Sprout } from 'lucide-react-native';
 import { auth } from '../../firebase';
 import { getCoolifySessionUid, usesCoolifyAccounts } from '../../src/services/coolifyAccount';
@@ -21,37 +21,53 @@ type SetupDevice = { id: string; name: string; timeZone?: string; occupied?: boo
 type CropStart = { crop: string; plantingDate: string; expectedDays: number; timeZone: string };
 
 export default function PlantStartRoute() {
-  const { mode, deviceId } = useLocalSearchParams();
+  const { mode, deviceId, replaceCycleId, returnTo } = useLocalSearchParams();
   const focused = useIsFocused();
   const uid = useAppStore(state => state.user?.id);
   if (!focused || !uid) return null;
+  const requestedDevice = typeof deviceId === 'string' ? deviceId : undefined;
   return mode === 'legacy' && !usesCoolifyAccounts ? <LegacyCropStart key={uid} uid={uid} />
-    : <PairedCropStart key={uid} uid={uid} requestedDevice={typeof deviceId === 'string' ? deviceId : undefined} />;
+    : <PairedCropStart key={uid} uid={uid} requestedDevice={requestedDevice} returnToDevice={Boolean(requestedDevice && returnTo === 'device')}
+      replaceCycleId={requestedDevice && typeof replaceCycleId === 'string' && replaceCycleId ? replaceCycleId : undefined} />;
 }
 
-function PairedCropStart({ uid, requestedDevice }: { uid: string; requestedDevice?: string }) {
+function PairedCropStart({ uid, requestedDevice, returnToDevice, replaceCycleId }: {
+  uid: string; requestedDevice?: string; returnToDevice: boolean; replaceCycleId?: string;
+}) {
   const router = useRouter();
   const navigation = useNavigation();
   const directory = useDeviceDirectory();
-  const devices = directory.uid === uid ? directory.devices.map(device => ({
-    id: device.deviceId, name: device.name, timeZone: device.timeZone, occupied: Boolean(device.activeCycleId),
-  })) : [];
+  const ownedDevices = directory.uid === uid ? directory.devices : [];
+  const requested = ownedDevices.find(device => device.deviceId === requestedDevice);
+  const replacement = replaceCycleId ? { available: requested?.activeCycleId === replaceCycleId, name: requested?.activeCrop } : undefined;
+  const devices = ownedDevices.map(device => ({
+    id: device.deviceId, name: device.name, timeZone: device.timeZone,
+    occupied: Boolean(device.activeCycleId) && !(replacement?.available && device.deviceId === requestedDevice),
+  }));
+  const returnToDetails = () => {
+    if (requestedDevice) router.navigate(`/manage-devices/${encodeURIComponent(requestedDevice)}` as Href);
+  };
   return <CropStartScreen devices={devices} initialDevice={directory.activeDeviceId} fixedDeviceId={requestedDevice}
+    replacement={replacement} fromDevice={returnToDevice}
+    onBack={returnToDevice ? () => router.canGoBack() ? router.back() : returnToDetails() : undefined}
     loading={directory.uid !== uid || directory.loading} onStart={async (device, draft) => {
       const state = useDeviceDirectory.getState();
       const owned = state.uid === uid && state.devices.find(item => item.deviceId === device.id);
       if (!owned) throw new Error('Choose a device from your account.');
-      if (owned.activeCycleId) throw new Error('This device already has an active crop.');
+      if (replaceCycleId && owned.activeCycleId !== replaceCycleId) throw new Error('The active crop changed. Reopen Manage devices and try again.');
+      if (!replaceCycleId && owned.activeCycleId) throw new Error('This device already has an active crop.');
       const { day, night } = getPlantTargets({ crop: draft.crop });
       const targets = Object.fromEntries(Object.entries(day).map(([key, range]) => [key, {
         min: Math.min(range.min, night[key]?.min ?? range.min),
         max: Math.max(range.max, night[key]?.max ?? range.max),
       }]));
-      const { cycle } = await startDeviceCycle(owned.deviceId, { ...draft, targets });
+      const { cycle } = await startDeviceCycle(owned.deviceId, { ...draft, targets, ...(replaceCycleId && { replaceCycleId }) });
       await refreshOwnedDevices(uid);
       if ((usesCoolifyAccounts ? getCoolifySessionUid() : auth?.currentUser?.uid) !== uid) return;
       selectManagedDevice(owned.deviceId);
-      if (navigation.isFocused()) router.navigate({ pathname: '/plants', params: { mode: 'paired', deviceId: owned.deviceId, cycleId: cycle.id } });
+      if (!navigation.isFocused()) return;
+      if (returnToDevice) returnToDetails();
+      else router.navigate({ pathname: '/plants', params: { mode: 'paired', deviceId: owned.deviceId, cycleId: cycle.id } });
     }} />;
 }
 
@@ -94,11 +110,14 @@ function LegacyCropStart({ uid }: { uid: string }) {
     }} />;
 }
 
-function CropStartScreen({ devices, initialDevice, fixedDeviceId, loading = false, onStart }: {
+function CropStartScreen({ devices, initialDevice, fixedDeviceId, loading = false, replacement, fromDevice, onBack, onStart }: {
   devices: SetupDevice[];
   initialDevice?: string | null;
   fixedDeviceId?: string;
   loading?: boolean;
+  replacement?: { available: boolean; name?: string | null };
+  fromDevice?: boolean;
+  onBack?: () => void;
   onStart: (device: SetupDevice, values: CropStart) => Promise<void>;
 }) {
   const router = useRouter();
@@ -116,12 +135,14 @@ function CropStartScreen({ devices, initialDevice, fixedDeviceId, loading = fals
   const saving = useRef(false);
   const eligible = devices.filter(item => !item.occupied);
   const fixedDevice = fixedDeviceId ? devices.find(item => item.id === fixedDeviceId) : undefined;
-  const device = fixedDeviceId ? eligible.find(item => item.id === fixedDeviceId)
+  const device = replacement && !replacement.available ? undefined : fixedDeviceId ? eligible.find(item => item.id === fixedDeviceId)
     : eligible.find(item => item.id === (selectedId ?? initialDevice)) ?? (selectedId ? undefined : eligible[0]);
   const deviceName = fixedDevice?.name || device?.name || (loading ? 'Loading devices…' : 'Choose a device');
   const timeZone = device?.timeZone || defaultTimeZone;
   const today = getFarmDateString(new Date(), timeZone);
   const plantingDate = date ?? today;
+  const pageTitle = replacement ? 'Change crop' : fromDevice ? 'Assign crop' : 'Start a crop';
+  const submitLabel = replacement || fromDevice ? pageTitle : 'Start growing';
 
   async function start() {
     if (!device || !crop.trim() || saving.current) return;
@@ -148,11 +169,11 @@ function CropStartScreen({ devices, initialDevice, fixedDeviceId, loading = fals
   }
 
   return <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" testID="plant-start-screen">
-    <PressableScale accessibilityRole="button" onPress={() => router.navigate('/plants')} disabled={busy} style={styles.back}>
+    <PressableScale accessibilityRole="button" onPress={onBack ?? (() => router.navigate('/plants'))} disabled={busy} style={styles.back}>
       <ArrowLeft size={18} color={theme.primary} />
-      <Text style={styles.backText}>Plant Logs</Text>
+      <Text style={styles.backText}>{fromDevice ? 'Device details' : 'Plant Logs'}</Text>
     </PressableScale>
-    <Text accessibilityRole="header" style={styles.title}>Start a crop</Text>
+    <Text accessibilityRole="header" style={styles.title}>{pageTitle}</Text>
     <View style={styles.form}>
       <CropPicker choice={choice} name={crop} onChangeName={setCrop} disabled={busy} onChoose={(key, name) => {
         setChoice(key);
@@ -182,9 +203,12 @@ function CropStartScreen({ devices, initialDevice, fixedDeviceId, loading = fals
           <Text style={styles.backText}>Set up a device in Settings</Text>
         </PressableScale>}
         {!loading && fixedDeviceId && !fixedDevice && <Text style={styles.support}>This device is unavailable for your account.</Text>}
-        {!loading && fixedDevice?.occupied && <Text style={styles.support}>Harvest this device’s active crop before starting another.</Text>}
+        {!loading && !replacement && fixedDevice?.occupied && <Text style={styles.support}>Harvest this device’s active crop before starting another.</Text>}
         {!loading && !fixedDeviceId && devices.length > 0 && !eligible.length && <Text style={styles.support}>Harvest an active crop before starting another on that device.</Text>}
       </View>
+      {!loading && replacement && (replacement.available ? <Text style={styles.support}>
+        This ends the {replacement.name || 'current'} crop cycle. Its readings and notes stay in Plant Logs.
+      </Text> : <Text role="alert" style={styles.error}>The active crop changed. Return to Manage devices and reopen this form.</Text>)}
       <View style={styles.field}>
         <Text style={styles.label}>Planting date</Text>
         <TextInput accessibilityLabel="Planting date" placeholder="YYYY-MM-DD" placeholderTextColor={theme.textMuted}
@@ -202,7 +226,7 @@ function CropStartScreen({ devices, initialDevice, fixedDeviceId, loading = fals
       <PressableScale accessibilityRole="button" onPress={start} disabled={busy || loading || !device || !crop.trim()}
         style={[styles.start, (busy || loading || !device || !crop.trim()) && styles.disabled]}>
         {busy ? <ActivityIndicator size="small" color={primaryText} /> : <Sprout size={18} color={primaryText} />}
-        <Text style={styles.startText}>{busy ? 'Starting…' : 'Start growing'}</Text>
+        <Text style={styles.startText}>{busy ? 'Saving…' : submitLabel}</Text>
       </PressableScale>
     </View>
   </ScrollView>;

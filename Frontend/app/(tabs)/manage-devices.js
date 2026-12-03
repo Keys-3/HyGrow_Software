@@ -1,33 +1,23 @@
-import React, { useCallback, useRef } from 'react';
-import { Platform, StyleSheet, useWindowDimensions } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useRef } from 'react';
+import { Platform } from 'react-native';
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { ManagedDevicesPanel } from '../../src/components/ManagedDevicesPanel';
-import { SettingsPage } from '../../src/components/SettingsLayout';
-import { useOpenDeviceScreen } from '../../src/components/transitions/ScreenTransitionProvider';
-import { spacing } from '../../src/theme/theme';
+import { PageScrollView } from '../../src/components/layout/PageScrollView';
 
 export default function ManageDevicesScreen() {
   const router = useRouter();
   const { calibrationDeviceId } = useLocalSearchParams();
-  const clearCalibrationRequest = useCallback(() => router.setParams({ calibrationDeviceId: '' }), [router]);
-  const openDeviceScreen = useOpenDeviceScreen();
   const scrollRef = useRef(null);
-  const { width } = useWindowDimensions();
-  const desktop = Platform.OS === 'web' && width >= 1024;
+
+  if (typeof calibrationDeviceId === 'string' && calibrationDeviceId) {
+    return <Redirect href={{ pathname: '/manage-devices/[deviceId]', params: { deviceId: calibrationDeviceId, view: 'calibration' } }} />;
+  }
 
   return (
-    <SettingsPage title="Manage devices" backLabel="Back" onBack={() => router.canGoBack() ? router.back() : router.replace('/settings')}
-      scrollRef={scrollRef} testID="manage-devices-page" contentContainerStyle={[styles.content, desktop && styles.desktopContent]}>
-      <ManagedDevicesPanel onStartSetup={() => scrollRef.current?.scrollTo({ y: 0, animated: true })}
-        calibrationDeviceId={typeof calibrationDeviceId === 'string' ? calibrationDeviceId : undefined}
-        onCalibrationShown={clearCalibrationRequest}
-        onOpenCrop={deviceId => openDeviceScreen('/plant-log', deviceId)}
-        onOpenThresholds={deviceId => openDeviceScreen('/device-thresholds', deviceId)} />
-    </SettingsPage>
+    <PageScrollView ref={scrollRef} testID="manage-devices-page" automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}>
+      <ManagedDevicesPanel onBack={() => router.canGoBack() ? router.back() : router.replace('/settings')}
+        onStartSetup={() => scrollRef.current?.scrollTo({ y: 0, animated: true })}
+        onOpenDevice={deviceId => router.push({ pathname: '/manage-devices/[deviceId]', params: { deviceId, returnTo: 'devices' } })} />
+    </PageScrollView>
   );
 }
-
-const styles = StyleSheet.create({
-  content: { paddingTop: spacing.sm },
-  desktopContent: { maxWidth: 1200, paddingTop: spacing.lg },
-});

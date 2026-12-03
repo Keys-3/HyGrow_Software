@@ -41,9 +41,12 @@ saved in PostgreSQL under the authenticated account. The first question appears
 in history while the reply is pending and supplies the conversation title.
 Replies can include Markdown tables and simple flowcharts. Earlier chats saved
 by the app are available in **Saved on this device** on the original installation.
+Use the delete button or hold a conversation to open its deletion confirmation.
+On wide layouts, drag the Conversations divider or use its arrow-key controls
+to resize the sidebar. The app remembers the width on that device.
 
-Ask HyGrow can draft a text observation for the selected device’s active
-crop. The grower reviews the draft before it is saved through the existing
+Choose **Log an observation** in a new chat or type a request to log a plant
+observation. The grower reviews the draft before it is saved through the existing
 Plant Logs API, which checks the crop and the account’s device membership
 again at save time.
 

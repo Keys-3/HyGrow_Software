@@ -9,12 +9,17 @@ separately.
 
 1. Have an operator enroll and flash the board. Follow the
    [backend enrollment instructions](../Backend/README.md#device-pairing-and-crop-history).
-2. Sign in to the mobile app. Open **Settings → Manage devices → Add device**.
-   Select the board, enter the current Web Doctor admin password, and supply
-   the 2.4 GHz Wi-Fi network details. First pairing requires internet.
+2. Sign in to the mobile app and open **Settings → Manage devices**. Bluetooth
+   search starts on this screen and continues until you select a board, cancel,
+   or leave. Select the board, enter the current Web Doctor admin password, and
+   supply the 2.4 GHz Wi-Fi network details. First pairing requires internet.
 3. Select the device from the Dashboard or Plant Logs. The display name can
    change. The Device ID, derived from the ESP32 hardware UID on current
    firmware, stays with the board across reboots and ownership transfers.
+
+Open a paired board in **Manage devices** to choose **Assign crop** or
+**Change crop**. Changing crops ends the previous cycle and starts the new one
+in a single operation. Earlier observations and readings remain in Plant Logs.
 
 For a first claim, the app reads a signed challenge over Bluetooth and sends
 it to the backend. The backend returns a sealed claim. The phone sends the

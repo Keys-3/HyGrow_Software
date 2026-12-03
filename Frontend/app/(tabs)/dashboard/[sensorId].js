@@ -163,7 +163,7 @@ function SensorDetail({ sensorId }) {
       )}
       {sensorId === 'waterLevel' && activeSet?.deviceId && (
         <PressableScale accessibilityRole="button" style={[styles.backButton, styles.calibrateButton]} onPress={() => router.push({
-          pathname: '/manage-devices', params: { calibrationDeviceId: activeSet.deviceId },
+          pathname: '/manage-devices/[deviceId]', params: { deviceId: activeSet.deviceId, view: 'calibration', returnTo: 'dashboard' },
         })}>
           <ExternalLink size={16} color={themeColors.text} />
           <Text style={styles.backText}>Calibrate in Web Doctor</Text>

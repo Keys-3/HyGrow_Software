@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react';
-import { ActivityIndicator, Animated, Keyboard, KeyboardAvoidingView, Linking, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
-import { ArrowLeft, Bluetooth, ChevronRight, Cpu, Droplets, ExternalLink, Eye, EyeOff, Info, KeyRound, NotebookPen, Pencil, Plus, SlidersHorizontal, Trash2, Users, Wifi, X } from 'lucide-react-native';
-import { useReducedMotion } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Image, Keyboard, Linking, Platform, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { useIsFocused } from 'expo-router';
+import { ArrowRight, Bluetooth, ChevronRight, Cpu, Droplets, ExternalLink, Eye, EyeOff, Info, KeyRound, NotebookPen, Pencil, Plus, SlidersHorizontal, Sprout, Trash2, Users, Wifi } from 'lucide-react-native';
+import { BrandIcon } from './BrandIcon';
 import { PressableScale } from './PressableScale';
+import { SettingsHeading } from './SettingsLayout';
 import { BluetoothScanStatus } from './devices/BluetoothScanStatus';
 import { borderRadius, buttonLabelAlignment, spacing, typography, useThemeColors } from '../theme/theme';
 import {
@@ -16,6 +17,7 @@ import { managedSetId, refreshOwnedDevices, selectManagedDevice, useDeviceDirect
 import useAppStore from '../store/useAppStore';
 import useSensorData from '../hooks/useSensorData';
 import { useOwnedDevicePresence } from '../hooks/useOwnedDevicePresence';
+import { getCropImage } from '../utils/cropImages';
 
 const defaultDoctorPassword = 'hygrowadmin';
 type DeviceTarget = Pick<OwnedDevice, 'deviceId' | 'name'>;
@@ -24,22 +26,30 @@ type SetupDialog = 'network' | 'manual' | 'doctor';
 type DeviceActionsView = 'actions' | 'rename' | 'connection' | 'calibration' | 'owners' | 'info' | 'remove';
 type PairingScan = { controller: AbortController; selected?: PairingDevice };
 
-export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup, calibrationDeviceId, onCalibrationShown }: {
+const actionTitles: Record<Exclude<DeviceActionsView, 'actions'>, string> = {
+  rename: 'Edit name', connection: 'Connection settings', calibration: 'Calibrate water level',
+  owners: 'Device owners', info: 'Device information', remove: 'Remove from my devices?',
+};
+
+export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack, onOpenDevice, onOpenCrop, onAssignCrop, onOpenThresholds, onStartSetup, onRemoved }: {
+  deviceId?: string;
+  initialView?: 'actions' | 'calibration';
+  onBack?: () => void;
+  onOpenDevice?: (id: string) => void;
   onOpenCrop?: (deviceId: string) => void;
+  onAssignCrop?: (device: OwnedDevice) => void;
   onOpenThresholds?: (deviceId: string) => void;
   onStartSetup?: () => void;
-  calibrationDeviceId?: string;
-  onCalibrationShown?: () => void;
+  onRemoved?: () => void;
 }) {
   const theme = useThemeColors();
-  const { width } = useWindowDimensions();
-  const { bottom } = useSafeAreaInsets();
-  const narrow = width < 760;
-  const desktopLayout = Platform.OS === 'web' && width >= 1024;
-  const styles = createStyles(theme, !narrow);
+  const { width, height, fontScale = 1 } = useWindowDimensions();
+  const focused = useIsFocused();
+  const wide = Platform.OS === 'web' && width >= 1024 * Math.max(1, fontScale) && width >= height;
+  const styles = createStyles(theme, wide);
   const { uid, devices, activeDeviceId, loading, confirmed, error: listError } = useDeviceDirectory();
   const direct = useAppStore(state => state.connectionMode === 'local' && !state.cloudFallback) && Platform.OS !== 'web';
-  const reportStatus = useOwnedDevicePresence(uid, !direct && devices.length > 0);
+  const reportStatus = useOwnedDevicePresence(uid, focused && !direct && devices.length > 0);
   const [nearby, setNearby] = useState<PairingDevice[] | null>(null);
   const [pairing, setPairing] = useState<PairingDevice | null>(null);
   const [networks, setNetworks] = useState<string[]>([]);
@@ -51,8 +61,7 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
   const [newAdminPassword, setNewAdminPassword] = useState('');
   const [setup, setSetup] = useState<TargetedSetup | null>(null);
   const [passwordPrompt, setPasswordPrompt] = useState<(DeviceTarget & { ownerUid: string | null }) | null>(null);
-  const [actionDeviceId, setActionDeviceId] = useState<string | null>(null);
-  const [actionsView, setActionsView] = useState<DeviceActionsView>('actions');
+  const [actionsView, setActionsView] = useState<DeviceActionsView>(initialView);
   const [name, setName] = useState('');
   const [doctorAddress, setDoctorAddress] = useState('');
   const [doctorUrl, setDoctorUrl] = useState('');
@@ -63,18 +72,16 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
   const alive = useRef(false);
   const working = useRef(false);
   const activeScan = useRef<PairingScan | null>(null);
+  const shouldAutoScan = useRef(true);
   const canPair = isDeviceTransportAvailable();
   const canOpenWebDoctor = isWebDoctorAvailable();
   const canOpenWebDoctorByAddress = isWebDoctorAvailable(true);
-  const actionDevice = devices.find(device => device.deviceId === actionDeviceId);
+  const actionDevice = devices.find(device => device.deviceId === deviceId);
   const changeFor = setup?.action === 'password' ? setup.device : null;
   const pairingActive = nearby !== null || pairing !== null;
   const scanning = busy && activeScan.current !== null;
   const checkingDevices = !devices.length && (loading || (!confirmed && !listError));
-  const twoColumnDevices = desktopLayout ? width >= 1180 && devices.length > 1 : !narrow;
-  const webPairingHelp = desktopLayout
-    ? 'In the mobile app, open Manage devices and tap Add device.'
-    : 'Pair a device in the mobile app.';
+  const onlineCount = direct ? 0 : devices.filter(device => reportStatus(device.deviceId, device.ownershipEpoch) === 'online').length;
   const wifiOptions = networks.length ? networks : connectedSsid ? [connectedSsid] : [];
   const readyToSubmit = Boolean(adminPassword && (changeFor ? newAdminPassword.length >= 8 : ssid.trim()));
 
@@ -88,17 +95,16 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
   }, []);
 
   useEffect(() => {
-    if (!calibrationDeviceId || busy) return;
-    const device = devices.find(item => item.deviceId === calibrationDeviceId);
-    if (!device) return;
-    setActionDeviceId(device.deviceId);
-    setActionsView('calibration');
-    setError('');
-    setDoctorAddress('');
-    setDoctorUrl('');
-    setManualDoctor(false);
-    onCalibrationShown?.();
-  }, [calibrationDeviceId, busy, devices, onCalibrationShown]);
+    if (!focused) {
+      shouldAutoScan.current = true;
+      if (activeScan.current && !activeScan.current.controller.signal.aborted) stopPairing();
+      return;
+    }
+    if (!deviceId && canPair && uid && !busy && shouldAutoScan.current) {
+      shouldAutoScan.current = false;
+      void scan();
+    }
+  }, [focused, deviceId, canPair, uid, busy]);
 
   function stopPairing() {
     if (activeScan.current) {
@@ -144,7 +150,6 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
     const attempt: PairingScan = { controller: new AbortController() };
     await work(async () => {
       if (!refresh) {
-        setActionDeviceId(null);
         stopPairing();
         setSetup(target);
         onStartSetup?.();
@@ -153,12 +158,16 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
       activeScan.current = attempt;
       try {
         const { signal } = attempt.controller;
-        const found = await listPairingDevices(signal, device => {
-          if (!alive.current || signal.aborted) return;
-          setNearby(current => !current || current.some(item => item.id === device.id) ? current : [...current, device]);
-        });
-        if (alive.current && !signal.aborted) {
+        while (alive.current && !signal.aborted) {
+          const found = await listPairingDevices(signal, device => {
+            if (!alive.current || signal.aborted) return;
+            setNearby(current => !current || current.some(item => item.id === device.id) ? current : [...current, device]);
+          });
+          if (!alive.current || signal.aborted) break;
           setNearby(current => current && [...current, ...found.filter(device => !current.some(item => item.id === device.id))]);
+          // Each native scan rebuilds its connection cache, so carry forward only current discoveries.
+          await new Promise(resolve => setTimeout(resolve, 250));
+          if (!signal.aborted) setNearby([]);
         }
       } catch (error) {
         if (!attempt.controller.signal.aborted) throw error;
@@ -274,22 +283,18 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
     });
   }
 
-  function showDeviceActions(device: OwnedDevice) {
+  function openDevice(device: OwnedDevice) {
     stopPairing();
-    setActionDeviceId(device.deviceId);
-    setActionsView('actions');
-    setName(device.name);
-    setDoctorAddress('');
-    setDoctorUrl('');
-    setManualDoctor(false);
-    setFeedback('');
+    onOpenDevice?.(device.deviceId);
   }
 
-  function closeDeviceActions() {
-    if (working.current) return;
+  function goBack() {
+    if (busy && !scanning) return;
     Keyboard.dismiss();
-    setError('');
-    setActionDeviceId(null);
+    if (pairingActive) stopPairing();
+    if (deviceId && pairingActive) return;
+    if (deviceId && actionsView !== 'actions') showActionsView('actions');
+    else onBack?.();
   }
 
   function showActionsView(view: DeviceActionsView) {
@@ -298,24 +303,68 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
     setDoctorUrl('');
     setManualDoctor(false);
     setActionsView(view);
+    onStartSetup?.();
   }
 
+  const setupForm = pairing && dialog && <View style={styles.subpanel} testID="device-setup-form">
+    <View style={styles.itemCopy}>
+      <Text role="heading" aria-level={3} style={styles.title}>{changeFor ? 'Change Web Doctor password' : 'Connect to Wi-Fi'}</Text>
+      <Text style={styles.secondary}>{dialog === 'network' ? ssid : pairing.name}</Text>
+    </View>
+    {dialog === 'manual' && <SetupField label="Wi-Fi network name" value={ssid} onChange={setSsid}
+      maxLength={32} styles={styles} theme={theme} disabled={busy} />}
+    {!changeFor && <SetupField label="Wi-Fi password" hint="Leave blank for an open network." value={password}
+      onChange={setPassword} secret maxLength={64} styles={styles} theme={theme} disabled={busy} />}
+    <SetupField label={changeFor ? 'Current Web Doctor password' : 'Web Doctor password'} value={adminPassword}
+      onChange={setAdminPassword} secret maxLength={64} styles={styles} theme={theme} disabled={busy}
+      hint={!changeFor && !setup ? `On a new or reset board, use ${defaultDoctorPassword}.` : undefined} />
+    {changeFor && <SetupField label="New Web Doctor password" hint="Use at least 8 characters." value={newAdminPassword}
+      onChange={setNewAdminPassword} secret maxLength={64} styles={styles} theme={theme} disabled={busy} />}
+    {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+    <View style={styles.actionButtons}>
+      <Button label="Cancel" onPress={dismissDialog} theme={theme} styles={styles} disabled={busy} />
+      <Button primary label={busy ? 'Connecting…' : changeFor ? 'Save password' : setup ? 'Update Wi-Fi' : 'Pair device'}
+        onPress={pair} theme={theme} styles={styles} disabled={busy || !readyToSubmit} />
+    </View>
+  </View>;
+
   const newDevices = (
-    <View style={[styles.card, desktopLayout && styles.desktopPairingCard]} testID="new-devices-card">
+    <View style={[styles.card, !canPair && styles.webPairingCard, wide && !deviceId && styles.widePairingCard]} testID="new-devices-card">
       <View style={styles.header}>
         <View style={[styles.headerMain, styles.newDeviceHeader]}>
           <View style={styles.iconTile}><Bluetooth size={19} color={theme.primary} /></View>
           <View style={styles.itemCopy}>
-            <Text role="heading" aria-level={2} style={styles.title}>New devices</Text>
-            {!pairingActive && <Text style={styles.secondary}>{canPair ? 'Hold BOOT for 3 seconds, then release.'
-              : Platform.OS === 'web' ? webPairingHelp : 'Use a build with Bluetooth support.'}</Text>}
+            <Text role="heading" aria-level={2} style={styles.overviewTitle}>{setup ? setup.device.name : 'Add a new device'}</Text>
+            {canPair && !pairingActive && <Text style={styles.secondary}>Hold BOOT for 3 seconds, then release.</Text>}
           </View>
         </View>
-        {canPair && !pairingActive && <PressableScale accessibilityRole="button" disabled={busy} onPress={() => scan()}
+        {canPair && !pairingActive && <PressableScale accessibilityRole="button" accessibilityLabel="Add device" disabled={busy} onPress={() => scan()}
           style={[styles.action, styles.primaryAction, busy && styles.disabled]}>
-          <Plus size={16} color={theme.actionText} /><Text style={[styles.actionText, { color: theme.actionText }]}>Add device</Text>
+          <Plus size={16} color={styles.primaryActionText.color} /><Text style={[styles.actionText, styles.primaryActionText]}>Add device</Text>
         </PressableScale>}
       </View>
+
+      {!canPair && (Platform.OS === 'web' ? <>
+        <Text style={styles.pairingCopy}>Pair your board over Bluetooth in the HyGrow mobile app.</Text>
+        <View style={styles.pairingGuide}>
+          <View aria-hidden style={styles.pairingPhone}>
+            <View style={styles.pairingPhoneSpeaker} />
+            <BrandIcon size={38} />
+            <View style={styles.pairingPhonePlus}><Plus size={13} color={theme.primary} /></View>
+            <View style={styles.phoneBluetooth}><Bluetooth size={16} color={styles.primaryActionText.color} /></View>
+          </View>
+          <View style={styles.pairingInstructions}>
+            {[
+              <>Open the <Text style={styles.stepEmphasis}>HyGrow app</Text></>,
+              <>Go to <Text style={styles.stepEmphasis}>Manage devices</Text></>,
+              <>Tap <Text style={styles.stepEmphasis}>Add device</Text></>,
+            ].map((step, index) => <View key={index} style={styles.pairingStep}>
+              <View style={styles.stepNumber}><Text style={styles.stepText}>{index + 1}</Text></View>
+              <Text style={styles.pairingStepLabel}>{step}</Text>
+            </View>)}
+          </View>
+        </View>
+      </> : <Text style={styles.secondary}>Use a HyGrow build with Bluetooth support to pair a board.</Text>)}
 
       {passwordPrompt && passwordPrompt.ownerUid === uid && !pairingActive && <View style={styles.subpanel}>
         <Text style={styles.itemTitle}>Change the default Web Doctor password</Text>
@@ -328,8 +377,6 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
       </View>}
 
       {nearby !== null && !pairing && <View style={styles.subpanel}>
-        <Text role="heading" aria-level={3} style={styles.itemTitle}>{setup ? `Find ${setup.device.name}` : 'Nearby devices'}</Text>
-        {setup && nearby.length === 0 && <Text style={styles.secondary}>Hold BOOT for 3 seconds, then release.</Text>}
         {scanning ? <BluetoothScanStatus found={nearby.length} />
           : busy ? <View style={styles.statusRow}><ActivityIndicator color={theme.primary} />
             <Text style={styles.secondary}>Checking device…</Text></View>
@@ -337,11 +384,13 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
         {nearby.length > 0 && <View style={styles.optionList}>
           {nearby.map(device => <OptionCard key={device.id} title={device.name} icon={Cpu} onPress={() => choose(device)} disabled={busy && !scanning} styles={styles} theme={theme} />)}
         </View>}
-        <View style={styles.actions}><Button label="Cancel" onPress={stopPairing} theme={theme} styles={styles} disabled={busy && !scanning} />
-          {!busy && <Button label="Scan again" onPress={() => scan(setup, true)} primary theme={theme} styles={styles} />}</View>
+        {scanning ? <Button label="Cancel search" onPress={stopPairing} theme={theme} styles={styles} stretch />
+          : <View style={styles.actions}><Button label="Cancel search" onPress={stopPairing} theme={theme} styles={styles} disabled={busy} />
+            {!busy && <Button label="Scan again" onPress={() => scan(setup, true)} primary theme={theme} styles={styles} />}</View>}
+        <Text style={styles.secondary}>Can’t find your device? Hold BOOT for 3 seconds, then release it to enter pairing mode.</Text>
       </View>}
 
-      {pairing && !changeFor && <View style={styles.subpanel} testID="device-wifi-networks">
+      {pairing && !changeFor && !dialog && <View style={styles.subpanel} testID="device-wifi-networks">
         <Text role="heading" aria-level={3} style={styles.title}>Choose Wi-Fi</Text>
         <Text style={styles.secondary}>Connect {pairing.name} to the same Wi-Fi as your phone for local readings.</Text>
         {busy && !dialog ? <View style={styles.statusRow}>
@@ -358,200 +407,218 @@ export function ManagedDevicesPanel({ onOpenCrop, onOpenThresholds, onStartSetup
         </>}
         <Button label="Cancel setup" onPress={stopPairing} theme={theme} styles={styles} disabled={busy} />
       </View>}
+      {setupForm}
       {pairingActive && !dialog && error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     </View>
   );
 
   const pairedDevices = (
-    <View style={[styles.pairedSection, desktopLayout && styles.desktopPairedSection]} testID="paired-devices-card">
+    <View style={[styles.pairedSection, wide && styles.widePairedSection]} testID="paired-devices-card">
       <View style={styles.headerMain}>
-        <View style={styles.iconTile}><Cpu size={19} color={theme.primary} /></View>
-        <View style={styles.itemCopy}>
-          <Text role="heading" aria-level={2} style={styles.title}>Paired devices</Text>
-          {devices.length > 0 && <Text style={styles.secondary}>{devices.length} {devices.length === 1 ? 'device' : 'devices'}</Text>}
-        </View>
+        <Text role="heading" aria-level={2} style={styles.overviewTitle}>Paired devices</Text>
+        {devices.length > 0 && <View style={styles.countBadge}>
+          <Text accessible accessibilityLabel={`${devices.length} paired ${devices.length === 1 ? 'device' : 'devices'}`}
+            style={styles.stepText}>{devices.length}</Text>
+        </View>}
       </View>
       {checkingDevices && <View style={styles.statusRow} accessibilityLiveRegion="polite">
         <ActivityIndicator color={theme.primary} /><Text style={styles.secondary}>Checking for paired devices…</Text>
       </View>}
-      {confirmed && !loading && !listError && !devices.length && <View style={styles.card}>
-        <Text style={styles.secondary}>No paired devices yet.</Text>
-        {canPair && !pairingActive && <Button label="Add device" onPress={() => scan()} primary
-          theme={theme} styles={styles} disabled={busy} />}
+      {confirmed && !loading && !listError && !devices.length && <View style={[styles.emptyDevices, !wide && styles.compactEmptyDevices]}
+        testID="paired-devices-empty">
+        <View style={styles.emptyDeviceIcon}><Cpu size={23} color={theme.primary} /></View>
+        <Text role="heading" aria-level={3} style={styles.title}>No paired devices yet</Text>
+        <Text style={styles.emptyDeviceCopy}>Pair a HyGrow board to see its crop and connection status here.</Text>
       </View>}
       {listError && <View style={styles.card}>
         <Text accessibilityRole="alert" style={styles.error}>{listError}</Text>
         {devices.length > 0 && <Text style={styles.secondary}>Showing your last saved device list.</Text>}
         <Button label="Retry device list" onPress={() => { void refreshOwnedDevices(); }} theme={theme} styles={styles} disabled={loading} />
       </View>}
-      <View style={[styles.deviceGrid, twoColumnDevices && styles.deviceGridWide]}>
-        {devices.map(device => <View key={device.deviceId} style={[styles.deviceSlot,
-          twoColumnDevices && (desktopLayout ? styles.desktopDeviceSlot : styles.deviceSlotWide)]}>
-          <OptionCard title={device.name} description={device.activeCrop || 'No active crop'} icon={Cpu}
-            accessibilityLabel={`Actions for ${device.name}`} desktopDevice={desktopLayout} disabled={busy} styles={styles} theme={theme}
-            indicator={direct || device.deviceId === activeDeviceId ? <PairedDeviceStatus deviceId={device.deviceId} direct={direct}
-              cloudStatus={reportStatus(device.deviceId, device.ownershipEpoch)} styles={styles} theme={theme} />
-              : <DeviceStatus status={reportStatus(device.deviceId, device.ownershipEpoch)} styles={styles} theme={theme} />}
-            onPress={() => showDeviceActions(device)} />
-        </View>)}
-      </View>
+      {devices.length > 0 && <View style={styles.deviceGrid}>
+        {devices.map(device => <DeviceCard key={device.deviceId} device={device} wide={wide} disabled={busy && !scanning}
+          onPress={() => openDevice(device)} styles={styles} theme={theme}
+          status={direct || device.deviceId === activeDeviceId ? <PairedDeviceStatus deviceId={device.deviceId} direct={direct}
+            cloudStatus={reportStatus(device.deviceId, device.ownershipEpoch)} styles={styles} theme={theme} />
+            : <DeviceStatus status={reportStatus(device.deviceId, device.ownershipEpoch)} styles={styles} theme={theme} />} />)}
+      </View>}
 
       {!actionDevice && !pairingActive && error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       {feedback ? <Text accessibilityLiveRegion="polite" style={styles.secondary}>{feedback}</Text> : null}
     </View>
   );
 
-  return <View testID="managed-devices">
-    <View style={[styles.section, desktopLayout && styles.desktopWorkspace]} testID="manage-devices-layout">
-      {desktopLayout ? <>{pairedDevices}{newDevices}</> : <>{newDevices}{pairedDevices}</>}
+  if (!deviceId) return <View testID="managed-devices">
+    <SettingsHeading title="Manage devices" description="View connected devices and pair new ones." onBack={goBack}
+      actions={onlineCount > 0 ? <View style={styles.statusDotRow}>
+        <View style={[styles.statusDot, { backgroundColor: theme.success }]} />
+        <Text style={styles.secondary}>{onlineCount} {onlineCount === 1 ? 'device' : 'devices'} online</Text>
+      </View> : undefined} />
+    <View style={[styles.section, wide && styles.wideWorkspace, wide && confirmed && devices.length <= 1 && !listError && styles.balancedOverview]}
+      testID="manage-devices-layout">
+      {wide ? <>{pairedDevices}{newDevices}</> : <>{newDevices}{pairedDevices}</>}
     </View>
-    {actionDevice && <DeviceActionSheet key={actionDeviceId} narrow={narrow} bottom={bottom}
-      onClose={closeDeviceActions} busy={busy} styles={styles}>
-            <View style={styles.sheetHeading}>
-              {actionsView === 'actions' ? <View style={styles.iconTile}><Cpu size={19} color={theme.primary} /></View>
-                : <PressableScale accessibilityRole="button" accessibilityLabel="Back to device actions" style={styles.iconButton}
-                  disabled={busy} onPress={() => showActionsView('actions')}><ArrowLeft size={20} color={theme.primary} /></PressableScale>}
-              <View style={styles.itemCopy}>
-                <Text role="heading" aria-level={2} style={styles.dialogTitle}>{
-                  { actions: actionDevice.name, rename: 'Edit name', connection: 'Connection settings', calibration: 'Calibrate water level',
-                    owners: 'Device owners', info: 'Device information', remove: 'Remove from my devices?' }[actionsView]
-                }</Text>
-                <Text style={styles.secondary}>{actionsView === 'actions' ? actionDevice.activeCrop || 'No active crop' : actionDevice.name}</Text>
-              </View>
-              <View style={styles.sheetHeaderActions}>
-                <PressableScale accessibilityRole="button" accessibilityLabel="Close device actions" onPress={closeDeviceActions}
-                  disabled={busy} style={[styles.iconButton, styles.sheetClose]}><X size={21} color={theme.textSecondary} /></PressableScale>
-                {actionsView === 'actions' && !direct && (actionDevice.deviceId === activeDeviceId
-                  ? <PairedDeviceStatus deviceId={actionDevice.deviceId} direct={false}
-                    cloudStatus={reportStatus(actionDevice.deviceId, actionDevice.ownershipEpoch)} styles={styles} theme={theme} />
-                  : <DeviceStatus status={reportStatus(actionDevice.deviceId, actionDevice.ownershipEpoch)} styles={styles} theme={theme} />)}
-              </View>
-            </View>
-            <ScrollView key={actionsView} keyboardShouldPersistTaps="handled" bounces={false}
-              style={narrow ? styles.sheetScroll : styles.dialogScroll} contentContainerStyle={styles.sheetBody}>
-              {actionsView === 'actions' && <>
-                <SheetAction icon={Pencil} label="Edit name" theme={theme} styles={styles} onPress={() => { setName(actionDevice.name); showActionsView('rename'); }} />
-                {onOpenCrop && <SheetAction icon={NotebookPen} label={actionDevice.activeCycleId ? 'Crop log' : 'Choose crop'} theme={theme} styles={styles}
-                  onPress={() => { closeDeviceActions(); onOpenCrop(actionDevice.deviceId); }} />}
-                {onOpenThresholds && <SheetAction icon={SlidersHorizontal} label="Adjust thresholds" theme={theme} styles={styles}
-                  onPress={() => { closeDeviceActions(); onOpenThresholds(actionDevice.deviceId); }} />}
-                <SheetAction icon={Droplets} label="Calibrate water level" theme={theme} styles={styles}
-                  onPress={() => showActionsView('calibration')} />
-                {(canPair || canOpenWebDoctor) && <SheetAction icon={Wifi} label="Connection settings" theme={theme} styles={styles}
-                  onPress={() => showActionsView('connection')} />}
-                <SheetAction icon={Users} label="Device owners" theme={theme} styles={styles} onPress={() => showActionsView('owners')} />
-                <SheetAction icon={Info} label="Device information" theme={theme} styles={styles} onPress={() => showActionsView('info')} />
-              </>}
-              {actionsView === 'rename' && <View style={styles.sheetForm}>
-                <SetupField label="Device name" value={name} onChange={setName} maxLength={60} styles={styles} theme={theme} disabled={busy} />
-                <View style={styles.dialogActions}>
-                  <Button label="Cancel" onPress={() => showActionsView('actions')} theme={theme} styles={styles} disabled={busy} />
-                  <Button label={busy ? 'Saving…' : 'Save name'} primary onPress={() => work(async () => {
-                    await renameOwnedDevice(actionDevice.deviceId, name.trim());
-                    await refreshOwnedDevices();
-                    if (alive.current) { setActionDeviceId(null); setFeedback('Device name saved.'); }
-                  })} theme={theme} styles={styles} disabled={busy || !name.trim() || name.trim() === actionDevice.name} />
-                </View>
-              </View>}
-              {(actionsView === 'connection' || actionsView === 'calibration') && <>
-                {actionsView === 'calibration' && <Text style={styles.secondary}>{canOpenWebDoctor || canOpenWebDoctorByAddress
-                  ? 'On the same Wi-Fi as the device, open Web Doctor to capture empty and full.'
-                  : 'Open Web Doctor on the device’s network, then choose Calibration → Water level. The mobile app can find the board for you.'}</Text>}
-                {actionsView === 'connection' && canPair && <>
-                  <SheetAction icon={Wifi} label="Set up Wi-Fi" theme={theme} styles={styles} disabled={busy}
-                    onPress={() => scan({ device: actionDevice, action: 'wifi' })} />
-                  <SheetAction icon={KeyRound} label="Change Web Doctor password" theme={theme} styles={styles} disabled={busy}
-                    onPress={() => scan({ device: actionDevice, action: 'password' })} />
-                </>}
-                {canOpenWebDoctor && <SheetAction icon={ExternalLink} label={busy ? 'Opening Web Doctor…' : 'Open Web Doctor'} theme={theme}
-                  styles={styles} disabled={busy} onPress={() => openWebDoctor(actionDevice, undefined, actionsView === 'calibration')} />}
-                {canOpenWebDoctorByAddress && !manualDoctor && <Button label="Use board IP" theme={theme} styles={styles} disabled={busy}
-                  onPress={() => { setError(''); setManualDoctor(true); }} />}
-                {canOpenWebDoctorByAddress && manualDoctor && <View style={styles.form}>
-                  <SetupField label="Board IP address" value={doctorAddress} onChange={setDoctorAddress} maxLength={15}
-                    hint="Find the board’s current IP in your router’s device list." disabled={busy} theme={theme} styles={styles} />
-                  <Button label="Open by IP" theme={theme} styles={styles} disabled={busy || !doctorAddress.trim()}
-                    onPress={() => openWebDoctor(actionDevice, doctorAddress, actionsView === 'calibration')} />
-                </View>}
-                {doctorUrl ? <Text selectable style={styles.secondary}>{doctorUrl}</Text> : null}
-              </>}
-              {actionsView === 'info' && <>
-                <View style={styles.sheetForm}>
-                  <Text style={styles.fieldLabel}>Device UID</Text>
-                  <Text selectable style={styles.secondary}>{actionDevice.deviceId}</Text>
-                </View>
-                <SheetAction icon={Trash2} label="Remove from my devices" theme={theme} styles={styles} danger onPress={() => showActionsView('remove')} />
-              </>}
-              {actionsView === 'owners' && <DeviceOwners key={uid + ':' + actionDevice.deviceId} deviceId={actionDevice.deviceId} theme={theme} styles={styles} />}
-              {actionsView === 'remove' && <View style={styles.sheetForm}>
-                <Text style={styles.secondary}>This ends your active crop and removes the board from your account. Your crop history stays saved.</Text>
-                <View style={styles.dialogActions}>
-                  <Button label="Keep device" onPress={() => showActionsView('info')} theme={theme} styles={styles} disabled={busy} />
-                  <Button label={busy ? 'Removing…' : 'Remove device'} danger onPress={() => work(async () => {
-                    await releaseOwnedDevice(actionDevice.deviceId);
-                    await refreshOwnedDevices();
-                    if (alive.current) { setActionDeviceId(null); setFeedback('Device removed.'); }
-                  })} theme={theme} styles={styles} disabled={busy} />
-                </View>
-              </View>}
-              {error ? <Text accessibilityRole="alert" style={[styles.error, styles.sheetError]}>{error}</Text> : null}
-            </ScrollView>
-    </DeviceActionSheet>}
+  </View>;
 
-    {pairing && dialog && <Modal visible transparent animationType="fade" onRequestClose={dismissDialog}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.overlay}>
-        <View accessibilityViewIsModal style={styles.dialog} testID="device-setup-dialog">
-          <ScrollView keyboardShouldPersistTaps="handled" bounces={false} style={styles.dialogScroll} contentContainerStyle={styles.dialogContent}>
-            <View style={styles.dialogHeading}>
-              <View style={styles.itemCopy}>
-                <Text role="heading" aria-level={2} style={styles.dialogTitle}>{changeFor ? 'Change Web Doctor password' : 'Connect to Wi-Fi'}</Text>
-                <Text style={styles.secondary}>{dialog === 'network' ? ssid : pairing.name}</Text>
-              </View>
-              <PressableScale accessibilityRole="button" accessibilityLabel="Close setup dialog" onPress={dismissDialog}
-                disabled={busy} style={styles.iconButton}><X size={21} color={theme.textSecondary} /></PressableScale>
-            </View>
-            <View style={styles.form}>
-              {dialog === 'manual' && <SetupField label="Wi-Fi network name" value={ssid} onChange={setSsid}
-                maxLength={32} styles={styles} theme={theme} disabled={busy} />}
-              {!changeFor && <SetupField label="Wi-Fi password" hint="Leave blank for an open network." value={password}
-                onChange={setPassword} secret maxLength={64} styles={styles} theme={theme} disabled={busy} />}
-              <SetupField label={changeFor ? 'Current Web Doctor password' : 'Web Doctor password'} value={adminPassword}
-                onChange={setAdminPassword} secret maxLength={64} styles={styles} theme={theme} disabled={busy}
-                hint={!changeFor && !setup ? `On a new or reset board, use ${defaultDoctorPassword}.` : undefined} />
-              {changeFor && <SetupField label="New Web Doctor password" hint="Use at least 8 characters." value={newAdminPassword}
-                onChange={setNewAdminPassword} secret maxLength={64} styles={styles} theme={theme} disabled={busy} />}
-            </View>
-            {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-            <View style={styles.dialogActions}>
-              <Button label="Cancel" onPress={dismissDialog} theme={theme} styles={styles} disabled={busy} />
-              <Button primary label={busy ? 'Connecting…' : changeFor ? 'Save password' : setup ? 'Update Wi-Fi' : 'Pair device'}
-                onPress={pair} theme={theme} styles={styles} disabled={busy || !readyToSubmit} />
-            </View>
-          </ScrollView>
+  if (!actionDevice) return <View>
+    <SettingsHeading title="Device details" backLabel="Manage devices" onBack={onBack} />
+    <View style={styles.card}>
+      {listError ? <>
+        <Text accessibilityRole="alert" style={styles.error}>{listError}</Text>
+        <Button label="Retry device list" onPress={() => { void refreshOwnedDevices(); }} theme={theme} styles={styles} disabled={loading} />
+      </> : !confirmed || loading ? <View style={styles.statusRow}>
+        <ActivityIndicator color={theme.primary} /><Text style={styles.secondary}>Checking device…</Text>
+      </View> : <Text style={styles.secondary}>This device isn’t paired with your account.</Text>}
+    </View>
+  </View>;
+
+  return <View testID="device-detail-content">
+    <SettingsHeading title={actionsView === 'actions' ? actionDevice.name : actionTitles[actionsView]}
+      description={actionsView === 'actions' ? undefined : actionDevice.name}
+      onBack={goBack} backLabel={actionsView === 'actions' ? 'Manage devices' : actionDevice.name} />
+    {pairingActive ? newDevices : <View style={[styles.section, wide && actionsView === 'actions' && styles.wideWorkspace]}>
+      {actionsView === 'actions' && <View style={[styles.card, styles.detailSummary, wide && styles.wideDetailSummary]}>
+        <CropPhoto crop={actionDevice.activeCrop} styles={styles} theme={theme} large={wide} />
+        <View style={styles.itemCopy}>
+          <Text style={styles.cropLabel}>Current crop</Text>
+          <Text style={styles.itemTitle}>{actionDevice.activeCrop || 'No active crop'}</Text>
+          <PairedDeviceStatus deviceId={actionDevice.deviceId} direct={direct}
+            cloudStatus={reportStatus(actionDevice.deviceId, actionDevice.ownershipEpoch)} styles={styles} theme={theme} />
+          {onAssignCrop && <Button label={actionDevice.activeCycleId ? 'Change crop' : 'Assign crop'}
+            onPress={() => onAssignCrop(actionDevice)} theme={theme} styles={styles} />}
         </View>
-      </KeyboardAvoidingView>
-    </Modal>}
+      </View>}
+      <View key={actionsView} style={[styles.card, wide && actionsView === 'actions' && styles.detailMenu]}>
+        {actionsView === 'actions' && <Text role="heading" aria-level={2} style={styles.title}>Device settings</Text>}
+        {actionsView === 'actions' && <>
+          <DeviceAction icon={Pencil} label="Edit name" theme={theme} styles={styles} onPress={() => { setName(actionDevice.name); showActionsView('rename'); }} />
+          {onOpenCrop && actionDevice.activeCycleId && <DeviceAction icon={NotebookPen} label="Crop log" theme={theme} styles={styles}
+            onPress={() => onOpenCrop(actionDevice.deviceId)} />}
+          {onOpenThresholds && <DeviceAction icon={SlidersHorizontal} label="Adjust thresholds" theme={theme} styles={styles}
+            onPress={() => onOpenThresholds(actionDevice.deviceId)} />}
+          <DeviceAction icon={Droplets} label="Calibrate water level" theme={theme} styles={styles}
+            onPress={() => showActionsView('calibration')} />
+          {(canPair || canOpenWebDoctor) && <DeviceAction icon={Wifi} label="Connection settings" theme={theme} styles={styles}
+            onPress={() => showActionsView('connection')} />}
+          <DeviceAction icon={Users} label="Device owners" theme={theme} styles={styles} onPress={() => showActionsView('owners')} />
+          <DeviceAction icon={Info} label="Device information" theme={theme} styles={styles} onPress={() => showActionsView('info')} />
+        </>}
+        {actionsView === 'rename' && <View style={styles.actionForm}>
+          <SetupField label="Device name" value={name} onChange={setName} maxLength={60} styles={styles} theme={theme} disabled={busy} />
+          <View style={styles.actionButtons}>
+            <Button label="Cancel" onPress={() => showActionsView('actions')} theme={theme} styles={styles} disabled={busy} />
+            <Button label={busy ? 'Saving…' : 'Save name'} primary onPress={() => work(async () => {
+              await renameOwnedDevice(actionDevice.deviceId, name.trim());
+              await refreshOwnedDevices();
+              if (alive.current) { showActionsView('actions'); setFeedback('Device name saved.'); }
+            })} theme={theme} styles={styles} disabled={busy || !name.trim() || name.trim() === actionDevice.name} />
+          </View>
+        </View>}
+        {(actionsView === 'connection' || actionsView === 'calibration') && <>
+          {actionsView === 'calibration' && <Text style={styles.secondary}>{canOpenWebDoctor || canOpenWebDoctorByAddress
+            ? 'On the same Wi-Fi as the device, open Web Doctor to capture empty and full.'
+            : 'Open Web Doctor on the device’s network, then choose Calibration → Water level. The mobile app can find the board for you.'}</Text>}
+          {actionsView === 'connection' && canPair && <>
+            <DeviceAction icon={Wifi} label="Set up Wi-Fi" theme={theme} styles={styles} disabled={busy}
+              onPress={() => scan({ device: actionDevice, action: 'wifi' })} />
+            <DeviceAction icon={KeyRound} label="Change Web Doctor password" theme={theme} styles={styles} disabled={busy}
+              onPress={() => scan({ device: actionDevice, action: 'password' })} />
+          </>}
+          {canOpenWebDoctor && <DeviceAction icon={ExternalLink} label={busy ? 'Opening Web Doctor…' : 'Open Web Doctor'} theme={theme}
+            styles={styles} disabled={busy} onPress={() => openWebDoctor(actionDevice, undefined, actionsView === 'calibration')} />}
+          {canOpenWebDoctorByAddress && !manualDoctor && <Button label="Use board IP" theme={theme} styles={styles} disabled={busy}
+            onPress={() => { setError(''); setManualDoctor(true); }} />}
+          {canOpenWebDoctorByAddress && manualDoctor && <View style={styles.form}>
+            <SetupField label="Board IP address" value={doctorAddress} onChange={setDoctorAddress} maxLength={15}
+              hint="Find the board’s current IP in your router’s device list." disabled={busy} theme={theme} styles={styles} />
+            <Button label="Open by IP" theme={theme} styles={styles} disabled={busy || !doctorAddress.trim()}
+              onPress={() => openWebDoctor(actionDevice, doctorAddress, actionsView === 'calibration')} />
+          </View>}
+          {doctorUrl ? <Text selectable style={styles.secondary}>{doctorUrl}</Text> : null}
+        </>}
+        {actionsView === 'info' && <>
+          <View style={styles.actionForm}>
+            <Text style={styles.fieldLabel}>Device UID</Text>
+            <Text selectable style={styles.secondary}>{actionDevice.deviceId}</Text>
+          </View>
+          <DeviceAction icon={Trash2} label="Remove from my devices" theme={theme} styles={styles} danger onPress={() => showActionsView('remove')} />
+        </>}
+        {actionsView === 'owners' && <DeviceOwners key={uid + ':' + actionDevice.deviceId} deviceId={actionDevice.deviceId} theme={theme} styles={styles} />}
+        {actionsView === 'remove' && <View style={styles.actionForm}>
+          <Text style={styles.secondary}>This ends your active crop and removes the board from your account. Your crop history stays saved.</Text>
+          <View style={styles.actionButtons}>
+            <Button label="Keep device" onPress={() => showActionsView('info')} theme={theme} styles={styles} disabled={busy} />
+            <Button label={busy ? 'Removing…' : 'Remove device'} danger onPress={() => work(async () => {
+              await releaseOwnedDevice(actionDevice.deviceId);
+              await refreshOwnedDevices();
+              if (alive.current) onRemoved?.();
+            })} theme={theme} styles={styles} disabled={busy} />
+          </View>
+        </View>}
+        {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+        {feedback ? <Text accessibilityLiveRegion="polite" style={styles.secondary}>{feedback}</Text> : null}
+      </View>
+    </View>}
   </View>;
 }
 
 type ThemedStyles = ReturnType<typeof createStyles>;
 type DeviceTheme = ReturnType<typeof useThemeColors>;
 
-function OptionCard({ title, description, icon: Icon, accessibilityLabel, desktopDevice, disabled, indicator, onPress, styles, theme }: {
-  title: string; description?: string; icon: typeof Cpu; accessibilityLabel?: string; disabled?: boolean;
-  desktopDevice?: boolean;
-  indicator?: React.ReactNode;
+function CropPhoto({ crop, styles, theme, large = false }: {
+  crop?: string | null; styles: ThemedStyles; theme: DeviceTheme; large?: boolean;
+}) {
+  const image = crop ? getCropImage(crop) : undefined;
+  return <View style={[styles.cropPhoto, large && styles.largeCropPhoto]}>
+    {image ? <Image source={image} accessibilityLabel={`${crop} reference photo`} resizeMode="cover" style={styles.cropImage} />
+      : <Sprout size={large ? 56 : 30} color={theme.primary} />}
+  </View>;
+}
+
+function DeviceCard({ device, wide, status, onPress, disabled, styles, theme }: {
+  device: OwnedDevice; wide: boolean; status: React.ReactNode; onPress: () => void; disabled: boolean;
+  styles: ThemedStyles; theme: DeviceTheme;
+}) {
+  const summary = <View style={styles.deviceSummary}>
+    <CropPhoto crop={device.activeCrop} theme={theme} styles={styles} />
+    <View style={styles.itemCopy}>
+      <View style={styles.deviceNameRow}>
+        {wide && <Cpu size={17} color={theme.primary} />}
+        <Text role="heading" aria-level={3} style={styles.deviceName}>{device.name}</Text>
+        {wide && status}
+      </View>
+      {wide && <Text style={styles.cropLabel}>Current crop</Text>}
+      <Text style={styles.cropName}>{device.activeCrop || 'No active crop'}</Text>
+      {!wide && status}
+    </View>
+    {!wide && <ChevronRight size={21} color={theme.textSecondary} />}
+  </View>;
+
+  if (!wide) return <PressableScale accessibilityRole="button" accessibilityLabel={`View ${device.name}`} onPress={onPress}
+    disabled={disabled} style={[styles.deviceCard, disabled && styles.disabled]}>{summary}</PressableScale>;
+  return <View style={styles.deviceCard}>
+    {summary}
+    <View style={styles.deviceCardFooter}>
+      <PressableScale accessibilityRole="button" accessibilityLabel={`View ${device.name}`} disabled={disabled} onPress={onPress}
+        style={[styles.action, styles.primaryAction, styles.viewDeviceAction, disabled && styles.disabled]}>
+        <Text style={[styles.actionText, styles.primaryActionText]}>View device</Text>
+        <ArrowRight size={16} color={styles.primaryActionText.color} />
+      </PressableScale>
+    </View>
+  </View>;
+}
+
+function OptionCard({ title, description, icon: Icon, disabled, onPress, styles, theme }: {
+  title: string; description?: string; icon: typeof Cpu; disabled?: boolean;
   onPress: () => void; styles: ThemedStyles; theme: DeviceTheme;
 }) {
-  return <PressableScale accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled }} disabled={disabled}
-    onPress={onPress} style={[styles.optionCard, desktopDevice && styles.desktopDeviceCard, disabled && styles.disabled]}>
+  return <PressableScale accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled}
+    onPress={onPress} style={[styles.optionCard, disabled && styles.disabled]}>
     <View style={styles.iconTile}><Icon size={18} color={theme.primary} /></View>
     <View style={styles.itemCopy}>
       <Text style={styles.itemTitle}>{title}</Text>
       {description && <Text style={styles.secondary}>{description}</Text>}
-      {!desktopDevice && indicator}
     </View>
-    {desktopDevice && indicator}
     <ChevronRight size={17} color={theme.textSecondary} />
   </PressableScale>;
 }
@@ -595,16 +662,16 @@ function DeviceOwners({ deviceId, theme, styles }: { deviceId: string; theme: De
 
   return <>
     {!owners && !error && <ActivityIndicator color={theme.primary} accessibilityLabel="Loading device owners" />}
-    {owners?.map(owner => <View style={styles.sheetAction} key={owner.id}>
+    {owners?.map(owner => <View style={styles.actionRow} key={owner.id}>
       <View style={styles.itemCopy}>
         <Text style={styles.itemTitle}>{owner.name}{owner.isYou && owner.name !== 'You' ? ' (you)' : ''}</Text>
         {owner.isFirst && <Text style={styles.secondary}>First owner</Text>}
       </View>
       {owner.canRemove && !selected && <Button label="Remove" danger onPress={() => setSelected(owner)} styles={styles} theme={theme} />}
     </View>)}
-    {selected && <View style={styles.sheetForm}>
+    {selected && <View style={styles.actionForm}>
       <Text style={styles.itemTitle}>Remove {selected.name}?</Text>
-      <View style={styles.dialogActions}>
+      <View style={styles.actionButtons}>
         <Button label="Cancel" disabled={removing} onPress={() => setSelected(null)} styles={styles} theme={theme} />
         <Button label={removing ? 'Removing…' : 'Remove owner'} disabled={removing} danger onPress={remove} styles={styles} theme={theme} />
       </View>
@@ -614,73 +681,14 @@ function DeviceOwners({ deviceId, theme, styles }: { deviceId: string; theme: De
   </>;
 }
 
-function DeviceActionSheet({ children, narrow, bottom, onClose, busy, styles }: PropsWithChildren<{
-  narrow: boolean; bottom: number; onClose: () => void; busy: boolean; styles: ThemedStyles;
-}>) {
-  const height = useWindowDimensions().height;
-  const reduceMotion = useReducedMotion();
-  const [availableHeight, setAvailableHeight] = useState(height);
-  const [expanded, setExpanded] = useState(false);
-  const progress = useRef(new Animated.Value(0)).current;
-  const restingHeight = Math.min(availableHeight, Math.max(availableHeight * 0.7, Math.min(480, availableHeight * 0.85)));
-  const expansion = Math.max(1, availableHeight - restingHeight);
-
-  function settle(next: boolean) {
-    setExpanded(next);
-    progress.stopAnimation();
-    if (reduceMotion) progress.setValue(next ? 1 : 0);
-    else Animated.timing(progress, { toValue: next ? 1 : 0, duration: 180, useNativeDriver: false }).start();
-  }
-
-  const pan = PanResponder.create({
-    onMoveShouldSetPanResponder: (_, { dx, dy }) => !busy && Math.abs(dy) > 6 && Math.abs(dy) > Math.abs(dx),
-    onPanResponderGrant: () => progress.stopAnimation(),
-    onPanResponderMove: (_, { dy }) => {
-      const offset = (expanded ? expansion : 0) - dy;
-      progress.setValue(Math.max(-1, Math.min(1, offset / (offset < 0 ? restingHeight : expansion))));
-    },
-    onPanResponderRelease: (_, { dy, vy }) => {
-      if (!busy && dy >= 40 && (dy > 85 || vy > 0.55) && !expanded) onClose();
-      else if (dy > 32 || vy > 0.55) settle(false);
-      else if (dy < -32 || vy < -0.55) settle(true);
-      else settle(expanded);
-    },
-    onPanResponderTerminate: () => settle(expanded),
-  });
-  const animatedHeight = useMemo(() => progress.interpolate({
-    inputRange: [-1, 0, 1], outputRange: [0, restingHeight, availableHeight], extrapolate: 'clamp',
-  }), [availableHeight, progress, restingHeight]);
-
-  return <Modal visible transparent animationType={reduceMotion ? 'none' : 'fade'} onRequestClose={onClose}>
-    <View style={styles.sheetOverlay}>
-      <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={onClose} />
-      <KeyboardAvoidingView pointerEvents="box-none" behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        onLayout={event => setAvailableHeight(event.nativeEvent.layout.height)}
-        style={[styles.sheetPosition, narrow && styles.bottomSheetPosition]}>
-        <Animated.View role="dialog" accessibilityLabel="Device actions" accessibilityViewIsModal testID="device-action-sheet"
-          style={[styles.sheet, narrow && styles.bottomSheet, narrow && { height: animatedHeight, paddingBottom: Math.max(spacing.md, bottom) },
-            narrow && expanded && styles.expandedSheet]}>
-          {narrow && <View {...pan.panHandlers}>
-            <Pressable accessibilityRole="button" accessibilityLabel={expanded ? 'Collapse device actions' : 'Expand device actions'}
-              accessibilityState={{ expanded, disabled: busy }} disabled={busy} onPress={() => settle(!expanded)} style={styles.sheetGrabArea}>
-              <View style={styles.sheetGrabHandle} />
-            </Pressable>
-          </View>}
-          {children}
-        </Animated.View>
-      </KeyboardAvoidingView>
-    </View>
-  </Modal>;
-}
-
-function SheetAction({ icon: Icon, label, onPress, styles, theme, disabled, danger }: {
+function DeviceAction({ icon: Icon, label, onPress, styles, theme, disabled, danger }: {
   icon: typeof Cpu; label: string; onPress: () => void; styles: ThemedStyles; theme: DeviceTheme;
   disabled?: boolean; danger?: boolean;
 }) {
   return <PressableScale accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled}
-    onPress={onPress} style={[styles.sheetAction, disabled && styles.disabled]}>
+    onPress={onPress} style={[styles.actionRow, disabled && styles.disabled]}>
     <Icon size={19} color={danger ? theme.danger : theme.primary} />
-    <Text style={[styles.sheetActionText, danger && styles.error]}>{label}</Text>
+    <Text style={[styles.actionRowText, danger && styles.error]}>{label}</Text>
     <ChevronRight size={16} color={theme.textSecondary} />
   </PressableScale>;
 }
@@ -697,7 +705,7 @@ function PairedDeviceStatus({ deviceId, direct, cloudStatus, styles, theme }: {
 function DeviceStatus({ status, styles, theme }: { status: 'checking' | 'online' | 'offline'; styles: ThemedStyles; theme: DeviceTheme }) {
   if (status === 'checking') return null;
   const color = status === 'online' ? theme.success : theme.danger;
-  return <View style={styles.statusDotRow}>
+  return <View style={[styles.statusDotRow, styles.statusBadge]}>
     <View style={[styles.statusDot, { backgroundColor: color }]} />
     <Text style={[styles.secondary, { color }]}>{status === 'online' ? 'Online' : 'Offline'}</Text>
   </View>;
@@ -724,75 +732,97 @@ function SetupField({ label, hint, value, onChange, maxLength, secret, disabled,
   </View>;
 }
 
-function Button({ label, onPress, styles, theme, disabled, primary, danger }: {
+function Button({ label, onPress, styles, theme, disabled, primary, danger, stretch }: {
   label: string; onPress: () => void; styles: ReturnType<typeof createStyles>; theme: ReturnType<typeof useThemeColors>;
-  disabled?: boolean; primary?: boolean; danger?: boolean;
+  disabled?: boolean; primary?: boolean; danger?: boolean; stretch?: boolean;
 }) {
   return <PressableScale accessibilityRole="button" accessibilityState={{ disabled }} style={[
-    styles.action, primary && styles.primaryAction, disabled && styles.disabled,
+    styles.action, stretch && styles.fullAction, primary && styles.primaryAction, disabled && styles.disabled,
   ]} onPress={onPress} disabled={disabled}>
-    <Text style={[styles.actionText, primary && { color: theme.actionText }, danger && { color: theme.danger }]}>{label}</Text>
+    <Text style={[styles.actionText, primary && styles.primaryActionText, danger && { color: theme.danger }]}>{label}</Text>
   </PressableScale>;
 }
 
-const createStyles = (theme: ReturnType<typeof useThemeColors>, desktop: boolean) => StyleSheet.create({
+const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean) => StyleSheet.create({
   section: { gap: spacing.lg },
-  desktopWorkspace: { flexDirection: 'row', alignItems: 'flex-start' },
-  card: { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.xl, padding: spacing.md, gap: spacing.md },
-  desktopPairingCard: { width: 320, padding: spacing.lg },
+  wideWorkspace: { flexDirection: 'row', alignItems: 'flex-start' },
+  balancedOverview: { alignItems: 'stretch' },
+  card: { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.xl,
+    padding: wide ? spacing.lg : spacing.md, gap: spacing.md },
+  webPairingCard: { backgroundColor: theme.adapt(theme.surfaceLight, '#EAF3EB') },
+  widePairingCard: { width: '36%', maxWidth: 400 },
   pairedSection: { gap: spacing.md },
-  desktopPairedSection: { flex: 1, minWidth: 0, padding: spacing.lg, backgroundColor: theme.surface,
+  widePairedSection: { flex: 1, minWidth: 0, padding: spacing.lg, backgroundColor: theme.surface,
     borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.xl },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md, flexWrap: 'wrap' },
-  headerMain: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minWidth: 0 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, flexWrap: 'wrap' },
+  headerMain: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minWidth: 0 },
   newDeviceHeader: { flexGrow: 1, flexShrink: 1, flexBasis: 156 },
   iconTile: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: borderRadius.md, backgroundColor: theme.activeTint },
-  title: { ...typography.h3, color: theme.text },
+  title: { ...typography.h3, color: theme.text, flexShrink: 1 },
+  overviewTitle: { ...typography.h2, color: theme.text, flexShrink: 1 },
   secondary: { ...typography.bodySmall, color: theme.textSecondary },
   statusRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   statusDotRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  statusBadge: { alignSelf: 'flex-start', borderRadius: borderRadius.full, backgroundColor: theme.activeTint,
+    paddingVertical: spacing.xs, paddingHorizontal: spacing.sm },
   statusDot: { width: 6, height: 6, borderRadius: borderRadius.full },
   itemTitle: { ...typography.body, color: theme.text, fontWeight: '700' },
   itemCopy: { flex: 1, minWidth: 0, gap: spacing.xs },
   optionList: { gap: spacing.sm },
   optionCard: { minHeight: 58, paddingVertical: spacing.sm, paddingHorizontal: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderWidth: 1, borderColor: theme.border, backgroundColor: theme.surface, borderRadius: borderRadius.lg },
-  desktopDeviceCard: { minHeight: 80, gap: spacing.md, backgroundColor: theme.surfaceLight },
-  deviceGrid: { gap: spacing.sm },
-  deviceGridWide: { flexDirection: 'row', flexWrap: 'wrap' },
-  deviceSlot: { minWidth: 0 },
-  deviceSlotWide: { width: '48%' },
-  desktopDeviceSlot: { flexBasis: '47%', flexGrow: 1 },
+  deviceGrid: { gap: spacing.md },
+  deviceCard: { padding: spacing.md, gap: spacing.md, backgroundColor: theme.surface, borderColor: theme.border,
+    borderWidth: 1, borderRadius: borderRadius.lg },
+  deviceSummary: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minWidth: 0 },
+  deviceNameRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
+  deviceName: { ...typography.h3, color: theme.text, flexShrink: 1 },
+  cropLabel: { ...typography.caption, color: theme.textSecondary, fontWeight: '700' },
+  cropName: { ...typography.bodySmall, color: theme.text },
+  cropPhoto: { width: wide ? 100 : 76, height: wide ? 100 : 76, alignItems: 'center', justifyContent: 'center',
+    borderRadius: borderRadius.lg, overflow: 'hidden', backgroundColor: theme.activeTint },
+  cropImage: { width: '100%', height: '100%' },
+  largeCropPhoto: { width: '100%', height: 196 },
+  deviceCardFooter: { alignItems: 'flex-end', paddingTop: spacing.sm, borderTopWidth: 1, borderColor: theme.border },
+  viewDeviceAction: { alignSelf: 'flex-end' },
+  countBadge: { minWidth: 26, minHeight: 24, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xs,
+    borderRadius: borderRadius.md, backgroundColor: theme.activeTint },
+  emptyDevices: { flexGrow: 1, minHeight: 162, alignItems: 'center', justifyContent: 'center', gap: spacing.sm,
+    padding: spacing.md, borderRadius: borderRadius.lg, backgroundColor: theme.adapt(theme.surfaceLight, '#F6F8F3') },
+  compactEmptyDevices: { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border },
+  emptyDeviceIcon: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: theme.activeTint, borderRadius: borderRadius.md },
+  emptyDeviceCopy: { ...typography.bodySmall, maxWidth: 290, textAlign: 'center', color: theme.textSecondary },
+  pairingCopy: { ...typography.body, color: theme.textSecondary },
+  pairingGuide: { flexDirection: 'row', alignItems: 'center', flexGrow: 1, gap: spacing.lg, paddingVertical: spacing.sm },
+  pairingPhone: { width: 68, height: 112, alignItems: 'center', justifyContent: 'center', gap: spacing.sm,
+    borderColor: theme.primary, borderWidth: 2, borderRadius: borderRadius.lg, backgroundColor: theme.surface },
+  pairingPhoneSpeaker: { position: 'absolute', top: 5, height: 2, width: 15, borderRadius: borderRadius.full, backgroundColor: theme.primary },
+  pairingPhonePlus: { borderRadius: borderRadius.full, padding: 2, borderWidth: 1, borderColor: theme.primary },
+  phoneBluetooth: { position: 'absolute', top: 12, right: -12, width: 28, height: 28, alignItems: 'center', justifyContent: 'center',
+    borderRadius: borderRadius.full, backgroundColor: theme.primary },
+  pairingInstructions: { flex: 1, minWidth: 0, gap: spacing.sm },
+  pairingStep: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  pairingStepLabel: { ...typography.bodySmall, color: theme.text, flex: 1 },
+  stepEmphasis: { fontWeight: '700' },
+  stepNumber: { width: 27, height: 27, borderRadius: borderRadius.full, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: theme.activeTint },
+  stepText: { ...typography.caption, color: theme.primary, fontWeight: '700' },
+  detailSummary: { flexDirection: 'row', alignItems: 'center' },
+  wideDetailSummary: { width: '32%', flexDirection: 'column', alignItems: 'stretch' },
+  detailMenu: { flex: 1, minWidth: 0, gap: spacing.sm },
   subpanel: { gap: spacing.md, paddingTop: spacing.md, borderTopWidth: 1, borderTopColor: theme.border },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   action: { minHeight: 44, maxWidth: '100%', alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.md },
+  fullAction: { alignSelf: 'stretch' },
   actionText: { ...typography.bodySmall, ...buttonLabelAlignment, flexShrink: 1, color: theme.primary, fontWeight: '700' },
-  primaryAction: { paddingHorizontal: spacing.md, borderColor: theme.action, backgroundColor: theme.action },
+  primaryAction: { paddingHorizontal: spacing.md, borderColor: theme.primary, backgroundColor: theme.primary },
+  primaryActionText: { color: theme.adapt('#151515', '#FFFFFF') },
   disabled: { opacity: 0.5 },
-  sheetOverlay: { flex: 1, backgroundColor: theme.overlay },
-  sheetPosition: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: spacing.md },
-  bottomSheetPosition: { justifyContent: 'flex-end', padding: 0 },
-  sheet: { width: '100%', maxWidth: 560, maxHeight: '90%', paddingTop: desktop ? 12 : spacing.sm, paddingBottom: desktop ? 12 : spacing.sm, backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.xxl },
-  bottomSheet: { maxWidth: '100%', maxHeight: '100%', paddingTop: 0, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, borderBottomWidth: 0 },
-  expandedSheet: { borderTopLeftRadius: 0, borderTopRightRadius: 0 },
-  sheetGrabArea: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  sheetGrabHandle: { width: 36, height: 4, borderRadius: borderRadius.full, backgroundColor: theme.textMuted },
-  sheetHeading: { paddingHorizontal: spacing.lg, paddingBottom: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  sheetHeaderActions: { alignSelf: 'flex-start', alignItems: 'flex-end' },
-  sheetClose: { marginRight: -spacing.sm },
-  sheetScroll: { flex: 1 },
-  sheetBody: { paddingHorizontal: spacing.lg, paddingBottom: spacing.sm, gap: spacing.sm },
-  sheetAction: { minHeight: 56, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, flexDirection: 'row', alignItems: 'center',
+  actionRow: { minHeight: 56, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, flexDirection: 'row', alignItems: 'center',
     gap: spacing.md, backgroundColor: theme.surfaceLight, borderRadius: borderRadius.md, borderWidth: 1, borderColor: theme.border },
-  sheetActionText: { ...typography.body, color: theme.text, fontWeight: '600', flex: 1 },
-  sheetForm: { padding: spacing.md, gap: spacing.md },
-  sheetError: { padding: spacing.md },
-  overlay: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: spacing.md, backgroundColor: theme.overlay },
-  dialog: { width: '100%', maxWidth: 460, maxHeight: '100%', backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1, borderRadius: borderRadius.xxl },
-  dialogScroll: { flexGrow: 0 },
-  dialogContent: { padding: spacing.lg, gap: spacing.lg },
-  dialogHeading: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
-  dialogTitle: { ...typography.h2, color: theme.text },
-  dialogActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.sm },
+  actionRowText: { ...typography.body, color: theme.text, fontWeight: '600', flex: 1 },
+  actionForm: { gap: spacing.md },
+  actionButtons: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.sm },
   form: { gap: spacing.md },
   field: { gap: spacing.sm },
   fieldLabel: { ...typography.h4, color: theme.text },

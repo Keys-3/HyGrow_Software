@@ -84,7 +84,8 @@ export default function ContactTeamScreen() {
   }
 
   function field(key, label, options = {}) {
-    return <View style={styles.inputGroup}>
+    const sharedRow = !compact && (key === 'name' || key === 'email');
+    return <View style={[styles.inputGroup, sharedRow && styles.sharedField]}>
       <Text style={styles.inputLabel}>{label}</Text>
       <TextInput accessibilityLabel={label} aria-required={true} editable={!sending}
         value={form[key]} onChangeText={value => setForm(previous => ({ ...previous, [key]: value }))}
@@ -146,7 +147,7 @@ export default function ContactTeamScreen() {
             style={[styles.status, status.error && styles.error]}>{status.text}</Text>}
           <Pressable accessibilityRole="button" disabled={sending} onPress={send}
             style={({ pressed }) => [styles.submit, pressed && styles.pressed, sending && styles.pressed]}>
-            {sending ? <ActivityIndicator color={theme.actionText} /> : <Send size={16} color={theme.actionText} />}
+            {sending ? <ActivityIndicator color={styles.submitLabel.color} /> : <Send size={16} color={styles.submitLabel.color} />}
             <Text style={styles.submitLabel}>{sending ? 'Sending…' : 'Send message'}</Text>
           </Pressable>
         </SettingsCard>
@@ -196,7 +197,8 @@ const createStyles = (theme, compact) => StyleSheet.create({
   role: { ...typography.bodySmall, color: theme.textSecondary },
   form: { padding: compact ? spacing.md : spacing.lg, gap: spacing.md },
   fieldsRow: { flexDirection: compact ? 'column' : 'row', gap: spacing.md },
-  inputGroup: { flex: 1, minWidth: 0, gap: spacing.sm },
+  inputGroup: { minWidth: 0, gap: spacing.sm },
+  sharedField: { flex: 1 },
   inputLabel: { ...typography.bodySmall, color: theme.text, fontWeight: '700' },
   input: { ...typography.body, color: theme.text, fontSize: 16, minHeight: 48, paddingHorizontal: spacing.md, paddingVertical: spacing.sm,
     backgroundColor: theme.surfaceLight, borderColor: theme.borderStrong, borderWidth: 1, borderRadius: borderRadius.md },
@@ -204,8 +206,8 @@ const createStyles = (theme, compact) => StyleSheet.create({
   status: { ...typography.bodySmall, color: theme.text },
   error: { color: theme.danger },
   submit: { alignSelf: compact ? 'stretch' : 'flex-start', flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: spacing.sm, minHeight: 48, paddingHorizontal: spacing.lg, backgroundColor: theme.action, borderRadius: borderRadius.md },
-  submitLabel: { ...typography.bodySmall, fontWeight: '700', color: theme.actionText },
+    gap: spacing.sm, minHeight: 48, paddingHorizontal: spacing.lg, backgroundColor: theme.primary, borderRadius: borderRadius.md },
+  submitLabel: { ...typography.bodySmall, fontWeight: '700', color: theme.adapt('#151515', '#FFFFFF') },
   pressed: { opacity: 0.72 },
   textSection: { padding: compact ? spacing.md : spacing.lg, gap: spacing.sm },
   separated: { borderTopWidth: 1, borderTopColor: theme.border },

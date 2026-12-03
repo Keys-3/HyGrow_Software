@@ -14,8 +14,10 @@ import {
   Animated,
   Easing,
   Keyboard,
+  PanResponder,
   useWindowDimensions,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { ArrowUp, ArrowUpRight, ClipboardList, MessageSquare, PanelLeft, PanelLeftClose, Plus, Sparkles, Sprout, Trash2, X } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -40,6 +42,11 @@ const markdownRules = {
     </ScrollView>;
   },
 };
+
+const historyWidthKey = 'hygrow:ask-history-width';
+const minHistoryWidth = 216;
+const maxPreferredHistoryWidth = 440;
+const historyWidthStep = 16;
 
 function TypingDots({ color, styles }) {
   const reducedMotion = useReducedMotion();
@@ -78,7 +85,14 @@ export default function AskAIScreen() {
   const wideSidebar = width >= 1024 * Math.max(1, fontScale) && height <= width;
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const showSidebar = wideSidebar && !sidebarCollapsed;
-  const historyWidth = width >= 1280 ? 272 : 256;
+  const [preferredHistoryWidth, setPreferredHistoryWidth] = useState(null);
+  const [resizingHistory, setResizingHistory] = useState(false);
+  const historyLimit = Math.max(minHistoryWidth, Math.min(maxPreferredHistoryWidth, Math.floor(width * 0.36)));
+  const historyWidth = Math.min(preferredHistoryWidth ?? (width >= 1280 ? 272 : 256), historyLimit);
+  const liveHistoryWidth = useRef(historyWidth);
+  liveHistoryWidth.current = historyWidth;
+  const changedHistoryWidth = useRef(false);
+  const historyDrag = useRef(null);
   const themeColors = useThemeColors();
   const compact = width < 600;
   const styles = useMemo(() => createStyles(themeColors, compact, showSidebar), [themeColors, compact, showSidebar]);
@@ -100,6 +114,45 @@ export default function AskAIScreen() {
   const openedComposer = useRef(false);
   const currentUid = useRef(uid);
   currentUid.current = uid;
+
+  useEffect(() => {
+    let mounted = true;
+    void AsyncStorage.getItem(historyWidthKey).then(saved => {
+      const size = Number(saved);
+      if (mounted && !changedHistoryWidth.current && size >= minHistoryWidth && size <= maxPreferredHistoryWidth) {
+        setPreferredHistoryWidth(size);
+      }
+    }).catch(() => {});
+    return () => { mounted = false; };
+  }, []);
+
+  const updateHistoryWidth = useCallback((size, save = false) => {
+    const next = Math.round(Math.max(minHistoryWidth, Math.min(historyLimit, size)));
+    changedHistoryWidth.current = true;
+    setPreferredHistoryWidth(next);
+    if (save) void AsyncStorage.setItem(historyWidthKey, String(next)).catch(() => {});
+  }, [historyLimit]);
+
+  const resizeHistory = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onPanResponderGrant: () => {
+      historyDrag.current = liveHistoryWidth.current;
+      setResizingHistory(true);
+    },
+    onPanResponderMove: (_event, { dx }) => {
+      if (historyDrag.current !== null) updateHistoryWidth(historyDrag.current + dx);
+    },
+    onPanResponderRelease: (_event, { dx }) => {
+      if (historyDrag.current !== null && dx) updateHistoryWidth(historyDrag.current + dx, true);
+      historyDrag.current = null;
+      setResizingHistory(false);
+    },
+    onPanResponderTerminate: () => {
+      if (historyDrag.current !== null) updateHistoryWidth(liveHistoryWidth.current, true);
+      historyDrag.current = null;
+      setResizingHistory(false);
+    },
+  }), [updateHistoryWidth]);
 
   useEffect(() => {
     setInputText('');
@@ -303,7 +356,29 @@ export default function AskAIScreen() {
       <KeyboardAvoidingView style={styles.container} enabled={focused && Platform.OS === 'ios'}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={keyboardOffset ?? 0}>
         <View style={styles.workspace} testID="ask-hygrow-workspace">
-          {showSidebar && <View style={[styles.historyRail, { width: historyWidth }]}>{historyPanel}</View>}
+          {showSidebar && <>
+            <View nativeID="ask-hygrow-history-rail" style={[styles.historyRail, { width: historyWidth }]}>{historyPanel}</View>
+            <View {...resizeHistory.panHandlers} style={styles.historyGrip} testID="ask-hygrow-history-resize"
+              accessibilityLabel="Resize conversations sidebar"
+              {...(Platform.OS === 'web' ? {
+                role: 'separator', tabIndex: 0, 'aria-controls': 'ask-hygrow-history-rail', 'aria-orientation': 'vertical',
+                'aria-valuemin': minHistoryWidth, 'aria-valuemax': historyLimit, 'aria-valuenow': historyWidth,
+                onKeyDown: event => {
+                  const sizes = { ArrowLeft: historyWidth - historyWidthStep, ArrowRight: historyWidth + historyWidthStep,
+                    Home: minHistoryWidth, End: historyLimit };
+                  const next = sizes[event.nativeEvent.key];
+                  if (next === undefined) return;
+                  event.preventDefault();
+                  updateHistoryWidth(next, true);
+                },
+              } : {
+                accessible: true, accessibilityRole: 'adjustable', accessibilityValue: { min: minHistoryWidth, max: historyLimit, now: historyWidth },
+                accessibilityActions: [{ name: 'increment' }, { name: 'decrement' }],
+                onAccessibilityAction: event => updateHistoryWidth(historyWidth + (event.nativeEvent.actionName === 'increment' ? historyWidthStep : -historyWidthStep), true),
+              })}>
+              <View style={[styles.historyGripLine, resizingHistory && styles.historyGripActive]} />
+            </View>
+          </>}
           <View style={styles.conversationPanel}>
             <LinearGradient
               colors={themeColors.isDarkMode ? ['#292929', '#202020'] : ['#123C2E', '#215C46']}
@@ -543,12 +618,16 @@ const createStyles = (theme, compact, showSidebar) => StyleSheet.create({
     minHeight: 0,
     paddingHorizontal: showSidebar ? spacing.md : compact ? spacing.sm : spacing.lg,
     paddingVertical: spacing.sm,
-    gap: spacing.md,
+    gap: showSidebar ? 0 : spacing.md,
   },
   conversationPanel: { flex: 1, minWidth: 0, minHeight: 0, overflow: 'hidden', borderRadius: borderRadius.xl,
     borderWidth: 1, borderColor: theme.borderStrong, backgroundColor: theme.adapt('#181818', '#F5F7F0') },
   historyRail: { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border,
     borderRadius: borderRadius.xl, overflow: 'hidden' },
+  historyGrip: { width: spacing.md, flexShrink: 0, borderRadius: borderRadius.sm, alignItems: 'center', justifyContent: 'center',
+    ...(Platform.OS === 'web' && { cursor: 'col-resize', touchAction: 'none', userSelect: 'none' }) },
+  historyGripLine: { width: 2, height: 48, borderRadius: borderRadius.full, backgroundColor: theme.borderStrong },
+  historyGripActive: { backgroundColor: theme.primary },
   historyHeader: { minHeight: 68, flexDirection: showSidebar ? 'column' : 'row',
     alignItems: showSidebar ? 'stretch' : 'center', gap: spacing.sm, padding: spacing.md,
     borderBottomWidth: 1, borderColor: theme.border },

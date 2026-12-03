@@ -137,10 +137,20 @@ export function createCycleService(db, { now = Date.now } = {}) {
       const cycleRef = cycleCollection(db, uid).doc();
       const startedAt = now();
       const config = cropConfig(input, startedAt);
+      const replacing = input?.replaceCycleId === undefined ? null : identifier(input.replaceCycleId, 'Crop cycle ID');
       return db.runTransaction(async transaction => {
         const device = (await transaction.get(ref)).data();
         const member = requireDeviceMember(device, uid);
-        if (member.activeCycleId) throw new HttpError(409, 'Harvest or end the current crop cycle first.');
+        if (replacing) {
+          const current = member.activeCycleId === replacing
+            ? await readCurrentCycle(transaction, db, uid, member, device.ownershipEpoch) : null;
+          if (!current || current.cycle.deviceId !== ref.id) {
+            throw new HttpError(409, 'The active crop changed. Reopen Manage devices and try again.');
+          }
+          closeCurrentCycle(transaction, current, startedAt, 'crop-replaced');
+        } else if (member.activeCycleId) {
+          throw new HttpError(409, 'Harvest or end the current crop cycle first.');
+        }
         const cycle = {
           id: cycleRef.id,
           deviceId: ref.id,

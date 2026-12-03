@@ -361,6 +361,28 @@ test('a crop cycle stores and returns an optional expected growing duration', as
   assert.equal((await service.harvestCycle('alice', boardId, cycle.id)).expectedDays, 40);
 });
 
+test('changing a crop preserves the previous cycle and rejects stale or unauthorized replacements', async () => {
+  const { service, advance } = fixture();
+  await pair(service, 'alice');
+  const initial = await service.startCycle('alice', boardId, cycleInput);
+  const replacement = { ...cycleInput, crop: 'Lettuce', replaceCycleId: initial.id };
+  await assert.rejects(service.startCycle('bob', boardId, replacement), rejected(404));
+  await assert.rejects(service.startCycle('alice', boardId, { ...replacement, expectedDays: 0 }), rejected(400));
+  assert.equal((await service.devices('alice'))[0].activeCycleId, initial.id);
+  const endedAt = advance(1000);
+  const results = await Promise.allSettled([
+    service.startCycle('alice', boardId, replacement),
+    service.startCycle('alice', boardId, { ...replacement, crop: 'Basil' }),
+  ]);
+  const succeeded = results.find(result => result.status === 'fulfilled').value;
+  assert.equal(results.find(result => result.status === 'rejected').reason.status, 409);
+  assert.equal((await service.devices('alice'))[0].activeCycleId, succeeded.id);
+  const cycles = await service.listCycles('alice', boardId);
+  assert.equal(cycles.length, 2);
+  assert.equal(cycles.find(cycle => cycle.id === initial.id).endedAt, endedAt);
+  assert.equal(cycles.find(cycle => cycle.id === initial.id).status, 'ended');
+});
+
 function sensorStatus(sequence, reading, simulated = false) {
   const status = { enabled: true, simulated: false, state: 'healthy' };
   return {

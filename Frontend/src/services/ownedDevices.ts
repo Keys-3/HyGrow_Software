@@ -126,7 +126,7 @@ export const removeDeviceOwner = (id: string, accountId: string) =>
   request<{ released: boolean }>(devicePath(id) + '/owners/' + encodeURIComponent(accountId), 'DELETE');
 export const listDeviceCycles = (id: string) => request<{ cycles: DeviceCycle[] }>(devicePath(id) + '/cycles');
 export const listAllDeviceCycles = () => request<{ cycles: DeviceCycle[] }>('/cycles');
-export const startDeviceCycle = (id: string, payload: Pick<DeviceCycle, 'crop' | 'plantingDate' | 'expectedDays' | 'timeZone' | 'targets'>) =>
+export const startDeviceCycle = (id: string, payload: Pick<DeviceCycle, 'crop' | 'plantingDate' | 'expectedDays' | 'timeZone' | 'targets'> & { replaceCycleId?: string }) =>
   request<{ cycle: DeviceCycle }>(devicePath(id) + '/cycles', 'POST', payload);
 export const harvestDeviceCycle = (id: string, cycleId: string) =>
   request<{ cycle: DeviceCycle }>(devicePath(id) + '/cycles/' + encodeURIComponent(cycleId) + '/harvest', 'POST');

@@ -208,31 +208,39 @@ test('Settings opens focused sections and no longer exposes manual device assign
   assert.equal(collect(permissions, node => node.title === 'Notifications').length, 1);
 });
 
-test('Manage devices exposes paired boards and opens crop logs by device', () => {
+test('Manage devices opens a board page and forwards old calibration links', () => {
   const navigation = [];
-  const params = [];
+  let params = {};
   const Manage = loadRoute('(tabs)/manage-devices.js', {
-    react: { useCallback: callback => callback, useRef: value => ({ current: value }) },
     'expo-router': {
-      useLocalSearchParams: () => ({ calibrationDeviceId: 'paired-board' }),
-      useRouter: () => ({ setParams: value => params.push(value) }),
+      Redirect: 'Redirect', useLocalSearchParams: () => params,
+      useRouter: () => ({ push: value => navigation.push(value) }),
     },
-    '../../src/components/transitions/ScreenTransitionProvider': {
-      useOpenDeviceScreen: () => (pathname, deviceId) => navigation.push({ pathname, params: { deviceId } }),
-    },
-    '../../src/components/SettingsLayout': { SettingsPage: 'SettingsPage' },
+    '../../src/components/layout/PageScrollView': { PageScrollView: 'PageScrollView' },
     '../../src/components/ManagedDevicesPanel': { ManagedDevicesPanel: 'ManagedDevicesPanel' },
-    '../../src/theme/theme': { spacing: scale },
   });
   const page = Manage();
   assert.equal(page.testID, 'manage-devices-page');
-  assert.equal(page.children.type, 'ManagedDevicesPanel');
-  assert.equal(page.children.calibrationDeviceId, 'paired-board');
-  page.children.onCalibrationShown();
-  assert.equal(params[0].calibrationDeviceId, '');
-  page.children.onOpenCrop('paired-board');
-  assert.equal(navigation[0].pathname, '/plant-log');
+  page.children.onOpenDevice('paired-board');
+  assert.equal(navigation[0].pathname, '/manage-devices/[deviceId]');
   assert.equal(navigation[0].params.deviceId, 'paired-board');
+  params = { calibrationDeviceId: 'paired-board' };
+  assert.equal(Manage().href.params.view, 'calibration');
+
+  const Detail = loadRoute('(tabs)/manage-devices/[deviceId].js', {
+    'expo-router': { useLocalSearchParams: () => ({ deviceId: 'paired-board', view: 'calibration' }), useRouter: () => ({}) },
+    '../../../src/components/layout/PageScrollView': { PageScrollView: 'PageScrollView' },
+    '../../../src/components/ManagedDevicesPanel': { ManagedDevicesPanel: 'ManagedDevicesPanel' },
+    '../../../src/components/transitions/ScreenTransitionProvider': {
+      useOpenDeviceScreen: () => (pathname, deviceId) => navigation.push({ pathname, params: { deviceId } }),
+    },
+  });
+  const detail = Detail();
+  assert.equal(detail.testID, 'manage-device-page');
+  assert.equal(detail.children.initialView, 'calibration');
+  detail.children.onOpenCrop('paired-board');
+  assert.equal(navigation[1].pathname, '/plant-log');
+  assert.equal(navigation[1].params.deviceId, 'paired-board');
 });
 
 test('device navigation keeps the current threshold screen and replaces it for a different board', () => {
@@ -299,6 +307,7 @@ test('Ask HyGrow measures the native route origin for iOS keyboard avoidance', (
       useRef: current => ({ current }), useState: value => value === null
         ? [keyboardOffset, next => { keyboardOffset = next; }] : [value, noop] },
     'react-native': { ...native, Platform: { ...native.Platform, OS: 'ios' }, KeyboardAvoidingView: 'KeyboardAvoidingView',
+      PanResponder: { create: () => ({ panHandlers: {} }) },
       useWindowDimensions: () => ({ width: 390, height: 844 }) },
     'expo-router': { useRouter: () => ({}), useLocalSearchParams: () => ({}), useIsFocused: () => true },
     'react-native-reanimated': { useReducedMotion: () => true },
@@ -327,10 +336,12 @@ test('iOS notification settings allow the scroll view to reveal an active verifi
   assert.equal(SettingsPage({ keyboardAware: true }).automaticallyAdjustKeyboardInsets, false);
 });
 
-test('native Wi-Fi cards open a separate credential dialog and cancel clears the previous network password', async () => {
+test('native discovery continues across scan windows, stops on navigation and clears cancelled credentials', async () => {
   const slots = [];
   let cursor = 0;
   let mounted = false;
+  let focused = true;
+  let effects = [];
   const configured = [];
   const nearby = { id: 'ble-fixture', name: 'HyGrow Test' };
   let scan = async () => [nearby];
@@ -349,10 +360,15 @@ test('native Wi-Fi cards open a separate credential dialog and cancel clears the
         if (!mounted) slots[i] = { current: initial };
         return slots[i];
       },
-      useEffect(callback) { if (!mounted) callback(); },
+      useEffect(callback, dependencies) {
+        const i = cursor++;
+        if (!mounted || dependencies.some((value, index) => value !== slots[i][index])) effects.push(callback);
+        slots[i] = dependencies;
+      },
     },
-    'react-native': { ...native, Platform: { OS: 'ios' }, Keyboard: { dismiss: noop } },
-    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) },
+    'react-native': { ...native, Platform: { OS: 'ios' }, Keyboard: { dismiss: noop },
+      useWindowDimensions: () => ({ width: 1194, height: 834, fontScale: 1 }) },
+    'expo-router': { useIsFocused: () => focused },
     './PressableScale': { PressableScale: 'PressableScale' },
     './devices/BluetoothScanStatus': { BluetoothScanStatus: 'BluetoothScanStatus' },
     '../theme/theme': { useThemeColors: () => theme, borderRadius: scale, spacing: scale, typography: {} },
@@ -367,33 +383,43 @@ test('native Wi-Fi cards open a separate credential dialog and cancel clears the
     '../store/deviceDirectory': { useDeviceDirectory: deviceDirectory, refreshOwnedDevices: async () => {}, selectManagedDevice: noop },
     '../store/useAppStore': { __esModule: true, default: select => select({ connectionMode: 'auto' }) },
     '../hooks/useOwnedDevicePresence': { useOwnedDevicePresence: () => () => 'checking' },
-  }, 'ManagedDevicesPanel');
+  }, 'ManagedDevicesPanel', { setTimeout: callback => setTimeout(callback, 0) });
   function render() {
     cursor = 0;
+    effects = [];
     const tree = Panel({});
     mounted = true;
+    effects.forEach(effect => effect());
     return tree;
   }
   const by = (key, value) => collect(render(), node => node[key] === value)[0];
   let finishScan;
   let scanSignal;
   scan = signal => new Promise(resolve => { scanSignal = signal; finishScan = resolve; });
-  const cancelled = by('type', 'PressableScale').onPress();
+  render();
   assert.ok(by('type', 'BluetoothScanStatus'));
-  assert.equal(by('label', 'Cancel').disabled, false);
-  by('label', 'Cancel').onPress();
+  assert.equal(collect(render(), node => ['new-devices-card', 'paired-devices-card'].includes(node.testID))[0].testID, 'new-devices-card');
+  assert.ok(!by('label', 'Cancel search').disabled);
+  by('label', 'Cancel search').onPress();
   assert.ok(scanSignal.aborted);
   finishScan([nearby]);
-  await cancelled;
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(by('title', nearby.name), undefined);
 
   let reportDevice;
+  let nextScan;
+  let windows = 0;
+  const restarted = new Promise(resolve => { nextScan = resolve; });
   scan = (signal, onFound) => new Promise(resolve => {
     scanSignal = signal;
     finishScan = resolve;
     reportDevice = onFound;
+    if (++windows === 2) nextScan();
   });
-  const selecting = by('type', 'PressableScale').onPress();
+  const selecting = by('accessibilityLabel', 'Add device').onPress();
+  finishScan([]);
+  await restarted;
+  assert.ok(!scanSignal.aborted);
   reportDevice(nearby);
   reportDevice(nearby);
   assert.equal(by('type', 'BluetoothScanStatus').found, 1);
@@ -404,13 +430,13 @@ test('native Wi-Fi cards open a separate credential dialog and cancel clears the
   finishScan([]);
   await selecting;
   assert.equal(by('type', 'BluetoothScanStatus'), undefined);
-  assert.equal(by('testID', 'device-setup-dialog'), undefined);
+  assert.equal(by('testID', 'device-setup-form'), undefined);
   by('title', 'Home').onPress();
-  assert.ok(by('testID', 'device-setup-dialog'));
+  assert.ok(by('testID', 'device-setup-form'));
   by('label', 'Wi-Fi password').onChange('fixture-password');
   by('label', 'Web Doctor password').onChange('board-password');
   by('label', 'Cancel').onPress();
-  assert.equal(by('testID', 'device-setup-dialog'), undefined);
+  assert.equal(by('testID', 'device-setup-form'), undefined);
   by('title', 'Guest').onPress();
   assert.equal(by('label', 'Wi-Fi password').value, '');
   assert.equal(by('label', 'Web Doctor password').value, '');
@@ -418,6 +444,16 @@ test('native Wi-Fi cards open a separate credential dialog and cancel clears the
   assert.equal(by('label', 'Pair device').disabled, false);
   await by('label', 'Pair device').onPress();
   assert.deepEqual(configured[0].slice(3), ['Guest', '', 'board-password']);
+
+  focused = false;
+  render();
+  focused = true;
+  render();
+  assert.ok(!scanSignal.aborted);
+  focused = false;
+  render();
+  assert.ok(scanSignal.aborted);
+  finishScan([]);
 });
 
 test('Dashboard has no selected crop or sensor cards before a device is paired', () => {

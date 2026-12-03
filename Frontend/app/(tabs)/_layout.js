@@ -116,7 +116,7 @@ export default function TabLayout() {
       {showDesktopNavigation && isAuthenticated && (
         <View style={styles.desktopSidebarRail}><Sidebar /></View>
       )}
-      <AtmosphericBackground style={styles.content} decorations={!['/dashboard', '/settings', '/manage-devices'].includes(pathname)}>
+      <AtmosphericBackground style={styles.content} decorations={route !== 'manage-devices' && !['/dashboard', '/settings'].includes(pathname)}>
         {canManageFarm && <><DeviceDirectoryBootstrap /><LiveSensorConnection /></>}
         {!showDesktopNavigation && (
           <View style={[styles.mobileTopBar, { paddingTop: Math.max(insets.top, 8) }]}>
@@ -159,6 +159,7 @@ export default function TabLayout() {
             <AppNavigator.Screen name="plant-start" options={{ title: 'Start a crop' }} />
             <AppNavigator.Screen name="plant-photo" options={{ title: 'Add plant photo' }} />
             <AppNavigator.Screen name="manage-devices" options={{ title: 'Manage devices' }} />
+            <AppNavigator.Screen name="manage-devices/[deviceId]" options={{ title: 'Device details' }} />
             <AppNavigator.Screen name="device-thresholds" options={{ title: 'Sensor limits' }} />
           </AppNavigator.Protected>
           <AppNavigator.Screen name="market" options={{ title: 'Marketplace' }} />

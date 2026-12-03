@@ -24,8 +24,9 @@ export function BluetoothScanStatus({ found }: { found: number }) {
   }, [pulse, reduceMotion]);
 
   return (
-    <View style={[styles.row, { backgroundColor: theme.surfaceLight, borderColor: theme.border }]}>
+    <View style={styles.content}>
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.indicator}>
+        <View style={[styles.outerRing, { borderColor: theme.activeTint }]} />
         {!reduceMotion && (
           <Animated.View style={[styles.ring, {
             borderColor: theme.primary,
@@ -34,21 +35,23 @@ export function BluetoothScanStatus({ found }: { found: number }) {
           }]} />
         )}
         <View style={[styles.badge, { backgroundColor: theme.activeTint }]}>
-          <Bluetooth size={17} color={theme.primary} strokeWidth={1.8} />
+          <Bluetooth size={28} color={theme.primary} strokeWidth={1.8} />
         </View>
       </View>
       <Text role="status" accessibilityLiveRegion="polite" style={[styles.label, { color: theme.text }]}>
-        {found ? `${found} ${found === 1 ? 'device' : 'devices'} found` : 'Searching…'}
+        {found ? `${found} ${found === 1 ? 'device' : 'devices'} found` : 'Searching for devices…'}
       </Text>
+      <Text style={[styles.detail, { color: theme.textSecondary }]}>Keep your device nearby and powered on.</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.sm,
-    borderRadius: borderRadius.lg, borderWidth: 1 },
-  indicator: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  badge: { width: 34, height: 34, borderRadius: borderRadius.full, alignItems: 'center', justifyContent: 'center' },
-  ring: { position: 'absolute', top: 5, left: 5, width: 34, height: 34, borderWidth: 1, borderRadius: borderRadius.full },
-  label: { ...typography.bodySmall, fontWeight: '700', flexShrink: 1 },
+  content: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.sm },
+  indicator: { width: 88, height: 88, alignItems: 'center', justifyContent: 'center' },
+  outerRing: { position: 'absolute', top: 2, left: 2, width: 84, height: 84, borderWidth: 2, borderRadius: borderRadius.full },
+  badge: { width: 52, height: 52, borderRadius: borderRadius.full, alignItems: 'center', justifyContent: 'center' },
+  ring: { position: 'absolute', top: 10, left: 10, width: 68, height: 68, borderWidth: 2, borderRadius: borderRadius.full },
+  label: { ...typography.h3, textAlign: 'center' },
+  detail: { ...typography.bodySmall, textAlign: 'center' },
 });

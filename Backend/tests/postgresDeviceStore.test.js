@@ -228,6 +228,20 @@ test('PostgreSQL preserves concurrent writes, dedupe expiry, and the enrolled de
 
     assert.equal((await service.harvestCycle(owner, deviceId, cycle.id)).status, 'harvested');
     await assert.rejects(service.updateCycleTargets(owner, deviceId, cycle.id, { ownershipEpoch, targets }), { status: 409 });
+    const active = await service.startCycle(owner, deviceId, { crop: 'Lettuce', plantingDate: '2026-11-30' });
+    clock += 1000;
+    const followOn = { crop: 'Basil', plantingDate: '2026-11-30', targets, replaceCycleId: active.id };
+    const [changed, stale] = await Promise.allSettled([
+      service.startCycle(owner, deviceId, followOn),
+      service.startCycle(owner, deviceId, followOn),
+    ]);
+    const successful = [changed, stale].find(result => result.status === 'fulfilled').value;
+    assert.equal([changed, stale].find(result => result.status === 'rejected').reason.status, 409);
+    const afterChange = await service.listCycles(owner, deviceId);
+    assert.equal(afterChange.find(item => item.id === active.id).status, 'ended');
+    assert.equal(afterChange.find(item => item.id === cycle.id).status, 'harvested');
+    assert.equal((await service.devices(owner))[0].activeCycleId, successful.id);
+    assert.equal((await service.logs(owner, deviceId, cycle.id))[0].readings.temperature, 22);
   } finally {
     await pool.end();
     try {
