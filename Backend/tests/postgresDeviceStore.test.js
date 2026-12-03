@@ -79,6 +79,23 @@ test('a serialization failure retries every transaction operation and releases b
   }
 });
 
+test('raw telemetry enters the outbox inside the transaction that advances device state', async () => {
+  const { pool, calls } = fixturePool(() => ({ rows: [], rowCount: 1 }));
+  const store = createPostgresDeviceStore(pool, { archiveTelemetry: true });
+  const expiresAt = new Date('2026-12-10T12:00:00Z');
+  const sample = { sampleId: 'board:sample', deviceId: 'board', capturedAt: 50, expiresAt, readings: { temperature: 22 } };
+  await store.runTransaction(async transaction => {
+    transaction.archiveTelemetry(sample);
+    transaction.set(store.collection('devices').doc('board'), { sampleSequence: 1 });
+  });
+  const writes = calls.filter(({ sql }) => sql.includes('INSERT INTO'));
+  assert.equal(writes.length, 2);
+  assert.match(writes[0].sql, /INSERT INTO hygrow_telemetry_outbox/);
+  assert.equal(writes[0].client, writes[1].client);
+  assert.deepEqual(writes[0].parameters, ['board:sample', JSON.stringify(sample), expiresAt]);
+  assert.ok(calls.some(({ sql, client }) => sql === 'COMMIT' && client === writes[0].client));
+});
+
 test('PostgreSQL preserves concurrent writes, dedupe expiry, and the enrolled device lifecycle', {
   skip: !process.env.HYGROW_TEST_POSTGRES_URL,
 }, async () => {

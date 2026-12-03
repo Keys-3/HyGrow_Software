@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { queueTelemetrySql, telemetryOutboxSchema } from './sensorTelemetryArchive.js';
 
 const schema = `
   CREATE TABLE IF NOT EXISTS hygrow_device_records (
@@ -89,7 +90,7 @@ async function withTransaction(pool, begin, callback) {
   }
 }
 
-export function createPostgresDeviceStore(pool) {
+export function createPostgresDeviceStore(pool, { archiveTelemetry = false } = {}) {
   const references = new WeakMap();
   let initialized;
 
@@ -98,6 +99,7 @@ export function createPostgresDeviceStore(pool) {
       initialized = withTransaction(pool, 'BEGIN', async client => {
         await client.query("SELECT pg_advisory_xact_lock(hashtextextended('hygrow_device_records.schema', 0))");
         await client.query(schema);
+        if (archiveTelemetry) await client.query(telemetryOutboxSchema);
       }).catch(error => {
         initialized = undefined;
         throw error;
@@ -156,6 +158,10 @@ export function createPostgresDeviceStore(pool) {
   }
 
   async function write(client, { operation, parameters }) {
+    if (operation === 'archiveTelemetry') {
+      await client.query(queueTelemetrySql, parameters);
+      return;
+    }
     if (operation === 'createCropPhoto') {
       await client.query(`INSERT INTO hygrow_crop_photos
         (account_uid, device_id, cycle_id, observation_id, mime_type, image_bytes, created_at, expires_at)
@@ -229,6 +235,11 @@ export function createPostgresDeviceStore(pool) {
             create(ref, value) { writes.push(prepareWrite('create', ref, value)); },
             set(ref, value) { writes.push(prepareWrite('set', ref, value)); },
             update(ref, value) { writes.push(prepareWrite('update', ref, value)); },
+            ...(archiveTelemetry && {
+              archiveTelemetry(sample) {
+                writes.push({ operation: 'archiveTelemetry', parameters: [sample.sampleId, JSON.stringify(sample), sample.expiresAt] });
+              },
+            }),
             createCropPhoto({ uid, deviceId, cycleId, observationId, mimeType, bytes, createdAt }) {
               writes.push({ operation: 'createCropPhoto', parameters: [uid, deviceId, cycleId, observationId, mimeType, bytes, createdAt] });
             },

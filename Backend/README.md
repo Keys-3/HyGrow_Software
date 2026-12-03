@@ -2,13 +2,13 @@
 
 Express APIs for device pairing, telemetry, crop history, accounts, plant
 tools, and marketplace checkout. The [Coolify deployment guide](../docs/COOLIFY.md)
-covers the primary PostgreSQL and Redis stack. Firebase backs the standby deployment.
+covers the production PostgreSQL, Redis, and MongoDB stack.
 
 ## Run and verify
 
 Use Node 22.13 or newer. From this directory run `npm ci`, copy `.env.example` to `.env`, and configure `DATABASE_URL`, `REDIS_URL`, and `HYGROW_DEVICE_TOKEN_KEY` before running `npm start`. Use a separate database for local development. Development uses `npm run dev`, and regression tests use `npm test`.
 
-The current server supports PostgreSQL and Redis. The Firebase code documents the previously deployed standby API and is kept for historical compatibility checks. Never place service credentials or Gemini/SMTP/Razorpay secrets in Expo public configuration.
+Set `MONGODB_URI` to enable raw sensor telemetry storage. Include the database name in the URI. For integration tests against isolated databases, set `HYGROW_TEST_POSTGRES_URL` and `HYGROW_TEST_MONGODB_URI` before `npm test`. Never place service credentials or Gemini/SMTP/Razorpay secrets in Expo public configuration.
 
 Standby account routes verify Firebase ID tokens. Standby administrative authorization requires the trusted custom claim `admin: true`. Coolify account routes verify session tokens stored in PostgreSQL. Web origins must appear in `ALLOWED_ORIGINS`. Native clients can omit Origin.
 

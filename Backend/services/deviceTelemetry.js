@@ -81,6 +81,29 @@ function sampleKey(epoch, sample) {
   return createHash('sha256').update(epoch + '\n' + sample.status.bootId + '\n' + sample.status.sampleSequence).digest('hex');
 }
 
+function archiveSample(deviceId, epoch, key, sample, receivedAt, source) {
+  return {
+    sampleId: `${deviceId}:${key}`, deviceId, ownershipEpoch: epoch, capturedAt: sample.timestamp, receivedAt,
+    expiresAt: new Date(receivedAt + retentionMs), status: sample.status, readings: sample.readings, source,
+  };
+}
+
+export function latestTelemetrySample(snapshot, now) {
+  const { deviceId, ownershipEpoch, lastUpdated, sampleAgeMs } = snapshot ?? {};
+  const receivedAt = Date.parse(lastUpdated);
+  const timestamp = receivedAt - sampleAgeMs;
+  if (!Number.isSafeInteger(ownershipEpoch) || ownershipEpoch < 1 || !Number.isSafeInteger(sampleAgeMs) || sampleAgeMs < 0 ||
+      !Number.isSafeInteger(timestamp) || timestamp <= 0 || receivedAt + retentionMs <= now) return undefined;
+  try {
+    identifier(deviceId);
+    const sample = { ...normalizeStatus(snapshot, deviceId), timestamp };
+    return archiveSample(deviceId, ownershipEpoch, sampleKey(ownershipEpoch, sample), sample, receivedAt, 'legacy-snapshot');
+  } catch (error) {
+    if (!(error instanceof HttpError)) throw error;
+    return undefined;
+  }
+}
+
 function isNewer(sample, device) {
   if (device.lastBootId === sample.status.bootId && sample.status.sampleSequence <= device.lastSampleSequence) return false;
   return !device.lastCapturedAt || sample.timestamp > device.lastCapturedAt ||
@@ -204,7 +227,10 @@ export function createDeviceTelemetryService(db, { now, verifyBootstrapProof }) 
         return { ref: group.ref, data: next };
       }));
 
-      for (const sample of fresh) transaction.create(sample.dedupe, { expiresAt: new Date(time + retentionMs) });
+      for (const sample of fresh) {
+        transaction.create(sample.dedupe, { expiresAt: new Date(time + retentionMs) });
+        transaction.archiveTelemetry?.(archiveSample(deviceId, epoch, sample.dedupe.id, sample, time, 'device-upload'));
+      }
       for (const update of dailyUpdates) transaction.set(update.ref, update.data);
       const newest = fresh.filter(sample => isNewer(sample, device)).sort((a, b) => b.timestamp - a.timestamp ||
         b.status.sampleSequence - a.status.sampleSequence)[0];

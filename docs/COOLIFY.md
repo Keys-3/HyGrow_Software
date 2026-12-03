@@ -1,12 +1,12 @@
 # HyGrow on Oracle Coolify
 
-Oracle Coolify is the primary HyGrow deployment. The current Expo app and Express server use PostgreSQL exclusively. Existing legacy deployments have separate accounts and data in Firebase.
+Oracle Coolify hosts the Expo web app, Express API, and the private PostgreSQL, Redis, and MongoDB databases.
 
 ## Local development
 
 Run `./dev.ps1 Hosted` to start Expo against the Coolify API. Metro proxies web API requests through the Expo origin, so web sign-in stays same-origin. The Hosted launcher uses production records. For isolated development use `./dev.ps1 Local` with a development PostgreSQL database, Redis, and a development device-token key in `Backend/.env`. Set `EXPO_PUBLIC_BACKEND_URL` in `Frontend/.env` to the Coolify HTTPS origin for native development. Native sign-in requires an HTTPS origin.
 
-Open `http://localhost:8081/readyz` to check the proxy. It should return JSON with `ready`, `postgres`, and `redis` set to `true`. If it returns the Expo page, restart the development server. Signup checks email format and requires an 8–128 character password. The API creates the account and session in one PostgreSQL statement, then the app signs the user in.
+Open `http://localhost:8081/readyz` to check the proxy. It should return JSON with `ready`, `postgres`, and `redis` set to `true`. When `MONGODB_URI` is set, check that `mongo` is also `true`. If the request returns the Expo page, restart the development server. Signup checks email format and requires an 8–128 character password. The API creates the account and session in one PostgreSQL statement, then the app signs the user in.
 
 ## Legacy data transfer
 
@@ -20,9 +20,16 @@ Check GitHub Actions for delivery and Coolify Deployment Logs for the matching c
 
 ## Where data lives
 
-- PostgreSQL stores accounts, device registrations, crop cycles, sensor history, crop log photos, and marketplace records. Device photos use separate binary rows so readings and notes can be queried without loading images.
-- Redis holds transient rate limits and can coordinate jobs. PostgreSQL holds records required to reconstruct or retry a job.
+- PostgreSQL stores accounts and sessions, device ownership, crop cycles and summaries, crop log photos, inventory, listings, and orders including cash-on-delivery records. The API reads the latest dashboard snapshot and crop summaries here so existing queries and alerts stay available.
+- Redis handles rate limits, short-lived sign-in challenges, and notification coordination.
+- MongoDB stores one normalized raw document per accepted ESP32 sample in `hygrow_telemetry.sensor_samples`. It indexes device, ownership period, and capture time. The expiry index retains samples for seven days from server receipt.
 - The backend checks ownership on every device and crop operation. The web and mobile apps read through the backend API. Device discovery and local readings are available through the mobile app.
+
+### Raw telemetry delivery
+
+In Coolify, run MongoDB on the backend's private destination network and set `MONGODB_URI` only on the backend at runtime. Include the database in the URI and use a user scoped to `hygrow_telemetry`. MongoDB can be omitted for a local PostgreSQL-only environment.
+
+The backend commits the deduplication record, dashboard and crop updates, and a temporary outbox entry together. A background worker upserts queued readings by stable sample ID and clears the entries after MongoDB acknowledges them. During an outage, uploads keep queuing and `/readyz` reports `mongo: false` independently of PostgreSQL and Redis. A worker discards entries past the seven-day retention window. Startup also queues each eligible pre-existing latest snapshot using the same sample ID. Earlier PostgreSQL deduplication rows only contain expiry metadata, so individual older readings cannot be reconstructed from them.
 
 ## Device lifecycle
 

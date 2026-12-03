@@ -17,20 +17,34 @@ import { createPostgresDeviceStore, postgresCropPhotoSchema } from './services/p
 import { createPostgresGoogleAccounts } from './services/postgresGoogleAccounts.js';
 import { createPostgresMarketplace, postgresMarketplaceSchema } from './services/postgresMarketplace.js';
 import { createSensorNotifications, sensorNotificationSchema } from './services/sensorNotifications.js';
+import { createSensorTelemetryArchive } from './services/sensorTelemetryArchive.js';
 import { welcomeEmail } from './services/transactionalEmails.js';
 const port = Number(process.env.PORT || 3000);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer between 1 and 65535.');
 const runtime = createCoolifyRuntime();
-let pruneSamples, notificationTimer;
+let pruneSamples, notificationTimer, telemetryArchive, telemetryFlushTimer;
 async function startCoolify() {
   try {
     const credentials = createDeviceCredentials(process.env.HYGROW_DEVICE_TOKEN_KEY);
-    const database = createPostgresDeviceStore(runtime.pool);
+    telemetryArchive = createSensorTelemetryArchive(runtime.pool, process.env.MONGODB_URI);
+    const database = createPostgresDeviceStore(runtime.pool, { archiveTelemetry: Boolean(telemetryArchive) });
     await runtime.pool.query(postgresAccountsSchema);
     await runtime.pool.query(postgresMarketplaceSchema);
     await runtime.pool.query(sensorNotificationSchema);
     await runtime.pool.query(postgresCropPhotoSchema);
     await database.initialize();
+    if (telemetryArchive) {
+      await telemetryArchive.seedLatest();
+      let reportedFailure = false;
+      function flushTelemetry() {
+        void telemetryArchive.flush().then(() => { reportedFailure = false; }).catch(() => {
+          if (!reportedFailure) console.warn('MongoDB telemetry delivery paused. Pending samples will be retried.');
+          reportedFailure = true;
+        });
+      }
+      telemetryFlushTimer = setInterval(flushTelemetry, 2000).unref();
+      flushTelemetry();
+    }
     const sendEmail = configuredEmailSender();
     const onRegistered = sendEmail ? account => {
       // A delivery failure must never undo registration or delay the sign-in response.
@@ -72,6 +86,7 @@ async function startCoolify() {
     pruneSamples = setInterval(pruneExpiredData, 15 * 60_000).unref();
     pruneExpiredData();
     return createCoolifyApp(runtime, {
+      telemetryArchive,
       accountRouter: createPostgresAccountsRouter({ accounts, authLimits }),
       googleRouter: google ? createPostgresGoogleAccountsRouter({ google, authLimits: authLimits.slice(0, 1) }) : undefined,
       aiRouter: createPostgresAiRouter({ authenticate: authenticateAccount, getRedis: runtime.getRedis }),
@@ -86,6 +101,8 @@ async function startCoolify() {
       }),
     });
   } catch {
+    clearInterval(telemetryFlushTimer);
+    await telemetryArchive?.close().catch(() => {});
     await runtime.close().catch(() => {});
     throw new Error('Could not initialize Coolify storage or device credentials.');
   }
@@ -105,8 +122,9 @@ if (runtime) {
   const shutdown = () => {
     clearInterval(pruneSamples);
     clearInterval(notificationTimer);
+    clearInterval(telemetryFlushTimer);
     server.close(() => {
-      void runtime.close().catch(() => { process.exitCode = 1; });
+      void Promise.resolve(telemetryArchive?.close()).finally(() => runtime.close()).catch(() => { process.exitCode = 1; });
     });
   };
   process.once('SIGTERM', shutdown);

@@ -10,7 +10,7 @@ function connectionUrl(value, protocols, error) {
   return text;
 }
 
-async function probe(check, timeoutMs) {
+export async function probeReadiness(check, timeoutMs) {
   let timer;
   try {
     return await Promise.race([
@@ -83,11 +83,11 @@ export function createCoolifyRuntime({
   function checkReadiness() {
     if (stopped) return Promise.resolve(unavailable());
     checking ??= Promise.all([
-      probe(async () => {
+      probeReadiness(async () => {
         await pool.query({ text: 'SELECT 1', query_timeout: timeoutMs });
         return true;
       }, timeoutMs),
-      probe(() => {
+      probeReadiness(() => {
         // A missed deadline must not queue another PING behind an unanswered one.
         pinging ??= getRedis().then(client => client.ping()).then(reply => reply === 'PONG')
           .finally(() => { pinging = undefined; });

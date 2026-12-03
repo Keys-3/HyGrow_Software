@@ -3,7 +3,7 @@ import cors from 'cors';
 import { createRedisRateLimit } from './services/redisRateLimit.js';
 import { errorHandler } from './utils/errors.js';
 
-export function createCoolifyApp(runtime, { accountRouter, googleRouter, deviceRouter, aiRouter, marketplaceRouter, contactRouter, notificationRouter, origins = process.env.ALLOWED_ORIGINS } = {}) {
+export function createCoolifyApp(runtime, { accountRouter, googleRouter, deviceRouter, aiRouter, marketplaceRouter, contactRouter, notificationRouter, telemetryArchive, origins = process.env.ALLOWED_ORIGINS } = {}) {
   const app = express();
   const allowedOrigins = new Set((origins || '').split(',').map(value => value.trim()).filter(Boolean));
   app.disable('x-powered-by');
@@ -18,8 +18,8 @@ export function createCoolifyApp(runtime, { accountRouter, googleRouter, deviceR
   });
   app.get('/', (_req, res) => res.json({ success: true, service: 'HyGrow API' }));
   app.get('/readyz', async (_req, res) => {
-    const readiness = await runtime.checkReadiness();
-    res.status(readiness.ready ? 200 : 503).json(readiness);
+    const [readiness, mongo] = await Promise.all([runtime.checkReadiness(), telemetryArchive?.checkReadiness()]);
+    res.status(readiness.ready ? 200 : 503).json(mongo === undefined ? readiness : { ...readiness, mongo });
   });
   if (accountRouter) {
     app.use('/api/account', express.json({ limit: '16kb', strict: true }), accountRouter);
