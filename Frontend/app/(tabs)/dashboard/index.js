@@ -166,10 +166,11 @@ export default function DashboardScreen() {
         <View style={styles.sections} onLayout={event => setContentWidth(event.nativeEvent.layout.width)} testID="dashboard-content">
           <View style={styles.heading}>
             <Text accessibilityRole="header" style={styles.title}>Dashboard</Text>
-            {desktop && windowHeight >= 650 && <Text style={styles.subtitle}>View the latest readings from your growing operation.</Text>}
+            {!noDevices && desktop && windowHeight >= 650 && <Text style={styles.subtitle}>View the latest readings from your growing operation.</Text>}
           </View>
 
-          {noDevices && <DashboardDeviceSetup wide={wideOverview} compact={!showQuickActions} onAddDevice={manageDevices} />}
+          {noDevices && <DashboardDeviceSetup wide={wideOverview} compact={!showQuickActions}
+            windowHeight={windowHeight} onAddDevice={manageDevices} />}
           {directoryUnavailable && <View style={styles.notice}>
             <Text role="alert" style={styles.noticeTitle}>Could not load your devices</Text>
             <Text style={styles.secondary}>{deviceDirectoryError}</Text>

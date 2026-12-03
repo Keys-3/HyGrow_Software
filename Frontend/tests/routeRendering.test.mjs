@@ -416,7 +416,7 @@ test('native discovery continues across scan windows, stops on navigation and cl
     reportDevice = onFound;
     if (++windows === 2) nextScan();
   });
-  const selecting = by('accessibilityLabel', 'Add device').onPress();
+  const selecting = by('label', 'Add device').onPress();
   finishScan([]);
   await restarted;
   assert.ok(!scanSignal.aborted);

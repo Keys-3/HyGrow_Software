@@ -21,6 +21,11 @@ import { getCropImage } from '../utils/cropImages';
 import { captureAuthSession } from '../services/authHeaders';
 
 const defaultDoctorPassword = 'hygrowadmin';
+const browserPairingSteps = [
+  ['Prepare your board', 'With the board on, hold BOOT for 3 seconds, then release.'],
+  ['Choose your HyGrow board', 'Select it in the browser’s Bluetooth picker.'],
+  ['Connect to Wi-Fi', 'Choose a 2.4 GHz network.'],
+];
 type DeviceTarget = Pick<OwnedDevice, 'deviceId' | 'name'>;
 type TargetedSetup = { device: DeviceTarget; action: 'wifi' | 'password' };
 type SetupDialog = 'network' | 'manual' | 'doctor';
@@ -47,7 +52,8 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
   const { width, height, fontScale = 1 } = useWindowDimensions();
   const focused = useIsFocused();
   const wide = Platform.OS === 'web' && width >= 1024 * Math.max(1, fontScale) && width >= height;
-  const styles = createStyles(theme, wide);
+  const compact = width < 360 * Math.max(1, fontScale);
+  const styles = createStyles(theme, wide, compact);
   const { uid, devices, activeDeviceId, loading, confirmed, error: listError } = useDeviceDirectory();
   const direct = useAppStore(state => state.connectionMode === 'local' && !state.cloudFallback) && Platform.OS !== 'web';
   const reportStatus = useOwnedDevicePresence(uid, focused && !direct && devices.length > 0);
@@ -85,6 +91,8 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
   const pairingActive = nearby !== null || pairing !== null;
   const scanning = busy && activeScan.current !== null;
   const checkingDevices = !devices.length && (loading || (!confirmed && !listError));
+  const emptyDirectory = confirmed && !loading && !listError && !devices.length;
+  const pairingFirst = !wide || !devices.length;
   const onlineCount = direct ? 0 : devices.filter(device => reportStatus(device.deviceId, device.ownershipEpoch) === 'online').length;
   const wifiOptions = networks.length ? networks : connectedSsid ? [connectedSsid] : [];
   const readyToSubmit = Boolean(adminPassword && (changeFor ? newAdminPassword.length >= 8 : ssid.trim()));
@@ -356,25 +364,38 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
   </View>;
 
   const newDevices = (
-    <View style={[styles.card, Platform.OS === 'web' && !pairingActive && styles.webPairingCard,
-      wide && !deviceId && styles.widePairingCard]} testID="new-devices-card">
-      <View style={styles.header}>
-        <View style={[styles.headerMain, styles.newDeviceHeader]}>
-          <View style={styles.iconTile}><Bluetooth size={19} color={theme.primary} /></View>
-          <View style={styles.itemCopy}>
-            <Text role="heading" aria-level={2} style={styles.overviewTitle}>{setup ? setup.device.name : 'Add a new device'}</Text>
-            {canPair && !webPairing && !pairingActive && <Text style={styles.secondary}>Hold BOOT for 3 seconds, then release.</Text>}
-          </View>
+    <View key="pairing" style={[styles.card, styles.pairingCard,
+      wide && !deviceId && (pairingFirst ? styles.mainPairingCard : styles.widePairingCard)]} testID="new-devices-card">
+      <View style={styles.pairingHeader}>
+        <View style={styles.iconTile}><Bluetooth size={22} color={theme.primary} /></View>
+        <View style={styles.itemCopy}>
+          <Text role="heading" aria-level={2} style={styles.overviewTitle}>{setup?.device.name ?? pairing?.name ?? 'Add a new device'}</Text>
+          {!pairing && webPairing && <Text style={styles.secondary}>Pair a HyGrow board nearby over Bluetooth.</Text>}
         </View>
-        {canPair && !pairingActive && <PressableScale accessibilityRole="button" accessibilityLabel="Add device" disabled={busy} onPress={() => scan()}
-          style={[styles.action, styles.primaryAction, busy && styles.disabled]}>
-          <Plus size={16} color={styles.primaryActionText.color} /><Text style={[styles.actionText, styles.primaryActionText]}>Add device</Text>
-        </PressableScale>}
       </View>
 
-      {webPairing && !pairingActive && <View style={styles.pairingInstructions}>
-        <Text style={styles.pairingCopy}>Hold BOOT for 3 seconds, then release. Select Add device and choose the board in your browser’s Bluetooth picker.</Text>
-        <Text style={styles.secondary}>You can also pair from Manage devices in the HyGrow mobile app.</Text>
+      {webPairing && !pairing && <View style={styles.browserSetup}>
+        <View style={styles.browserSteps}>
+          {browserPairingSteps.map(([title, detail], index) => <View key={title} style={styles.pairingStep}>
+            <View style={styles.stepNumber}><Text style={styles.stepText}>{index + 1}</Text></View>
+            <View style={styles.guideStepCopy}>
+              <Text style={styles.guideStepTitle}>{title}</Text>
+              <Text style={styles.secondary}>{detail}</Text>
+            </View>
+          </View>)}
+        </View>
+        <PressableScale accessibilityRole="button" disabled={busy} onPress={() => scan()}
+          style={[styles.action, width < 600 ? styles.fullAction : styles.pairingAction, styles.primaryAction, busy && styles.disabled]}>
+          {busy ? <ActivityIndicator size="small" color={styles.primaryActionText.color} />
+            : <Plus size={18} color={styles.primaryActionText.color} />}
+          <Text accessibilityLiveRegion="polite" style={[styles.actionText, styles.primaryActionText]}>
+            {scanning ? 'Waiting for Bluetooth selection…' : busy ? 'Checking board…' : 'Add device'}
+          </Text>
+        </PressableScale>
+      </View>}
+      {canPair && !webPairing && !pairingActive && <View style={styles.setupStage}>
+        <Text style={styles.secondary}>Keep your board nearby. Hold BOOT for 3 seconds, then release.</Text>
+        <Button primary label="Add device" onPress={() => scan()} theme={theme} styles={styles} disabled={busy} stretch />
       </View>}
       {!canPair && (Platform.OS === 'web' ? <>
         <Text style={styles.pairingCopy}>Pair your board over Bluetooth in the HyGrow mobile app.</Text>
@@ -408,22 +429,21 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
         </View>
       </View>}
 
-      {nearby !== null && !pairing && <View style={styles.subpanel}>
-        {scanning ? webPairing ? <Text role="status" style={styles.secondary}>Choose your board in the browser’s Bluetooth picker.</Text>
-          : <BluetoothScanStatus found={nearby.length} />
+      {nearby !== null && !pairing && !webPairing && <View style={styles.setupStage}>
+        {scanning ? <BluetoothScanStatus found={nearby.length} />
           : busy ? <View style={styles.statusRow}><ActivityIndicator color={theme.primary} />
             <Text style={styles.secondary}>Checking device…</Text></View>
           : !nearby.length && !error && <Text accessibilityLiveRegion="polite" style={styles.secondary}>No devices found.</Text>}
         {nearby.length > 0 && <View style={styles.optionList}>
           {nearby.map(device => <OptionCard key={device.id} title={device.name} icon={Cpu} onPress={() => choose(device)} disabled={busy && !scanning} styles={styles} theme={theme} />)}
         </View>}
-        {scanning ? !webPairing && <Button label="Cancel search" onPress={stopPairing} theme={theme} styles={styles} stretch />
+        {scanning ? <Button label="Cancel search" onPress={stopPairing} theme={theme} styles={styles} stretch />
           : <View style={styles.actions}><Button label="Cancel search" onPress={stopPairing} theme={theme} styles={styles} disabled={busy} />
             {!busy && <Button label="Scan again" onPress={() => scan(setup, true)} primary theme={theme} styles={styles} />}</View>}
-        {!webPairing && <Text style={styles.secondary}>Can’t find your device? Hold BOOT for 3 seconds, then release it to enter pairing mode.</Text>}
+        <Text style={styles.scanHelp}>Board missing? Hold BOOT for 3 seconds, then release.</Text>
       </View>}
 
-      {pairing && !changeFor && !dialog && <View style={styles.subpanel} testID="device-wifi-networks">
+      {pairing && !changeFor && !dialog && <View style={styles.setupStage} testID="device-wifi-networks">
         <Text role="heading" aria-level={3} style={styles.title}>Choose Wi-Fi</Text>
         <Text style={styles.secondary}>{webPairing ? `Choose a 2.4 GHz Wi-Fi network for ${pairing.name}.`
           : `Connect ${pairing.name} to the same Wi-Fi as your phone for local readings.`}</Text>
@@ -447,7 +467,8 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
   );
 
   const pairedDevices = (
-    <View style={[styles.pairedSection, wide && styles.widePairedSection]} testID="paired-devices-card">
+    <View key="paired" style={[styles.pairedSection, (wide || emptyDirectory) && styles.pairedCard,
+      wide && (pairingFirst ? styles.widePairingCard : styles.widePairedSection)]} testID="paired-devices-card">
       <View style={styles.headerMain}>
         <Text role="heading" aria-level={2} style={styles.overviewTitle}>Paired devices</Text>
         {devices.length > 0 && <View style={styles.countBadge}>
@@ -458,11 +479,12 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
       {checkingDevices && <View style={styles.statusRow} accessibilityLiveRegion="polite">
         <ActivityIndicator color={theme.primary} /><Text style={styles.secondary}>Checking for paired devices…</Text>
       </View>}
-      {confirmed && !loading && !listError && !devices.length && <View style={[styles.emptyDevices, !wide && styles.compactEmptyDevices]}
-        testID="paired-devices-empty">
-        <View style={styles.emptyDeviceIcon}><Cpu size={23} color={theme.primary} /></View>
-        <Text role="heading" aria-level={3} style={styles.title}>No paired devices yet</Text>
-        <Text style={styles.emptyDeviceCopy}>Pair a HyGrow board to see its crop and connection status here.</Text>
+      {emptyDirectory && <View style={styles.emptyDevices} testID="paired-devices-empty">
+        <View style={styles.emptyDeviceIcon}><Cpu size={22} color={theme.primary} /></View>
+        <View style={styles.itemCopy}>
+          <Text role="heading" aria-level={3} style={styles.itemTitle}>No paired devices yet</Text>
+          <Text style={styles.secondary}>Paired boards appear here with their crop and connection status.</Text>
+        </View>
       </View>}
       {listError && <View style={styles.card}>
         <Text accessibilityRole="alert" style={styles.error}>{listError}</Text>
@@ -488,9 +510,8 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
         <View style={[styles.statusDot, { backgroundColor: theme.success }]} />
         <Text style={styles.secondary}>{onlineCount} {onlineCount === 1 ? 'device' : 'devices'} online</Text>
       </View> : undefined} />
-    <View style={[styles.section, wide && styles.wideWorkspace, wide && confirmed && devices.length <= 1 && !listError && styles.balancedOverview]}
-      testID="manage-devices-layout">
-      {wide ? <>{pairedDevices}{newDevices}</> : <>{newDevices}{pairedDevices}</>}
+    <View style={[styles.section, wide && styles.wideWorkspace]} testID="manage-devices-layout">
+      {pairingFirst ? <>{newDevices}{pairedDevices}</> : <>{pairedDevices}{newDevices}</>}
     </View>
   </View>;
 
@@ -777,20 +798,21 @@ function Button({ label, onPress, styles, theme, disabled, primary, danger, stre
   </PressableScale>;
 }
 
-const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean) => StyleSheet.create({
+const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean, compact: boolean) => StyleSheet.create({
   section: { gap: spacing.lg },
   wideWorkspace: { flexDirection: 'row', alignItems: 'flex-start' },
-  balancedOverview: { alignItems: 'stretch' },
   card: { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.xl,
     padding: wide ? spacing.lg : spacing.md, gap: spacing.md },
-  webPairingCard: { backgroundColor: theme.adapt(theme.surfaceLight, '#EAF3EB') },
-  widePairingCard: { width: '36%', maxWidth: 400 },
+  pairingCard: { gap: compact ? spacing.md : spacing.lg, padding: wide ? spacing.xl : compact ? spacing.md : spacing.lg },
+  pairingAction: { minWidth: 152 },
+  widePairingCard: { width: '38%', maxWidth: 450, minWidth: 280 },
+  mainPairingCard: { flex: 1, minWidth: 0 },
   pairedSection: { gap: spacing.md },
-  widePairedSection: { flex: 1, minWidth: 0, padding: spacing.lg, backgroundColor: theme.surface,
+  pairedCard: { minWidth: 0, padding: spacing.lg, backgroundColor: theme.surface,
     borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.xl },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, flexWrap: 'wrap' },
+  widePairedSection: { flex: 1 },
   headerMain: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minWidth: 0 },
-  newDeviceHeader: { flexGrow: 1, flexShrink: 1, flexBasis: 156 },
+  pairingHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   iconTile: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: borderRadius.md, backgroundColor: theme.activeTint },
   title: { ...typography.h3, color: theme.text, flexShrink: 1 },
   overviewTitle: { ...typography.h2, color: theme.text, flexShrink: 1 },
@@ -820,13 +842,16 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean) =
   viewDeviceAction: { alignSelf: 'flex-end' },
   countBadge: { minWidth: 26, minHeight: 24, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xs,
     borderRadius: borderRadius.md, backgroundColor: theme.activeTint },
-  emptyDevices: { flexGrow: 1, minHeight: 162, alignItems: 'center', justifyContent: 'center', gap: spacing.sm,
-    padding: spacing.md, borderRadius: borderRadius.lg, backgroundColor: theme.adapt(theme.surfaceLight, '#F6F8F3') },
-  compactEmptyDevices: { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border },
+  emptyDevices: { flexDirection: 'row', alignItems: 'center', gap: spacing.md,
+    padding: spacing.md, borderRadius: borderRadius.lg, backgroundColor: theme.adapt(theme.surfaceLight, '#F0F5EF') },
   emptyDeviceIcon: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center',
     backgroundColor: theme.activeTint, borderRadius: borderRadius.md },
-  emptyDeviceCopy: { ...typography.bodySmall, maxWidth: 290, textAlign: 'center', color: theme.textSecondary },
   pairingCopy: { ...typography.body, color: theme.textSecondary },
+  browserSetup: { gap: compact ? spacing.md : spacing.lg },
+  browserSteps: { gap: compact ? spacing.sm : spacing.md, padding: spacing.md, borderRadius: borderRadius.lg,
+    backgroundColor: theme.adapt(theme.surfaceLight, '#F0F5EF') },
+  guideStepCopy: { flex: 1, minWidth: 0, gap: spacing.xs },
+  guideStepTitle: { ...typography.h4, color: theme.text },
   pairingGuide: { flexDirection: 'row', alignItems: 'center', flexGrow: 1, gap: spacing.lg, paddingVertical: spacing.sm },
   pairingPhone: { width: 68, height: 112, alignItems: 'center', justifyContent: 'center', gap: spacing.sm,
     borderColor: theme.primary, borderWidth: 2, borderRadius: borderRadius.lg, backgroundColor: theme.surface },
@@ -835,15 +860,17 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean) =
   phoneBluetooth: { position: 'absolute', top: 12, right: -12, width: 28, height: 28, alignItems: 'center', justifyContent: 'center',
     borderRadius: borderRadius.full, backgroundColor: theme.primary },
   pairingInstructions: { flex: 1, minWidth: 0, gap: spacing.sm },
-  pairingStep: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  pairingStepLabel: { ...typography.bodySmall, color: theme.text, flex: 1 },
+  pairingStep: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
+  pairingStepLabel: { ...typography.bodySmall, color: theme.text, flex: 1, alignSelf: 'center' },
   stepEmphasis: { fontWeight: '700' },
-  stepNumber: { width: 27, height: 27, borderRadius: borderRadius.full, alignItems: 'center', justifyContent: 'center',
+  stepNumber: { width: 28, height: 28, flexShrink: 0, borderRadius: borderRadius.full, alignItems: 'center', justifyContent: 'center',
     backgroundColor: theme.activeTint },
   stepText: { ...typography.caption, color: theme.primary, fontWeight: '700' },
   detailSummary: { flexDirection: 'row', alignItems: 'center' },
   wideDetailSummary: { width: '32%', flexDirection: 'column', alignItems: 'stretch' },
   detailMenu: { flex: 1, minWidth: 0, gap: spacing.sm },
+  setupStage: { gap: spacing.md },
+  scanHelp: { ...typography.bodySmall, color: theme.textSecondary, textAlign: 'center' },
   subpanel: { gap: spacing.md, paddingTop: spacing.md, borderTopWidth: 1, borderTopColor: theme.border },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   action: { minHeight: 44, maxWidth: '100%', alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.md },

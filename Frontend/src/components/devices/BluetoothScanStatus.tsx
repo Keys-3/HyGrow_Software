@@ -8,9 +8,10 @@ export function BluetoothScanStatus({ found }: { found: number }) {
   const theme = useThemeColors();
   const reduceMotion = useReducedMotion();
   const [pulse] = useState(() => new Animated.Value(0));
+  const hasResults = found > 0;
 
   useEffect(() => {
-    if (reduceMotion) return;
+    if (reduceMotion || hasResults) return;
 
     const animation = Animated.loop(Animated.timing(pulse, {
       toValue: 1,
@@ -21,11 +22,11 @@ export function BluetoothScanStatus({ found }: { found: number }) {
     }));
     animation.start();
     return () => animation.stop();
-  }, [pulse, reduceMotion]);
+  }, [pulse, reduceMotion, hasResults]);
 
   return (
     <View style={styles.content}>
-      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.indicator}>
+      {!hasResults && <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.indicator}>
         <View style={[styles.outerRing, { borderColor: theme.activeTint }]} />
         {!reduceMotion && (
           <Animated.View style={[styles.ring, {
@@ -37,18 +38,20 @@ export function BluetoothScanStatus({ found }: { found: number }) {
         <View style={[styles.badge, { backgroundColor: theme.activeTint }]}>
           <Bluetooth size={28} color={theme.primary} strokeWidth={1.8} />
         </View>
-      </View>
+      </View>}
       <Text role="status" accessibilityLiveRegion="polite" style={[styles.label, { color: theme.text }]}>
         {found ? `${found} ${found === 1 ? 'device' : 'devices'} found` : 'Searching for devices…'}
       </Text>
-      <Text style={[styles.detail, { color: theme.textSecondary }]}>Keep your device nearby and powered on.</Text>
+      <Text style={[styles.detail, { color: theme.textSecondary }]}>
+        {hasResults ? 'Select your board to set up Wi-Fi.' : 'Keep your device nearby and powered on.'}
+      </Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.sm },
-  indicator: { width: 88, height: 88, alignItems: 'center', justifyContent: 'center' },
+  content: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.md },
+  indicator: { width: 88, height: 88, marginBottom: spacing.sm, alignItems: 'center', justifyContent: 'center' },
   outerRing: { position: 'absolute', top: 2, left: 2, width: 84, height: 84, borderWidth: 2, borderRadius: borderRadius.full },
   badge: { width: 52, height: 52, borderRadius: borderRadius.full, alignItems: 'center', justifyContent: 'center' },
   ring: { position: 'absolute', top: 10, left: 10, width: 68, height: 68, borderWidth: 2, borderRadius: borderRadius.full },
