@@ -32,7 +32,7 @@ export function DashboardDeviceSetup({ wide, compact, onAddDevice }) {
             <Text style={styles.noteText}>You’ll finish pairing in the mobile app.</Text>
           </View>}
         </View>
-        <View aria-hidden style={styles.illustration}>
+        <View aria-hidden style={styles.illustration} testID="dashboard-setup-illustration">
           <View style={styles.cropFrame}>
             <Image source={cropPhoto} resizeMode="cover" style={styles.cropPhoto} />
           </View>
@@ -45,7 +45,7 @@ export function DashboardDeviceSetup({ wide, compact, onAddDevice }) {
       <View style={styles.instructions}>
         <Text role="heading" aria-level={3} style={styles.stepsHeading}>How to connect</Text>
         <View style={styles.steps}>
-          {steps.map((step, index) => <View key={step} style={styles.step}>
+          {steps.map((step, index) => <View key={step} style={styles.step} testID="dashboard-setup-step">
             <View style={styles.stepNumber}><Text style={styles.stepNumberText}>{index + 1}</Text></View>
             <Text style={styles.stepText}>{step}</Text>
             {wide && index < steps.length - 1 && <ArrowRight size={17} color={theme.textMuted} />}
@@ -62,7 +62,7 @@ const createStyles = (theme, wide, compact) => StyleSheet.create({
   card: { padding: compact ? spacing.md : spacing.xl, gap: spacing.lg, backgroundColor: theme.surface,
     borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.xl },
   hero: { flexDirection: wide ? 'row' : 'column', alignItems: wide ? 'center' : 'stretch', gap: wide ? spacing.xl : spacing.lg },
-  copy: { flex: wide ? 1 : 0, minWidth: 0, gap: spacing.md },
+  copy: { ...(wide && { flex: 1 }), minWidth: 0, gap: spacing.md },
   title: { ...typography.display, fontSize: compact ? 28 : 36, lineHeight: compact ? 34 : 42, color: theme.text },
   description: { ...typography.body, maxWidth: 420, color: theme.textSecondary },
   addButton: { minHeight: 48, alignSelf: compact ? 'stretch' : 'flex-start', borderRadius: borderRadius.md, backgroundColor: theme.primary,
@@ -82,7 +82,7 @@ const createStyles = (theme, wide, compact) => StyleSheet.create({
   instructions: { gap: spacing.md, paddingTop: spacing.md, borderTopWidth: 1, borderTopColor: theme.border },
   stepsHeading: { ...typography.h3, color: theme.text },
   steps: { flexDirection: wide ? 'row' : 'column', gap: spacing.md },
-  step: { flex: wide ? 1 : 0, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minWidth: 0 },
+  step: { ...(wide && { flex: 1 }), flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minWidth: 0 },
   stepNumber: { width: 30, height: 30, flexShrink: 0, alignItems: 'center', justifyContent: 'center',
     borderRadius: borderRadius.full, backgroundColor: theme.activeTint },
   stepNumberText: { ...typography.bodySmall, color: theme.primary, fontWeight: '700' },
