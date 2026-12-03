@@ -234,7 +234,6 @@ function Start-HyGrow([bool]$UseLocalApi) {
     $api = $null
     $previousBackend = [Environment]::GetEnvironmentVariable('EXPO_PUBLIC_BACKEND_URL')
     $previousContact = [Environment]::GetEnvironmentVariable('EXPO_PUBLIC_CONTACT_BACKEND_URL')
-    $previousMode = [Environment]::GetEnvironmentVariable('EXPO_PUBLIC_HYGROW_DATA_BACKEND')
     try {
         if ($UseLocalApi) {
             $api = Start-LocalBackend
@@ -242,7 +241,6 @@ function Start-HyGrow([bool]$UseLocalApi) {
         }
         [Environment]::SetEnvironmentVariable('EXPO_PUBLIC_BACKEND_URL', $url)
         [Environment]::SetEnvironmentVariable('EXPO_PUBLIC_CONTACT_BACKEND_URL', $url)
-        [Environment]::SetEnvironmentVariable('EXPO_PUBLIC_HYGROW_DATA_BACKEND', 'postgres')
         Write-Host "Expo will use the API at $url" -ForegroundColor Cyan
         $expo = @('start', '--', '--port', [string]$ExpoPort)
         if ($Native) { $expo += '--dev-client' } else { $expo += '--web' }
@@ -251,7 +249,6 @@ function Start-HyGrow([bool]$UseLocalApi) {
     } finally {
         [Environment]::SetEnvironmentVariable('EXPO_PUBLIC_BACKEND_URL', $previousBackend)
         [Environment]::SetEnvironmentVariable('EXPO_PUBLIC_CONTACT_BACKEND_URL', $previousContact)
-        [Environment]::SetEnvironmentVariable('EXPO_PUBLIC_HYGROW_DATA_BACKEND', $previousMode)
         if ($api) {
             try {
                 if (!$api.HasExited) { $api.Kill() }

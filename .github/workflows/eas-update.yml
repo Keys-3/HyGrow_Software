@@ -40,7 +40,6 @@ jobs:
         run: eas update --branch production --non-interactive --message "Automated OTA update from GitHub Actions"
         working-directory: ./Frontend
         env:
-          EXPO_PUBLIC_HYGROW_DATA_BACKEND: postgres
           EXPO_PUBLIC_BACKEND_URL: https://hygrow-india.duckdns.org
           EXPO_PUBLIC_CONTACT_BACKEND_URL: https://hygrow-india.duckdns.org
 

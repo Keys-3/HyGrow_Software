@@ -8,10 +8,6 @@ Run `./dev.ps1 Hosted` to start Expo against the Coolify API. Metro proxies web 
 
 Open `http://localhost:8081/readyz` to check the proxy. It should return JSON with `ready`, `postgres`, and `redis` set to `true`. When `MONGODB_URI` is set, check that `mongo` is also `true`. If the request returns the Expo page, restart the development server. Signup checks email format and requires an 8–128 character password. The API creates the account and session in one PostgreSQL statement, then the app signs the user in.
 
-## Legacy data transfer
-
-Changing the runtime does not import legacy records. Before retiring the legacy stack, obtain a read-only Firebase Authentication, Firestore, and Storage export and a backup of the target PostgreSQL database. Rehearse the import on a separate database and reconcile account identities before importing linked records. Validate counts and ownership for grower inventory and orders, device registrations and readings, and crop logs and photo bytes. Verify sign-in and device pairing with test accounts and test boards. Keep legacy credentials and records available until the transfer is reconciled.
-
 ## Deploy from GitHub
 
 The **Deploy HyGrow to Coolify** workflow forwards pushes to `main` to the HyGrow Backend and Frontend in Coolify. Both apps track `Keys-3/HyGrow_Software` on `main` with **Deploy on push (webhooks)** selected. The workflow signs the GitHub push payload using the `HYGROW_COOLIFY_WEBHOOK_SECRET` repository secret. Keep its value in sync with the GitHub manual webhook secret in both Coolify apps.
@@ -29,7 +25,7 @@ Check GitHub Actions for delivery and Coolify Deployment Logs for the matching c
 
 In Coolify, run MongoDB on the backend's private destination network and set `MONGODB_URI` only on the backend at runtime. Include the database in the URI and use a user scoped to `hygrow_telemetry`. MongoDB can be omitted for a local PostgreSQL-only environment.
 
-The backend commits the deduplication record, dashboard and crop updates, and a temporary outbox entry together. A background worker upserts queued readings by stable sample ID and clears the entries after MongoDB acknowledges them. During an outage, uploads keep queuing and `/readyz` reports `mongo: false` independently of PostgreSQL and Redis. A worker discards entries past the seven-day retention window. Startup also queues each eligible pre-existing latest snapshot using the same sample ID. Earlier PostgreSQL deduplication rows only contain expiry metadata, so individual older readings cannot be reconstructed from them.
+The backend commits the deduplication record, dashboard and crop updates, and a temporary outbox entry together. A background worker upserts queued readings by stable sample ID and clears the entries after MongoDB acknowledges them. During an outage or delivery failure, uploads keep queuing and `/readyz` reports `mongo: false` independently of PostgreSQL and Redis. The worker discards entries past the seven-day retention window. Startup also queues each eligible pre-existing latest snapshot using the same sample ID. Earlier PostgreSQL deduplication rows only contain expiry metadata, so individual older readings cannot be reconstructed from them. The Coolify database has a daily local backup schedule with seven retained backups.
 
 ## Device lifecycle
 

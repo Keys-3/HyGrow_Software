@@ -33,7 +33,7 @@ board's Wi-Fi and pairing and restore the Web Doctor password to
 | Source | Behavior |
 | --- | --- |
 | Direct | The Android or iOS app discovers the enrolled board on the same Wi-Fi using `_hygrow._tcp`. It reads authenticated, encrypted status using the key saved for this account and ownership epoch. No fixed IP is required. |
-| Cloud | On Coolify, the app reads through the device API backed by PostgreSQL. The API checks device membership and ownership epoch. The standby stack uses Firebase Auth and Firestore. Hosted web uses Cloud. |
+| Cloud | The app reads through the device API, which checks device membership and ownership epoch. PostgreSQL serves the latest reading and crop summaries. The telemetry worker writes raw samples to MongoDB for seven days. Hosted web uses Cloud. |
 
 ```mermaid
 flowchart TD
@@ -90,11 +90,9 @@ queue against their original device cycle and sync after reconnection. Releasing
 a device ends the active crop and removes access to that device's cloud
 readings. The account keeps its saved crop history, including completed cycles.
 
-## Legacy boards
+## Known-address LAN configuration
 
-Older boards and the standby deployment can use existing Firestore records.
-The app also supports a known-address LAN connection for unenrolled boards
-where platform policy permits it.
+The native app accepts a configured LAN endpoint for a matching device where platform policy permits it.
 Set the URL before starting Expo or building the native app:
 
 ```dotenv
@@ -103,8 +101,8 @@ EXPO_PUBLIC_LOCAL_STATUS_URL=http://192.168.0.42/status
 EXPO_PUBLIC_HARDWARE_ID=esp32-aabbccddeeff
 ```
 
-The app validates device identity before accepting a legacy LAN response.
-Legacy Android HTTP is limited to the configured host. Hosted HTTPS web builds
+The app validates device identity before accepting a LAN response.
+Android HTTP is limited to the configured host. Hosted HTTPS web builds
 use Cloud. Expo public variables are embedded in client builds and must only
 contain public configuration.
 

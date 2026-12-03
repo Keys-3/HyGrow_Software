@@ -16,12 +16,7 @@ for that tool only. Android and iOS fingerprint outputs were compared against
 Expo's original dependency. Remove the override once Expo ships a patched
 matcher by default.
 
-Farmers and admins manage enrolled boards under **Settings > Devices**. Pairing
-an enrolled board requires the Android or iOS app and assigns one owner. A board
-keeps its Device ID and Firebase UID across renames and ownership changes. Before
-pairing an enrolled board, growers with an existing installation can select its
-device ID under **Settings > Previous device assignments**. See [SECURITY.md](SECURITY.md)
-for ownership and Firestore paths.
+Farmers manage enrolled boards under **Settings → Manage devices**. Pairing requires the Android or iOS app. Multiple accounts can pair through the board, and the first owner can remove other owners. Renaming a board preserves its hardware-derived Device ID. The API authorizes every device and crop operation. See [SECURITY.md](SECURITY.md).
 
 After changing `.env`, restart Expo; web exports must be rebuilt because Expo
 embeds public environment values at build time. Encrypted `.env.age` files are
@@ -57,8 +52,7 @@ and supplies a monochrome version for launchers that support Themed icons.
 An enrolled ESP32 on the same Wi-Fi can send Direct readings to the iOS or
 Android app after first sign-in, pairing and key sync. The hosted web app
 receives Cloud readings. See the
-[telemetry guide](../docs/TELEMETRY.md) for device setup, legacy HTTP
-configuration and physical-device checks.
+[telemetry guide](../docs/TELEMETRY.md) for device setup, optional known-address LAN configuration, and physical-device checks.
 
 ## Sensor visibility
 
@@ -72,6 +66,4 @@ The default web build uses the Google sign-in configuration served by Coolify. T
 
 For an existing account, sign in with your current method and choose **Settings → Sign-in and security → Link Google** before using Google on the sign-in page. Set a password before unlinking Google if Google is your only sign-in method.
 
-Previously deployed Firebase builds use the public OAuth client IDs and Android certificate fingerprint in `googleOAuth.json`. The current app uses Coolify for authentication.
-
-The iPhone build uses `com.hygrow.app`. LiveContainer installs it as a separate app from the old `com.farmhelp.app` build. The HyGrow Cloud iPhone and Android builds support email and password and open HyGrow’s website in the system browser for Google sign-in. The browser returns to the app through `hygrow-auth://google-mobile`. For a separately configured Firebase build, use an OAuth client registered to its iOS bundle identifier or to its Android package and signing certificate, then rebuild the native app.
+The iPhone build uses `com.hygrow.app`. Android and iOS support email and password and open HyGrow’s website in the system browser for Google sign-in. The browser returns an authorization code to the app through `hygrow-auth://google-mobile`.

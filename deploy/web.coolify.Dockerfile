@@ -5,8 +5,7 @@ RUN npm ci
 COPY Frontend/ ./
 ENV EXPO_NO_TELEMETRY=1
 ARG EXPO_PUBLIC_BACKEND_URL
-ARG EXPO_PUBLIC_HYGROW_DATA_BACKEND=postgres
-RUN node -e 'const origin = process.env.EXPO_PUBLIC_BACKEND_URL; const url = new URL(origin); if (url.protocol !== "https:" || url.origin !== origin || url.hostname === "hygrow.onrender.com") throw new Error("Set HYGROW_PUBLIC_ORIGIN to the HTTPS origin of the Coolify web service, without a trailing slash.")' \
+RUN node -e 'const origin = process.env.EXPO_PUBLIC_BACKEND_URL; const url = new URL(origin); if (url.protocol !== "https:" || url.origin !== origin || url.hostname === "hygrow.onrender.com") throw new Error("Set EXPO_PUBLIC_BACKEND_URL to the HTTPS origin of the Coolify web service, without a trailing slash.")' \
     && npm run build:web
 
 FROM nginx:1.31-alpine

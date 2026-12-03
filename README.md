@@ -20,7 +20,7 @@
   <a href="#run-locally">Local setup</a>
 </p>
 
-This repository contains the Android, iOS, and web app for [HyGrow](https://github.com/Vaibhavsh0120/HyGrow), its Express API, and Firebase configuration for the standby deployment.
+This repository contains the Android, iOS, and web app for [HyGrow](https://github.com/Vaibhavsh0120/HyGrow) and its Express API.
 
 | Feature | What it does |
 | --- | --- |
@@ -38,19 +38,13 @@ flowchart LR
     Mobile["Android and iOS app"] -->|"HTTPS account and device requests"| Primary
     Mobile <-->|"Bluetooth setup and encrypted LAN status"| Board["Enrolled ESP32"]
     Board -->|"Signed HTTPS telemetry"| Primary
-    Primary -->|"Accounts, devices, crop history, photos and market records"| Postgres[("PostgreSQL")]
+    Primary <-->|"Accounts, devices, crop history, photos and market records"| Postgres[("PostgreSQL")]
     Primary -->|"Rate limits and temporary coordination"| Redis[("Redis")]
-
-    Standby["Standby web app"] --> Legacy["Express API on Render"]
-    Standby --> Firebase["Firebase Auth and Firestore"]
-    Legacy --> Firebase
+    Postgres -->|"Committed telemetry outbox"| Worker["Telemetry worker"]
+    Worker -->|"Raw samples with seven-day retention"| Mongo[("MongoDB")]
 ```
 
-The Coolify and standby stacks use separate accounts and data. In the primary
-stack, the API verifies the account session and device membership before
-serving device or crop data. The mobile app can also read Direct status over
-local Wi-Fi using its saved key for the current ownership period.
-See the [device setup and telemetry flow](docs/TELEMETRY.md).
+The API checks the account session and device membership before serving device or crop data. The mobile app can also read Direct status over local Wi-Fi using its saved key for the current ownership period. The hosted web app uses the API. See the [device setup and telemetry flow](docs/TELEMETRY.md) and [research figures](https://github.com/Vaibhavsh0120/HyGrow/tree/main/HyGrow_Docs/research/architecture).
 
 ## Run locally
 
@@ -66,7 +60,7 @@ From this repository, open PowerShell 5.1+ with Node.js 22.13+ installed. Instal
 | **6** | Run the frontend with the hosted backend |
 | **0** | Exit |
 
-For a fresh clone, choose **1**, then **2** if you have the private age key, then **5**. Without a backup key, create the local `.env` files from the package templates. Expo prints the web address. Use **Ctrl+C** to stop.
+For a fresh clone, choose **1**, then **2** if you have the team age identity. Otherwise copy both `.env.example` templates to `.env`. Run **4** to check the keys. Choose **5** after configuring local database connections, or **6** to use the hosted API. Expo prints the web address. Use **Ctrl+C** to stop.
 
 ## Where to work
 
@@ -74,20 +68,12 @@ For a fresh clone, choose **1**, then **2** if you have the private age key, the
 | --- | --- |
 | [`Frontend/`](Frontend/README.md) | Expo app, local Android/iOS bridge, and frontend checks |
 | [`Backend/`](Backend/README.md) | Express API, permissions, and provider settings |
-| [`Backend/firebase/`](Backend/README.md#firebase-configuration-and-cloud-functions) | Firestore rules, indexes, and optional Cloud Function |
 | [`docs/`](docs/TELEMETRY.md) | Device setup, telemetry, and crop cycle guide |
-| [`deploy/`](docs/DOCKER.md) | Optional Docker deployment |
+| [`deploy/`](docs/DOCKER.md) | Coolify Docker deployment |
 
-## Active deployments
+## Production deployment
 
-| Stack | Website | API and data |
-| --- | --- | --- |
-| Primary | [HyGrow Cloud](https://hygrow-india.duckdns.org/) | Oracle Coolify frontend, Express, PostgreSQL, and Redis. The Expo app and API default to this stack. |
-| Legacy | [HyGrow on Vercel](https://hygrow-virid.vercel.app/) | [Render API](https://hygrow.onrender.com/) and Firebase Authentication and Firestore. |
-
-Accounts, device claims, crop cycles, and orders are independent across the two stacks. See the [Coolify guide](docs/COOLIFY.md) for local development and legacy data transfer.
-
-Android and iOS can read live sensor measurements directly from a paired ESP32 on the same local Wi-Fi network while the internet is down. The primary website reads measurements and crop history through the Coolify API.
+[HyGrow Cloud](https://hygrow-india.duckdns.org/) runs on Oracle through Coolify. PostgreSQL serves application records and dashboard and crop projections. Redis handles rate limits and temporary coordination. Private MongoDB stores normalized raw sensor readings. See the [Coolify guide](docs/COOLIFY.md).
 
 For account setup, sensor visibility, and native builds, see the [frontend guide](Frontend/README.md). For Bluetooth provisioning, crop records, and offline behavior, see the [telemetry guide](docs/TELEMETRY.md).
 
