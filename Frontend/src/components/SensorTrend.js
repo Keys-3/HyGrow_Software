@@ -10,9 +10,9 @@ const numberFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2
 
 export default function SensorTrend({ readings, color, unit, compact = false }) {
   const theme = useThemeColors();
-  const [width, setWidth] = useState(0);
+  const [plot, setPlot] = useState({ width: 0, height: 0 });
   const trend = useMemo(() => buildSensorTrend(readings), [readings]);
-  const height = compact ? 18 : HEIGHT;
+  const { width, height } = plot;
   const windowSeconds = Math.round((trend?.durationMs ?? 0) / 1000);
   const timeLabel = windowSeconds < 60 ? `${Math.max(1, windowSeconds)} sec` :
     windowSeconds < 3600 ? `${Math.floor(windowSeconds / 60)} min` : `${numberFormat.format(windowSeconds / 3600)} hr`;
@@ -26,9 +26,13 @@ export default function SensorTrend({ readings, color, unit, compact = false }) 
   const latest = trend?.segments.at(-1)?.at(-1);
 
   return (
-    <View style={[styles.container, compact && styles.compact]} onLayout={event => setWidth(event.nativeEvent.layout.width)}>
-      {trend && width > INSET * 2 ? (
-        <Svg width={width} height={height} aria-hidden={true}>
+    <View style={[styles.container, compact && styles.compact]}>
+      <View style={[styles.plot, { minHeight: compact ? 26 : HEIGHT }]} onLayout={event => {
+        const { width, height } = event.nativeEvent.layout;
+        setPlot({ width, height });
+      }}>
+      {trend && width > INSET * 2 && height > INSET * 2 && (
+        <Svg width={width} height={height} style={StyleSheet.absoluteFill} aria-hidden={true}>
           <Line x1={INSET} x2={width - INSET} y1={height / 2} y2={height / 2} stroke={theme.borderStrong} strokeDasharray="3 4" />
           {trend.segments.map((points, index) => points.length > 1 ? (
             <Path key={index} d={sensorTrendPath(points, width, height, INSET)} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
@@ -37,18 +41,20 @@ export default function SensorTrend({ readings, color, unit, compact = false }) 
           ))}
           <Circle cx={x(latest)} cy={y(latest)} r={3.5} fill={color} />
         </Svg>
-      ) : <View style={{ height }} />}
-      {!compact && <View style={styles.captionRow}>
+      )}
+      </View>
+      <View style={styles.captionRow}>
         <Text style={[styles.caption, { color: theme.textSecondary }]}>{caption}</Text>
-        {observedRange ? <Text style={[styles.caption, { color: theme.textSecondary }]}>{observedRange}</Text> : null}
-      </View>}
+        {!compact && observedRange ? <Text style={[styles.caption, { color: theme.textSecondary }]}>{observedRange}</Text> : null}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { marginTop: spacing.sm, zIndex: 1 },
-  compact: { marginTop: spacing.xs },
+  container: { flexGrow: 1, paddingTop: spacing.sm, zIndex: 1 },
+  compact: { paddingTop: spacing.xs },
+  plot: { flexGrow: 1, maxHeight: 104 },
   captionRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: spacing.sm },
   caption: { fontSize: 12, fontVariant: ['tabular-nums'] },
 });

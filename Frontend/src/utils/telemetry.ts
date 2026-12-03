@@ -27,6 +27,7 @@ export type Telemetry = {
   co2: null | number; pumpStatus: null | boolean; autoMode: null | boolean; tdsCompensationFallback: boolean;
 };
 export type HistoryPoint = Telemetry & { time: string; date: string; observedAt: number };
+export type ArchivedTelemetry = { capturedAt: number; status: Record<string, unknown> };
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 const nonnegative = (value: unknown): value is number => finite(value) && value >= 0;
 
@@ -157,6 +158,31 @@ export function appendHistory(history: HistoryPoint[], data: Telemetry): History
   const observedAt = data.receivedAt;
   const date = new Date(observedAt);
   return [...previous,{...data,observedAt,time:date.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}),date:date.toLocaleDateString([], {month:'short',day:'numeric'})}].slice(-100);
+}
+
+export function mergeArchivedTelemetry(history: HistoryPoint[], samples: ArchivedTelemetry[], latest: Telemetry) {
+  const sameBoot = (point: Telemetry) => point.deviceId === latest.deviceId &&
+    point.hardwareId === latest.hardwareId && point.bootId === latest.bootId;
+  const points = new Map<number, Telemetry>();
+  for (const { capturedAt, status } of samples) {
+    if (!finite(capturedAt) || capturedAt <= 0 || capturedAt > latest.receivedAt + 60_000) continue;
+    try {
+      // Historical values are evaluated at capture, independently of live freshness.
+      const point = normalizeTelemetry({ ...status, lastUpdated: new Date(capturedAt).toISOString(), sampleAgeMs: 0 },
+        latest.deviceId, 'cloud', capturedAt, capturedAt);
+      if (sameBoot(point) && point.sampleSequence < latest.sampleSequence && point.sampledUptimeMs < latest.sampledUptimeMs) {
+        points.set(point.sampleSequence, point);
+      }
+    } catch {
+      // An unreadable archive record cannot affect the current device reading.
+    }
+  }
+  if (!points.size) return history;
+  for (const point of history) {
+    if (sameBoot(point)) points.set(point.sampleSequence, point);
+  }
+  points.set(latest.sampleSequence, latest);
+  return [...points.values()].sort((a, b) => a.sampleSequence - b.sampleSequence).reduce(appendHistory, [] as HistoryPoint[]);
 }
 
 export function selectTelemetry(local: Telemetry | null, cloud: Telemetry | null, now = Date.now()): Telemetry | null {

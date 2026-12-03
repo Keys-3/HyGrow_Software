@@ -35,6 +35,12 @@ board's Wi-Fi and pairing and restore the Web Doctor password to
 | Direct | The Android or iOS app discovers the enrolled board on the same Wi-Fi using `_hygrow._tcp`. It reads authenticated, encrypted status using the key saved for this account and ownership epoch. No fixed IP is required. |
 | Cloud | The app reads through the device API, which checks device membership and ownership epoch. PostgreSQL serves the latest reading and crop summaries. The telemetry worker writes raw samples to MongoDB for seven days. Hosted web uses Cloud. |
 
+The dashboard and sensor detail charts load recent MongoDB readings when a
+Cloud stream opens or resumes, then add fresh readings as they arrive. The
+charts show up to 50 samples from the last 30 minutes of the current device
+boot, measured against its latest sample. They preserve gaps and keep working
+from live readings and the local cache if the archive is unavailable.
+
 ```mermaid
 flowchart TD
     Select["Select an enrolled board"] --> Direct{"Native app with Direct allowed?"}

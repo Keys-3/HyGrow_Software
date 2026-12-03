@@ -43,7 +43,7 @@ function harness({deviceId='grow-01',localUrl='',hardwareId=localUrl ? 'esp32-aa
     },
     '../services/coolifyAccount': { usesCoolifyAccounts: coolify, getCoolifySessionUid: () => store.user?.id },
     '../services/ownedDevices': {
-      fetchOwnedDeviceLatest: (id, signal) => { backendRequests.push({ id, signal }); return getLatest(id, signal); },
+      fetchOwnedDeviceLatest: (id, signal, includeRecent) => { backendRequests.push({ id, signal, includeRecent }); return getLatest(id, signal, includeRecent); },
     },
     '../utils/telemetry':telemetry,
     './telemetry.ts':telemetry,
@@ -82,6 +82,29 @@ function harness({deviceId='grow-01',localUrl='',hardwareId=localUrl ? 'esp32-aa
     unmount:()=>effects.pop()?.(),close:()=>{while(effects.length)effects.pop()?.();},
   };
 }
+
+test('cloud charts start with archived readings and keep the newest live sample only once', async () => {
+  const h = harness({
+    mode: 'cloud', coolify: true, startSet: 'device:grow-01',
+    managed: { deviceId: 'grow-01', hardwareId: 'esp32-aabb', ownershipEpoch: 3 },
+    getLatest: async (_id, _signal, includeRecent) => ({
+      latest: sample({ sampleSequence: 3, sampledUptimeMs: 6000, lastUpdated: new Date(100000), owner_uid: 'owner', ownershipEpoch: 3 }),
+      serverTimeMs: 100000,
+      ...(includeRecent && { recent: [
+        { capturedAt: 96000, status: sample({ sampleSequence: 1, temp_c: 20 }) },
+        { capturedAt: 97000, status: sample({ sampleSequence: 2, bootId: 'old-boot' }) },
+        { capturedAt: 98000, status: sample({ sampleSequence: 2, sampledUptimeMs: 4000, temp_c: 0 }) },
+      ] }),
+    }),
+  });
+  await flush();
+  assert.deepEqual(Array.from(h.snapshot().history, point => point.temperature), [20, 0, 24]);
+  assert.equal(h.snapshot().history[0].lastSensorTimestamp, new Date(96000).toISOString());
+  await h.advance(5000);
+  assert.equal(h.backendRequests.filter(request => request.includeRecent).length, 1);
+  assert.equal(h.snapshot().history.length, 3);
+  h.close();
+});
 
 test('the retired board ID resolves to the current Firebase document', () => {
   const deviceUid = 'JjPBqTxqgGdhSRmquUBLUhOWg4E2';

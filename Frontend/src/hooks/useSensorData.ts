@@ -12,7 +12,7 @@ import { loadDeviceKey, readOwnedStatus } from '../services/deviceTransport';
 import { effectiveConnectionMode, fetchLocalStatus, getConfiguredHardwareId, getConfiguredLocalAddress, getLocalTransportError, resolveLocalEndpoint } from '../services/localIotService';
 import { resolveSensorDeviceId } from '../utils/deviceAssignment';
 import type { ConnectionMode } from '../store/slices/sensorSlice';
-import { appendHistory, freshness, normalizeTelemetry, resolveMigratedDeviceId, selectTelemetry, telemetryIsEarlier } from '../utils/telemetry';
+import { appendHistory, freshness, mergeArchivedTelemetry, normalizeTelemetry, resolveMigratedDeviceId, selectTelemetry, telemetryIsEarlier, type ArchivedTelemetry } from '../utils/telemetry';
 import type { HistoryPoint, Telemetry } from '../utils/telemetry';
 
 type TelemetryState = { current: Telemetry | null; history: HistoryPoint[]; weekly: HistoryPoint[]; loading: boolean; error: string | null;
@@ -22,6 +22,7 @@ type TelemetryState = { current: Telemetry | null; history: HistoryPoint[]; week
 const currentDeviceOwner = () => (usesCoolifyAccounts ? getCoolifySessionUid() : auth?.currentUser?.uid) ?? undefined;
 const RECOVERY_POLL_MS = 2_000;
 const CLOUD_POLL_MS = 5_000;
+const CLOUD_HISTORY_RETRY_MS = 60_000;
 const SWITCH_TIMEOUT_MS = 15_000;
 const LOCAL_UNREACHABLE = new Set([
   'device_not_found', 'wifi_unavailable', 'lan_unavailable', 'lan_unreachable',
@@ -70,7 +71,7 @@ function createSensorStream(sensorSetId?: string) {
   }
 
   let publishedState: TelemetryState | null = null;
-  function publish() {
+  function publish(archived?: { sample: Telemetry; recent: ArchivedTelemetry[] }) {
     const now = Date.now();
     const deviceId = getActiveDeviceId();
     const last = history.at(-1);
@@ -90,6 +91,7 @@ function createSensorStream(sensorSetId?: string) {
     const cloudAvailable = isFresh(preferredCloud);
     const reachable = current?.source === 'local' ? localAvailable : current?.source === 'cloud' && cloudAvailable;
     const stale = !reachable;
+    if (current && current === archived?.sample) history = mergeArchivedTelemetry(history, archived.recent, current);
     if (current && reachable) history = appendHistory(history, current);
     if (reachable || !pendingSources.size) {
       pendingSources.clear();
@@ -122,6 +124,8 @@ function createSensorStream(sensorSetId?: string) {
     let cloudController: AbortController | null = null;
     let cloudRetry: ReturnType<typeof setTimeout> | null = null;
     let cloudFailures = 0;
+    let lastArchiveRequest = -Infinity;
+    let lastCloudPoll = -Infinity;
     let pollTimer: ReturnType<typeof setTimeout> | null = null;
     let ticker: ReturnType<typeof setInterval> | null = null;
     let controller: AbortController | null = null;
@@ -157,6 +161,7 @@ function createSensorStream(sensorSetId?: string) {
 
     function pauseCloud() {
       generation++;
+      lastArchiveRequest = lastCloudPoll = -Infinity;
       cloudController?.abort();
       cloudController = null;
       cloudUnsubscribe?.();
@@ -262,13 +267,20 @@ function createSensorStream(sensorSetId?: string) {
       if (!isCurrent() || !foreground || mode === 'local' || cloudController) return;
       const request = new AbortController();
       cloudController = request;
+      const now = Date.now();
+      const includeRecent = usesCoolifyAccounts && now - lastArchiveRequest >= CLOUD_HISTORY_RETRY_MS &&
+        (now - lastCloudPoll >= CLOUD_HISTORY_RETRY_MS || Boolean(cloud && freshness(cloud, now).stale));
+      lastCloudPoll = now;
+      if (includeRecent) lastArchiveRequest = now;
+      let archived: { sample: Telemetry; recent: ArchivedTelemetry[] } | undefined;
       try {
-        const { latest, serverTimeMs } = await fetchOwnedDeviceLatest(deviceId, request.signal);
+        const { latest, serverTimeMs, recent } = await fetchOwnedDeviceLatest(deviceId, request.signal, includeRecent);
         if (!isCurrent()) return;
         if (latest && managed && latest.owner_uid === identity && latest.ownershipEpoch === managed.ownershipEpoch && latest.bootId) {
           const data = normalizeTelemetry(latest, deviceId, 'cloud', Date.now(), serverTimeMs);
           if (managed.hardwareId && data.hardwareId !== managed.hardwareId) throw new Error('Device identity could not be verified.');
           if (!cloud || cloud.bootId !== data.bootId || data.sampleSequence >= cloud.sampleSequence) cloud = data;
+          if (recent?.length && cloud === data) archived = { sample: data, recent };
           verifiedHardwareId = data.hardwareId;
         } else {
           cloud = null;
@@ -284,7 +296,7 @@ function createSensorStream(sensorSetId?: string) {
         if (cloudController === request) cloudController = null;
         if (isCurrent()) {
           state = { ...state, loading: false };
-          publish();
+          publish(archived);
           const delay = cloudFailures > 0
             ? Math.min(30_000, CLOUD_POLL_MS * 2 ** Math.min(cloudFailures, 3))
             : needsCloudRecovery() ? RECOVERY_POLL_MS : CLOUD_POLL_MS;

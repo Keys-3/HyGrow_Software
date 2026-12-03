@@ -84,6 +84,16 @@ test('signed telemetry reaches MongoDB once after an outage and a lost acknowled
     assert.equal(imported.capturedAt.getTime(), clock - 1000);
     assert.equal(imported.status.device_auth_uid, undefined);
     assert.equal((await collection.indexes()).find(index => index.name === 'sensor_retention').expireAfterSeconds, 0);
+
+    const latest = { ...status, ownershipEpoch, sampleSequence: 10, lastUpdated: new Date(clock + 10_000), sampleAgeMs: 0 };
+    await collection.insertMany([
+      { ...live, _id: 'archive-other-epoch', ownershipEpoch: 2 },
+      { ...live, _id: 'archive-other-boot', status: { ...status, bootId: 'other-boot' } },
+      { ...live, _id: 'archive-older-sample', capturedAt: new Date(clock - 1000), status: { ...status, sampleSequence: 0 } },
+    ]);
+    const recent = await archive.recent(latest, clock);
+    assert.deepEqual(recent, [{ capturedAt: clock, status: live.status }]);
+    assert.deepEqual(await archive.recent(latest, clock + 1), []);
   } finally {
     await archive.close();
     await mongo.db().dropDatabase();

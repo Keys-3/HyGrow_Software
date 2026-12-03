@@ -6,6 +6,8 @@ import vm from 'node:vm';
 import { SENSOR_METRIC_CONFIG } from '../src/utils/sensorSets.ts';
 import { getPlantTargets } from '../src/utils/plantThresholds.ts';
 import * as sensorPreferences from '../src/utils/sensorPreferences.ts';
+import * as dashboardTelemetry from '../src/utils/dashboardTelemetry.ts';
+import * as dashboardLayout from '../src/utils/dashboardLayout.ts';
 
 const require = createRequire(import.meta.url);
 const ts = require('typescript');
@@ -420,6 +422,8 @@ test('native Wi-Fi cards open a separate credential dialog and cancel clears the
 
 test('Dashboard has no selected crop or sensor cards before a device is paired', () => {
   const Dashboard = loadRoute('(tabs)/dashboard/index.js', {
+    '../../../src/utils/dashboardTelemetry': dashboardTelemetry,
+    '../../../src/utils/dashboardLayout': dashboardLayout,
     'expo-router': { useRouter: () => ({}), useIsFocused: () => true },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) },
     'zustand/react/shallow': { useShallow: select => select },

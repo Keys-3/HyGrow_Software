@@ -1,6 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { plantTrendPoints } from '../src/utils/plantTrendPoints.ts';
+import { recentDashboardHistory } from '../src/utils/dashboardTelemetry.ts';
+import { dashboardSensorRows } from '../src/utils/dashboardLayout.ts';
+
+test('dashboard charts discard a two-day browser gap and keep gaps within the recent readings', () => {
+  const hour = 3600_000;
+  const history = [0, 10_000, 53 * hour, 53 * hour + 10_000, 53 * hour + 90_000].map(sampledUptimeMs => ({
+    deviceId: 'board', hardwareId: 'esp', bootId: 'boot', sampledUptimeMs,
+    source: 'cloud', uploadIntervalMs: 10_000, readIntervalMs: 2000,
+  }));
+  const points = recentDashboardHistory(history).map(({ point, breakBefore }) => ({
+    timeMs: point.sampledUptimeMs, value: point.sampledUptimeMs === 53 * hour ? 0 : 5, breakBefore,
+  }));
+  assert.equal(buildSensorTrend(points).durationMs, 90_000);
+  assert.deepEqual(buildSensorTrend(points).segments.map(segment => segment.length), [2, 1]);
+  assert.equal(buildSensorTrend(points).min, 0);
+  assert.equal(recentDashboardHistory([]).length, 0);
+  assert.equal(recentDashboardHistory([{ ...history[0] }, { ...history[0], bootId: 'new' }]).length, 1);
+});
+
+test('dashboard fills each row and gives larger text room on narrow screens', () => {
+  assert.deepEqual(dashboardSensorRows(7, 1380, 16, 1), [4, 3]);
+  assert.deepEqual(dashboardSensorRows(7, 1020, 12, 1), [4, 3]);
+  assert.deepEqual(dashboardSensorRows(7, 700, 12, 1), [3, 2, 2]);
+  assert.deepEqual(dashboardSensorRows(7, 358, 8, 1), [2, 2, 2, 1]);
+  assert.deepEqual(dashboardSensorRows(3, 300, 8, 1.4), [1, 1, 1]);
+  assert.deepEqual(dashboardSensorRows(0, 700, 12, 1), []);
+});
 
 test('Plant Logs uses measured within-day buckets and keeps older daily averages', () => {
   const early = Date.parse('2026-11-28T03:00:00Z');

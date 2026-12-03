@@ -74,10 +74,21 @@ async function createAuthDevice(auth, uid) {
   }
 }
 
-export function createDeviceSetupService(db, { now = Date.now, authProvider = getAuth, deviceCredentials, lookupAccountNames } = {}) {
+export function createDeviceSetupService(db, { now = Date.now, authProvider = getAuth, deviceCredentials, lookupAccountNames, readRecentTelemetry } = {}) {
   const cycles = createCycleService(db, { now });
   const telemetry = createDeviceTelemetryService(db, { now, verifyBootstrapProof });
   const latestRef = id => db.collection('devices').doc(id);
+  async function loadLatest(uid, id) {
+    const deviceId = identifier(id);
+    return db.runTransaction(async transaction => {
+      const device = (await transaction.get(registryRef(db, deviceId))).data();
+      const member = requireDeviceMember(device, uid);
+      const snapshot = (await transaction.get(latestRef(deviceId))).data();
+      const latest = snapshot?.ownershipEpoch === device.ownershipEpoch && snapshot?.device_auth_uid === device.firebaseUid
+        ? { ...snapshot, owner_uid: uid } : null;
+      return { latest, joinedAt: member.joinedAt ?? 0 };
+    });
+  }
   const devicesFor = async uid => {
     const [paired, legacy] = await Promise.all([
       db.collection('deviceRegistry').where('memberUids', 'array-contains', uid).limit(100).get(),
@@ -320,14 +331,13 @@ export function createDeviceSetupService(db, { now = Date.now, authProvider = ge
       return deviceCredentials.issue(deviceId, ownershipEpoch, device.firebaseUid);
     },
     async latest(uid, id) {
-      const deviceId = identifier(id);
-      return db.runTransaction(async transaction => {
-        const device = (await transaction.get(registryRef(db, deviceId))).data();
-        requireDeviceMember(device, uid);
-        const latest = (await transaction.get(latestRef(deviceId))).data();
-        return latest?.ownershipEpoch === device.ownershipEpoch && latest?.device_auth_uid === device.firebaseUid
-          ? { ...latest, owner_uid: uid } : null;
-      });
+      return (await loadLatest(uid, id)).latest;
+    },
+    async latestWithHistory(uid, id) {
+      const { latest, joinedAt } = await loadLatest(uid, id);
+      // The live reading can still be served while the archive is unavailable.
+      const recent = latest && readRecentTelemetry ? await readRecentTelemetry(latest, joinedAt).catch(() => []) : [];
+      return { latest, recent };
     },
     async devices(uid) {
       return (await devicesFor(uid)).map(({ id, device, member }) => pairedDevice(id, device, member));

@@ -13,6 +13,32 @@ const registry = 'deviceRegistry/' + boardId;
 const latest = 'devices/' + boardId;
 const startTime = Date.parse('2026-11-29T12:00:00Z');
 
+test('recent telemetry is opt-in and the archive is scoped to the current device membership', async () => {
+  const reading = { deviceId: boardId, ownershipEpoch: 3, device_auth_uid: 'device', sampleSequence: 5 };
+  const recent = [{ capturedAt: startTime, status: { sampleSequence: 4 } }];
+  const db = store({
+    [registry]: { ownershipEpoch: 3, authReadyEpoch: 3, firebaseUid: 'device', members: { buyer: { joinedAt: startTime - 1000 } } },
+    [latest]: reading,
+  });
+  let reads = 0;
+  const service = createDeviceSetupService(db, { async readRecentTelemetry(snapshot, joinedAt) {
+    reads++;
+    assert.equal(snapshot.ownershipEpoch, 3);
+    assert.equal(joinedAt, startTime - 1000);
+    return recent;
+  } });
+  const app = express();
+  app.use(createDeviceSetupRouter({ database: async () => db, authenticate: authenticated, service: () => service }));
+  const get = suffix => request(app, '/devices/' + boardId + '/latest' + suffix, undefined, { method: 'GET' });
+  assert.equal((await get('')).body.recent, undefined);
+  assert.equal(reads, 0);
+  const withHistory = await get('?recent=1');
+  assert.deepEqual(withHistory.body.recent, recent);
+  assert.deepEqual(withHistory.body.latest, { ...reading, owner_uid: 'buyer' });
+  await assert.rejects(service.latestWithHistory('stranger', boardId), { status: 404 });
+  assert.equal(reads, 1);
+});
+
 test('the latest-reading route reports server time alongside the owned sample', async () => {
   const app = express();
   const reading = { deviceId: boardId, sampleSequence: 5, lastUpdated: new Date(startTime) };

@@ -21,10 +21,11 @@ import { SENSOR_CONFIG } from '../../../src/utils/constants';
 import { formatSensorValue } from '../../../src/utils/helpers';
 import { targetStatus } from '../../../src/utils/plantThresholds';
 import { SENSOR_CHANNELS } from '../../../src/utils/sensorPreferences';
-import { alertEligible, formatSampleAge, freshness, SENSOR_HEALTH_KEYS, shouldBreakTelemetryTrend, telemetrySourceName } from '../../../src/utils/telemetry';
+import { alertEligible, formatSampleAge, freshness, SENSOR_HEALTH_KEYS, telemetrySourceName } from '../../../src/utils/telemetry';
+import { dashboardSensorRows } from '../../../src/utils/dashboardLayout';
+import { dashboardTrendPoints, recentDashboardHistory } from '../../../src/utils/dashboardTelemetry';
 
 const MAX_CONTENT_WIDTH = 1460;
-const TREND_SAMPLE_LIMIT = 50;
 const sampleTimeFormat = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
 
 function ReadingTimestamp({ reading, style }) {
@@ -53,7 +54,7 @@ export default function DashboardScreen() {
   const { width: windowWidth, height: windowHeight, fontScale } = useWindowDimensions();
   const { bottom } = useSafeAreaInsets();
   const desktop = windowWidth >= 768;
-  const inset = desktop ? spacing.lg : spacing.md;
+  const inset = windowWidth >= 1100 ? spacing.lg : spacing.md;
   const [contentWidth, setContentWidth] = useState(null);
   const [showDeviceChooser, setShowDeviceChooser] = useState(false);
   const closeChooser = useRef(null);
@@ -69,12 +70,9 @@ export default function DashboardScreen() {
   const firstLoad = loading && !current && !switchingTo;
   const activeSource = connected ? source : null;
   const availableWidth = contentWidth ?? Math.min(MAX_CONTENT_WIDTH, windowWidth - (desktop ? 82 : 0)) - inset * 2;
-  const cardGap = desktop ? spacing.md : spacing.sm;
-  const compactCards = !desktop || windowHeight < 650;
-  const minCardWidth = (desktop ? 172 : 140) * Math.max(1, fontScale);
-  const columns = Math.max(1, Math.min(desktop ? 4 : 2, Math.floor((availableWidth + cardGap) / (minCardWidth + cardGap))));
-  const cardWidth = Math.max(0, Math.floor((availableWidth - cardGap * (columns - 1)) / columns));
-  const wideOverview = availableWidth >= 720;
+  const cardGap = availableWidth >= 1000 ? spacing.md : availableWidth >= 560 ? 12 : spacing.sm;
+  const wideOverview = availableWidth >= 770 * Math.max(1, fontScale);
+  const showQuickActions = availableWidth >= 540 * Math.max(1, fontScale);
   const styles = useMemo(() => createStyles(theme, desktop, inset, cardGap, bottom), [theme, desktop, inset, cardGap, bottom]);
   const deviceWidth = wideOverview ? (availableWidth - cardGap) * 2 / 3 : availableWidth;
   const showIllustration = Boolean(activeSet && deviceWidth >= 570 * Math.max(1, fontScale));
@@ -102,25 +100,25 @@ export default function DashboardScreen() {
     : loading ? 'Loading devices' : 'No device paired';
 
   const sensors = useMemo(() => {
-    const stream = history.slice(-TREND_SAMPLE_LIMIT);
-    const recent = stream.map((point, index) => ({
-      point,
-      breakBefore: index > 0 && shouldBreakTelemetryTrend(stream[index - 1], point),
-    }));
+    const recent = recentDashboardHistory(history);
     return visibleSensorKeys.filter(key => SENSOR_CONFIG[key]).map(key => {
       const config = SENSOR_CONFIG[key];
       const value = current?.[key] ?? null;
       return {
         key, config, value,
-        points: recent.map(({ point, breakBefore }) => ({
-          timeMs: point.sampledUptimeMs,
-          breakBefore,
-          value: alertEligible(point, key, point.observedAt) ? point[key] : null,
-        })),
+        points: dashboardTrendPoints(recent, key),
       };
     });
   }, [history, visibleSensorKeys, current]);
 
+  let nextSensor = 0;
+  const sensorRows = dashboardSensorRows(sensors.length, availableWidth, cardGap, fontScale).map(count => {
+    const row = sensors.slice(nextSensor, nextSensor + count);
+    nextSensor += count;
+    return row;
+  });
+  const widestRow = sensorRows[0]?.length || 1;
+  const compactCards = (availableWidth - cardGap * (widestRow - 1)) / widestRow < 208 * Math.max(1, fontScale);
   const thresholds = activeSet?.thresholds;
   const targets = live ? sensors.filter(({ key }) => thresholds?.[key] && alertEligible(current, key)) : [];
   const inRange = targets.filter(({ key, value }) => targetStatus(value, thresholds?.[key]) === 'normal').length;
@@ -163,7 +161,7 @@ export default function DashboardScreen() {
         <View style={styles.sections} onLayout={event => setContentWidth(event.nativeEvent.layout.width)} testID="dashboard-content">
           <View style={styles.heading}>
             <Text accessibilityRole="header" style={styles.title}>Dashboard</Text>
-            {desktop && !compactCards && <Text style={styles.subtitle}>View the latest readings from your growing operation.</Text>}
+            {desktop && windowHeight >= 650 && <Text style={styles.subtitle}>View the latest readings from your growing operation.</Text>}
           </View>
 
           <View style={[styles.overview, wideOverview && styles.horizontalOverview]}>
@@ -216,18 +214,18 @@ export default function DashboardScreen() {
               </View>}
             </View>
 
-            {wideOverview && <View style={styles.quickActions}>
-              <PressableScale accessibilityRole="button" onPress={() => navigateWithTransition('/plants?view=trends', 'Plant logs', 'tab')} style={styles.actionCard} testID="dashboard-trends">
+            {showQuickActions && <View style={[styles.quickActions, !wideOverview && styles.inlineActions]}>
+              <PressableScale accessibilityRole="button" onPress={() => navigateWithTransition('/plants?view=trends', 'Plant logs', 'tab')} style={[styles.actionCard, !wideOverview && styles.inlineAction]} testID="dashboard-trends">
                 <Activity size={21} color={theme.primary} />
                 <Text style={styles.actionLabel}>Sensor trends</Text>
                 <ArrowRight size={17} color={theme.textSecondary} />
               </PressableScale>
-              <PressableScale accessibilityRole="button" onPress={() => navigateWithTransition('/plants', 'Plant logs', 'tab')} style={styles.actionCard} testID="dashboard-plant-logs">
+              <PressableScale accessibilityRole="button" onPress={() => navigateWithTransition('/plants', 'Plant logs', 'tab')} style={[styles.actionCard, !wideOverview && styles.inlineAction]} testID="dashboard-plant-logs">
                 <ClipboardList size={21} color={theme.primary} />
                 <Text style={styles.actionLabel}>Plant logs</Text>
                 <ArrowRight size={17} color={theme.textSecondary} />
               </PressableScale>
-              <PressableScale accessibilityRole="button" onPress={manageDevices} style={styles.actionCard} testID="dashboard-device-settings">
+              <PressableScale accessibilityRole="button" onPress={manageDevices} style={[styles.actionCard, !wideOverview && styles.inlineAction]} testID="dashboard-device-settings">
                 <Settings2 size={21} color={theme.primary} />
                 <Text style={styles.actionLabel}>Device settings</Text>
                 <ArrowRight size={17} color={theme.textSecondary} />
@@ -260,29 +258,33 @@ export default function DashboardScreen() {
               </PressableScale>
             </View> : null}
             {firstLoad && sensors.length > 0 ? <View style={styles.grid} accessibilityState={{ busy: true }}>
-              {sensors.map(({ key }) => <View key={key} style={[styles.gridItem, { flexBasis: cardWidth }]}>
-                <SkeletonLoader height={compactCards ? 94 : 148} radius={borderRadius.lg} />
+              {sensorRows.map(row => <View key={row[0].key} style={styles.sensorRow}>
+                {row.map(({ key }) => <View key={key} style={styles.gridItem}>
+                  <SkeletonLoader height={compactCards ? 106 : 148} radius={borderRadius.lg} />
+                </View>)}
               </View>)}
             </View> : null}
             {(current || switchingTo) && sensors.length > 0 && <View style={styles.grid} testID="dashboard-sensor-grid">
-              {sensors.map(({ key, config, value, points }) => <View key={key} style={[styles.gridItem, { flexBasis: cardWidth }]}>
-                <SensorCard
-                  compact={compactCards}
-                  thresholds={thresholds}
-                  stale={!live}
-                  switching={Boolean(switchingTo)}
-                  provenance={isLastKnown && !switchingTo ? 'Saved' : undefined}
-                  health={current?.sensorStatus?.[SENSOR_HEALTH_KEYS[key]]?.state}
-                  sensorKey={key}
-                  value={value}
-                  displayValue={formatSensorValue(key, value)}
-                  unit={config.unit}
-                  label={SENSOR_CHANNELS[key] ?? config.label}
-                  color={config.color}
-                  gradient={theme.gradients[key] || [config.color, config.color]}
-                  recentReadings={points}
-                  onPress={() => router.push({ pathname: '/dashboard/[sensorId]', params: { sensorId: key } })}
-                />
+              {sensorRows.map(row => <View key={row[0].key} style={[styles.sensorRow, styles.liveSensorRow]}>
+                {row.map(({ key, config, value, points }) => <View key={key} style={styles.gridItem}>
+                  <SensorCard
+                    compact={compactCards}
+                    thresholds={thresholds}
+                    stale={!live}
+                    switching={Boolean(switchingTo)}
+                    provenance={isLastKnown && !switchingTo ? 'Saved' : undefined}
+                    health={current?.sensorStatus?.[SENSOR_HEALTH_KEYS[key]]?.state}
+                    sensorKey={key}
+                    value={value}
+                    displayValue={formatSensorValue(key, value)}
+                    unit={config.unit}
+                    label={SENSOR_CHANNELS[key] ?? config.label}
+                    color={config.color}
+                    gradient={theme.gradients[key] || [config.color, config.color]}
+                    recentReadings={points}
+                    onPress={() => router.push({ pathname: '/dashboard/[sensorId]', params: { sensorId: key } })}
+                  />
+                </View>)}
               </View>)}
             </View>}
           </View>
@@ -338,8 +340,8 @@ function createStyles(theme, desktop, inset, cardGap, safeBottom) {
     brand: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: spacing.md, borderRightWidth: 1, borderRightColor: theme.borderStrong },
     brandName: { color: theme.text, fontSize: 21, fontWeight: '800' },
     scroll: { flex: 1, minWidth: 0 },
-    content: { width: '100%', alignSelf: 'center', maxWidth: MAX_CONTENT_WIDTH, paddingHorizontal: inset, paddingTop: desktop ? spacing.sm : 0, paddingBottom: Math.max(desktop ? spacing.sm : spacing.md, safeBottom) },
-    sections: { gap: desktop ? spacing.md : 12 },
+    content: { flexGrow: 1, width: '100%', alignSelf: 'center', maxWidth: MAX_CONTENT_WIDTH, paddingHorizontal: inset, paddingTop: desktop ? spacing.sm : 0, paddingBottom: Math.max(desktop ? spacing.sm : spacing.md, safeBottom) },
+    sections: { flexGrow: 1, gap: desktop ? spacing.md : 12 },
     heading: { gap: spacing.xs },
     title: { color: theme.text, fontFamily: serif, fontSize: desktop ? 48 : 36, lineHeight: desktop ? 54 : 42, fontWeight: '700', letterSpacing: desktop ? -1.5 : -0.8 },
     subtitle: { ...typography.body, color: theme.textSecondary },
@@ -376,14 +378,18 @@ function createStyles(theme, desktop, inset, cardGap, safeBottom) {
     deviceOptionSelected: { backgroundColor: theme.surfaceLight },
     buttonText: { fontSize: 14, color: theme.text, fontWeight: '700' },
     quickActions: { flex: 1, gap: spacing.sm },
+    inlineActions: { flexDirection: 'row', flex: 0 },
     actionCard: { ...surface, minHeight: 44, flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.md, paddingVertical: spacing.xs },
+    inlineAction: { flex: 1, minWidth: 0, gap: spacing.sm },
     actionLabel: { flex: 1, color: theme.text, fontSize: 16, fontWeight: '700', lineHeight: 20 },
     notice: { ...surface, padding: spacing.md, gap: spacing.sm },
     noticeAction: { alignSelf: 'flex-start' },
     noticeTitle: { ...typography.h4, color: theme.text },
-    readings: { gap: spacing.sm },
+    readings: { flexGrow: 1, gap: spacing.sm },
     sectionTitle: { ...typography.h2, color: theme.text },
-    grid: { flexDirection: 'row', flexWrap: 'wrap', gap: cardGap },
-    gridItem: { flexGrow: 1, flexShrink: 1, minWidth: 0 },
+    grid: { flexGrow: 1, gap: cardGap },
+    sensorRow: { flexDirection: 'row', gap: cardGap },
+    liveSensorRow: { flexGrow: 1, maxHeight: 216 },
+    gridItem: { flex: 1, minWidth: 0 },
   });
 }

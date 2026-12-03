@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { canonicalSensorChannel, isSensorEnabled } from '../src/utils/sensorPreferences.ts';
 import { SENSOR_HEALTH_KEYS, sensorNote } from '../src/utils/telemetry.ts';
+import * as dashboardTelemetry from '../src/utils/dashboardTelemetry.ts';
 
 const src = readFileSync(new URL('../app/(tabs)/dashboard/[sensorId].js', import.meta.url), 'utf8');
 const { outputText } = ts.transpileModule(src, {
@@ -16,7 +17,7 @@ function renderRoute(sensorId, preferences = {}, current = null, activeSet) {
   const modules = {
     'react/jsx-runtime': { jsx, jsxs: jsx },
     react: { useMemo: callback => callback() },
-    'react-native': { Platform: { select: styles => styles.web ?? styles.default }, StyleSheet: { create: styles => styles } },
+    'react-native': { useWindowDimensions: () => ({ width: 1024, fontScale: 1 }), StyleSheet: { create: styles => styles } },
     'expo-router': { Redirect: 'Redirect', useRouter: () => ({}), useLocalSearchParams: () => ({ sensorId }) },
     '../../../src/store/useAppStore': select => select({
       farmerFeatures: { sensors: preferences },
@@ -25,6 +26,7 @@ function renderRoute(sensorId, preferences = {}, current = null, activeSet) {
     }),
     '../../../src/utils/sensorPreferences': { canonicalSensorChannel, isSensorEnabled },
     '../../../src/utils/telemetry': { SENSOR_HEALTH_KEYS, sensorNote },
+    '../../../src/utils/dashboardTelemetry': dashboardTelemetry,
     '../../../src/hooks/useMultiSensorSets': { useMultiSensorSets: () => ({
       activeSet, activeTelemetry: current, source: current ? 'cloud' : 'unavailable', history: [],
     }) },

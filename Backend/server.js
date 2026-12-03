@@ -65,6 +65,7 @@ async function startCoolify() {
       : accounts.verifyToken(token));
     const devices = createDeviceSetupService(database, {
       deviceCredentials: credentials,
+      readRecentTelemetry: telemetryArchive?.recent,
       async lookupAccountNames(uids) {
         const { rows } = await runtime.pool.query('SELECT uid, name FROM hygrow_accounts WHERE uid = ANY($1::uuid[])', [uids]);
         return new Map(rows.map(({ uid, name }) => [uid, name]));

@@ -4,7 +4,7 @@ import {
   View,
   Text,
   StyleSheet,
-  Platform,
+  useWindowDimensions,
 } from 'react-native';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
@@ -24,6 +24,7 @@ import {
 } from 'lucide-react-native';
 
 import { sensorNote, SENSOR_HEALTH_KEYS } from '../../../src/utils/telemetry';
+import { dashboardTrendPoints, recentDashboardHistory } from '../../../src/utils/dashboardTelemetry';
 import { canonicalSensorChannel, isSensorEnabled } from '../../../src/utils/sensorPreferences';
 import ChartWidget from '../../../src/components/ChartWidget';
 import { useMultiSensorSets } from '../../../src/hooks/useMultiSensorSets';
@@ -66,9 +67,15 @@ export default function SensorDetailScreen() {
 function SensorDetail({ sensorId }) {
   const router = useRouter();
   const themeColors = useThemeColors();
-  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
+  const { width, fontScale } = useWindowDimensions();
+  const wide = width >= 1000 * Math.max(1, fontScale);
+  const compact = width < 600;
+  const stackStats = width < 340 * Math.max(1, fontScale);
+  const styles = useMemo(() => createStyles(themeColors, wide, compact, stackStats), [themeColors, wide, compact, stackStats]);
 
   const { activeSet, activeTelemetry: current, history, stale, error, loading, isLastKnown, source } = useMultiSensorSets();
+  const recent = useMemo(() => recentDashboardHistory(history), [history]);
+  const points = useMemo(() => dashboardTrendPoints(recent, sensorId), [recent, sensorId]);
 
   if (current?.sensorStatus?.[SENSOR_HEALTH_KEYS[sensorId]]?.enabled === false) return <Redirect href="/dashboard" />;
   const config = SENSOR_CONFIG[sensorId];
@@ -76,16 +83,11 @@ function SensorDetail({ sensorId }) {
   const threshold = activeSet?.thresholds?.[sensorId];
   const IconComponent = SENSOR_ICONS[sensorId] || Activity;
 
-  const values = history.map((item) => item?.[sensorId]);
-  const labels = history.map((item, index) =>
-    index % 4 === 0 ? item.time : ''
-  );
-
   const currentValue = current?.[sensorId] ?? null;
+  const lastPoint = recent.at(-1)?.point;
+  const chartEnd = Date.parse(lastPoint?.lastSensorTimestamp) || lastPoint?.observedAt;
 
-  const validValues = values.filter(
-    (value) => typeof value === 'number' && Number.isFinite(value)
-  );
+  const validValues = points.flatMap(({ value }) => value === null ? [] : [value]);
   const stats = validValues.length
     ? {
         min: Math.min(...validValues),
@@ -121,6 +123,138 @@ function SensorDetail({ sensorId }) {
     threshold &&
     currentValue >= threshold.min &&
     currentValue <= threshold.max;
+
+  const latestCard = (
+    <View style={styles.valueCard} testID="sensor-detail-reading">
+      <View
+        style={[
+          styles.valueAccent,
+          { backgroundColor: config.color || themeColors.primary },
+        ]}
+      />
+      <View style={styles.valueCardHeader}>
+        <Text style={styles.valueLabel}>{isLastKnown ? 'Last saved reading' : 'Latest reading'}</Text>
+        <StatusBadge label={note} status={statusType} size="sm" />
+      </View>
+
+      {firstLoad ? (
+        <View accessibilityLiveRegion="polite" accessibilityState={{ busy: true }} style={styles.valueMainRow}>
+          <SkeletonLoader width={120} height={48} />
+        </View>
+      ) : (
+        <View style={styles.valueMainRow}>
+          <Text style={[styles.currentValue, { color: config.color || themeColors.primary }]}>{display(currentValue)}</Text>
+          {hasCurrentValue ? <Text style={styles.currentUnit}>{config.unit}</Text> : null}
+        </View>
+      )}
+
+      {threshold && hasCurrentValue && (
+        <View style={styles.thresholdStatusRow}>
+          {isWithinThreshold ? (
+            <CheckCircle2 size={14} color={themeColors.success} />
+          ) : (
+            <AlertCircle size={14} color={themeColors.warning} />
+          )}
+          <Text style={styles.thresholdStatusText}>
+            Target {threshold.min} – {threshold.max} {config.unit}{' '}
+            {isWithinThreshold ? '(Optimal)' : '(Outside target)'}
+          </Text>
+        </View>
+      )}
+      {sensorId === 'waterLevel' && activeSet?.deviceId && (
+        <PressableScale accessibilityRole="button" style={[styles.backButton, styles.calibrateButton]} onPress={() => router.push({
+          pathname: '/manage-devices', params: { calibrationDeviceId: activeSet.deviceId },
+        })}>
+          <ExternalLink size={16} color={themeColors.text} />
+          <Text style={styles.backText}>Calibrate in Web Doctor</Text>
+        </PressableScale>
+      )}
+    </View>
+  );
+
+  const chartCard = (
+    <View style={styles.chartContainer} testID="sensor-detail-chart">
+      <ChartWidget
+        title={`${config.label} trend`}
+        points={points}
+        endTime={chartEnd}
+        color={config.color}
+        minHeight={compact ? 180 : 224}
+      />
+    </View>
+  );
+
+  const sensorSummary = (
+    <View style={styles.summary}>
+      <View style={styles.detailColumn}>
+        <Text style={styles.sectionTitle}>Reading statistics</Text>
+        <View style={styles.statsGrid} testID="sensor-detail-stats">
+          <View style={styles.statCard}>
+            <View style={styles.statIconRow}>
+              <TrendingDown size={14} color={themeColors.textSecondary} />
+              <Text style={styles.statLabel}>Minimum</Text>
+            </View>
+            <Text style={styles.statValue}>
+              {display(stats.min)} {config.unit}
+            </Text>
+          </View>
+
+          <View style={styles.statCard}>
+            <View style={styles.statIconRow}>
+              <Activity size={14} color={themeColors.primary} />
+              <Text style={styles.statLabel}>Average</Text>
+            </View>
+            <Text style={[styles.statValue, { color: themeColors.primary }]}>
+              {display(stats.avg)} {config.unit}
+            </Text>
+          </View>
+
+          <View style={styles.statCard}>
+            <View style={styles.statIconRow}>
+              <TrendingUp size={14} color={themeColors.textSecondary} />
+              <Text style={styles.statLabel}>Maximum</Text>
+            </View>
+            <Text style={styles.statValue}>
+              {display(stats.max)} {config.unit}
+            </Text>
+          </View>
+        </View>
+      </View>
+
+      {threshold && (
+        <View style={styles.detailColumn}>
+          <Text style={styles.sectionTitle}>Sensor targets</Text>
+          <View style={styles.thresholdCard}>
+            <View style={styles.thresholdRow}>
+              <Text style={styles.thresholdLabel}>Minimum target</Text>
+              <Text style={styles.thresholdValue}>
+                {threshold.min} {config.unit}
+              </Text>
+            </View>
+            <View style={styles.thresholdDivider} />
+            <View style={styles.thresholdRow}>
+              <Text style={styles.thresholdLabel}>Maximum target</Text>
+              <Text style={styles.thresholdValue}>
+                {threshold.max} {config.unit}
+              </Text>
+            </View>
+            <View style={styles.thresholdDivider} />
+            <View style={styles.thresholdRow}>
+              <Text style={styles.thresholdLabel}>Reading status</Text>
+              <Text
+                style={[
+                  styles.thresholdValue,
+                  { color: !hasCurrentValue ? themeColors.textSecondary : isWithinThreshold ? themeColors.success : themeColors.warning },
+                ]}
+              >
+                {!hasCurrentValue ? 'No reading' : isWithinThreshold ? 'In range' : 'Outside target'}
+              </Text>
+            </View>
+          </View>
+        </View>
+      )}
+    </View>
+  );
 
   return (
     <ScrollView
@@ -165,54 +299,6 @@ function SensorDetail({ sensorId }) {
         {activeSet && <Text style={styles.headerDesc}>{activeSet.crop}</Text>}
       </View>
 
-      {/* Hero Value Card */}
-      <View style={styles.valueCard}>
-        <View
-          style={[
-            styles.valueAccent,
-            { backgroundColor: config.color || themeColors.primary },
-          ]}
-        />
-        <View style={styles.valueCardHeader}>
-          <Text style={styles.valueLabel}>{isLastKnown ? 'Last saved reading' : 'Latest reading'}</Text>
-          <StatusBadge label={note} status={statusType} size="sm" />
-        </View>
-
-        {firstLoad ? (
-          <View accessibilityLiveRegion="polite" accessibilityState={{ busy: true }} style={styles.valueMainRow}>
-            <SkeletonLoader width={120} height={48} />
-          </View>
-        ) : (
-          <View style={styles.valueMainRow}>
-            <Text style={[styles.currentValue, { color: config.color || themeColors.primary }]}>{display(currentValue)}</Text>
-            {hasCurrentValue ? <Text style={styles.currentUnit}>{config.unit}</Text> : null}
-          </View>
-        )}
-
-        {threshold && hasCurrentValue && (
-          <View style={styles.thresholdStatusRow}>
-            {isWithinThreshold ? (
-              <CheckCircle2 size={14} color={themeColors.success} />
-            ) : (
-              <AlertCircle size={14} color={themeColors.warning} />
-            )}
-            <Text style={styles.thresholdStatusText}>
-              Target {threshold.min} – {threshold.max} {config.unit}{' '}
-              {isWithinThreshold ? '(Optimal)' : '(Outside target)'}
-            </Text>
-          </View>
-        )}
-        {sensorId === 'waterLevel' && activeSet?.deviceId && (
-          <PressableScale accessibilityRole="button" style={styles.backButton} onPress={() => router.push({
-            pathname: '/manage-devices', params: { calibrationDeviceId: activeSet.deviceId },
-          })}>
-            <ExternalLink size={16} color={themeColors.text} />
-            <Text style={styles.backText}>Calibrate in Web Doctor</Text>
-          </PressableScale>
-        )}
-      </View>
-
-      {/* Error Callout */}
       {Boolean(error) && !firstLoad && (
         <View style={styles.errorBanner}>
           <AlertCircle size={16} color={themeColors.danger} />
@@ -220,107 +306,39 @@ function SensorDetail({ sensorId }) {
         </View>
       )}
 
-      {/* Chart Widget */}
-      <View style={styles.chartContainer}>
-        <ChartWidget
-          title={`${config.label} trend`}
-          data={values}
-          labels={labels}
-          color={config.color}
-          unit={config.unit}
-        />
-      </View>
-
-      {/* Statistics Grid */}
-      <Text style={styles.sectionTitle}>Reading statistics</Text>
-      <View style={styles.statsGrid}>
-        <View style={styles.statCard}>
-          <View style={styles.statIconRow}>
-            <TrendingDown size={14} color={themeColors.textSecondary} />
-            <Text style={styles.statLabel}>Minimum</Text>
+      {wide ? (
+        <View style={[styles.detailGrid, validValues.length > 0 && styles.growingOverview]} testID="sensor-detail-overview">
+          <View style={styles.readingColumn}>
+            {latestCard}
+            {sensorSummary}
           </View>
-          <Text style={styles.statValue}>
-            {display(stats.min)} {config.unit}
-          </Text>
+          {chartCard}
         </View>
-
-        <View style={styles.statCard}>
-          <View style={styles.statIconRow}>
-            <Activity size={14} color={themeColors.primary} />
-            <Text style={styles.statLabel}>Average</Text>
-          </View>
-          <Text style={[styles.statValue, { color: themeColors.primary }]}>
-            {display(stats.avg)} {config.unit}
-          </Text>
-        </View>
-
-        <View style={styles.statCard}>
-          <View style={styles.statIconRow}>
-            <TrendingUp size={14} color={themeColors.textSecondary} />
-            <Text style={styles.statLabel}>Maximum</Text>
-          </View>
-          <Text style={styles.statValue}>
-            {display(stats.max)} {config.unit}
-          </Text>
-        </View>
-      </View>
-
-      {/* Recommended Thresholds */}
-      {threshold && (
+      ) : (
         <>
-          <Text style={styles.sectionTitle}>Sensor targets</Text>
-          <View style={styles.thresholdCard}>
-            <View style={styles.thresholdRow}>
-              <Text style={styles.thresholdLabel}>Minimum target</Text>
-              <Text style={styles.thresholdValue}>
-                {threshold.min} {config.unit}
-              </Text>
-            </View>
-            <View style={styles.thresholdDivider} />
-            <View style={styles.thresholdRow}>
-              <Text style={styles.thresholdLabel}>Maximum target</Text>
-              <Text style={styles.thresholdValue}>
-                {threshold.max} {config.unit}
-              </Text>
-            </View>
-            <View style={styles.thresholdDivider} />
-            <View style={styles.thresholdRow}>
-              <Text style={styles.thresholdLabel}>Reading status</Text>
-              <Text
-                style={[
-                  styles.thresholdValue,
-                  { color: !hasCurrentValue ? themeColors.textSecondary : isWithinThreshold ? themeColors.success : themeColors.warning },
-                ]}
-              >
-                {!hasCurrentValue ? 'No reading' : isWithinThreshold ? 'In range' : 'Outside target'}
-              </Text>
-            </View>
-          </View>
+          {latestCard}
+          {chartCard}
+          {sensorSummary}
         </>
       )}
-
     </ScrollView>
   );
 }
 
-const createStyles = (theme) =>
+const createStyles = (theme, wide, compact, stackStats) =>
   StyleSheet.create({
     container: {
       flex: 1,
       backgroundColor: 'transparent',
     },
-    center: {
-      flex: 1,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: 'transparent',
-    },
     content: {
-      padding: spacing.lg,
-      paddingTop: 56,
-      paddingBottom: 48,
+      flexGrow: 1,
+      paddingHorizontal: compact ? spacing.md : spacing.lg,
+      paddingTop: spacing.md,
+      paddingBottom: spacing.xl,
+      gap: compact ? spacing.md : spacing.lg,
       width: '100%',
-      maxWidth: 1120,
+      maxWidth: 1260,
       alignSelf: 'center',
     },
     backButton: {
@@ -329,10 +347,9 @@ const createStyles = (theme) =>
       gap: 6,
       backgroundColor: theme.surface,
       paddingHorizontal: spacing.md,
-      paddingVertical: spacing.xs,
+      minHeight: 44,
       borderRadius: borderRadius.full,
       alignSelf: 'flex-start',
-      marginBottom: spacing.lg,
       borderWidth: 1,
       borderColor: theme.border,
     },
@@ -341,9 +358,13 @@ const createStyles = (theme) =>
       color: theme.text,
       fontWeight: '600',
     },
-    header: {
-      marginBottom: spacing.lg,
-    },
+    calibrateButton: { marginTop: spacing.sm },
+    header: { gap: spacing.xs },
+    detailGrid: { flexDirection: 'row', gap: spacing.lg },
+    growingOverview: { flexGrow: 1 },
+    readingColumn: { width: '33%', minWidth: 0, gap: spacing.md },
+    summary: { gap: spacing.md },
+    detailColumn: { minWidth: 0, gap: spacing.sm },
     badgeRow: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -376,17 +397,12 @@ const createStyles = (theme) =>
     valueCard: {
       backgroundColor: theme.surface,
       borderRadius: borderRadius.xl,
-      padding: spacing.xl,
-      marginBottom: spacing.xl,
+      padding: compact ? spacing.md : spacing.lg,
+      minWidth: 0,
       borderWidth: 1,
       borderColor: theme.border,
       overflow: 'hidden',
       position: 'relative',
-      ...Platform.select({
-        web: {
-          boxShadow: '0 4px 16px rgba(0, 0, 0, 0.25)',
-        },
-      }),
     },
     valueAccent: {
       position: 'absolute',
@@ -399,6 +415,8 @@ const createStyles = (theme) =>
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: spacing.xs,
       marginBottom: spacing.sm,
     },
     valueLabel: {
@@ -411,11 +429,12 @@ const createStyles = (theme) =>
     valueMainRow: {
       flexDirection: 'row',
       alignItems: 'baseline',
+      flexWrap: 'wrap',
       gap: 8,
       marginVertical: spacing.xs,
     },
     currentValue: {
-      fontSize: 48,
+      fontSize: compact ? 40 : 48,
       fontWeight: '800',
       letterSpacing: -1,
     },
@@ -431,12 +450,13 @@ const createStyles = (theme) =>
       marginTop: spacing.sm,
       paddingTop: spacing.sm,
       borderTopWidth: 1,
-      borderTopColor: theme.borderLight,
+      borderTopColor: theme.border,
     },
     thresholdStatusText: {
       ...typography.caption,
       color: theme.textSecondary,
       fontWeight: '500',
+      flexShrink: 1,
     },
     errorBanner: {
       flexDirection: 'row',
@@ -445,7 +465,6 @@ const createStyles = (theme) =>
       backgroundColor: theme.danger + '15',
       padding: spacing.md,
       borderRadius: borderRadius.md,
-      marginBottom: spacing.lg,
       borderWidth: 1,
       borderColor: theme.danger + '30',
     },
@@ -455,41 +474,32 @@ const createStyles = (theme) =>
       flex: 1,
     },
     chartContainer: {
+      flexBasis: wide ? 0 : 'auto',
+      flexGrow: 1,
+      minWidth: 0,
       backgroundColor: theme.surface,
       borderRadius: borderRadius.xl,
-      padding: spacing.lg,
-      marginBottom: spacing.xl,
+      padding: compact ? 12 : spacing.md,
       borderWidth: 1,
       borderColor: theme.border,
-      ...Platform.select({
-        web: {
-          boxShadow: '0 4px 16px rgba(0, 0, 0, 0.25)',
-        },
-      }),
     },
     sectionTitle: {
       ...typography.h3,
       color: theme.text,
-      marginBottom: spacing.md,
       fontWeight: '700',
     },
     statsGrid: {
-      flexDirection: 'row',
+      flexDirection: stackStats ? 'column' : 'row',
       gap: spacing.sm,
-      marginBottom: spacing.xl,
     },
     statCard: {
-      flex: 1,
+      flex: stackStats ? undefined : 1,
+      minWidth: 0,
       backgroundColor: theme.surface,
       borderRadius: borderRadius.lg,
-      padding: spacing.md,
+      padding: compact ? spacing.sm : spacing.md,
       borderWidth: 1,
       borderColor: theme.border,
-      ...Platform.select({
-        web: {
-          boxShadow: '0 4px 16px rgba(0, 0, 0, 0.25)',
-        },
-      }),
     },
     statIconRow: {
       flexDirection: 'row',
@@ -501,6 +511,7 @@ const createStyles = (theme) =>
       ...typography.caption,
       color: theme.textMuted,
       fontWeight: '600',
+      flexShrink: 1,
     },
     statValue: {
       ...typography.body,
@@ -510,24 +521,21 @@ const createStyles = (theme) =>
     thresholdCard: {
       backgroundColor: theme.surface,
       borderRadius: borderRadius.lg,
-      padding: spacing.lg,
+      padding: compact ? spacing.md : spacing.lg,
       borderWidth: 1,
       borderColor: theme.border,
-      ...Platform.select({
-        web: {
-          boxShadow: '0 4px 16px rgba(0, 0, 0, 0.25)',
-        },
-      }),
     },
     thresholdRow: {
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: spacing.sm,
       paddingVertical: spacing.xs,
     },
     thresholdDivider: {
       height: 1,
-      backgroundColor: theme.borderLight,
+      backgroundColor: theme.border,
       marginVertical: spacing.xs,
     },
     thresholdLabel: {

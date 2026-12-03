@@ -94,10 +94,24 @@ export function createSensorTelemetryArchive(pool, uri) {
     }, 1500).then(connected => connected && !deliveryFailed);
   }
 
+  async function recent(latest, joinedAt) {
+    const { deviceId, ownershipEpoch, bootId, hardwareId, sampleSequence, sampleAgeMs, lastUpdated } = latest;
+    const latestCapture = Date.parse(lastUpdated) - sampleAgeMs;
+    if (!bootId || !hardwareId || !Number.isFinite(sampleAgeMs) || !Number.isFinite(latestCapture) || latestCapture <= 0) return [];
+    const rows = await samples.find({
+      deviceId, ownershipEpoch,
+      capturedAt: { $gte: new Date(Math.max(joinedAt, latestCapture - 30 * 60_000)), $lte: new Date(latestCapture) },
+      'status.bootId': bootId, 'status.hardwareId': hardwareId,
+      'status.sampleSequence': { $lt: sampleSequence },
+    }, { projection: { _id: 0, capturedAt: 1, status: 1 }, timeoutMS: 1500 })
+      .sort({ capturedAt: -1 }).limit(49).toArray();
+    return rows.reverse().map(({ capturedAt, status }) => ({ capturedAt: capturedAt.getTime(), status }));
+  }
+
   async function close() {
     await flushing?.catch(() => {});
     await client.close();
   }
 
-  return { seedLatest, flush, checkReadiness, close };
+  return { seedLatest, flush, recent, checkReadiness, close };
 }

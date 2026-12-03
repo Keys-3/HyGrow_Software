@@ -2,6 +2,7 @@ import { auth } from '../../firebase';
 import { getBackendUrl } from '../utils/apiConfig';
 import { requireBackendUrl } from '../utils/securityPolicy';
 import { getCoolifySessionUid, getCoolifyToken, usesCoolifyAccounts } from './coolifyAccount';
+import type { ArchivedTelemetry } from '../utils/telemetry';
 
 export interface OwnedDevice {
   deviceId: string;
@@ -113,8 +114,10 @@ export const fetchOwnedDevicePresence = (signal?: AbortSignal) => request<{
 }>('/devices/presence', 'GET', undefined, signal);
 
 const devicePath = (id: string) => '/devices/' + encodeURIComponent(id);
-export const fetchOwnedDeviceLatest = (id: string, signal?: AbortSignal) =>
-  request<{ latest: Record<string, unknown> | null; serverTimeMs?: number }>(devicePath(id) + '/latest', 'GET', undefined, signal);
+export const fetchOwnedDeviceLatest = (id: string, signal?: AbortSignal, includeRecent = false) =>
+  request<{ latest: Record<string, unknown> | null; serverTimeMs?: number; recent?: ArchivedTelemetry[] }>(
+    devicePath(id) + '/latest' + (includeRecent ? '?recent=1' : ''), 'GET', undefined, signal,
+  );
 export const renameOwnedDevice = (id: string, name: string) => request<{ device: OwnedDevice }>(devicePath(id), 'PATCH', { name });
 export const releaseOwnedDevice = (id: string) => request<{ released: boolean }>(devicePath(id), 'DELETE');
 export const fetchDeviceOwners = (id: string, signal?: AbortSignal) =>
