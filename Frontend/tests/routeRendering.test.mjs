@@ -112,7 +112,7 @@ test('Settings opens focused sections and no longer exposes manual device assign
     'expo-application': { nativeApplicationVersion: '2.3.4' },
     '../../src/store/useAppStore': { __esModule: true, default: store },
     '../../src/store/deviceDirectory': { useDeviceDirectory: select => select({ uid: user.id, devices: [], confirmed: true }) },
-    '../../src/components/SettingsLayout': { SettingsPage: 'SettingsPage', SettingsRow: 'SettingsRow', SettingsCard: 'SettingsCard' },
+    '../../src/components/SettingsLayout': { SettingsPage: 'SettingsPage', SettingsRow: 'SettingsRow', SettingsCard: 'SettingsCard', SettingsGroup: 'SettingsGroup' },
     '../../src/components/PressableScale': { default: 'PressableScale', __esModule: true },
     '../../src/utils/touchFeedback': { playSelectionHaptic: noop },
     '../../src/theme/theme': { useThemeColors: () => theme, borderRadius: scale, spacing: scale, typography: {} },
@@ -303,7 +303,7 @@ test('Ask HyGrow measures the native route origin for iOS keyboard avoidance', (
     'expo-router': { useRouter: () => ({}), useLocalSearchParams: () => ({}), useIsFocused: () => true },
     'react-native-reanimated': { useReducedMotion: () => true },
     '../../../src/store/useAppStore': { __esModule: true, default: select => select({ user: { id: 'farmer' } }) },
-    '../../../src/utils/chatSession': { createChatSession: () => ({}) },
+    '../../../src/hooks/useAskHyGrow': { useAskHyGrow: () => ({ messages: [], suggestions: [], conversations: [] }) },
     '../../../src/theme/theme': { useThemeColors: () => theme, typography: {}, spacing: scale, borderRadius: scale },
   });
   const [frame] = collect(Ask(), node => node.testID === 'ask-hygrow-keyboard-frame');

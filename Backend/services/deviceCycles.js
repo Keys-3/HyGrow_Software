@@ -206,11 +206,11 @@ export function createCycleService(db, { now = Date.now } = {}) {
       });
     },
 
-    async logs(uid, id, cycleId) {
+    async logs(uid, id, cycleId, limit = 365) {
       const deviceId = identifier(id);
       const ref = cycleRef(uid, cycleId);
       requireDeviceCycle((await ref.get()).data(), deviceId);
-      const snapshot = await ref.collection('days').orderBy('dateString', 'desc').limit(365).get();
+      const snapshot = await ref.collection('days').orderBy('dateString', 'desc').limit(limit).get();
       return snapshot.docs.map((doc, index) => {
         const { totals, trendBuckets, ...log } = doc.data();
         const buckets = index < detailedTrendDays ? Object.values(trendBuckets ?? {}) : [];

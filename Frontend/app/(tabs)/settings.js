@@ -5,7 +5,6 @@ import {
   View,
   Text,
   StyleSheet,
-  ScrollView,
   Modal,
   TextInput,
   ActivityIndicator,
@@ -38,7 +37,7 @@ import permissionManager from '../../src/services/permissionManager';
 
 import PressableScale from '../../src/components/PressableScale';
 import { playSelectionHaptic } from '../../src/utils/touchFeedback';
-import { SettingsCard, SettingsPage, SettingsRow } from '../../src/components/SettingsLayout';
+import { SettingsCard, SettingsGroup, SettingsPage, SettingsRow } from '../../src/components/SettingsLayout';
 import { NotificationSettings } from '../../src/components/NotificationSettings';
 import SensorCustomization from '../../src/components/SensorCustomization';
 import CoolifyGoogleButton from '../../src/components/CoolifyGoogleButton';
@@ -67,8 +66,8 @@ export default function SettingsScreen() {
   const { width } = useWindowDimensions();
   const desktop = Platform.OS === 'web' && width >= 1024;
   const compact = width < 720;
-  const styles = useMemo(() => createStyles(themeColors, compact, desktop), [themeColors, compact, desktop]);
-  const profileActionText = desktop ? themeColors.adapt('#101914', '#FFFFFF') : themeColors.actionText;
+  const styles = useMemo(() => createStyles(themeColors, compact), [themeColors, compact]);
+  const profileActionText = themeColors.adapt('#101914', '#FFFFFF');
 
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -454,10 +453,10 @@ export default function SettingsScreen() {
   );
 
   const accountProfile = <>
-    <SettingsRow first title="Full name" stacked={(desktop || compact) && isEditingProfile} description={isEditingProfile ? undefined : user?.name || 'Not set'}>
+    <SettingsRow first title="Full name" style={styles.accountRow} stacked={isEditingProfile} description={isEditingProfile ? undefined : user?.name || 'Not set'}>
       {isEditingProfile && profileInput('name', 'Full name', { autoComplete: 'name', maxLength: 100 })}
     </SettingsRow>
-    <SettingsRow title="Phone" stacked={(desktop || compact) && isEditingProfile} description={isEditingProfile ? undefined : user?.phone || 'Not set'}>
+    <SettingsRow title="Phone" style={styles.accountRow} stacked={isEditingProfile} description={isEditingProfile ? undefined : user?.phone || 'Not set'}>
       {isEditingProfile && profileInput('phone', 'Phone', { keyboardType: 'phone-pad', autoComplete: 'tel', maxLength: 30 })}
     </SettingsRow>
   </>;
@@ -471,16 +470,16 @@ export default function SettingsScreen() {
     { key: 'state', title: 'State', maxLength: 100, autoComplete: 'address-level1' },
     { key: 'pincode', title: 'Postal code', maxLength: 20, autoComplete: 'postal-code' },
   ].map(({ key, title, ...options }, index) => (
-    <SettingsRow key={key} first={index === 0} title={title} stacked={(desktop || compact) && isEditingProfile}
+    <SettingsRow key={key} first={index === 0} title={title} style={styles.accountRow} stacked={isEditingProfile}
       description={isEditingProfile ? undefined : user?.[key] || 'Not set'}>
       {isEditingProfile && profileInput(key, title, options)}
     </SettingsRow>
   ));
   const accountInformation = <>
-    <SettingsRow first={desktop} title="Email" description={user?.email || 'Unavailable'} />
-    <SettingsRow title="Role" description={roleLabel} />
-    <SettingsRow title="Member since" description={memberSince || 'Unavailable'} />
-    <SettingsRow title="Account ID" stacked={desktop || compact}>
+    <SettingsRow first title="Email" style={styles.accountRow} description={user?.email || 'Unavailable'} />
+    <SettingsRow title="Role" style={styles.accountRow} description={roleLabel} />
+    <SettingsRow title="Member since" style={styles.accountRow} description={memberSince || 'Unavailable'} />
+    <SettingsRow title="Account ID" style={styles.accountRow} stacked>
       <Text selectable style={styles.accountId}>{user?.id || 'Unavailable'}</Text>
     </SettingsRow>
   </>;
@@ -491,7 +490,7 @@ export default function SettingsScreen() {
       ['farm_name', 'Farm name'], ['farm_location', 'Farm location'], ['farm_size', 'Size (acres)', 'numeric'],
       ['experience', 'Experience (years)', 'numeric'], ['crops', 'Crops'],
     ].map(([field, label, keyboardType]) => (
-      <SettingsRow key={field} title={label} stacked={desktop || compact}>
+      <SettingsRow key={field} title={label} stacked>
         {profileInput(field, label, { keyboardType })}
       </SettingsRow>
     ))}
@@ -501,65 +500,64 @@ export default function SettingsScreen() {
     : null;
 
   const details = <>
-      {section === 'account' && (desktop ? (
-        <View testID="account-details" style={styles.desktopAccountDetails}>
-          <SettingsCard>
-            <Text role="heading" aria-level={2} style={styles.accountCardHeading}>Profile</Text>
-            {profileFeedback}
-            {accountProfile}
-            <Text role="heading" aria-level={2} style={styles.accountCardHeading}>{isCustomer ? 'Delivery details' : 'Address and location'}</Text>
-            {locationDetails}
-            {farmFields}
+      {section === 'account' && (
+        <View style={styles.detailStack} testID="account-details">
+          <SettingsCard style={styles.accountSummary}>
+            <View style={styles.overviewAvatar}><Text style={styles.overviewAvatarText}>{initials}</Text></View>
+            <View style={styles.overviewIdentity}>
+              <Text style={styles.overviewName}>{user?.name || 'Your account'}</Text>
+              <Text style={styles.overviewRole}>{roleLabel}</Text>
+            </View>
+            {accountActions}
           </SettingsCard>
-          <SettingsCard>
-            <Text role="heading" aria-level={2} style={styles.accountCardHeading}>Account information</Text>
-            {accountInformation}
-          </SettingsCard>
-        </View>
-      ) : (
-        <SettingsCard testID="account-details">
           {profileFeedback}
-          {accountProfile}
-          {locationDetails}
-          {accountInformation}
-          {farmFields}
-        </SettingsCard>
-      ))}
+          <View style={styles.detailStack} testID="settings-account-groups">
+            <SettingsGroup title="Profile">{accountProfile}</SettingsGroup>
+            <SettingsGroup title="Account information">{accountInformation}</SettingsGroup>
+            <SettingsGroup title={isCustomer ? 'Delivery details' : 'Address and location'}>
+              {locationDetails}
+              {farmFields}
+            </SettingsGroup>
+          </View>
+        </View>
+      )}
 
       {section === 'security' && (
-        <View style={styles.overview}>
-          <SettingsCard>
-            <SettingsRow first icon={ShieldCheck} title="Google"
-              description={googleLinked ? (hasPassword ? 'Linked' : 'Linked · Set a password to unlink') : canVerifyGoogle ? 'Unlinked' : 'Link Google on the HyGrow website'}>
-              <PressableScale accessibilityRole="button" style={styles.grantBtn}
-                disabled={googleBusy || (googleLinked ? !hasPassword : !canVerifyGoogle)}
-                onPress={() => {
-                  if (googleLinked) setConfirmUnlinkGoogle(true);
-                  else if (usesCoolifyAccounts) setShowCoolifyGoogleLink(value => !value);
-                  else void updateGoogleLink(false);
-                }}>
-                <Text style={styles.grantBtnText}>{googleBusy ? 'Please wait…' : googleLinked ? 'Unlink Google' : showCoolifyGoogleLink ? 'Cancel' : 'Link Google'}</Text>
-              </PressableScale>
-            </SettingsRow>
-            {showCoolifyGoogleLink && !googleLinked && <View style={styles.googleVerification}>
-              <CoolifyGoogleButton onError={error => setAccountFeedback({ text: error.message, error: true })}
-                onCredential={(credential, nonce) => updateGoogleLink(false, { credential, nonce })} />
-            </View>}
-            <SettingsRow icon={KeyRound} title={hasPassword ? 'Change password' : 'Set a password'}
-              description={verifyGoogleForPassword ? (canOpenPassword ? 'Confirm your Google account to continue' : 'Set your password on the HyGrow website') : undefined}
-              onPress={googleBusy || !canOpenPassword ? undefined : openPassword} />
-          </SettingsCard>
+        <View style={styles.detailStack}>
+          <View style={styles.detailStack} testID="settings-security-groups">
+            <SettingsGroup title="Sign-in methods">
+              <SettingsRow first icon={ShieldCheck} title="Google"
+                description={googleLinked ? (hasPassword ? 'Linked' : 'Linked · Set a password to unlink') : canVerifyGoogle ? 'Unlinked' : 'Link Google on the HyGrow website'}>
+                <PressableScale accessibilityRole="button" style={styles.grantBtn}
+                  disabled={googleBusy || (googleLinked ? !hasPassword : !canVerifyGoogle)}
+                  onPress={() => {
+                    if (googleLinked) setConfirmUnlinkGoogle(true);
+                    else if (usesCoolifyAccounts) setShowCoolifyGoogleLink(value => !value);
+                    else void updateGoogleLink(false);
+                  }}>
+                  <Text style={styles.grantBtnText}>{googleBusy ? 'Please wait…' : googleLinked ? 'Unlink Google' : showCoolifyGoogleLink ? 'Cancel' : 'Link Google'}</Text>
+                </PressableScale>
+              </SettingsRow>
+              {showCoolifyGoogleLink && !googleLinked && <View style={styles.googleVerification}>
+                <CoolifyGoogleButton onError={error => setAccountFeedback({ text: error.message, error: true })}
+                  onCredential={(credential, nonce) => updateGoogleLink(false, { credential, nonce })} />
+              </View>}
+              <SettingsRow icon={KeyRound} title={hasPassword ? 'Change password' : 'Set a password'}
+                description={verifyGoogleForPassword ? (canOpenPassword ? 'Confirm your Google account to continue' : 'Set your password on the HyGrow website') : undefined}
+                onPress={googleBusy || !canOpenPassword ? undefined : openPassword} />
+            </SettingsGroup>
+            <SettingsGroup title="Account management">
+              <SettingsRow first icon={Trash2} title="Request account deletion" description="Contact support to delete your data"
+                onPress={() => router.push('/contact-team')} />
+            </SettingsGroup>
+          </View>
           {accountFeedback && <Text accessibilityLiveRegion="polite" accessibilityRole={accountFeedback.error ? 'alert' : undefined}
             style={[styles.overviewRole, accountFeedback.error && { color: themeColors.danger }]}>{accountFeedback.text}</Text>}
-          <SettingsCard>
-            <SettingsRow first icon={Trash2} title="Request account deletion" description="Contact support to delete your data"
-              onPress={() => router.push('/contact-team')} />
-          </SettingsCard>
         </View>
       )}
 
       {section === 'permissions' && (
-        <SettingsCard>
+        <SettingsGroup title={Platform.OS === 'web' ? 'Browser access' : 'Device access'}>
           <SettingsRow first icon={Camera} title="Camera" description={Platform.OS === 'web' ? 'Granted by your browser when used' : 'Capture crop photos'}>
             {Platform.OS !== 'web' && permissionAction('camera', requestCameraPermission)}
           </SettingsRow>
@@ -570,17 +568,21 @@ export default function SettingsScreen() {
             {permissionAction('notifications', requestNotificationPermission)}
           </SettingsRow>
           {permissionFeedback ? <Text role="status" style={styles.permissionFeedback}>{permissionFeedback}</Text> : null}
-        </SettingsCard>
+        </SettingsGroup>
       )}
 
       {section === 'support' && (
-        <SettingsCard>
-          <SettingsRow first icon={Info}
-            title={Platform.OS === 'web' ? 'Latest app release' : 'App version'}
-            description={appVersion ?? (Platform.OS === 'web' && appVersion === undefined ? 'Checking…' : 'Unavailable')} />
-          <SettingsRow icon={LifeBuoy} title="Contact support" onPress={() => router.push('/contact-team')} />
-          <SettingsRow icon={ExternalLink} title="HyGrow website" onPress={() => router.push('/home')} />
-        </SettingsCard>
+        <View style={styles.detailStack} testID="settings-support-groups">
+          <SettingsGroup title="App information">
+            <SettingsRow first icon={Info}
+              title={Platform.OS === 'web' ? 'Latest app release' : 'App version'}
+              description={appVersion ?? (Platform.OS === 'web' && appVersion === undefined ? 'Checking…' : 'Unavailable')} />
+          </SettingsGroup>
+          <SettingsGroup title="Help and resources">
+            <SettingsRow first icon={LifeBuoy} title="Contact support" onPress={() => router.push('/contact-team')} />
+            <SettingsRow icon={ExternalLink} title="HyGrow website" onPress={() => router.push('/home')} />
+          </SettingsGroup>
+        </View>
       )}
 
       {section === 'sensors' && <SensorCustomization />}
@@ -589,9 +591,8 @@ export default function SettingsScreen() {
 
   return (
     <SettingsPage key={section || 'overview'} title={titles[section] || 'Settings'}
-      testID="settings-page" actions={accountActions}
-      keyboardAware={section === 'notifications'}
-      contentContainerStyle={desktop && !section ? styles.desktopPage : undefined}
+      testID="settings-page" keyboardAware={section === 'notifications' || (section === 'account' && isEditingProfile)}
+      contentContainerStyle={section ? styles.detailPage : desktop ? styles.desktopPage : undefined}
       onBack={section ? () => router.replace('/settings') : undefined}>
       {section ? details : desktop ? desktopOverview : mobileOverview}
       {!section && <PressableScale testID="settings-sign-out" accessibilityRole="button" style={styles.signOutFooter}
@@ -718,7 +719,7 @@ export default function SettingsScreen() {
   );
 }
 
-const createStyles = (theme, compact, desktop) =>
+const createStyles = (theme, compact) =>
   StyleSheet.create({
     desktopPage: { maxWidth: 1096, paddingTop: 40 },
     desktopOverview: { gap: spacing.md },
@@ -740,9 +741,13 @@ const createStyles = (theme, compact, desktop) =>
       minHeight: 44, marginTop: spacing.sm, paddingHorizontal: spacing.md,
     },
     signOutLabel: { ...typography.bodySmall, ...buttonLabelAlignment, color: theme.danger, fontWeight: '600' },
-    desktopAccountDetails: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: spacing.md, alignItems: 'start' },
-    accountCardHeading: { ...typography.h3, color: theme.text, paddingHorizontal: spacing.md, paddingTop: spacing.md, paddingBottom: spacing.xs },
-    overview: { gap: spacing.md },
+    detailPage: { maxWidth: 1096, paddingTop: compact ? spacing.md : 40 },
+    detailStack: { gap: spacing.lg },
+    accountSummary: {
+      flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap',
+      gap: spacing.md, padding: compact ? spacing.md : spacing.lg,
+    },
+    accountRow: { minHeight: compact ? 68 : 76, paddingHorizontal: compact ? spacing.md : spacing.lg },
     settingsOverview: { gap: spacing.md },
     overviewGroups: { flexDirection: compact ? 'column' : 'row', alignItems: 'stretch', gap: spacing.md },
     overviewGroup: { flex: compact ? undefined : 1, minWidth: 0, gap: spacing.sm },
@@ -762,21 +767,21 @@ const createStyles = (theme, compact, desktop) =>
     overviewName: { ...typography.h3, color: theme.text },
     overviewRole: { ...typography.bodySmall, color: theme.textSecondary },
     overviewAccountLink: { ...typography.bodySmall, color: theme.primary, fontWeight: '600', flexShrink: 1 },
-    manageButtonText: { ...typography.bodySmall, ...buttonLabelAlignment, color: desktop ? theme.adapt('#101914', '#FFFFFF') : theme.actionText, fontWeight: '700' },
-    profileActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.sm },
+    manageButtonText: { ...typography.bodySmall, ...buttonLabelAlignment, color: theme.adapt('#101914', '#FFFFFF'), fontWeight: '700' },
+    profileActions: { width: compact ? '100%' : undefined, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
     profileSaveButton: {
-      flexDirection: 'row', gap: spacing.sm, minHeight: 44, borderRadius: borderRadius.md, backgroundColor: desktop ? theme.primary : theme.action,
+      flexDirection: 'row', gap: spacing.sm, minHeight: 44, borderRadius: borderRadius.md, backgroundColor: theme.primary,
       paddingHorizontal: spacing.md, alignItems: 'center', justifyContent: 'center',
     },
     profileCancelButton: { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border },
     profileCancelText: { ...typography.bodySmall, ...buttonLabelAlignment, color: theme.text, fontWeight: '600' },
     inlineProfileInput: {
-      width: compact || desktop ? '100%' : '55%', minWidth: 0, minHeight: 44, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm,
+      width: '100%', minWidth: 0, minHeight: 44, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm,
       ...typography.body, color: theme.text, borderWidth: 1, borderColor: theme.border,
       borderRadius: borderRadius.md, backgroundColor: theme.surface,
     },
     profileError: { ...typography.bodySmall, color: theme.danger, paddingHorizontal: spacing.md, paddingBottom: spacing.sm },
-    accountId: { ...typography.bodySmall, color: theme.textSecondary, flexShrink: 1, minWidth: 0, textAlign: compact || desktop ? 'left' : 'right' },
+    accountId: { ...typography.bodySmall, color: theme.textSecondary, flexShrink: 1, minWidth: 0 },
     permissionFeedback: {
       ...typography.bodySmall, color: theme.textSecondary,
       paddingHorizontal: spacing.md, paddingBottom: spacing.md,

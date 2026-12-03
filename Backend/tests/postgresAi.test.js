@@ -6,6 +6,7 @@ import { createRequireAuth } from '../middleware/auth.js';
 import { createPostgresAiRouter } from '../routes/postgresAi.js';
 import { errorHandler } from '../utils/errors.js';
 import { request } from './helpers.js';
+import { createChatGrounding } from '../services/chatGrounding.js';
 
 const requests = [
   ['/api/disease-detect', { imageBase64: 'iVBORw0KGgo=' }],
@@ -87,4 +88,101 @@ test('Redis rate limits reject requests before provider access', async () => {
   }
   assert.equal(calls.length, 4);
   assert.ok(calls.every(call => call.startsWith('hygrow:limits:')));
+});
+
+test('Ask HyGrow retrieves measured data for the signed-in farmer, fails over, and isolates saved chats', async () => {
+  const app = express();
+  const account = 'farmer-a';
+  const captured = Date.parse('2026-12-03T13:20:00Z');
+  const snapshot = {
+    sampleAgeMs: 1000, lastUpdated: new Date(captured + 1000), uploadIntervalMs: 10000,
+    sensorStatus: {
+      ph: { state: 'healthy', enabled: true, simulated: false },
+      tds: { state: 'healthy', enabled: true, simulated: true },
+    },
+    ph_val: 6.1, tds_ppm: 900,
+    device_auth_uid: 'private-device-identity', owner_uid: 'private-account-identity',
+  };
+  const retrieve = createChatGrounding({
+    async devices(uid) {
+      return uid === account ? [{
+        deviceId: 'board-a', activeCycleId: 'cycle-a', activeCrop: 'Lettuce',
+        activeTargets: { ph: { min: 5.8, max: 6.2 } }, lanKey: 'private-lan-key',
+      }] : [];
+    },
+    async latest(uid, id) {
+      assert.equal(uid, account);
+      assert.equal(id, 'board-a');
+      return snapshot;
+    },
+    async listCycles() { return [{ id: 'cycle-a', plantingDate: '2026-11-15', privateNote: 'private-crop-note' }]; },
+  }, () => captured + 5000);
+  const stored = new Map();
+  const listTurns = (uid, id) => [...(stored.get(uid + '/' + id)?.values() ?? [])];
+  const archive = {
+    async findTurn(uid, id, requestId) { return stored.get(uid + '/' + id)?.get(requestId); },
+    async turns(uid, id) { return listTurns(uid, id); },
+    async list(uid) {
+      return [...stored.keys()].filter(key => key.startsWith(uid + '/')).map(key => ({
+        id: key.split('/')[1], title: listTurns(uid, key.split('/')[1])[0].question,
+      }));
+    },
+    async saveTurn(uid, id, requestId, question, reply) {
+      const key = uid + '/' + id;
+      if (!stored.has(key)) stored.set(key, new Map());
+      const entry = { id: requestId, question, reply };
+      stored.get(key).set(requestId, entry);
+      return entry;
+    },
+  };
+  const calls = [];
+  let allModelsDown = false;
+  app.use(createPostgresAiRouter({
+    authenticate: createRequireAuth(async uid => ({ uid, role: 'farmer' })),
+    getRedis: async () => ({ withAbortSignal: () => ({ eval: async () => 1 }) }),
+    providers: { chat: { archive, retrieve, apiKey: () => 'fixture-key', model: () => 'primary', fallbackModel: 'backup',
+      fetch: async (url, options) => {
+        const body = JSON.parse(options.body);
+        const scope = Boolean(body.generationConfig.responseJsonSchema);
+        calls.push({ url, body, scope });
+        if (allModelsDown || url.includes('/primary:')) return new Response(null, { status: 503 });
+        const text = scope ? '{"allowed":true}' : 'Your pH of 6.1 was within your target.';
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }));
+      },
+    } },
+  }));
+  app.use(errorHandler);
+  const first = '362476e0-5dcf-4e3c-93e6-880dfd8b1fc2';
+  const direct = '56fda60a-b578-43c0-aa97-0136c6dc6c55';
+  const conversationId = '8ce03a6e-0e4a-4392-b4c6-f644e6ffc51c';
+  const auth = uid => ({ headers: { authorization: 'Bearer ' + uid } });
+  const send = (message, requestId = first) => request(app, '/api/chat',
+    { message, conversationId, requestId, deviceId: 'board-a' }, auth(account));
+  const get = (path, uid = account) => request(app, '/api/chat' + path, undefined, { ...auth(uid), method: 'GET' });
+
+  assert.match((await send("What's my latest pH?", direct)).body.reply, /6\.1/);
+  assert.equal(calls.length, 0);
+  const question = 'What does my reservoir pH mean for lettuce?';
+  assert.equal((await send(question)).body.saved, true);
+  assert.deepEqual(calls.map(call => [call.url.includes('/backup:'), call.scope]), [[false, true], [true, true], [true, false]]);
+  assert.doesNotMatch(JSON.stringify(calls[0].body), /savedAccountData|private-lan-key/);
+  const grounded = JSON.parse(calls.at(-1).body.contents.at(-1).parts[0].text);
+  assert.equal(grounded.savedAccountData.readings.length, 1);
+  assert.equal(grounded.savedAccountData.readings[0].value, 6.1);
+  assert.equal(grounded.savedAccountData.capturedAt, new Date(captured).toISOString());
+  assert.doesNotMatch(JSON.stringify(grounded), /private-|board-a/);
+  assert.equal((await send(question)).body.saved, true);
+  assert.equal(calls.length, 3);
+  assert.equal((await send('Different question')).status, 409);
+  assert.equal((await get('/conversations/' + conversationId)).body.turns.length, 2);
+  assert.equal((await get('/conversations/' + conversationId, 'farmer-b')).status, 404);
+  assert.deepEqual((await get('/conversations', 'farmer-b')).body.conversations, []);
+  assert.equal((await get('/suggestions?deviceId=board-a')).body.suggestions[0].label, 'Latest readings');
+  assert.equal((await get('/suggestions?deviceId=board-a', 'farmer-b')).body.suggestions[0].label, 'Check pH');
+  allModelsDown = true;
+  const sendWithoutArchive = message => request(app, '/api/chat', { message, deviceId: 'board-a' }, auth(account));
+  assert.match((await sendWithoutArchive('what do you like?')).body.reply, /helps with hydroponics/);
+  assert.match((await sendWithoutArchive('Which readings are outside my targets?')).body.reply, /within range/);
+  assert.equal(calls.length, 3);
+  assert.match((await sendWithoutArchive('How much light does lettuce need?')).body.reply, /couldn’t verify a reliable answer/);
 });

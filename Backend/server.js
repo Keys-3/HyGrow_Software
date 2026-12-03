@@ -18,6 +18,8 @@ import { createPostgresGoogleAccounts } from './services/postgresGoogleAccounts.
 import { createPostgresMarketplace, postgresMarketplaceSchema } from './services/postgresMarketplace.js';
 import { createSensorNotifications, sensorNotificationSchema } from './services/sensorNotifications.js';
 import { createSensorTelemetryArchive } from './services/sensorTelemetryArchive.js';
+import { chatArchiveSchema, createChatArchive } from './services/chatArchive.js';
+import { createChatGrounding } from './services/chatGrounding.js';
 import { welcomeEmail } from './services/transactionalEmails.js';
 const port = Number(process.env.PORT || 3000);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer between 1 and 65535.');
@@ -29,6 +31,7 @@ async function startCoolify() {
     telemetryArchive = createSensorTelemetryArchive(runtime.pool, process.env.MONGODB_URI);
     const database = createPostgresDeviceStore(runtime.pool, { archiveTelemetry: Boolean(telemetryArchive) });
     await runtime.pool.query(postgresAccountsSchema);
+    await runtime.pool.query(chatArchiveSchema);
     await runtime.pool.query(postgresMarketplaceSchema);
     await runtime.pool.query(sensorNotificationSchema);
     await runtime.pool.query(postgresCropPhotoSchema);
@@ -90,7 +93,10 @@ async function startCoolify() {
       telemetryArchive,
       accountRouter: createPostgresAccountsRouter({ accounts, authLimits }),
       googleRouter: google ? createPostgresGoogleAccountsRouter({ google, authLimits: authLimits.slice(0, 1) }) : undefined,
-      aiRouter: createPostgresAiRouter({ authenticate: authenticateAccount, getRedis: runtime.getRedis }),
+      aiRouter: createPostgresAiRouter({
+        authenticate: authenticateAccount, getRedis: runtime.getRedis,
+        providers: { chat: { archive: createChatArchive(runtime.pool), retrieve: createChatGrounding(devices), fallbackModel: 'gemini-flash-lite-latest' } },
+      }),
       marketplaceRouter: createPostgresMarketplaceRouter({ marketplace: createPostgresMarketplace(runtime.pool), authenticate: authenticateAccount }),
       contactRouter: createPostgresContactRouter({ getRedis: runtime.getRedis }),
       notificationRouter: createSensorNotificationsRouter({ authenticate: authenticateAccount, notifications, getRedis: runtime.getRedis }),

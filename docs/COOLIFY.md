@@ -27,6 +27,19 @@ In Coolify, run MongoDB on the backend's private destination network and set `MO
 
 The backend commits the deduplication record, dashboard and crop updates, and a temporary outbox entry together. A background worker upserts queued readings by stable sample ID and clears the entries after MongoDB acknowledges them. During an outage or delivery failure, uploads keep queuing and `/readyz` reports `mongo: false` independently of PostgreSQL and Redis. The worker discards entries past the seven-day retention window. Startup also queues each eligible pre-existing latest snapshot using the same sample ID. Earlier PostgreSQL deduplication rows only contain expiry metadata, so individual older readings cannot be reconstructed from them. The Coolify database has a daily local backup schedule with seven retained backups.
 
+## Ask HyGrow
+
+Keep `GEMINI_API_KEY` and `GEMINI_MODEL` on the backend. The configured model
+handles general hydroponics questions. A fallback model handles temporary provider
+errors, and common questions about saved readings, targets, crops, and recent
+trends can be answered directly from the records.
+
+The API authorizes each request as a Farmer account and looks up its selected
+paired device. The model can use the relevant measurements, timestamps, crop
+details, and configured targets supplied by the backend. Conversation turns are
+saved in PostgreSQL under the authenticated account. Earlier chats saved by the
+app are available in **Saved on this device** on the original installation.
+
 ## Device lifecycle
 
 1. Derive the ID of a new board from the ESP32's permanent hardware identity. Provision a unique device credential. The ID identifies the board and the credential authenticates it. Enrollment links the two on the backend.

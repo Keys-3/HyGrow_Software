@@ -18,9 +18,11 @@ export default function AIToolsScreen() {
   const router = useRouter();
   const focused = useIsFocused();
   const theme = useThemeColors();
-  const { width } = useWindowDimensions();
-  const wide = width >= 900;
-  const styles = useMemo(() => createStyles(theme, wide), [theme, wide]);
+  const { width, height, fontScale = 1 } = useWindowDimensions();
+  const tablet = width >= 768 && width <= 1366;
+  const tabletPortrait = tablet && height > width;
+  const wide = width >= 900 * Math.max(1, fontScale) && !tabletPortrait;
+  const styles = useMemo(() => createStyles(theme, wide, tablet, tabletPortrait), [theme, wide, tablet, tabletPortrait]);
   const aiTools = useAppStore(state => state.farmerFeatures?.aiTools);
   const visibleTools = cropTools.filter(tool => aiTools?.[tool.feature] !== false);
 
@@ -62,12 +64,14 @@ export default function AIToolsScreen() {
   </PageScrollView>;
 }
 
-const createStyles = (theme, wide) => StyleSheet.create({
-  page: { maxWidth: 1320, flexGrow: 1, paddingTop: wide ? spacing.xl : spacing.md, paddingBottom: wide ? spacing.lg : spacing.md,
+const createStyles = (theme, wide, tablet, tabletPortrait) => StyleSheet.create({
+  page: { maxWidth: 1320, flexGrow: 1, paddingTop: tablet ? spacing.lg : wide ? spacing.xl : spacing.md,
+    paddingBottom: wide || tablet ? spacing.lg : spacing.md,
     gap: wide ? spacing.lg : spacing.md },
   intro: { gap: spacing.md },
   title: { fontFamily: Platform.select({ web: 'Fraunces, Georgia, serif', ios: 'Georgia', android: 'serif' }),
-    fontSize: wide ? 48 : 34, lineHeight: wide ? 56 : 42, fontWeight: '700', letterSpacing: -0.8, color: theme.text },
+    fontSize: wide ? 48 : tablet ? 42 : 34, lineHeight: wide ? 56 : tablet ? 50 : 42,
+    fontWeight: '700', letterSpacing: -0.8, color: theme.text },
   quickAsk: { flexDirection: 'row', alignItems: 'center', alignSelf: 'center', width: '100%', maxWidth: 680,
     gap: spacing.sm, minHeight: wide ? 64 : 52, paddingLeft: spacing.md,
     paddingRight: spacing.sm, paddingVertical: spacing.xs, borderWidth: 1, borderColor: theme.borderStrong,
@@ -75,16 +79,21 @@ const createStyles = (theme, wide) => StyleSheet.create({
   question: { ...typography.body, color: theme.textSecondary, flex: 1, minWidth: 0 },
   quickArrow: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.activeTint,
     borderRadius: borderRadius.md },
-  grid: { flexGrow: 1, flexDirection: wide ? 'row' : 'column', alignItems: 'stretch', gap: wide ? spacing.lg : 12 },
-  card: { flex: 1, minWidth: 0, minHeight: wide ? 420 : 196, borderRadius: wide ? borderRadius.xxl : borderRadius.xl,
-    overflow: 'hidden', justifyContent: 'flex-end' },
-  art: { position: 'absolute', overflow: 'hidden', ...(wide
+  grid: { flexGrow: 1, flexDirection: wide ? 'row' : 'column', alignItems: 'stretch', gap: wide ? spacing.lg : tablet ? spacing.md : 12 },
+  card: { flex: 1, minWidth: 0, minHeight: tabletPortrait ? 248 : wide ? (tablet ? 330 : 420) : 196,
+    borderRadius: wide ? borderRadius.xxl : borderRadius.xl,
+    maxHeight: tabletPortrait ? 440 : undefined,
+    overflow: 'hidden', justifyContent: tabletPortrait ? 'center' : 'flex-end' },
+  art: { position: 'absolute', overflow: 'hidden', ...(tabletPortrait
+    ? { left: '41%', right: '10%', top: '8%', bottom: '8%' }
+    : wide
     ? { left: '3%', right: '3%', top: '3%', bottom: '22%' }
     : { left: '5%', right: '5%', top: 12, bottom: 82 }) },
   cardBody: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: spacing.sm,
-    padding: wide ? spacing.xl : spacing.md },
-  cardCopy: { flexShrink: 1, maxWidth: '86%', gap: spacing.xs },
-  cardTitle: { ...typography.h2, fontSize: wide ? 32 : 21, lineHeight: wide ? 38 : 26, fontWeight: '700' },
-  description: { ...(wide ? typography.body : typography.bodySmall) },
+    padding: wide && !tablet ? spacing.xl : tablet ? spacing.lg : spacing.md },
+  cardCopy: { flexShrink: 1, maxWidth: tabletPortrait ? '42%' : '86%', gap: spacing.xs },
+  cardTitle: { ...typography.h2, fontSize: wide && !tablet ? 32 : tablet ? 28 : 21,
+    lineHeight: wide && !tablet ? 38 : tablet ? 34 : 26, fontWeight: '700' },
+  description: { ...(wide || tablet ? typography.body : typography.bodySmall) },
   cardArrow: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: borderRadius.full },
 });

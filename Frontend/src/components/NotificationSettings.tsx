@@ -103,7 +103,7 @@ export function NotificationSettings({ uid }: { uid: string }) {
     });
   }
 
-  if (usesCoolifyAccounts && !contacts) return <SettingsCard style={styles.card}>
+  if (usesCoolifyAccounts && !contacts) return <SettingsCard style={styles.feedbackCard}>
     {pending ? <ActivityIndicator color={theme.primary} accessibilityLabel="Loading notification settings" /> : <>
       <Text accessibilityRole="alert" style={styles.error}>{error}</Text>
       <Action label="Retry" styles={styles} onPress={() => setRetry(value => value + 1)} />
@@ -111,40 +111,44 @@ export function NotificationSettings({ uid }: { uid: string }) {
   </SettingsCard>;
 
   return <View style={styles.layout}>
-    {channels.map(({ id, title, icon }) => {
-      const contact = id !== 'app' ? contacts?.[id] : null;
-      const description = id === 'app' ? undefined
-        : !contact?.configured ? 'Delivery unavailable'
-          : contact.address ?? 'Add a phone number in Account';
-      return <SettingsCard key={id} style={styles.card}>
-        <SettingsRow first icon={icon} title={title} description={description} />
-        {notificationSeverities.map(severity => {
-          const label = severity === 'warning' ? 'Warnings' : 'Critical alerts';
-          const enabled = preferences[severity][id];
-          const canEnable = id === 'app' || Boolean(contact?.configured && contact.verified);
-          const disabled = pending || (!enabled && !canEnable);
-          return <SettingsRow key={severity} title={label}>
-            <PressableScale accessibilityRole="switch" accessibilityLabel={title + ' ' + label.toLowerCase()}
-              accessibilityState={{ checked: enabled, disabled }} style={styles.switchTarget} disabled={disabled}
-              onPress={() => setChannel(severity, id, !enabled)}>
-              <View pointerEvents="none" aria-hidden importantForAccessibility="no-hide-descendants">
-                <Switch value={enabled} disabled={disabled} trackColor={{ true: theme.primary, false: theme.borderStrong }} />
-              </View>
-            </PressableScale>
-          </SettingsRow>;
-        })}
-        {id === 'app' && appPermission === false && <Action label="Allow notifications" styles={styles}
-          disabled={pending} onPress={() => { void perform(allowAppNotifications); }} />}
-        {id !== 'app' && contact?.configured && contact.address && !contact.verified &&
-          (verify === id ? <View style={styles.verification}>
-            <TextInput accessibilityLabel="Verification code" placeholder="Six-digit code" placeholderTextColor={theme.textMuted}
-              value={code} onChangeText={value => setCode(value.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad"
-              autoComplete={id === 'email' ? 'one-time-code' : 'sms-otp'} maxLength={6} style={styles.input} />
-            <Action label="Verify code" styles={styles} disabled={pending || !/^\d{6}$/.test(code)} onPress={() => verifyContact(id, code)} />
-          </View> : <Action label={id === 'email' ? 'Verify email' : 'Verify phone number'} styles={styles}
-            disabled={pending} onPress={() => verifyContact(id)} />)}
-      </SettingsCard>;
-    })}
+    <View style={styles.channels} testID="settings-notification-channels">
+      {channels.map(({ id, title, icon }) => {
+        const contact = id !== 'app' ? contacts?.[id] : null;
+        const description = id === 'app' ? undefined
+          : !contact?.configured ? 'Delivery unavailable'
+            : contact.address ?? 'Add a phone number in Account';
+        return <SettingsCard key={id}>
+          <SettingsRow first icon={icon} title={title} description={description} />
+          {notificationSeverities.map(severity => {
+            const label = severity === 'warning' ? 'Warnings' : 'Critical alerts';
+            const enabled = preferences[severity][id];
+            const canEnable = id === 'app' || Boolean(contact?.configured && contact.verified);
+            const disabled = pending || (!enabled && !canEnable);
+            return <SettingsRow key={severity} title={label}>
+              <PressableScale accessibilityRole="switch" accessibilityLabel={title + ' ' + label.toLowerCase()}
+                accessibilityState={{ checked: enabled, disabled }} style={styles.switchTarget} disabled={disabled}
+                onPress={() => setChannel(severity, id, !enabled)}>
+                <View pointerEvents="none" aria-hidden importantForAccessibility="no-hide-descendants">
+                  <Switch value={enabled} disabled={disabled} trackColor={{ true: theme.primary, false: theme.borderStrong }} />
+                </View>
+              </PressableScale>
+            </SettingsRow>;
+          })}
+          {id === 'app' && appPermission === false && <View style={styles.cardActions}>
+            <Action label="Allow notifications" styles={styles}
+              disabled={pending} onPress={() => { void perform(allowAppNotifications); }} />
+          </View>}
+          {id !== 'app' && contact?.configured && contact.address && !contact.verified &&
+            <View style={styles.cardActions}>{verify === id ? <View style={styles.verification}>
+              <TextInput accessibilityLabel="Verification code" placeholder="Six-digit code" placeholderTextColor={theme.textMuted}
+                value={code} onChangeText={value => setCode(value.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad"
+                autoComplete={id === 'email' ? 'one-time-code' : 'sms-otp'} maxLength={6} style={styles.input} />
+              <Action label="Verify code" styles={styles} disabled={pending || !/^\d{6}$/.test(code)} onPress={() => verifyContact(id, code)} />
+            </View> : <Action label={id === 'email' ? 'Verify email' : 'Verify phone number'} styles={styles}
+              disabled={pending} onPress={() => verifyContact(id)} />}</View>}
+        </SettingsCard>;
+      })}
+    </View>
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     {message ? <Text accessibilityLiveRegion="polite" style={styles.status}>{message}</Text> : null}
   </View>;
@@ -159,10 +163,12 @@ function Action({ label, onPress, styles, disabled }: {
 
 const createStyles = (theme: ReturnType<typeof useThemeColors>) => StyleSheet.create({
   layout: { gap: spacing.md },
-  card: { padding: spacing.md, gap: spacing.xs },
-  verification: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  channels: { gap: spacing.md },
+  feedbackCard: { padding: spacing.md, gap: spacing.sm },
+  cardActions: { paddingHorizontal: spacing.md, paddingBottom: spacing.md },
+  verification: { gap: spacing.sm },
   switchTarget: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  input: { minHeight: 44, minWidth: 120, flexGrow: 1, borderWidth: 1, borderColor: theme.border,
+  input: { minHeight: 44, width: '100%', borderWidth: 1, borderColor: theme.border,
     borderRadius: borderRadius.md, color: theme.text, paddingHorizontal: spacing.sm, ...typography.body },
   action: { minHeight: 44, alignSelf: 'flex-start', justifyContent: 'center', paddingHorizontal: spacing.md,
     borderWidth: 1, borderRadius: borderRadius.md, borderColor: theme.borderStrong },

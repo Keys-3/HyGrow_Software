@@ -44,6 +44,17 @@ export function SettingsCard({ children, style, testID }) {
   return <View testID={testID} style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }, style]}>{children}</View>;
 }
 
+/** @param {{ title: string, children?: import('react').ReactNode }} props */
+export function SettingsGroup({ title, children }) {
+  const theme = useThemeColors();
+  return (
+    <View style={styles.group}>
+      <Text role="heading" aria-level={2} style={[styles.groupTitle, { color: theme.text }]}>{title}</Text>
+      <SettingsCard>{children}</SettingsCard>
+    </View>
+  );
+}
+
 /** @param {{ title: string, description?: string, icon?: import('react').ElementType, onPress?: () => void, first?: boolean, stacked?: boolean, children?: import('react').ReactNode, testID?: string, style?: import('react-native').StyleProp<import('react-native').ViewStyle> }} props */
 export function SettingsRow({ title, description, icon: Icon, onPress, first = false, stacked = false, children, testID, style }) {
   const theme = useThemeColors();
@@ -76,10 +87,12 @@ const styles = StyleSheet.create({
   title: { ...typography.display, fontSize: 36, lineHeight: 44, flexShrink: 1 },
   back: { alignSelf: 'flex-start', minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   backLabel: { ...typography.body, fontWeight: '600' },
+  group: { minWidth: 0, gap: spacing.sm },
+  groupTitle: { ...typography.h2, paddingLeft: spacing.xs },
   card: { borderWidth: 1, borderRadius: borderRadius.xl },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 64, paddingVertical: 12, paddingHorizontal: spacing.md },
   stackedRow: { flexDirection: 'column', alignItems: 'stretch', gap: spacing.sm },
-  stackedCopy: { flex: 0 },
+  stackedCopy: { flexGrow: 0, flexBasis: 'auto' },
   iconTile: { width: 36, height: 36, borderRadius: borderRadius.md, alignItems: 'center', justifyContent: 'center' },
   copy: { flex: 1, minWidth: 0, gap: spacing.xs },
   rowValue: { ...typography.bodySmall, flexShrink: 1 },
