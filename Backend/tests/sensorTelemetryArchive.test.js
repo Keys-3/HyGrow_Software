@@ -61,6 +61,7 @@ test('signed telemetry reaches MongoDB once after an outage and a lost acknowled
 
     const collection = mongo.db().collection('sensor_samples');
     await assert.rejects(archive.flush(), /Simulated interrupted outbox acknowledgment/);
+    assert.equal(await archive.checkReadiness(), false);
     assert.equal((await pool.query('SELECT * FROM hygrow_telemetry_outbox')).rowCount, 1);
     assert.equal(await collection.countDocuments(), 1);
     await archive.flush();

@@ -1,4 +1,5 @@
 {
+  "git": { "deploymentEnabled": { "main": false } },
   "framework": null,
   "installCommand": "npm ci",
   "buildCommand": "EXPO_PUBLIC_HYGROW_DATA_BACKEND=firebase EXPO_PUBLIC_BACKEND_URL=https://hygrow.onrender.com EXPO_PUBLIC_CONTACT_BACKEND_URL=https://hygrow.onrender.com npm run build:web",

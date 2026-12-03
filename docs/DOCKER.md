@@ -1,7 +1,7 @@
 # Docker deployment
 
 Deploy two Dockerfile applications from `main` in the HyGrow production environment
-in Coolify. Use the Volcanica destination shared by HyGrow PostgreSQL and Redis.
+in Coolify. Use the private destination shared by HyGrow PostgreSQL, Redis, and MongoDB.
 
 - **HyGrow Backend** uses `Backend/Dockerfile` with build context `Backend`. It has
   no public domain. Set its Docker network alias to `hygrow-api`, expose internal
@@ -19,7 +19,7 @@ Set the following variables in Coolify.
 | Backend | `ALLOWED_ORIGINS` | `https://hygrow-india.duckdns.org` |
 | Backend | `DATABASE_URL` | HyGrow PostgreSQL internal URL |
 | Backend | `REDIS_URL` | HyGrow Redis internal URL |
+| Backend | `MONGODB_URI` | Private URI with the `hygrow_telemetry` database and scoped credentials |
 | Backend | `HYGROW_DEVICE_TOKEN_KEY` | 32 random bytes encoded as lowercase hex |
 
-Test the deployed page and `/readyz` on the HTTPS origin. Readiness connects to
-PostgreSQL and Redis. For local Expo development, use `dev.ps1 Local`.
+Test the deployed page and `/readyz` on the HTTPS origin. Confirm all three database checks pass, then verify a new device upload reaches MongoDB. The [Coolify guide](COOLIFY.md) describes raw telemetry delivery. For local Expo development, use `dev.ps1 Local`.

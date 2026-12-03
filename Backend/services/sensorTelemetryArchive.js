@@ -33,6 +33,7 @@ export function createSensorTelemetryArchive(pool, uri) {
   let indexes;
   let flushing;
   let pinging;
+  let deliveryFailed = false;
 
   function initialize() {
     indexes ??= samples.createIndexes([
@@ -75,7 +76,13 @@ export function createSensorTelemetryArchive(pool, uri) {
   }
 
   function flush() {
-    flushing ??= drainBatch().finally(() => { flushing = undefined; });
+    flushing ??= drainBatch().then(count => {
+      deliveryFailed = false;
+      return count;
+    }).catch(error => {
+      deliveryFailed = true;
+      throw error;
+    }).finally(() => { flushing = undefined; });
     return flushing;
   }
 
@@ -84,7 +91,7 @@ export function createSensorTelemetryArchive(pool, uri) {
       pinging ??= initialize().then(() => database.command({ ping: 1 })).then(() => true)
         .finally(() => { pinging = undefined; });
       return pinging;
-    }, 1500);
+    }, 1500).then(connected => connected && !deliveryFailed);
   }
 
   async function close() {
