@@ -183,6 +183,7 @@ test('Ask HyGrow retrieves measured data for the signed-in farmer, fails over, a
   const sendWithoutArchive = message => request(app, '/api/chat', { message, deviceId: 'board-a' }, auth(account));
   assert.match((await sendWithoutArchive('what do you like?')).body.reply, /helps with hydroponics/);
   assert.match((await sendWithoutArchive('Which readings are outside my targets?')).body.reply, /within range/);
+  assert.match((await sendWithoutArchive('Is my pH in range?')).body.reply, /within the configured 5\.8–6\.2 range/);
   assert.equal(calls.length, 3);
   assert.match((await sendWithoutArchive('How much light does lettuce need?')).body.reply, /couldn’t verify a reliable answer/);
 });

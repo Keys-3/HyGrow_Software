@@ -29,7 +29,7 @@ async function request(path, options) {
 
 export function useAskHyGrow(uid) {
   const deviceId = useDeviceDirectory(state => state.uid === uid ? state.activeDeviceId : null);
-  const deviceName = useDeviceDirectory(state => state.uid === uid ? state.devices.find(device => device.deviceId === deviceId)?.name : null);
+  const device = useDeviceDirectory(state => state.uid === uid ? state.devices.find(device => device.deviceId === deviceId) : null);
   const [archive, setArchive] = useState(null);
   const [chat, setChat] = useState(null);
   const [pending, setPending] = useState(null);
@@ -126,7 +126,7 @@ export function useAskHyGrow(uid) {
     retry.current = attempt;
     const controller = new AbortController();
     controllers.current.send = controller;
-    const timeout = setTimeout(() => controller.abort(), 45_000);
+    const timeout = setTimeout(() => controller.abort(), 52_000);
     setPending({ uid, message: { id: attempt.requestId + '-pending', role: 'user', text: question } });
     try {
       const data = await request('', {
@@ -166,7 +166,10 @@ export function useAskHyGrow(uid) {
   return {
     thread: current,
     messages: sending ? [...messages, pending.message] : messages,
-    sending, isBusy, archiveError, deviceName,
+    sending, isBusy, archiveError, deviceName: device?.name,
+    observationTarget: device?.activeCycleId ? {
+      deviceId: device.deviceId, cycleId: device.activeCycleId, label: device.activeCrop || device.name,
+    } : null,
     conversations: legacy ? [...conversations, { id: legacyId, title: 'Saved on this device' }] : conversations,
     suggestions: suggestionData?.uid === uid && suggestionData.deviceId === deviceId ? suggestionData.suggestions : defaultSuggestions,
     open, startNew, send, refresh,

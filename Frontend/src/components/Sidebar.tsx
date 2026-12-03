@@ -17,7 +17,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import useAppStore from '../store/useAppStore';
 import { useThemeColors } from '../theme/theme';
-import { getPrimaryNavigation, isPrimaryDestinationActive, userProfileHref } from '../utils/appNavigation';
+import { getPrimaryNavigation, isPrimaryDestinationActive, settingsHref } from '../utils/appNavigation';
 import { useNavigationTransition } from './transitions/ScreenTransitionProvider';
 
 const navIcons = { dashboard: House, ai: Bot, plants: Camera, inventory: Boxes, market: ShoppingBag, cart: ShoppingCart, orders: ClipboardList, settings: Settings };
@@ -280,14 +280,14 @@ export function Sidebar() {
 
         <Pressable
           accessibilityRole={isWeb ? 'link' : 'button'}
-          accessibilityLabel="User profile"
-          onPress={event => navigate(event, userProfileHref, 'User profile', 'section')}
+          accessibilityLabel="Open Settings"
+          onPress={event => navigate(event, settingsHref, 'Settings')}
           onHoverIn={() => setHoveredKey('user')}
           onHoverOut={() => setHoveredKey(null)}
           onFocus={() => setHoveredKey('user')}
           onBlur={() => setHoveredKey(null)}
           style={styles.userCard}
-          {...(isWeb && { href: userProfileHref, dataSet: { hygrowRailAction: 'true' } })}
+          {...(isWeb && { href: settingsHref, dataSet: { hygrowRailAction: 'true' } })}
         >
           <View style={styles.avatarWrap}>
             <Text style={styles.avatarText}>{userInitial}</Text>
@@ -297,7 +297,7 @@ export function Sidebar() {
           <FloatingTooltip
             visible={hoveredKey === 'user'}
             title={user.name || 'User Profile'}
-            description={`${(user.role || 'Member').toUpperCase()} • HyGrow System`}
+            description="Open Settings"
             styles={styles}
           />
         </Pressable>

@@ -11,6 +11,9 @@ const sensors = {
   waterTemp: ['Water temperature', '°C', 'water_temp_c', 'water_temp'],
 };
 const entries = Object.entries(sensors);
+const sensorLabels = entries.map(([, [label]]) => label.toLowerCase()).join('|');
+const readingQuestion = new RegExp("^(?:(?:can you )?(?:what (?:is|was)|what's|show(?: me)?) )?my (?:(?:latest|current|last) )?(" + sensorLabels + ")(?: reading)?$");
+const targetQuestion = new RegExp("^(?:is|was) my (?:(?:latest|current|last) )?(" + sensorLabels + ")(?: reading)? (?:(?:in|within) (?:my |the )?(?:range|target|targets)|too (?:high|low))$");
 const number = value => Number.isFinite(value) ? Math.round(value * 100) / 100 : null;
 const safeLabel = value => typeof value === 'string' ? value.replace(/[<>\r\n\x60]/g, '').slice(0, 90) : null;
 const time = value => { const stamp = Date.parse(value); return Number.isFinite(stamp) ? stamp : null; };
@@ -33,7 +36,9 @@ export function chatIntent(question) {
   const normalized = question.trim().toLowerCase().replace(/[?.!]+$/, '');
   const action = Object.keys(actions).find(key => actions[key].question.toLowerCase().replace(/[?.!]+$/, '') === normalized);
   if (action) return action;
-  const metric = normalized.match(/^(?:(?:can you )?(?:what (?:is|was)|what's|show(?: me)?) )?my (?:(?:latest|current|last) )?(air temperature|humidity|vpd|ph|tds|water level|light intensity|water temperature)(?: reading)?$/)?.[1];
+  const target = normalized.match(targetQuestion)?.[1];
+  if (target) return 'target:' + target;
+  const metric = normalized.match(readingQuestion)?.[1];
   return metric ? 'metric:' + metric : null;
 }
 
@@ -118,10 +123,16 @@ export function groundedReply(intent, context) {
     return 'Most recent recorded days for the active crop\n\n' + days.map(day =>
       '- ' + day.date + ' (' + (day.samples ?? 0) + ' samples) ' + day.averages.map(reading).join(', ')).join('\n');
   }
-  if (intent.startsWith('metric:')) {
-    const label = intent.slice('metric:'.length);
+  const [command, label] = intent.split(':');
+  if (command === 'metric' || command === 'target') {
     const match = context.readings.find(entry => entry.label.toLowerCase() === label);
-    return match ? source + '\n\n' + reading(match) + '.' : 'There is no measured ' + label + ' reading for the selected device.';
+    if (!match) return 'There is no measured ' + label + ' reading for the selected device.';
+    const measured = source + '\n\n' + reading(match) + '.';
+    if (command === 'metric') return measured;
+    if (!match.target) return measured + ' There is no target configured for this sensor.';
+    const [min, max] = match.target;
+    const comparison = match.value < min ? 'below' : match.value > max ? 'above' : 'within';
+    return measured + ' This reading was ' + comparison + ' the configured ' + min + '–' + max + (match.unit ? ' ' + match.unit : '') + ' range.';
   }
   if (!context.readings.length) return 'I couldn’t find measured readings for the selected device. Check the device connection and sensor status in the Dashboard.';
   if (intent === 'readings') return source + '\n\n' + context.readings.map(entry => '- ' + reading(entry)).join('\n');

@@ -40,6 +40,11 @@ details, and configured targets supplied by the backend. Conversation turns are
 saved in PostgreSQL under the authenticated account. Earlier chats saved by the
 app are available in **Saved on this device** on the original installation.
 
+Ask HyGrow can draft a text observation for the selected device’s active
+crop. The grower reviews the draft before it is saved through the existing
+Plant Logs API, which checks the crop and the account’s device membership
+again at save time.
+
 ## Device lifecycle
 
 1. Derive the ID of a new board from the ESP32's permanent hardware identity. Provision a unique device credential. The ID identifies the board and the credential authenticates it. Enrollment links the two on the backend.

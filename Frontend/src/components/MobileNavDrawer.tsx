@@ -28,7 +28,7 @@ import {
 
 import useAppStore from '../store/useAppStore';
 import { useThemeColors, borderRadius, spacing, typography } from '../theme/theme';
-import { getPrimaryNavigation, isPrimaryDestinationActive, userProfileHref } from '../utils/appNavigation';
+import { getPrimaryNavigation, isPrimaryDestinationActive, settingsHref } from '../utils/appNavigation';
 import { playSelectionHaptic } from '../utils/touchFeedback';
 import { PressableScale } from './PressableScale';
 import { useNavigationTransition } from './transitions/ScreenTransitionProvider';
@@ -212,8 +212,8 @@ export function MobileNavDrawer({ width, progress, closeButtonRef, onClose }: Mo
           </PressableScale>
 
           {/* User Profile Card */}
-          <PressableScale style={styles.userCard} accessibilityRole="button" accessibilityLabel="User profile"
-            onPress={() => handleNavigate(userProfileHref, 'User profile', 'section')}>
+          <PressableScale style={styles.userCard} accessibilityRole="button" accessibilityLabel="Open Settings"
+            onPress={() => handleNavigate(settingsHref, 'Settings')}>
             <View style={styles.avatarWrap}>
               <Text style={styles.avatarText}>{userInitial}</Text>
               <View style={styles.userStatusDot} />

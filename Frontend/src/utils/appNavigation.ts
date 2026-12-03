@@ -2,7 +2,7 @@ import type { UserRole } from '../store/slices/authSlice';
 import type { SettingsSlice } from '../store/slices/settingsSlice';
 
 type Features = SettingsSlice['farmerFeatures'] | undefined;
-export const userProfileHref = '/settings?section=account';
+export const settingsHref = '/settings';
 
 const primaryNavigation = [
   { key: 'dashboard', name: 'Dashboard', href: '/dashboard', description: 'Live sensor readings and device status' },
@@ -12,7 +12,7 @@ const primaryNavigation = [
   { key: 'market', name: 'Marketplace', href: '/market', description: 'Browse published produce' },
   { key: 'cart', name: 'Cart', href: '/market/cart', description: 'Review items and check out' },
   { key: 'orders', name: 'Orders', href: '/orders', description: 'Manage purchases, payments and fulfillment' },
-  { key: 'settings', name: 'Settings', href: '/settings', description: 'Preferences and device setup' },
+  { key: 'settings', name: 'Settings', href: settingsHref, description: 'Preferences and device setup' },
 ] as const;
 
 type PrimaryDestination = (typeof primaryNavigation)[number];

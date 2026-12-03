@@ -16,13 +16,14 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowLeft, ArrowUp, ArrowUpRight, History, MessageSquare, Plus, Sparkles, Sprout, X } from 'lucide-react-native';
+import { ArrowLeft, ArrowUp, ArrowUpRight, ClipboardList, History, MessageSquare, Plus, Sparkles, Sprout, X } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Markdown from 'react-native-markdown-display';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useThemeColors, spacing, borderRadius, typography } from '../../../src/theme/theme';
 import useAppStore from '../../../src/store/useAppStore';
 import { useAskHyGrow } from '../../../src/hooks/useAskHyGrow';
+import { AskObservationDraft, observationDraftText } from '../../../src/components/ai/AskObservationDraft';
 
 const markdownRules = { image: () => null };
 
@@ -69,6 +70,8 @@ export default function AskAIScreen() {
   const [inputText, setInputText] = useState('');
   const [composerFocused, setComposerFocused] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [draft, setDraft] = useState(null);
+  const [agentStatus, setAgentStatus] = useState(null);
   const [keyboardOffset, setKeyboardOffset] = useState(null);
   const keyboardFrameRef = useRef(null);
   const flatListRef = useRef(null);
@@ -78,6 +81,8 @@ export default function AskAIScreen() {
   useEffect(() => {
     setInputText('');
     setHistoryOpen(false);
+    setDraft(null);
+    setAgentStatus(null);
     openedComposer.current = false;
   }, [uid]);
 
@@ -98,9 +103,24 @@ export default function AskAIScreen() {
 
   const sendDisabled = !uid || !inputText.trim() || chat.isBusy || Boolean(chat.thread?.error);
 
+  function draftObservation(text = '') {
+    Keyboard.dismiss();
+    if (!chat.observationTarget) {
+      setAgentStatus({ text: 'Select a device with an active crop to record an observation.' });
+      return;
+    }
+    setAgentStatus(null);
+    setDraft({ uid, target: chat.observationTarget, text });
+  }
+
   const handleSend = async () => {
     if (sendDisabled) return;
     const question = inputText.trim();
+    const notes = observationDraftText(question);
+    if (notes !== null) {
+      draftObservation(notes);
+      return;
+    }
     Keyboard.dismiss();
     if (await chat.send(question)) setInputText('');
   };
@@ -109,6 +129,7 @@ export default function AskAIScreen() {
     if (!chat.startNew()) return;
     setInputText('');
     setHistoryOpen(false);
+    setAgentStatus(null);
   };
 
   const selectChat = id => {
@@ -116,6 +137,7 @@ export default function AskAIScreen() {
     Keyboard.dismiss();
     setInputText('');
     setHistoryOpen(false);
+    setAgentStatus(null);
     void chat.open(id);
   };
 
@@ -247,6 +269,15 @@ export default function AskAIScreen() {
             />
 
             <View style={styles.inputContainer}>
+              {agentStatus && <View style={styles.agentStatus}>
+                <Text role="status" style={styles.agentCopy}>{agentStatus.text}</Text>
+                {agentStatus.target && <TouchableOpacity accessibilityRole="button" style={styles.prompt}
+                  onPress={() => router.push({ pathname: '/plant-log', params: { mode: 'paired',
+                    deviceId: agentStatus.target.deviceId, cycleId: agentStatus.target.cycleId } })}>
+                  <Text style={styles.promptText}>View Plant Logs</Text>
+                  <ArrowUpRight size={16} color={themeColors.primary} />
+                </TouchableOpacity>}
+              </View>}
               {latestQuestion && !chat.isBusy && !inputText.trim() ? suggestions(followUps) : null}
               <View style={[styles.inputWrapper, composerFocused && styles.inputWrapperFocused]} testID="ask-hygrow-input-wrapper">
                 <TextInput
@@ -281,6 +312,11 @@ export default function AskAIScreen() {
                   <ArrowUp color={sendDisabled ? themeColors.textMuted : themeColors.adapt('#0D1C14', '#FFFFFF')} size={20} />
                 </TouchableOpacity>
               </View>
+              {chat.observationTarget && !chat.isBusy && <TouchableOpacity accessibilityRole="button"
+                onPress={() => draftObservation()} style={styles.draftAction}>
+                <ClipboardList size={16} color={themeColors.primary} />
+                <Text style={styles.promptText}>Draft a plant note</Text>
+              </TouchableOpacity>}
             </View>
           </View>
         </View>
@@ -290,6 +326,12 @@ export default function AskAIScreen() {
             <View accessibilityViewIsModal style={styles.historySheet}>{historyPanel}</View>
           </View>
         </Modal>
+        {draft?.uid === uid && draft && <AskObservationDraft uid={uid} target={draft.target} initialText={draft.text}
+          onClose={() => setDraft(null)} onSaved={target => {
+            setDraft(null);
+            setInputText('');
+            setAgentStatus({ text: 'Observation saved to Plant Logs.', target });
+          }} />}
       </KeyboardAvoidingView>
     </View>
   );
@@ -457,6 +499,11 @@ const createStyles = (theme, compact, showSidebar) => StyleSheet.create({
   starterCopy: { ...typography.body, color: theme.textSecondary, maxWidth: 420, textAlign: 'center' },
   notice: { ...typography.bodySmall, color: theme.textSecondary, padding: spacing.md, backgroundColor: theme.surface,
     borderRadius: borderRadius.lg, borderWidth: 1, borderColor: theme.border },
+  agentStatus: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm,
+    padding: spacing.sm, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.md, backgroundColor: theme.surface },
+  agentCopy: { ...typography.bodySmall, color: theme.text, flexGrow: 1, flexShrink: 1 },
+  draftAction: { flexDirection: 'row', alignSelf: 'flex-start', alignItems: 'center', gap: spacing.sm,
+    minHeight: 44, paddingHorizontal: spacing.xs },
   starterQuestions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.xs },
   starterActions: { justifyContent: 'center', marginTop: spacing.md, alignSelf: 'stretch' },
   starterAction: { minHeight: 52, paddingHorizontal: spacing.md, borderRadius: borderRadius.lg },
