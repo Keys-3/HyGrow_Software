@@ -26,7 +26,7 @@ This repository contains the Android, iOS, and web app for [HyGrow](https://gith
 | --- | --- |
 | **Dashboard** | Shows the selected device’s readings, recent trends, and sensor alerts. |
 | **Plant Logs** | Tracks a crop from planting to harvest with daily readings, photos, notes, and exports. |
-| **Device setup** | Uses Bluetooth for Wi-Fi setup and Direct readings on Android and iOS. The hosted web app uses Cloud. |
+| **Device setup** | Pairs boards over Bluetooth in the mobile app and supported web browsers. The native app also supports Direct readings. |
 | **Inventory and Market** | Manages stock, listings, and orders, with server-validated checkout. |
 | **Plant tools** | Runs enabled disease, growth, and chat services through the API. |
 
@@ -37,6 +37,7 @@ flowchart LR
     Web["Hosted web app"] -->|"Same-origin API proxy"| Primary["Express API on Coolify"]
     Mobile["Android and iOS app"] -->|"HTTPS account and device requests"| Primary
     Mobile <-->|"Bluetooth setup and encrypted LAN status"| Board["Enrolled ESP32"]
+    Web -->|"Bluetooth setup on supported browsers"| Board
     Board -->|"Signed HTTPS telemetry"| Primary
     Primary <-->|"Accounts, devices, crop history, photos and market records"| Postgres[("PostgreSQL")]
     Primary -->|"Rate limits and temporary coordination"| Redis[("Redis")]

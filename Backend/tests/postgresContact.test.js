@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import test from 'node:test';
-import express from 'express';
+import { createCoolifyApp } from '../coolifyApp.js';
 import { createPostgresContactRouter } from '../routes/postgresContact.js';
-import { errorHandler } from '../utils/errors.js';
 
 const form = { replyTo: 'sender@example.test', subject: 'Help with HyGrow', text: 'Please contact me.' };
 
-async function fixture(t, { redisUnavailable = false } = {}) {
+async function fixture(t, { redisUnavailable = false, behindCoolifyProxy = false } = {}) {
   const buckets = [];
   const deliveries = [];
   const counters = new Map();
@@ -23,12 +22,10 @@ async function fixture(t, { redisUnavailable = false } = {}) {
       },
     }) };
   };
-  const app = express();
-  app.use(createPostgresContactRouter({ getRedis, supportEmail: 'support@example.test', getTransport: () => ({
+  const contactRouter = createPostgresContactRouter({ getRedis, supportEmail: 'support@example.test', getTransport: () => ({
     async sendMail(message) { deliveries.push(message); return { messageId: 'fixture-id' }; },
-  }) }));
-  app.use((_req, res) => res.status(404).json({ message: 'Missing route' }));
-  app.use(errorHandler);
+  }) });
+  const app = createCoolifyApp({}, { contactRouter, behindCoolifyProxy });
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise(resolve => server.close(resolve)));
@@ -70,4 +67,15 @@ test('network rate limits ignore untrusted forwarding headers and stop delivery 
   const unavailable = await fixture(t, { redisUnavailable: true });
   assert.equal((await unavailable.request(form)).status, 503);
   assert.deepEqual(unavailable.deliveries, []);
+});
+
+test('Coolify ingress forwards separate client networks to the Redis limiter', async t => {
+  const { request, deliveries, buckets } = await fixture(t, { behindCoolifyProxy: true });
+  const first = { 'X-Forwarded-For': '192.0.2.10, 172.18.0.5' };
+  const second = { 'X-Forwarded-For': '198.51.100.20, 172.18.0.5' };
+  for (let index = 0; index < 5; index += 1) assert.equal((await request(form, first)).status, 200);
+  assert.equal((await request(form, first)).status, 429);
+  assert.equal((await request(form, second)).status, 200);
+  assert.equal(deliveries.length, 6);
+  assert.equal(new Set(buckets).size, 2);
 });

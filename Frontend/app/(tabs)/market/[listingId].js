@@ -409,7 +409,7 @@ export default function ListingDetailScreen() {
       if (usesCoolifyAccounts) {
         checkoutKey.current ??= randomUUID();
         await requestCoolifyMarketplace('/orders', { method: 'POST', authenticated: true, body: {
-          listing_id: listing.id, quantity: buyQuantity, idempotency_key: checkoutKey.current,
+          listing_id: listing.id, quantity: buyQuantity, idempotency_key: checkoutKey.current, expected_unit_price: listing.price,
           shipping_address: orderData.shipping_address, shipping_city: orderData.shipping_city,
           shipping_state: orderData.shipping_state, shipping_pincode: orderData.shipping_pincode,
         } });

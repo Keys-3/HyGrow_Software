@@ -125,7 +125,7 @@ function requireRow(row, name) {
 }
 
 function orderInput(body) {
-  const fields = ['listing_id', 'quantity', 'shipping_address', 'shipping_city', 'shipping_state', 'shipping_pincode', 'notes', 'idempotency_key'];
+  const fields = ['listing_id', 'quantity', 'shipping_address', 'shipping_city', 'shipping_state', 'shipping_pincode', 'notes', 'idempotency_key', 'expected_unit_price'];
   if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !fields.includes(key))) {
     throw new HttpError(400, 'Unexpected order fields.');
   }
@@ -134,6 +134,7 @@ function orderInput(body) {
     address: text(body.shipping_address, 'shipping address', 500), city: text(body.shipping_city, 'shipping city', 100),
     state: text(body.shipping_state, 'shipping state', 100), pincode: text(body.shipping_pincode, 'shipping pincode', 20),
     notes: text(body.notes, 'order notes', 2000, true) || null, key: uuid(body.idempotency_key, 'order retry key'),
+    ...(Object.hasOwn(body, 'expected_unit_price') && { expectedUnitPrice: moneyInPaise(body.expected_unit_price) }),
   };
 }
 
@@ -277,6 +278,9 @@ export function createPostgresMarketplace(pool) {
         const duplicate = await readOrderRetry(client, customer, input.key, hash);
         if (duplicate) return readOrder(client, duplicate);
         const item = requireRow(candidates[0], 'Listing');
+        if (input.expectedUnitPrice !== undefined && input.expectedUnitPrice !== item.price_paise) {
+          throw new HttpError(409, 'The price changed. Reopen this listing to review the new price before ordering.');
+        }
         if (item.quantity < input.quantity) throw new HttpError(409, 'Insufficient stock.');
         if (item.price_paise * input.quantity > 1_000_000_000) throw new HttpError(400, 'Order total is too large.');
         const { rows } = await client.query(`INSERT INTO hygrow_market_orders (id, customer_id, seller_id, inventory_id, listing_id,

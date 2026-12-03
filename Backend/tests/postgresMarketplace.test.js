@@ -89,12 +89,18 @@ test('PostgreSQL publishes Farmer-owned inventory and keeps stock and COD orders
       listing_id: listing.id, quantity: 2, shipping_address: 'Example line', shipping_city: 'City',
       shipping_state: 'State', shipping_pincode: '12345', idempotency_key: randomUUID(),
     };
-    const [first, retry] = await Promise.all([market.createOrder(customer, purchase), market.createOrder(customer, purchase)]);
+    await assert.rejects(market.createOrder(customer, { ...purchase, expected_unit_price: 12.50 }),
+      { status: 409, message: /price changed/i });
+    assert.equal((await market.listing(listing.id)).stock, 3);
+    const quotedPurchase = { ...purchase, expected_unit_price: 14.75 };
+    const [first, retry] = await Promise.all([market.createOrder(customer, quotedPurchase), market.createOrder(customer, quotedPurchase)]);
     assert.equal(first.id, retry.id);
     assert.equal(first.total_amount, 29.50);
     assert.equal(first.payment_method, 'COD');
     assert.equal((await market.listing(listing.id)).stock, 1);
-    await assert.rejects(market.createOrder(customer, { ...purchase, quantity: 1 }), { status: 409 });
+    await market.updateInventory(farmer, item.id, { price_per_unit: 15.25 });
+    assert.equal((await market.createOrder(customer, quotedPurchase)).total_amount, 29.50);
+    await assert.rejects(market.createOrder(customer, { ...quotedPurchase, quantity: 1 }), { status: 409 });
     await assert.rejects(market.createOrder(otherCustomer, { ...purchase, idempotency_key: randomUUID() }), { status: 409 });
     await assert.rejects(market.order(otherFarmer, first.id), { status: 404 });
     await assert.rejects(market.order(otherCustomer, first.id), { status: 404 });

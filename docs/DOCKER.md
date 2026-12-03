@@ -10,6 +10,11 @@ in Coolify. Use the private destination shared by HyGrow PostgreSQL, Redis, and 
   as build context. Assign `https://hygrow-india.duckdns.org` to port 80. Nginx
   serves the Expo web export and proxies backend requests to `hygrow-api:3000`.
 
+The backend image expects requests to arrive through the Coolify ingress and the
+frontend Nginx proxy. Keep port 3000 private so network rate limits can use the
+client address through those two proxies. Set `HYGROW_BEHIND_COOLIFY_PROXY=false`
+if you run the backend image directly outside this deployment.
+
 Set the following variables in Coolify.
 
 | Application | Variable | Value |

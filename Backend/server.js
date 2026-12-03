@@ -90,6 +90,7 @@ async function startCoolify() {
     pruneSamples = setInterval(pruneExpiredData, 15 * 60_000).unref();
     pruneExpiredData();
     return createCoolifyApp(runtime, {
+      behindCoolifyProxy: process.env.HYGROW_BEHIND_COOLIFY_PROXY === 'true',
       telemetryArchive,
       accountRouter: createPostgresAccountsRouter({ accounts, authLimits }),
       googleRouter: google ? createPostgresGoogleAccountsRouter({ google, authLimits: authLimits.slice(0, 1) }) : undefined,

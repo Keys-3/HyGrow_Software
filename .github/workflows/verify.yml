@@ -36,3 +36,41 @@ jobs:
         env:
           EXPO_PUBLIC_BACKEND_URL: https://example.invalid
           EXPO_PUBLIC_DEVICE_ID: ci-device
+  database-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17.7-bookworm
+        env:
+          POSTGRES_PASSWORD: hygrow-ci
+          POSTGRES_DB: hygrow_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d hygrow_test"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+      mongo:
+        image: mongo:8.0
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ ping: 1 }).ok' --norc"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      HYGROW_TEST_POSTGRES_URL: postgresql://postgres:hygrow-ci@127.0.0.1:5432/hygrow_test
+      HYGROW_TEST_MONGODB_URI: mongodb://127.0.0.1:27017/hygrow_test
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: Backend/package-lock.json
+      - run: npm ci
+        working-directory: Backend
+      - run: npm test
+        working-directory: Backend

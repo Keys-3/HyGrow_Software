@@ -6,7 +6,7 @@ Express APIs for accounts, device pairing, telemetry, crop history, plant tools,
 
 Use Node 22.13 or newer. Run `npm ci`, copy `.env.example` to `.env`, and configure `DATABASE_URL`, `REDIS_URL`, and `HYGROW_DEVICE_TOKEN_KEY`. Set `MONGODB_URI` to enable raw telemetry archiving and include the database name in the URI. Use isolated databases for local development. Run `npm start` or `npm run dev` from this directory, or `./dev.ps1 Local` from the software root.
 
-Run `npm test`. Set `HYGROW_TEST_POSTGRES_URL` and `HYGROW_TEST_MONGODB_URI` to isolated databases to enable the database integration tests. They cover ownership, telemetry retries, account sessions, and order consistency. `/readyz` reports PostgreSQL and Redis readiness and, when configured, MongoDB connectivity and delivery status.
+Run `npm test`. CI starts PostgreSQL and MongoDB for the integration tests. For local integration tests, set `HYGROW_TEST_POSTGRES_URL` and `HYGROW_TEST_MONGODB_URI` to isolated databases. These tests cover ownership, telemetry retries, account sessions, and order consistency. `/readyz` reports PostgreSQL and Redis readiness and, when configured, MongoDB connectivity and delivery status.
 
 ## Production APIs
 
@@ -20,7 +20,7 @@ Run `npm test`. Set `HYGROW_TEST_POSTGRES_URL` and `HYGROW_TEST_MONGODB_URI` to 
 
 ### Marketplace checkout
 
-`POST /api/marketplace/orders` accepts a listing ID, quantity, shipping address, city, state, postal code, optional notes, and an idempotency key. PostgreSQL validates active stock, computes the price, and creates the order and stock update together. A retry with the same order request returns the existing order. The current marketplace records cash on delivery.
+`POST /api/marketplace/orders` accepts a listing ID, quantity, shipping address, city, state, postal code, optional notes, and an idempotency key. Current clients also send `expected_unit_price`, which the API checks against the listing price before creating a new order. A changed price returns HTTP 409 and leaves stock intact. A retry with the same order request returns the existing order. The marketplace records cash on delivery.
 
 ### Account email and contact
 
