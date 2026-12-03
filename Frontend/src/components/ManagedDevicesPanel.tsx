@@ -93,6 +93,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
   const checkingDevices = !devices.length && (loading || (!confirmed && !listError));
   const emptyDirectory = confirmed && !loading && !listError && !devices.length;
   const pairingFirst = !wide || !devices.length;
+  const pairingAside = wide && !deviceId && !pairingFirst;
   const onlineCount = direct ? 0 : devices.filter(device => reportStatus(device.deviceId, device.ownershipEpoch) === 'online').length;
   const wifiOptions = networks.length ? networks : connectedSsid ? [connectedSsid] : [];
   const readyToSubmit = Boolean(adminPassword && (changeFor ? newAdminPassword.length >= 8 : ssid.trim()));
@@ -370,12 +371,11 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
         <View style={styles.iconTile}><Bluetooth size={22} color={theme.primary} /></View>
         <View style={styles.itemCopy}>
           <Text role="heading" aria-level={2} style={styles.overviewTitle}>{setup?.device.name ?? pairing?.name ?? 'Add a new device'}</Text>
-          {!pairing && webPairing && <Text style={styles.secondary}>Pair a HyGrow board nearby over Bluetooth.</Text>}
         </View>
       </View>
 
       {webPairing && !pairing && <View style={styles.browserSetup}>
-        <View style={styles.browserSteps}>
+        <View style={[styles.browserSteps, !pairingAside && styles.browserStepsInset]}>
           {browserPairingSteps.map(([title, detail], index) => <View key={title} style={styles.pairingStep}>
             <View style={styles.stepNumber}><Text style={styles.stepText}>{index + 1}</Text></View>
             <View style={styles.guideStepCopy}>
@@ -385,7 +385,8 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
           </View>)}
         </View>
         <PressableScale accessibilityRole="button" disabled={busy} onPress={() => scan()}
-          style={[styles.action, width < 600 ? styles.fullAction : styles.pairingAction, styles.primaryAction, busy && styles.disabled]}>
+          style={[styles.action, (pairingAside || width < 600) ? styles.fullAction : styles.pairingAction,
+            styles.primaryAction, busy && styles.disabled]}>
           {busy ? <ActivityIndicator size="small" color={styles.primaryActionText.color} />
             : <Plus size={18} color={styles.primaryActionText.color} />}
           <Text accessibilityLiveRegion="polite" style={[styles.actionText, styles.primaryActionText]}>
@@ -469,7 +470,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
   const pairedDevices = (
     <View key="paired" style={[styles.pairedSection, (wide || emptyDirectory) && styles.pairedCard,
       wide && (pairingFirst ? styles.widePairingCard : styles.widePairedSection)]} testID="paired-devices-card">
-      <View style={styles.headerMain}>
+      <View style={[styles.headerMain, styles.pairedHeader]}>
         <Text role="heading" aria-level={2} style={styles.overviewTitle}>Paired devices</Text>
         {devices.length > 0 && <View style={styles.countBadge}>
           <Text accessible accessibilityLabel={`${devices.length} paired ${devices.length === 1 ? 'device' : 'devices'}`}
@@ -506,7 +507,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
 
   if (!deviceId) return <View testID="managed-devices">
     <SettingsHeading title="Manage devices" description="View connected devices and pair new ones." onBack={goBack}
-      actions={onlineCount > 0 ? <View style={styles.statusDotRow}>
+      actions={devices.length > 1 && onlineCount > 0 ? <View style={styles.statusDotRow}>
         <View style={[styles.statusDot, { backgroundColor: theme.success }]} />
         <Text style={styles.secondary}>{onlineCount} {onlineCount === 1 ? 'device' : 'devices'} online</Text>
       </View> : undefined} />
@@ -634,15 +635,13 @@ function DeviceCard({ device, wide, status, onPress, disabled, styles, theme }: 
   device: OwnedDevice; wide: boolean; status: React.ReactNode; onPress: () => void; disabled: boolean;
   styles: ThemedStyles; theme: DeviceTheme;
 }) {
-  const summary = <View style={styles.deviceSummary}>
+  const summary = <View style={[styles.deviceSummary, wide && styles.wideDeviceSummary]}>
     <CropPhoto crop={device.activeCrop} theme={theme} styles={styles} />
     <View style={styles.itemCopy}>
       <View style={styles.deviceNameRow}>
-        {wide && <Cpu size={17} color={theme.primary} />}
         <Text role="heading" aria-level={3} style={styles.deviceName}>{device.name}</Text>
         {wide && status}
       </View>
-      {wide && <Text style={styles.cropLabel}>Current crop</Text>}
       <Text style={styles.cropName}>{device.activeCrop || 'No active crop'}</Text>
       {!wide && status}
     </View>
@@ -651,15 +650,13 @@ function DeviceCard({ device, wide, status, onPress, disabled, styles, theme }: 
 
   if (!wide) return <PressableScale accessibilityRole="button" accessibilityLabel={`View ${device.name}`} onPress={onPress}
     disabled={disabled} style={[styles.deviceCard, disabled && styles.disabled]}>{summary}</PressableScale>;
-  return <View style={styles.deviceCard}>
+  return <View style={[styles.deviceCard, styles.wideDeviceCard]}>
     {summary}
-    <View style={styles.deviceCardFooter}>
-      <PressableScale accessibilityRole="button" accessibilityLabel={`View ${device.name}`} disabled={disabled} onPress={onPress}
-        style={[styles.action, styles.primaryAction, styles.viewDeviceAction, disabled && styles.disabled]}>
-        <Text style={[styles.actionText, styles.primaryActionText]}>View device</Text>
-        <ArrowRight size={16} color={styles.primaryActionText.color} />
-      </PressableScale>
-    </View>
+    <PressableScale accessibilityRole="button" accessibilityLabel={`View ${device.name}`} disabled={disabled} onPress={onPress}
+      style={[styles.action, styles.viewDeviceAction, disabled && styles.disabled]}>
+      <Text style={styles.actionText}>View device</Text>
+      <ArrowRight size={16} color={theme.primary} />
+    </PressableScale>
   </View>;
 }
 
@@ -803,7 +800,7 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean, c
   wideWorkspace: { flexDirection: 'row', alignItems: 'flex-start' },
   card: { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.xl,
     padding: wide ? spacing.lg : spacing.md, gap: spacing.md },
-  pairingCard: { gap: compact ? spacing.md : spacing.lg, padding: wide ? spacing.xl : compact ? spacing.md : spacing.lg },
+  pairingCard: { gap: wide ? spacing.md : compact ? spacing.md : spacing.lg, padding: compact ? spacing.md : spacing.lg },
   pairingAction: { minWidth: 152 },
   widePairingCard: { width: '38%', maxWidth: 450, minWidth: 280 },
   mainPairingCard: { flex: 1, minWidth: 0 },
@@ -812,6 +809,7 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean, c
     borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.xl },
   widePairedSection: { flex: 1 },
   headerMain: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minWidth: 0 },
+  pairedHeader: { minHeight: 36 },
   pairingHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   iconTile: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: borderRadius.md, backgroundColor: theme.activeTint },
   title: { ...typography.h3, color: theme.text, flexShrink: 1 },
@@ -829,17 +827,18 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean, c
   deviceGrid: { gap: spacing.md },
   deviceCard: { padding: spacing.md, gap: spacing.md, backgroundColor: theme.surface, borderColor: theme.border,
     borderWidth: 1, borderRadius: borderRadius.lg },
+  wideDeviceCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: theme.adapt(theme.surface, '#F6F8F4') },
   deviceSummary: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minWidth: 0 },
+  wideDeviceSummary: { flex: 1 },
   deviceNameRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
   deviceName: { ...typography.h3, color: theme.text, flexShrink: 1 },
   cropLabel: { ...typography.caption, color: theme.textSecondary, fontWeight: '700' },
   cropName: { ...typography.bodySmall, color: theme.text },
-  cropPhoto: { width: wide ? 100 : 76, height: wide ? 100 : 76, alignItems: 'center', justifyContent: 'center',
+  cropPhoto: { width: wide ? 88 : 76, height: wide ? 88 : 76, alignItems: 'center', justifyContent: 'center',
     borderRadius: borderRadius.lg, overflow: 'hidden', backgroundColor: theme.activeTint },
   cropImage: { width: '100%', height: '100%' },
   largeCropPhoto: { width: '100%', height: 196 },
-  deviceCardFooter: { alignItems: 'flex-end', paddingTop: spacing.sm, borderTopWidth: 1, borderColor: theme.border },
-  viewDeviceAction: { alignSelf: 'flex-end' },
+  viewDeviceAction: { alignSelf: 'center', flexShrink: 0, backgroundColor: theme.surface },
   countBadge: { minWidth: 26, minHeight: 24, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xs,
     borderRadius: borderRadius.md, backgroundColor: theme.activeTint },
   emptyDevices: { flexDirection: 'row', alignItems: 'center', gap: spacing.md,
@@ -847,8 +846,9 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean, c
   emptyDeviceIcon: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center',
     backgroundColor: theme.activeTint, borderRadius: borderRadius.md },
   pairingCopy: { ...typography.body, color: theme.textSecondary },
-  browserSetup: { gap: compact ? spacing.md : spacing.lg },
-  browserSteps: { gap: compact ? spacing.sm : spacing.md, padding: spacing.md, borderRadius: borderRadius.lg,
+  browserSetup: { gap: spacing.md },
+  browserSteps: { gap: compact ? spacing.sm : spacing.md },
+  browserStepsInset: { padding: spacing.md, borderRadius: borderRadius.lg,
     backgroundColor: theme.adapt(theme.surfaceLight, '#F0F5EF') },
   guideStepCopy: { flex: 1, minWidth: 0, gap: spacing.xs },
   guideStepTitle: { ...typography.h4, color: theme.text },
