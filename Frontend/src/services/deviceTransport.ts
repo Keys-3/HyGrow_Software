@@ -1,4 +1,4 @@
-import { checkClaim, parsePairingInfo, parseWifiNetworks, validHex } from './pairingProtocol';
+import { checkClaim, parsePairingInfo, parseWifiNetworks, validHex, wifiCredentials } from './pairingProtocol';
 import { boardOrigin, defaultBoardAddress, fetchOwnedLanStatus } from './ownedLocalWeb';
 
 export interface PairingDevice {
@@ -10,6 +10,7 @@ export interface PairingInfo {
   deviceId: string;
   resetCounter: number;
   ownershipEpoch: number;
+  hasSavedWifi?: boolean;
   challenge: string;
   proof: string;
 }
@@ -161,7 +162,8 @@ export function cancelPairing(): void {
 }
 
 function pairingError(code: string) {
-  if (code === 'admin_password') return 'The Web Doctor admin password is incorrect.';
+  if (code === 'admin_password') return 'The device access password is incorrect.';
+  if (code === 'saved_wifi_unavailable') return 'This device has no saved Wi-Fi. Choose a new network.';
   if (['invalid_wifi', 'wifi_connection', 'wifi_invalid', 'wifi_auth', 'wifi_failed', 'wifi_join_failed'].includes(code)) {
     return 'The board could not join Wi-Fi. Check the name and password.';
   }
@@ -171,17 +173,21 @@ function pairingError(code: string) {
 }
 
 export async function configureWifi(
-  id: string, pairingKey: string, sealed: DeviceEnvelope, ssid: string, password: string, adminPassword: string,
+  id: string, pairingKey: string, sealed: DeviceEnvelope, ssid: string, password: string, adminPassword: string, useSavedWifi = false,
 ): Promise<void> {
+  checkClaim(pairingKey, sealed);
+  return sendWifi(id, pairingKey, { sealed }, wifiCredentials(ssid, password, adminPassword, useSavedWifi));
+}
+
+async function sendWifi(id: string, pairingKey: string, envelope: object, credentials: object) {
   const session = currentSession(id);
-  checkClaim(pairingKey, sealed, ssid, password, adminPassword);
   const keyBytes = Uint8Array.from(pairingKey.match(/../g)!, byte => Number.parseInt(byte, 16));
   const key = await crypto.subtle.importKey('raw', keyBytes, 'AES-GCM', false, ['encrypt']);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const encrypted = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, tagLength: 128 }, key,
-    encoder.encode(JSON.stringify({ ssid, password, adminPassword }))));
+    encoder.encode(JSON.stringify(credentials))));
   const reply = await characteristic(session, replyId);
-  await write(session, { sealed, wifi: { iv: hex(iv), ciphertext: hex(encrypted.slice(0, -16)), tag: hex(encrypted.slice(-16)) } });
+  await write(session, { ...envelope, wifi: { iv: hex(iv), ciphertext: hex(encrypted.slice(0, -16)), tag: hex(encrypted.slice(-16)) } });
   const deadline = Date.now() + 65000;
   while (Date.now() < deadline) {
     if (!session.gatt.connected) throw new Error('Bluetooth disconnected during setup. Check Manage devices before trying again.');
@@ -196,9 +202,14 @@ export async function configureWifi(
 }
 
 export async function recoverWifi(
-  _id: string, _lanKey: string, _epoch: number, _challenge: string, _ssid: string, _password: string, _adminPassword: string,
+  id: string, lanKey: string, epoch: number, challenge: string, ssid: string, password: string, adminPassword: string, useSavedWifi = false,
 ): Promise<void> {
-  return nativeOnly();
+  if (!validHex(lanKey, 32) || !Number.isSafeInteger(epoch) || epoch < 1 || !/^[0-9a-f]{32,128}$/.test(challenge)) {
+    throw new Error('This browser does not have current access to the device.');
+  }
+  const action = 'recover_wifi';
+  return sendWifi(id, lanKey, { action }, { action, ownershipEpoch: epoch, challenge,
+    ...wifiCredentials(ssid, password, adminPassword, useSavedWifi) });
 }
 
 export async function changeDoctorPassword(

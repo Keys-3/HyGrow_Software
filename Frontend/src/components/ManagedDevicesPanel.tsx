@@ -32,11 +32,11 @@ const defaultDoctorPassword = 'hygrowadmin';
 const browserPairingSteps = [
   ['Prepare your board', 'With the board on, hold BOOT for 3 seconds, then release.'],
   ['Choose your HyGrow board', 'Select it in the browser’s Bluetooth picker.'],
-  ['Connect to Wi-Fi', 'Choose a 2.4 GHz network.'],
+  ['Set up Wi-Fi', 'Keep the saved network or choose a new 2.4 GHz network.'],
 ];
 type DeviceTarget = Pick<OwnedDevice, 'deviceId' | 'name'>;
 type TargetedSetup = { device: DeviceTarget; action: 'wifi' | 'password' };
-type SetupDialog = 'network' | 'manual' | 'doctor';
+type SetupDialog = 'network' | 'manual' | 'saved' | 'doctor';
 type DeviceActionsView = 'actions' | 'rename' | 'connection' | 'calibration' | 'firmware' | 'owners' | 'info' | 'remove';
 type PairingScan = { controller: AbortController; selected?: PairingDevice };
 
@@ -68,6 +68,9 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
   const reportStatus = useOwnedDevicePresence(uid, focused && !direct && devices.length > 0);
   const [nearby, setNearby] = useState<PairingDevice[] | null>(null);
   const [pairing, setPairing] = useState<PairingDevice | null>(null);
+  const [savedWifi, setSavedWifi] = useState<'available' | 'none' | 'unsupported'>('none');
+  const [pairingEnrolled, setPairingEnrolled] = useState(false);
+  const [showNetworks, setShowNetworks] = useState(false);
   const [networks, setNetworks] = useState<string[]>([]);
   const [connectedSsid, setConnectedSsid] = useState<string | null>(null);
   const [dialog, setDialog] = useState<SetupDialog | null>(null);
@@ -105,7 +108,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
   const pairingAside = wide && !deviceId && !pairingFirst;
   const onlineCount = direct ? 0 : devices.filter(device => reportStatus(device.deviceId, device.ownershipEpoch) === 'online').length;
   const wifiOptions = networks.length ? networks : connectedSsid ? [connectedSsid] : [];
-  const readyToSubmit = Boolean(adminPassword && (changeFor ? newAdminPassword.length >= 8 : ssid.trim()));
+  const readyToSubmit = Boolean(adminPassword && (changeFor ? newAdminPassword.length >= 8 : dialog === 'saved' || ssid.trim()));
 
   useEffect(() => {
     alive.current = true;
@@ -137,6 +140,9 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
     cancelPairing();
     setNearby(null);
     setPairing(null);
+    setSavedWifi('none');
+    setPairingEnrolled(false);
+    setShowNetworks(false);
     setSetup(null);
     clearDialog();
     setNetworks([]);
@@ -217,14 +223,15 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
     }
     return work(async () => {
       try {
-        if (setup || webPairing) {
-          const proof = await readPairingInfo(device.id);
-          if (setup && proof.deviceId !== setup.device.deviceId) {
-            throw new Error('Select the Bluetooth entry for ' + setup.device.name + '.');
-          }
-          if (webPairing && devices.some(item => item.deviceId === proof.deviceId && item.ownershipEpoch === proof.ownershipEpoch)) {
-            throw new Error('This device is already paired. Use the mobile app to update its Wi-Fi or Web Doctor password.');
-          }
+        const proof = await readPairingInfo(device.id);
+        if (setup && proof.deviceId !== setup.device.deviceId) {
+          throw new Error('Select the Bluetooth entry for ' + setup.device.name + '.');
+        }
+        if (alive.current) {
+          const enrolled = proof.ownershipEpoch > 0;
+          setPairingEnrolled(enrolled);
+          setSavedWifi(enrolled && proof.hasSavedWifi === undefined ? 'unsupported'
+            : enrolled && proof.hasSavedWifi ? 'available' : 'none');
         }
       } catch (error) {
         if (webPairing) cancelPairing();
@@ -265,8 +272,11 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
     if (!pairing || !readyToSubmit) return;
     Keyboard.dismiss();
     return work(async () => {
-      const isCurrent = webPairing && uid ? captureAuthSession(uid) : () => true;
+      const isCurrent = uid ? captureAuthSession(uid) : () => false;
       const proof = await readPairingInfo(pairing.id);
+      if (!isCurrent() || !alive.current || !pageFocused.current) throw new Error('Reopen Manage devices to pair this board.');
+      const useSavedWifi = dialog === 'saved';
+      if (useSavedWifi && proof.hasSavedWifi !== true) throw new Error('Saved Wi-Fi is unavailable. Choose a new network.');
       if (setup && proof.deviceId !== setup.device.deviceId) {
         throw new Error('Select the Bluetooth entry for ' + setup.device.name + '.');
       }
@@ -281,14 +291,14 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
           await changeDoctorPassword(pairing.id, key, owned.ownershipEpoch, proof.challenge, adminPassword, newAdminPassword);
         } else if (owned) {
           if (!key) throw new Error('Connect to the internet once to restore access to this board.');
-          await recoverWifi(pairing.id, key, owned.ownershipEpoch, proof.challenge, ssid, password, adminPassword);
+          await recoverWifi(pairing.id, key, owned.ownershipEpoch, proof.challenge, ssid, password, adminPassword, useSavedWifi);
         } else {
           if (setup?.action === 'wifi') throw new Error('This board’s pairing changed. Use Add device to pair it again.');
           if (!isCurrent() || !alive.current || (webPairing && !pageFocused.current)) throw new Error('Reopen Manage devices to pair this board.');
           const { deviceId, resetCounter, challenge, proof: signature } = proof;
           const claim = await beginDeviceClaim({ deviceId, resetCounter, challenge, proof: signature });
           if (!isCurrent() || !alive.current || (webPairing && !pageFocused.current)) throw new Error('Reopen Manage devices to pair this board.');
-          await configureWifi(pairing.id, claim.pairingKey, claim.sealed, ssid, password, adminPassword);
+          await configureWifi(pairing.id, claim.pairingKey, claim.sealed, ssid, password, adminPassword, useSavedWifi);
         }
       } finally {
         if (alive.current) { setPassword(''); setAdminPassword(''); setNewAdminPassword(''); }
@@ -304,8 +314,8 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
         }
         selectManagedDevice(proof.deviceId);
       }
-      setFeedback(changeFor ? 'Web Doctor password updated.' : owned ? 'Device connected to Wi-Fi.'
-        : `${pairing.name} paired.${usedDefaultPassword && webPairing ? ' Change the default Web Doctor password in the mobile app.' : ''}`);
+      setFeedback(changeFor ? 'Device access password updated.' : owned ? useSavedWifi ? 'Saved Wi-Fi kept.' : 'Device connected to Wi-Fi.'
+        : `${pairing.name} paired.${usedDefaultPassword && webPairing ? ' Change the default device access password in the mobile app.' : ''}`);
     });
   }
 
@@ -381,17 +391,18 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
 
   const setupForm = pairing && dialog && <View style={styles.subpanel} testID="device-setup-form">
     <View style={styles.itemCopy}>
-      <Text role="heading" aria-level={3} style={styles.title}>{changeFor ? 'Change Web Doctor password' : 'Connect to Wi-Fi'}</Text>
+      <Text role="heading" aria-level={3} style={styles.title}>{changeFor ? 'Change device access password' : dialog === 'saved' ? 'Keep saved Wi-Fi' : 'Connect to Wi-Fi'}</Text>
       <Text style={styles.secondary}>{dialog === 'network' ? ssid : pairing.name}</Text>
     </View>
     {dialog === 'manual' && <SetupField label="Wi-Fi network name" value={ssid} onChange={setSsid}
       maxLength={32} styles={styles} theme={theme} disabled={busy} />}
-    {!changeFor && <SetupField label="Wi-Fi password" hint="Leave blank for an open network." value={password}
+    {!changeFor && dialog !== 'saved' && <SetupField label="Wi-Fi password" hint="Leave blank for an open network." value={password}
       onChange={setPassword} secret maxLength={64} styles={styles} theme={theme} disabled={busy} />}
-    <SetupField label={changeFor ? 'Current Web Doctor password' : 'Web Doctor password'} value={adminPassword}
+    <SetupField label={changeFor ? 'Current device access password' : 'Device access password'} value={adminPassword}
       onChange={setAdminPassword} secret maxLength={64} styles={styles} theme={theme} disabled={busy}
-      hint={!changeFor && !setup ? `On a new or reset board, use ${defaultDoctorPassword}.` : undefined} />
-    {changeFor && <SetupField label="New Web Doctor password" hint="Use at least 8 characters." value={newAdminPassword}
+      hint={changeFor ? undefined : pairingEnrolled ? 'Ask the owner for this password if they lent you the device.'
+        : `On a new or reset board, use ${defaultDoctorPassword}.`} />
+    {changeFor && <SetupField label="New device access password" hint="Use at least 8 characters." value={newAdminPassword}
       onChange={setNewAdminPassword} secret maxLength={64} styles={styles} theme={theme} disabled={busy} />}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     <View style={styles.actionButtons}>
@@ -453,7 +464,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
       </> : <Text style={styles.secondary}>Use a HyGrow build with Bluetooth support to pair a board.</Text>)}
 
       {passwordPrompt && passwordPrompt.ownerUid === uid && !pairingActive && <View style={styles.subpanel}>
-        <Text style={styles.itemTitle}>Change the default Web Doctor password</Text>
+        <Text style={styles.itemTitle}>Change the default device access password</Text>
         <Text style={styles.secondary}>{passwordPrompt.name} is paired. Hold BOOT for 3 seconds and release, then choose a new password.</Text>
         <View style={styles.actions}>
           <Button label="Change password" onPress={() => scan({ device: passwordPrompt, action: 'password' })}
@@ -478,9 +489,17 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
 
       {pairing && !changeFor && !dialog && <View style={styles.setupStage} testID="device-wifi-networks">
         <Text role="heading" aria-level={3} style={styles.title}>Choose Wi-Fi</Text>
-        <Text style={styles.secondary}>{webPairing ? `Choose a 2.4 GHz Wi-Fi network for ${pairing.name}.`
-          : `Connect ${pairing.name} to the same Wi-Fi as your phone for local readings.`}</Text>
-        {busy && !dialog ? <View style={styles.statusRow}>
+        {!showNetworks ? <View style={styles.optionList}>
+          <OptionCard title="Keep saved Wi-Fi" icon={Wifi}
+            description={savedWifi === 'none' ? 'This device has no saved network.' : savedWifi === 'unsupported'
+              ? 'Update this device to keep its saved network during pairing.' : 'Use the network already saved on the device.'}
+            onPress={() => { clearDialog(); setDialog('saved'); }} disabled={busy || savedWifi !== 'available'} styles={styles} theme={theme} />
+          <OptionCard title="Connect to a new Wi-Fi network" icon={Plus} description="Choose this when the device moves to a new location."
+            onPress={() => setShowNetworks(true)} disabled={busy} styles={styles} theme={theme} />
+        </View> : <>
+        <Button label="Back to Wi-Fi options" onPress={() => setShowNetworks(false)} theme={theme} styles={styles} disabled={busy} />
+        <Text style={styles.secondary}>Choose a 2.4 GHz Wi-Fi network for {pairing.name}.</Text>
+        {busy ? <View style={styles.statusRow}>
           <ActivityIndicator color={theme.primary} /><Text style={styles.secondary}>Looking for Wi-Fi networks…</Text>
         </View> : <>
           {wifiOptions.length === 0 && <Text style={styles.secondary}>No networks found. You can enter the network name manually.</Text>}
@@ -491,6 +510,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
             <OptionCard title="Enter network manually" icon={Plus} onPress={() => selectNetwork()}
               disabled={busy} styles={styles} theme={theme} />
           </View>
+        </>}
         </>}
         <Button label="Cancel setup" onPress={stopPairing} theme={theme} styles={styles} disabled={busy} />
       </View>}
@@ -623,12 +643,12 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
           </>}
         </>}
         {(actionsView === 'connection' || actionsView === 'calibration') && <>
-          {actionsView === 'connection' && web && <Text style={styles.secondary}>Use the HyGrow mobile app to change a paired board’s Wi-Fi or recover its Web Doctor password.</Text>}
-          {actionsView === 'connection' && canPair && !web && <>
+          {actionsView === 'connection' && web && <Text style={styles.secondary}>Use the HyGrow mobile app to change the device access password.{!canPair ? ' It can also set up Wi-Fi.' : ''}</Text>}
+          {actionsView === 'connection' && canPair && <>
             <DeviceAction icon={Wifi} label="Set up Wi-Fi" theme={theme} styles={styles} disabled={busy}
               onPress={() => scan({ device: actionDevice, action: 'wifi' })} />
-            <DeviceAction icon={KeyRound} label="Change Web Doctor password" theme={theme} styles={styles} disabled={busy}
-              onPress={() => scan({ device: actionDevice, action: 'password' })} />
+            {!web && <DeviceAction icon={KeyRound} label="Change device access password" theme={theme} styles={styles} disabled={busy}
+              onPress={() => scan({ device: actionDevice, action: 'password' })} />}
           </>}
           {canOpenWebDoctor && <DeviceAction icon={ExternalLink} label={busy ? 'Opening Web Doctor…' : 'Open Web Doctor'} theme={theme}
             styles={styles} disabled={busy} onPress={() => openWebDoctor(actionDevice,
@@ -839,7 +859,7 @@ function WebCalibrationForm({ sensor, deviceId, verify, theme, styles }: {
 
   return <View style={styles.actionForm} testID="app-sensor-calibration">
     {locked ? <>
-      <SetupField label="Web Doctor password" value={password} onChange={setPassword} secret maxLength={64}
+      <SetupField label="Device access password" value={password} onChange={setPassword} secret maxLength={64}
         styles={styles} theme={theme} disabled={pending} />
       <Button primary label={pending ? 'Connecting…' : 'Connect to board'} onPress={connect}
         styles={styles} theme={theme} disabled={pending || !password} />

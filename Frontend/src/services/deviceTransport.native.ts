@@ -1,7 +1,7 @@
 import { requireOptionalNativeModule } from 'expo';
 import { PermissionsAndroid, Platform } from 'react-native';
 import type { DeviceEnvelope, PairingDevice, PairingInfo } from './deviceTransport';
-import { checkAdminPassword, checkClaim, checkWifi, parsePairingInfo, parseWifiNetworks, validHex } from './pairingProtocol';
+import { checkAdminPassword, checkClaim, parsePairingInfo, parseWifiNetworks, validHex, wifiCredentials } from './pairingProtocol';
 
 export type { DeviceEnvelope, PairingDevice, PairingInfo } from './deviceTransport';
 
@@ -98,9 +98,10 @@ export async function configureWifi(
   ssid: string,
   password: string,
   adminPassword: string,
+  useSavedWifi = false,
 ): Promise<void> {
-  checkClaim(pairingKey, sealed, ssid, password, adminPassword);
-  return nativeTransport().configure(id, pairingKey, JSON.stringify({ sealed }), JSON.stringify({ ssid, password, adminPassword }));
+  checkClaim(pairingKey, sealed);
+  return nativeTransport().configure(id, pairingKey, JSON.stringify({ sealed }), JSON.stringify(wifiCredentials(ssid, password, adminPassword, useSavedWifi)));
 }
 
 function ownerOperation(id: string, lanKey: string, epoch: number, challenge: string, action: string, fields: object) {
@@ -112,10 +113,8 @@ function ownerOperation(id: string, lanKey: string, epoch: number, challenge: st
 }
 
 export async function recoverWifi(id: string, lanKey: string, epoch: number, challenge: string,
-  ssid: string, password: string, adminPassword: string): Promise<void> {
-  checkWifi(ssid, password);
-  checkAdminPassword(adminPassword);
-  return ownerOperation(id, lanKey, epoch, challenge, 'recover_wifi', { ssid, password, adminPassword });
+  ssid: string, password: string, adminPassword: string, useSavedWifi = false): Promise<void> {
+  return ownerOperation(id, lanKey, epoch, challenge, 'recover_wifi', wifiCredentials(ssid, password, adminPassword, useSavedWifi));
 }
 
 export async function changeDoctorPassword(id: string, lanKey: string, epoch: number, challenge: string,

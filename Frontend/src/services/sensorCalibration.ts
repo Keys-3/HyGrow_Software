@@ -93,7 +93,7 @@ export function openCalibrationSession(address: string, deviceId: string, verifi
     try { message = JSON.parse(event.data); } catch { return; }
     if (message?.type === 'auth_status') {
       if (authenticated || message.boot_id !== verifiedBootId) return stop('The board session changed. Verify its address and reconnect.');
-      if (message.setup_required) return stop('Set a Web Doctor password on this board before calibrating here.');
+      if (message.setup_required) return stop('Set a device access password on this board before calibrating here.');
       if (!password) return;
       socket.send(JSON.stringify({ command: 'auth', password, session_only: true }));
       password = passphrase = '';

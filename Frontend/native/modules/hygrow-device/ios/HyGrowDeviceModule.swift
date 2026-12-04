@@ -350,9 +350,11 @@ private final class BoardBluetooth: NSObject, CBCentralManagerDelegate, CBPeriph
           let code = reply["code"] as? String
           switch code {
           case "admin_password":
-            return callback(.failure(DeviceTransportError("admin_password", "The Web Doctor admin password is incorrect.")))
+            return callback(.failure(DeviceTransportError("admin_password", "The device access password is incorrect.")))
           case "admin_new_password":
-            return callback(.failure(DeviceTransportError("admin_new_password", "Use a Web Doctor password between 8 and 64 bytes.")))
+            return callback(.failure(DeviceTransportError("admin_new_password", "Use a device access password between 8 and 64 bytes.")))
+          case "saved_wifi_unavailable":
+            return callback(.failure(DeviceTransportError("saved_wifi_unavailable", "This device has no saved Wi-Fi. Choose a new network.")))
           case "invalid_wifi", "wifi_connection", "wifi_invalid", "wifi_auth", "wifi_failed", "wifi_join_failed":
             return callback(.failure(DeviceTransportError("wifi_join_failed", "The board could not join Wi-Fi. Check the name and password.")))
           case "claim_expired", "invalid_claim", "claim_invalid":

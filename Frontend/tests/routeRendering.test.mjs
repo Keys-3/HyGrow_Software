@@ -376,10 +376,11 @@ test('native discovery continues across scan windows, stops on navigation and cl
       isDeviceTransportAvailable: () => true, isWebDoctorAvailable: () => true,
       cancelPairing: noop, listPairingDevices: (signal, onFound) => scan(signal, onFound), identifyPairingDevice: async () => {},
       getConnectedWifiSsid: async () => 'Home', listWifiNetworks: async () => ['Home', 'Guest'],
-      readPairingInfo: async () => ({ deviceId: 'grow-01', ownershipEpoch: 0 }),
+      readPairingInfo: async () => ({ deviceId: 'grow-01', ownershipEpoch: 3, hasSavedWifi: true }),
       configureWifi: async (...args) => configured.push(args),
     },
     '../services/ownedDevices': { beginDeviceClaim: async () => ({ pairingKey: 'mock', sealed: {} }) },
+    '../services/authHeaders': { captureAuthSession: () => () => true },
     '../store/deviceDirectory': { useDeviceDirectory: deviceDirectory, refreshOwnedDevices: async () => {}, selectManagedDevice: noop },
     '../store/useAppStore': { __esModule: true, default: select => select({ connectionMode: 'auto' }) },
     '../hooks/useOwnedDevicePresence': { useOwnedDevicePresence: () => () => 'checking' },
@@ -431,19 +432,27 @@ test('native discovery continues across scan windows, stops on navigation and cl
   await selecting;
   assert.equal(by('type', 'BluetoothScanStatus'), undefined);
   assert.equal(by('testID', 'device-setup-form'), undefined);
+  assert.equal(by('title', 'Keep saved Wi-Fi').disabled, false);
+  by('title', 'Keep saved Wi-Fi').onPress();
+  assert.ok(by('testID', 'device-setup-form'));
+  assert.equal(by('label', 'Wi-Fi password'), undefined);
+  by('label', 'Device access password').onChange('board-password');
+  assert.equal(by('label', 'Pair device').disabled, false);
+  by('label', 'Cancel').onPress();
+  by('title', 'Connect to a new Wi-Fi network').onPress();
   by('title', 'Home').onPress();
   assert.ok(by('testID', 'device-setup-form'));
   by('label', 'Wi-Fi password').onChange('fixture-password');
-  by('label', 'Web Doctor password').onChange('board-password');
+  by('label', 'Device access password').onChange('board-password');
   by('label', 'Cancel').onPress();
   assert.equal(by('testID', 'device-setup-form'), undefined);
   by('title', 'Guest').onPress();
   assert.equal(by('label', 'Wi-Fi password').value, '');
-  assert.equal(by('label', 'Web Doctor password').value, '');
-  by('label', 'Web Doctor password').onChange('board-password');
+  assert.equal(by('label', 'Device access password').value, '');
+  by('label', 'Device access password').onChange('board-password');
   assert.equal(by('label', 'Pair device').disabled, false);
   await by('label', 'Pair device').onPress();
-  assert.deepEqual(configured[0].slice(3), ['Guest', '', 'board-password']);
+  assert.deepEqual(configured[0].slice(3), ['Guest', '', 'board-password', false]);
 
   focused = false;
   render();

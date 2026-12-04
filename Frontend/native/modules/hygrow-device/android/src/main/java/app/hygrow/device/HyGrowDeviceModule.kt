@@ -44,8 +44,9 @@ internal class TransportError(val code: String, val reason: String) : Exception(
 internal fun transportError(code: String, message: String): Nothing = throw TransportError(code, message)
 
 private fun pairingFailure(code: String): TransportError = when (code) {
-  "admin_password" -> TransportError(code, "The Web Doctor admin password is incorrect.")
-  "admin_new_password" -> TransportError(code, "Use a Web Doctor password between 8 and 64 bytes.")
+  "admin_password" -> TransportError(code, "The device access password is incorrect.")
+  "admin_new_password" -> TransportError(code, "Use a device access password between 8 and 64 bytes.")
+  "saved_wifi_unavailable" -> TransportError(code, "This device has no saved Wi-Fi. Choose a new network.")
   "invalid_wifi", "wifi_connection", "wifi_invalid", "wifi_auth", "wifi_failed", "wifi_join_failed" ->
     TransportError("wifi_join_failed", "The board could not join Wi-Fi. Check the name and password.")
   "claim_expired", "invalid_claim", "claim_invalid" ->

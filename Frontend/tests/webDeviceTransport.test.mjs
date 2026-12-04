@@ -69,6 +69,26 @@ test('web pairing uses a service-filtered chooser and encrypts setup for the boa
   decipher.setAuthTag(Buffer.from(wifi.tag, 'hex'));
   const data = Buffer.concat([decipher.update(Buffer.from(wifi.ciphertext, 'hex')), decipher.final()]);
   assert.deepEqual(JSON.parse(data), credentials);
+  parts.length = 0;
+  proof.ownershipEpoch = 7;
+  proof.hasSavedWifi = true;
+  assert.equal((await transport.readPairingInfo(id)).hasSavedWifi, true);
+  await transport.configureWifi(id, pairingKey, sealed, '', '', credentials.adminPassword, true);
+  const savedClaim = JSON.parse(Buffer.concat(parts));
+  assert.deepEqual(savedClaim.sealed, sealed);
+  assert.deepEqual(decodeWifi(savedClaim.wifi), { useSavedWifi: true, adminPassword: credentials.adminPassword });
+  parts.length = 0;
+  await transport.recoverWifi(id, pairingKey, 7, proof.challenge, '', '', credentials.adminPassword, true);
+  const recovery = JSON.parse(Buffer.concat(parts));
+  assert.equal(recovery.action, 'recover_wifi');
+  assert.deepEqual(decodeWifi(recovery.wifi), { action: 'recover_wifi', ownershipEpoch: 7, challenge: proof.challenge,
+    useSavedWifi: true, adminPassword: credentials.adminPassword });
   transport.cancelPairing();
   assert.equal(gatt.connected, false);
+
+  function decodeWifi(value) {
+    const decipher = createDecipheriv('aes-256-gcm', Buffer.from(pairingKey, 'hex'), Buffer.from(value.iv, 'hex'));
+    decipher.setAuthTag(Buffer.from(value.tag, 'hex'));
+    return JSON.parse(Buffer.concat([decipher.update(Buffer.from(value.ciphertext, 'hex')), decipher.final()]));
+  }
 });
