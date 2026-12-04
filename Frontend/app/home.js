@@ -23,8 +23,6 @@ import {
   ShoppingBag,
   ChevronLeft,
   ChevronRight,
-  Pause,
-  Play,
   Send,
   CheckCircle2,
   ArrowRight,
@@ -59,12 +57,13 @@ function HydroponicsGallery({ loadImages, inView, styles, themeColors }) {
   const focused = useIsFocused();
   const reducedMotion = useReducedMotion();
   const [appActive, setAppActive] = useState(() => !AppState.currentState || AppState.currentState === 'active');
-  const [paused, setPaused] = useState(false);
+  const [hovering, setHovering] = useState(false);
+  const [keyboardFocused, setKeyboardFocused] = useState(false);
   const [swiping, setSwiping] = useState(false);
   const [frameWidth, setFrameWidth] = useState(0);
   const [slide, setSlide] = useState({ index: 1, from: null, direction: 1 });
   const [progress] = useState(() => new Animated.Value(1));
-  const playing = focused && appActive && inView && !paused && !swiping && !reducedMotion;
+  const playing = focused && appActive && inView && !hovering && !keyboardFocused && !swiping && !reducedMotion;
 
   const advancePhoto = useCallback((direction) => {
     setSlide(({ index }) => ({
@@ -110,9 +109,17 @@ function HydroponicsGallery({ loadImages, inView, styles, themeColors }) {
   }).panHandlers, [advancePhoto]);
 
   const offset = frameWidth * slide.direction;
-  const PauseIcon = paused ? Play : Pause;
   return (
-    <View style={styles.carouselContainer} testID="hydroponics-gallery">
+    <View
+      style={styles.carouselContainer}
+      testID="hydroponics-gallery"
+      {...(Platform.OS === 'web' && {
+        onMouseEnter: () => setHovering(window.matchMedia('(any-hover: hover)').matches),
+        onMouseLeave: () => setHovering(false),
+        onFocus: event => setKeyboardFocused(event.target.matches(':focus-visible')),
+        onBlur: () => setKeyboardFocused(false),
+      })}
+    >
       <View
         style={styles.carouselImageFrame}
         testID="gallery-photo-frame"
@@ -138,7 +145,7 @@ function HydroponicsGallery({ loadImages, inView, styles, themeColors }) {
             >
               <Image
                 source={source}
-                style={StyleSheet.absoluteFill}
+                style={styles.carouselPhoto}
                 resizeMode="cover"
                 fadeDuration={0}
                 accessibilityLabel={caption}
@@ -151,12 +158,6 @@ function HydroponicsGallery({ loadImages, inView, styles, themeColors }) {
         {GALLERY_PHOTOS[slide.index].caption}
       </Text>
       <View style={styles.carouselControls} testID="gallery-controls">
-        {!reducedMotion && (
-          <PressableScale style={styles.controlBtn} onPress={() => setPaused(value => !value)}
-            accessibilityRole="button" accessibilityLabel={paused ? 'Play photos' : 'Pause photos'}>
-            <PauseIcon size={18} color={themeColors.text} />
-          </PressableScale>
-        )}
         <PressableScale style={styles.controlBtn} onPress={() => advancePhoto(-1)} accessibilityRole="button" accessibilityLabel="Previous photo">
           <ChevronLeft size={21} color={themeColors.text} />
         </PressableScale>
@@ -1286,6 +1287,10 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: themeColors.surfaceMuted,
     ...Platform.select({ web: { touchAction: 'pan-y' } }),
+  },
+  carouselPhoto: {
+    width: '100%',
+    height: '100%',
   },
   carouselCaption: {
     marginTop: 14,
