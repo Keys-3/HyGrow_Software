@@ -5,7 +5,7 @@ import { create } from 'zustand';
 import { auth } from '../../firebase';
 import { getCoolifySessionUid, usesCoolifyAccounts } from '../services/coolifyAccount';
 import { fetchOwnedDevices, updateDeviceCycleTargets, type OwnedDevice } from '../services/ownedDevices';
-import { storeDeviceKey } from '../services/deviceTransport';
+import { clearWebDeviceKeys, storeDeviceKey } from '../services/deviceTransport';
 import { flushCycleDrafts } from '../services/deviceCycleDrafts';
 import useAppStore from './useAppStore';
 
@@ -40,14 +40,12 @@ export function refreshOwnedDevices(uid = currentDeviceOwner()): Promise<void> {
       if (!current()) return;
       const previous = useDeviceDirectory.getState().devices;
       const updated = devices.map(({ lanKey, ...device }) => device);
-      if (Platform.OS !== 'web') {
-        await Promise.allSettled([
-          ...devices.filter(device => device.lanKey).map(device =>
-            storeDeviceKey(uid, device.deviceId, device.ownershipEpoch, device.lanKey!)),
-          ...previous.filter(device => !updated.some(item => item.deviceId === device.deviceId && item.ownershipEpoch === device.ownershipEpoch))
-            .map(device => storeDeviceKey(uid, device.deviceId, device.ownershipEpoch, null)),
-        ]);
-      }
+      await Promise.allSettled([
+        ...devices.filter(device => device.lanKey || Platform.OS === 'web').map(device =>
+          storeDeviceKey(uid, device.deviceId, device.ownershipEpoch, device.lanKey ?? null)),
+        ...previous.filter(device => !updated.some(item => item.deviceId === device.deviceId && item.ownershipEpoch === device.ownershipEpoch))
+          .map(device => storeDeviceKey(uid, device.deviceId, device.ownershipEpoch, null)),
+      ]);
       if (!current()) return;
       const selected = useDeviceDirectory.getState().activeDeviceId;
       const activeDeviceId = updated.some(device => device.deviceId === selected) ? selected : updated[0]?.deviceId ?? null;
@@ -87,6 +85,7 @@ export function DeviceDirectoryBootstrap() {
     });
     return () => {
       active = false;
+      clearWebDeviceKeys(uid);
       resume.remove();
       clearInterval(timer);
       clearInterval(accessTimer);

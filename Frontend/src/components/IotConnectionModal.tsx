@@ -5,7 +5,9 @@ import {
 import { AlertCircle, Check, Cloud, HardDrive, Radio, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import useAppStore from '../store/useAppStore';
-import { isDeviceTransportAvailable } from '../services/deviceTransport';
+import { isDeviceTransportAvailable, loadDeviceKey, readOwnedStatus } from '../services/deviceTransport';
+import { browserLanError, defaultBoardAddress } from '../services/ownedLocalWeb';
+import { refreshOwnedDevices, useDeviceDirectory } from '../store/deviceDirectory';
 import {
   fetchLocalStatus, getConfiguredLocalAddress, getLocalTransportError, parseLocalStatusUrl, resolveLocalEndpoint,
 } from '../services/localIotService';
@@ -23,6 +25,7 @@ interface IotConnectionModalProps {
   localError?: string | null;
   modesOnly?: boolean;
   managedDevice?: boolean;
+  firmwareVersion?: string;
   onClose: () => void;
 }
 
@@ -33,7 +36,8 @@ const modes = [
 ] as const;
 
 export default function IotConnectionModal({
-  visible, activeSource, switchingTo, connecting, deviceId = '', trustedHardwareId = '', localError, modesOnly = false, managedDevice = false, onClose,
+  visible, activeSource, switchingTo, connecting, deviceId = '', trustedHardwareId = '', localError, modesOnly = false,
+  managedDevice = false, firmwareVersion, onClose,
 }: IotConnectionModalProps) {
   const themeColors = useThemeColors();
   const insets = useSafeAreaInsets();
@@ -41,7 +45,9 @@ export default function IotConnectionModal({
   const connectionMode = useAppStore(state => state.connectionMode);
   const cloudFallback = useAppStore(state => state.cloudFallback);
   const web = Platform.OS === 'web';
-  const selectedMode = web || cloudFallback ? 'cloud' : connectionMode;
+  const managedWeb = web && managedDevice;
+  const browserIssue = managedWeb ? browserLanError() : null;
+  const selectedMode = (web && (!managedWeb || browserIssue)) || cloudFallback ? 'cloud' : connectionMode;
   const switching = switchingTo === selectedMode;
   const sourceName = activeSource === 'local' ? 'Direct' : 'Cloud';
   const modeName = modes.find(mode => mode.value === selectedMode)?.label;
@@ -50,28 +56,32 @@ export default function IotConnectionModal({
       : selectedMode === 'auto' ? 'No live readings' : modeName + ' unavailable';
   const setConnectionMode = useAppStore(state => state.setConnectionMode);
   const accountId = useAppStore(state => state.user?.id);
+  const selectedBoard = useDeviceDirectory(state => state.uid === accountId
+    ? state.devices.find(device => device.deviceId === (deviceId || state.activeDeviceId)) : undefined);
   const setLocalDevice = useAppStore(state => state.setLocalDevice);
   const protocol = globalThis.location?.protocol;
-  const platformError = managedDevice && !web
-    ? isDeviceTransportAvailable() ? null : 'Direct requires the HyGrow mobile app with device setup support.'
+  const platformError = managedDevice ? web ? browserIssue
+    : isDeviceTransportAvailable() ? null : 'This app build does not support device setup. Update the HyGrow app.'
     : getLocalTransportError(Platform.OS, protocol);
   const [inputIp, setInputIp] = useState('');
   const [isTesting, setIsTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
+  const [desiredMode, setDesiredMode] = useState<'auto' | 'local'>('local');
   const pending = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    if (!visible || modesOnly) return;
+    if (!visible || (modesOnly && !managedWeb)) return;
     const binding = useAppStore.getState().localDevice;
-    const address = binding && resolveMigratedDeviceId(binding.deviceId) === deviceId && binding.hardwareId
+    const target = selectedBoard?.deviceId || deviceId;
+    const address = binding && resolveMigratedDeviceId(binding.deviceId) === target && binding.hardwareId
       ? binding.ip
-      : getConfiguredLocalAddress(deviceId);
+      : getConfiguredLocalAddress(target) || (managedWeb ? defaultBoardAddress(target) : '');
     try {
       setInputIp(address ? parseLocalStatusUrl(address).host : '');
     } catch {
       setInputIp('');
     }
-  }, [accountId, deviceId, modesOnly, visible]);
+  }, [accountId, deviceId, managedWeb, modesOnly, selectedBoard?.deviceId, selectedBoard?.ownershipEpoch, visible]);
 
   useEffect(() => {
     setIsTesting(false);
@@ -80,7 +90,7 @@ export default function IotConnectionModal({
       pending.current?.abort();
       pending.current = null;
     };
-  }, [accountId, deviceId, trustedHardwareId, visible, connectionMode]);
+  }, [accountId, deviceId, selectedBoard?.deviceId, selectedBoard?.ownershipEpoch, trustedHardwareId, visible, connectionMode]);
 
   const restricted = platformError || (connectionMode === 'cloud'
     ? 'Choose Auto or Direct to test a Wi-Fi address.'
@@ -96,7 +106,49 @@ export default function IotConnectionModal({
   }
 
   function selectMode(mode: ConnectionMode) {
-    if (!web && !(mode === 'local' && platformError) && mode !== selectedMode) setConnectionMode(mode);
+    if (managedWeb && mode !== 'cloud' && !platformError) {
+      setDesiredMode(mode);
+      void connectWeb(mode);
+    } else if ((!web || managedWeb) && !(mode === 'local' && platformError)) {
+      if (mode === 'cloud') pending.current?.abort();
+      if (mode !== connectionMode || cloudFallback) setConnectionMode(mode);
+    }
+  }
+
+  async function connectWeb(mode: 'auto' | 'local') {
+    if (!selectedBoard || !accountId || platformError || !inputIp.trim() || pending.current) return;
+    const board = selectedBoard;
+    const attempt = new AbortController();
+    pending.current = attempt;
+    setIsTesting(true);
+    setTestResult(null);
+    const isCurrent = () => {
+      const directory = useDeviceDirectory.getState();
+      return !attempt.signal.aborted && directory.uid === accountId && useAppStore.getState().user?.id === accountId &&
+        directory.activeDeviceId === board.deviceId && directory.devices.some(device =>
+          device.deviceId === board.deviceId && device.ownershipEpoch === board.ownershipEpoch);
+    };
+    try {
+      const address = parseLocalStatusUrl(inputIp).host;
+      let key = await loadDeviceKey(accountId, board.deviceId, board.ownershipEpoch);
+      if (!key) {
+        await refreshOwnedDevices(accountId);
+        key = await loadDeviceKey(accountId, board.deviceId, board.ownershipEpoch);
+      }
+      if (!isCurrent()) return;
+      if (!key) throw new Error('Connect to the internet to restore access to this paired board.');
+      const status = await readOwnedStatus(board.deviceId, board.ownershipEpoch, key, address, attempt.signal, 25000) as { hardwareId?: string };
+      if (!isCurrent()) return;
+      if (board.hardwareId && status.hardwareId !== board.hardwareId) throw new Error('This address belongs to a different device.');
+      setLocalDevice({ ip: address, deviceId: board.deviceId, ownershipEpoch: board.ownershipEpoch,
+        hardwareId: status.hardwareId || board.hardwareId, lastSeen: new Date().toISOString(), isReachable: true });
+      setConnectionMode(mode);
+      setTestResult({ success: true, message: 'Connected to ' + board.name + '.' });
+    } catch (error) {
+      if (isCurrent()) setTestResult({ success: false, message: error instanceof Error ? error.message : 'Could not connect to the board.' });
+    } finally {
+      if (pending.current === attempt) { pending.current = null; setIsTesting(false); }
+    }
   }
 
   async function testAddress() {
@@ -167,8 +219,8 @@ export default function IotConnectionModal({
                 const selected = selectedMode === value;
                 const pendingMode = selected && (switching || connecting);
                 const active = !switching && value === activeSource;
-                const unavailable = value === 'local' && (web || !!platformError);
-                const disabled = web || unavailable;
+                const unavailable = value !== 'cloud' && (managedWeb ? Boolean(platformError || !selectedBoard) : value === 'local' && !!platformError);
+                const disabled = (web && !managedWeb) || unavailable;
                 return (
                   <TouchableOpacity
                     key={value}
@@ -196,10 +248,33 @@ export default function IotConnectionModal({
               })}
             </View>
 
-            {modesOnly && web && <Text style={styles.inputLabel}>The browser uses Cloud. Open the HyGrow mobile app for Direct.</Text>}
+            {modesOnly && web && !managedWeb && <Text style={styles.inputLabel}>Direct on the web is available for paired devices.</Text>}
+            {managedWeb && (platformError ? <Text style={styles.inputLabel} accessibilityLiveRegion="polite">{platformError}</Text>
+              : selectedBoard ? <>
+                <Text style={styles.sectionTitle}>Board address</Text>
+                <View style={styles.manualInputCard}>
+                  <Text style={styles.inputLabel}>Use the same Wi-Fi as the board. Allow Local Network Access if your browser asks.</Text>
+                  {firmwareVersion && /^(?:[012]\.|3\.[01]\.|3\.2\.[0-5](?:$|\D))/.test(firmwareVersion) &&
+                    <Text style={styles.inputLabel}>This board reported firmware {firmwareVersion}. Web Direct requires firmware 3.2.6 or later.</Text>}
+                  <View style={styles.inputRow}>
+                    <TextInput accessibilityLabel="Board address" style={styles.textInput} value={inputIp} onChangeText={setInputIp}
+                      placeholder="Board IP or .local address" placeholderTextColor={themeColors.textMuted} maxLength={100}
+                      autoCapitalize="none" autoCorrect={false} editable={!isTesting} onSubmitEditing={() => connectWeb(desiredMode)} />
+                    <TouchableOpacity accessibilityRole="button" accessibilityState={{ busy: isTesting }}
+                      style={[styles.connectBtn, (isTesting || !inputIp.trim()) && styles.btnDisabled]} disabled={isTesting || !inputIp.trim()}
+                      onPress={() => connectWeb(desiredMode)}>
+                      {isTesting ? <ActivityIndicator size="small" color={themeColors.actionText} /> : <Text style={styles.connectBtnText}>Connect</Text>}
+                    </TouchableOpacity>
+                  </View>
+                  <Text style={styles.inputLabel}>If the name does not resolve, enter the board IP shown in your router.</Text>
+                </View>
+                {(testResult || (localError && selectedMode !== 'cloud')) && <Text accessibilityLiveRegion="polite" style={styles.inputLabel}>
+                  {testResult?.message || localError}
+                </Text>}
+              </> : <Text style={styles.inputLabel}>Select a paired board to use Direct.</Text>)}
             {modesOnly && !web && (platformError || (!switching && selectedMode === 'local' && activeSource !== 'local' && localError))
               ? <Text accessibilityLiveRegion="polite" style={styles.inputLabel}>{platformError || localError}</Text> : null}
-            {!modesOnly && <><Text style={styles.sectionTitle}>Device address</Text>
+            {!modesOnly && !managedWeb && <><Text style={styles.sectionTitle}>Device address</Text>
             <View style={styles.manualInputCard}>
               {restricted ? <Text style={styles.inputLabel}>{restricted}</Text> : (
                 <>

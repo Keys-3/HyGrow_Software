@@ -19,6 +19,7 @@ const normalizedHealthState = (value: unknown): SensorHealth['state'] => {
 };
 export type Telemetry = {
   deviceId: string; hardwareId: string; bootId: string; sampleSequence: number;
+  firmwareVersion?: string;
   sampledUptimeMs: number; sampleAgeMs: number | null; readIntervalMs: number; uploadIntervalMs?: number;
   source: 'local' | 'cloud'; receivedAt: number; uploadedAt: number | null; cloudUploadAgeMs?: number;
   lastSensorTimestamp: string | null; sensorStatus: Record<string, SensorHealth>;
@@ -82,7 +83,9 @@ export function normalizeTelemetry(raw: any, deviceId: string, source: 'local' |
   }
   const baseAt = source === 'local' ? now : uploadedAt;
   const sampledAt = baseAt !== null && nonnegative(sampleAgeMs) ? baseAt - sampleAgeMs : null;
+  const firmwareVersion = device.firmwareVersion ?? raw.firmwareVersion;
   const data: Telemetry = { deviceId, hardwareId, bootId,
+    ...(typeof firmwareVersion === 'string' && { firmwareVersion }),
     sampleSequence, sampledUptimeMs, sampleAgeMs, readIntervalMs,
     uploadIntervalMs: source === 'cloud' && finite(raw.uploadIntervalMs) && raw.uploadIntervalMs > 0
       ? raw.uploadIntervalMs : undefined,

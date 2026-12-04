@@ -24,6 +24,7 @@ export interface LocalDeviceInfo {
   ip: string;
   deviceId: string;
   hardwareId?: string;
+  ownershipEpoch?: number;
   lastSeen: string;
   isReachable: boolean;
   latencyMs?: number;

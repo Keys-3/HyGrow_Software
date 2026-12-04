@@ -130,10 +130,13 @@ function checkLocalAccess(deviceId: string, ownershipEpoch: number, lanKey: stri
   }
 }
 
-export async function readOwnedStatus(deviceId: string, ownershipEpoch: number, lanKey: string): Promise<unknown> {
+export async function readOwnedStatus(deviceId: string, ownershipEpoch: number, lanKey: string,
+  _address?: string, _signal?: AbortSignal, _timeoutMs?: number): Promise<unknown> {
   checkLocalAccess(deviceId, ownershipEpoch, lanKey);
   return JSON.parse(await nativeTransport().ownedStatus(deviceId, ownershipEpoch, lanKey));
 }
+
+export function clearWebDeviceKeys(_ownerUid: string | null) {}
 
 export async function readWebDoctorUrl(deviceId: string, ownershipEpoch: number, lanKey: string, address?: string): Promise<string> {
   checkLocalAccess(deviceId, ownershipEpoch, lanKey);

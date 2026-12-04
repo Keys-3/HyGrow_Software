@@ -15,12 +15,13 @@ const code=transpile(source),serviceCode=transpile(serviceSource),assignmentsCod
 const sample=(extra={})=>({schemaVersion:1,deviceId:'grow-01',hardwareId:'esp32-aabb',bootId:'boot-a',sampleSequence:1,sampledUptimeMs:2000,sampleAgeMs:20,readIntervalMs:2000,temp_c:24,humidity:60,ph_val:6,tds_ppm:950,wl_percent:0,lux:null,vpd_kpa:1,water_temp_c:22,sensorStatus:Object.fromEntries(['dht','ph','tds','water_level','light','water_temp'].map(key=>[key,{enabled:true,simulated:false,state:'healthy'}])),tds_comp_using_fake_water_temp:false,...extra});
 const flush=async()=>{for(let i=0;i<15;i++) await Promise.resolve();};
 function harness({deviceId='grow-01',localUrl='',hardwareId=localUrl ? 'esp32-aabb' : '',mode='auto',platform='ios',protocol,managed,assigned=true,
+  browserSupported = false, binding,
   startSet, activeDeviceId = managed?.deviceId, coolify = false, getLanKey = async () => managed ? 'a'.repeat(64) : null,
   readOwned = async () => sample(), getLatest = async () => ({ latest: null }), fetcher=async()=>({ok:true,json:async()=>sample()})}={}) {
   let now=100000,id=0,snapshot,appListener,authListener;
   const timers=new Map(),effects=[],paths=[],cloudSubscriptions=[],requests=[];
   const backendRequests = [], ownedRequests = [];
-  let store={sensorData:null,isDeviceOnline:false,user:{id:'owner'},connectionMode:mode,cloudFallback:false,deviceIds:assigned ? { owner: deviceId } : {}};
+  let store={sensorData:null,isDeviceOnline:false,user:{id:'owner'},connectionMode:mode,cloudFallback:false,localDevice:binding,deviceIds:assigned ? { owner: deviceId } : {}};
   const settingsListeners = new Set();
   const settingsListener = () => settingsListeners.forEach(fn => fn());
   const storeApi={subscribe:fn=>{settingsListeners.add(fn);return()=>settingsListeners.delete(fn);},getState:()=>({...store,
@@ -41,6 +42,7 @@ function harness({deviceId='grow-01',localUrl='',hardwareId=localUrl ? 'esp32-aa
       loadDeviceKey: getLanKey,
       readOwnedStatus: (...args) => { ownedRequests.push(args); return readOwned(...args); },
     },
+    '../services/ownedLocalWeb': { browserLanError: () => browserSupported ? null : 'Local network access unavailable.' },
     '../services/coolifyAccount': { usesCoolifyAccounts: coolify, getCoolifySessionUid: () => store.user?.id },
     '../services/ownedDevices': {
       fetchOwnedDeviceLatest: (id, signal, includeRecent) => { backendRequests.push({ id, signal, includeRecent }); return getLatest(id, signal, includeRecent); },
@@ -128,6 +130,24 @@ test('hosted web uses Cloud even if a previous installation saved Direct mode', 
   assert.equal(h.requests.length, 0);
   assert.equal(h.snapshot().source, 'cloud');
   h.close();
+});
+
+test('managed web Direct polls only the board address verified for the current ownership epoch', async () => {
+  const managed = { deviceId: 'grow-01', ownershipEpoch: 3, hardwareId: 'esp32-aabb' };
+  const binding = { deviceId: 'grow-01', ownershipEpoch: 3, ip: '192.168.0.42', isReachable: true };
+  const options = { managed, binding, mode: 'local', platform: 'web', protocol: 'https:',
+    browserSupported: true, startSet: 'device:grow-01' };
+  const h = harness(options);
+  await flush();
+  assert.deepEqual(h.ownedRequests[0].slice(0, 4), ['grow-01', 3, 'a'.repeat(64), '192.168.0.42']);
+  assert.equal(h.snapshot().source, 'local');
+  h.close();
+
+  const stale = harness({ ...options, binding: { ...binding, ownershipEpoch: 2 } });
+  await flush();
+  assert.equal(stale.ownedRequests.length, 0);
+  assert.match(stale.snapshot().localError, /Connect to this board/);
+  stale.close();
 });
 
 test('a paired native device loads Direct telemetry by ownership without a manually entered IP', async () => {
@@ -458,6 +478,8 @@ test('the Android source picker enables Direct for paired devices without a lega
     'lucide-react-native': {},
     '../store/useAppStore': { __esModule: true, default: select => select({ connectionMode: mode, setConnectionMode: value => { mode = value; } }) },
     '../services/deviceTransport': { isDeviceTransportAvailable: () => true },
+    '../services/ownedLocalWeb': {},
+    '../store/deviceDirectory': { useDeviceDirectory: select => select({ uid: null, devices: [] }) },
     '../services/localIotService': { getLocalTransportError: () => 'Legacy builds require a fixed IP.' },
     '../theme/theme': { useThemeColors: () => theme, typography: {}, spacing: {}, borderRadius: {}, shadows: {} },
     '../utils/telemetry': {},

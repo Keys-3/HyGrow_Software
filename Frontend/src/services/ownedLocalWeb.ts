@@ -1,0 +1,86 @@
+import { parseLocalStatusUrl } from './localIotService';
+
+export function browserLanError() {
+  if (!globalThis.isSecureContext || !globalThis.crypto?.subtle) return 'Open HyGrow over HTTPS for Direct and device calibration.';
+  const version = chromiumVersion();
+  const declaresLocalAddress = typeof Request !== 'undefined' && 'targetAddressSpace' in Request.prototype;
+  if (!declaresLocalAddress && version < 142) {
+    return 'This browser cannot connect to a HyGrow board from the website. Use an up-to-date desktop Chrome or Edge, or the HyGrow mobile app.';
+  }
+  return null;
+}
+
+export function chromiumVersion() {
+  return Number(/\b(?:HeadlessChrome|Chrome|Edg)\/(\d+)/.exec(globalThis.navigator?.userAgent ?? '')?.[1]) || 0;
+}
+
+export function defaultBoardAddress(deviceId: string) {
+  return /^esp32-[a-f0-9]{12}$/i.test(deviceId) ? `hygrow-${deviceId.slice(-4).toLowerCase()}.local` : '';
+}
+
+export function boardOrigin(address: string) { return parseLocalStatusUrl(address).origin; }
+
+export async function localNetworkPermission() {
+  try {
+    return (await globalThis.navigator?.permissions?.query({ name: 'local-network' as PermissionName }))?.state;
+  } catch { return undefined; }
+}
+
+const hex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+
+function fromHex(value: unknown, bytes?: number): Uint8Array<ArrayBuffer> {
+  if (typeof value !== 'string' || !/^(?:[a-f0-9]{2})+$/.test(value) ||
+    (bytes !== undefined && value.length !== 2 * bytes) || value.length > 65536) throw new Error('The device response could not be verified.');
+  return Uint8Array.from(value.match(/../g)!, byte => Number.parseInt(byte, 16));
+}
+
+export async function fetchOwnedLanStatus(deviceId: string, epoch: number, lanKey: string, address: string,
+  signal?: AbortSignal, timeoutMs = 5000): Promise<Record<string, unknown>> {
+  const unsupported = browserLanError();
+  if (unsupported) throw new Error(unsupported);
+  if (!/^[a-z0-9_-]{1,128}$/i.test(deviceId) || !Number.isSafeInteger(epoch) || epoch < 1) {
+    throw new Error('This board does not have a valid local access record.');
+  }
+  const endpoint = boardOrigin(address) + '/api/owned-status';
+  const key = fromHex(lanKey, 32);
+  const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
+  const encoder = new TextEncoder();
+  const signer = await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const proof = hex(new Uint8Array(await crypto.subtle.sign('HMAC', signer, encoder.encode(`lan-v1\n${deviceId}\n${epoch}\n${nonce}`))));
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal?.aborted) abort();
+  signal?.addEventListener('abort', abort, { once: true });
+  const timeout = setTimeout(abort, timeoutMs);
+  try {
+    const options: RequestInit & { targetAddressSpace: 'local' } = {
+      method: 'POST', mode: 'cors', credentials: 'omit', cache: 'no-store', redirect: 'error', targetAddressSpace: 'local',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nonce, ownershipEpoch: epoch, proof }), signal: controller.signal,
+    };
+    let response;
+    try { response = await fetch(endpoint, options); }
+    catch {
+      if (signal?.aborted) throw new Error('Cancelled.');
+      if (await localNetworkPermission() === 'denied') throw new Error('Allow Local Network Access in this site’s Chrome or Edge permissions, then try again.');
+      throw new Error('Could not reach the board. Allow Local Network Access when asked, check the board’s Wi-Fi and address, and use firmware 3.2.6 or later.');
+    }
+    if (response.status === 403) throw new Error('This address did not verify as the selected board. Check its address or reconnect to your account.');
+    if (!response.ok) throw new Error('The board did not return Direct readings. Check its firmware and try again.');
+    const sealed = await response.json();
+    const cipher = fromHex(sealed.ciphertext);
+    const tag = fromHex(sealed.tag, 16);
+    const joined = new Uint8Array(cipher.length + tag.length);
+    joined.set(cipher);
+    joined.set(tag, cipher.length);
+    try {
+      const decryptor = await crypto.subtle.importKey('raw', key, 'AES-GCM', false, ['decrypt']);
+      const clear = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromHex(sealed.iv, 12) }, decryptor, joined);
+      const reply = JSON.parse(new TextDecoder().decode(clear));
+      if (reply.requestNonce !== nonce || reply.ownershipEpoch !== epoch || reply.status?.deviceId !== deviceId) throw new Error();
+      return reply.status;
+    } catch { throw new Error('The board could not be verified on this network.'); }
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener('abort', abort);
+  }
+}

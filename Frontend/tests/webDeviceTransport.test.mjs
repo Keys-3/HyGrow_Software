@@ -13,7 +13,11 @@ function webTransport(navigator, isSecureContext = true) {
   const exports = {};
   runInNewContext(outputText, { exports, navigator, isSecureContext, crypto: webcrypto,
     AbortController, TextEncoder, TextDecoder, setTimeout, clearTimeout,
-    require: name => { assert.equal(name, './pairingProtocol'); return pairingProtocol; } });
+    require: name => {
+      if (name === './ownedLocalWeb') return {};
+      assert.equal(name, './pairingProtocol');
+      return pairingProtocol;
+    } });
   return exports;
 }
 

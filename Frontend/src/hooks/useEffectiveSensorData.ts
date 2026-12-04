@@ -12,6 +12,7 @@ import useAppStore from '../store/useAppStore';
 import { managedSetId, useDeviceDirectory } from '../store/deviceDirectory';
 import { hasMeasuredTelemetry, realMeasuredTelemetry } from '../utils/realTelemetry';
 import { effectiveConnectionMode } from '../services/localIotService';
+import { browserLanError } from '../services/ownedLocalWeb';
 import type { ConnectionMode } from '../store/slices/sensorSlice';
 
 export interface EffectiveSensorState {
@@ -44,7 +45,7 @@ export default function useEffectiveSensorData(): EffectiveSensorState {
   const ownershipEpoch = activeDevice?.ownershipEpoch;
   const hardwareId = activeDevice?.hardwareId;
   const mode = useAppStore(state => effectiveConnectionMode(state.cloudFallback ? 'cloud' : state.connectionMode,
-    Platform.OS, globalThis.location?.protocol, Boolean(activeDeviceId)));
+    Platform.OS, globalThis.location?.protocol, Boolean(activeDeviceId), Platform.OS === 'web' && !browserLanError()));
   const {
     deviceId,
     cloudAvailable,

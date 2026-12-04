@@ -1,4 +1,5 @@
-import { checkClaim, parsePairingInfo, parseWifiNetworks } from './pairingProtocol';
+import { checkClaim, parsePairingInfo, parseWifiNetworks, validHex } from './pairingProtocol';
+import { boardOrigin, defaultBoardAddress, fetchOwnedLanStatus } from './ownedLocalWeb';
 
 export interface PairingDevice {
   id: string;
@@ -58,7 +59,7 @@ export function isDeviceTransportAvailable(): boolean {
 }
 
 export function isWebDoctorAvailable(_byAddress = false): boolean {
-  return false;
+  return true;
 }
 
 function nativeOnly(): never {
@@ -207,23 +208,38 @@ export async function changeDoctorPassword(
 }
 
 export async function readOwnedStatus(
-  _deviceId: string, _ownershipEpoch: number, _lanKey: string,
+  deviceId: string, ownershipEpoch: number, lanKey: string, address = defaultBoardAddress(deviceId), signal?: AbortSignal, timeoutMs?: number,
 ): Promise<unknown> {
-  return nativeOnly();
+  if (!address) throw new Error('Enter the board’s IP address in connection settings.');
+  return fetchOwnedLanStatus(deviceId, ownershipEpoch, lanKey, address, signal, timeoutMs);
 }
 
 export async function readWebDoctorUrl(
-  _deviceId: string, _ownershipEpoch: number, _lanKey: string, _address?: string,
+  deviceId: string, ownershipEpoch: number, lanKey: string, address = defaultBoardAddress(deviceId),
 ): Promise<string> {
-  return nativeOnly();
+  await readOwnedStatus(deviceId, ownershipEpoch, lanKey, address, undefined, 25000);
+  return boardOrigin(address) + '/';
+}
+
+const webKeys = new Map<string, string>();
+let webKeyOwner: string | null = null;
+const keySlot = (deviceId: string, ownershipEpoch: number) => `${deviceId}:${ownershipEpoch}`;
+
+export function clearWebDeviceKeys(ownerUid: string | null) {
+  if (ownerUid === webKeyOwner) { webKeys.clear(); webKeyOwner = null; }
 }
 
 export async function storeDeviceKey(
-  _ownerUid: string, _deviceId: string, _ownershipEpoch: number, _secret: string | null,
-): Promise<void> {}
+  ownerUid: string, deviceId: string, ownershipEpoch: number, secret: string | null,
+): Promise<void> {
+  if (ownerUid !== webKeyOwner) { webKeys.clear(); webKeyOwner = ownerUid; }
+  const slot = keySlot(deviceId, ownershipEpoch);
+  if (secret && validHex(secret, 32)) webKeys.set(slot, secret);
+  else webKeys.delete(slot);
+}
 
 export async function loadDeviceKey(
-  _ownerUid: string, _deviceId: string, _ownershipEpoch: number,
+  ownerUid: string, deviceId: string, ownershipEpoch: number,
 ): Promise<string | null> {
-  return null;
+  return webKeyOwner === ownerUid ? webKeys.get(keySlot(deviceId, ownershipEpoch)) ?? null : null;
 }

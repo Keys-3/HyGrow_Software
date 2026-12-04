@@ -15,12 +15,13 @@ const states = {
   offline: { label: 'No data', Icon: CloudOff },
 };
 
-export function TelemetrySourceIcon({ source, managedDevice, localError, offline, switchingTo }: {
+export function TelemetrySourceIcon({ source, managedDevice, localError, offline, switchingTo, firmwareVersion }: {
   source: keyof typeof states;
   managedDevice: boolean;
   localError?: string | null;
   offline?: boolean;
   switchingTo?: ConnectionMode | null;
+  firmwareVersion?: string;
 }) {
   const theme = useThemeColors();
   const { label, Icon } = switchingTo ? { label: switchingTo === 'auto' ? 'Connecting' : 'Connecting to ' + telemetrySourceName(switchingTo), Icon: LoaderCircle }
@@ -38,7 +39,7 @@ export function TelemetrySourceIcon({ source, managedDevice, localError, offline
       </PressableScale>
       {open && <IotConnectionModal visible activeSource={source === 'cloud' || source === 'local' ? source : null}
         switchingTo={switchingTo} connecting={source === 'loading'}
-        managedDevice={managedDevice} localError={localError} modesOnly onClose={() => setOpen(false)} />}
+        managedDevice={managedDevice} localError={localError} firmwareVersion={firmwareVersion} modesOnly onClose={() => setOpen(false)} />}
     </>
   );
 }

@@ -91,7 +91,7 @@ export default function DashboardScreen() {
   const offline = Boolean(activeSet && isOffline && !firstLoad && !switchingTo);
   const localPermissionDenied = Boolean(localError?.includes('Allow Local Network'));
   const localStatus = localError
-    ? localPermissionDenied ? 'iOS blocked local access'
+    ? localPermissionDenied ? (Platform.OS === 'web' ? 'Browser blocked local access' : 'Local network access is blocked')
       : localError.includes('Bonjour discovery') ? 'Local discovery unavailable' : 'Device not found on local Wi-Fi'
     : null;
   const pendingMode = switchingTo ?? mode;
@@ -150,8 +150,8 @@ export default function DashboardScreen() {
           <ReadingTimestamp reading={current} style={styles.toolbarTime} />
         </View>
         <View style={styles.toolbarActions}>
-          {activeSet && desktop &&
-            <TelemetrySourceIcon source={sourceStatus} managedDevice localError={localError}
+          {activeSet && (desktop || Platform.OS === 'web') &&
+            <TelemetrySourceIcon source={sourceStatus} managedDevice localError={localError} firmwareVersion={current?.firmwareVersion}
               switchingTo={switchingTo} offline={offline} />}
           {desktop && <DashboardAlerts alerts={activeSetAlerts} deviceName={activeSet?.name} onAdjust={adjust} />}
         </View>
