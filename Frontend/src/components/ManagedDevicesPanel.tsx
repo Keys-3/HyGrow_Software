@@ -3,6 +3,7 @@ import { ActivityIndicator, Animated, AppState, Image, Keyboard, Linking, Platfo
 import { useIsFocused } from 'expo-router';
 import { openBrowserAsync } from 'expo-web-browser';
 import { ArrowRight, Bluetooth, ChevronRight, Cpu, Download, Droplets, ExternalLink, Eye, EyeOff, Info, KeyRound, NotebookPen, Pencil, Plus, SlidersHorizontal, Sprout, Trash2, Users, Wifi } from 'lucide-react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { BrandIcon } from './BrandIcon';
 import { PressableScale } from './PressableScale';
 import { SettingsHeading } from './SettingsLayout';
@@ -919,10 +920,65 @@ function DeviceOwners({ deviceId, theme, styles }: { deviceId: string; theme: De
   </>;
 }
 
-type FirmwareSelection = { version: string; channel: 'stable' | 'test' };
+type FirmwareSelection = { version: string; channel?: DeviceFirmwareStatus['availableChannel'] };
+type FirmwareJob = NonNullable<DeviceFirmwareStatus['job']>;
 
 function firmwareVersionParts(version: string | null | undefined) {
   return version?.match(/^(\d{1,4})\.(\d{1,4})\.(\d{1,4})$/)?.slice(1).map(Number);
+}
+
+function FirmwareUpdateProgress({ job, running, theme, styles }: {
+  job: FirmwareJob; running: boolean; theme: DeviceTheme; styles: ThemedStyles;
+}) {
+  const { progress, state, version } = job;
+  const stage = progress?.stage;
+  const { bytesSent, totalBytes } = progress ?? {};
+  const percent = state === 'installed' ? 100
+    : running && stage === 'downloading' && typeof bytesSent === 'number' && Number.isSafeInteger(bytesSent) &&
+      typeof totalBytes === 'number' && Number.isSafeInteger(totalBytes) && totalBytes > 0 && bytesSent >= 0 && bytesSent < totalBytes
+      ? Math.floor(100 * bytesSent / totalBytes) : undefined;
+  const indeterminate = running && percent === undefined;
+  const reduceMotion = useReducedMotion();
+  const [trackWidth, setTrackWidth] = useState(0);
+  const [position] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    if (!indeterminate || reduceMotion || !trackWidth) return;
+    position.setValue(0);
+    const animation = Animated.loop(Animated.timing(position, {
+      toValue: 1, duration: 1250, useNativeDriver: Platform.OS !== 'web', isInteraction: false,
+    }));
+    animation.start();
+    return () => animation.stop();
+  }, [indeterminate, position, reduceMotion, trackWidth]);
+
+  const statusText = {
+    queued: `Firmware ${version} is waiting for the device.`,
+    downloading: stage === 'restarting' ? 'Waiting for the device to restart and verify the update.'
+      : stage === 'waiting' ? `Firmware ${version} is waiting for the device.`
+      : stage === 'downloading' ? 'Downloading firmware.' : `Installing firmware ${version}. The device may briefly go offline.`,
+    installed: `Firmware ${version} installed successfully.`,
+    failed: `Firmware ${version} could not be installed. Check the device’s internet connection and try again.`,
+    rolled_back: `Firmware ${version} failed its startup check. The device restored its previous firmware.`,
+    expired: `The request to install firmware ${version} expired. Check that the device is online and try again.`,
+  }[state];
+
+  return <View style={styles.firmwareProgress}>
+    <View style={styles.firmwareProgressLabel}>
+      <Text style={[styles.secondary, styles.firmwareProgressText]} accessibilityLiveRegion="polite">{statusText}</Text>
+      {running && percent !== undefined && <Text style={styles.fieldLabel}>{percent}%</Text>}
+    </View>
+    {(running || state === 'installed') && <View testID="firmware-progress-bar" accessibilityRole="progressbar"
+      accessibilityLabel="Firmware update progress" accessibilityValue={percent === undefined ? { text: statusText } : { min: 0, max: 100, now: percent }}
+      aria-valuemin={percent === undefined ? undefined : 0} aria-valuemax={percent === undefined ? undefined : 100}
+      aria-valuenow={percent} aria-valuetext={percent === undefined ? statusText : undefined}
+      onLayout={event => setTrackWidth(event.nativeEvent.layout.width)} style={styles.firmwareProgressTrack}>
+      {percent === undefined ? indeterminate && !reduceMotion && <Animated.View style={[styles.firmwareProgressFill, {
+        width: trackWidth * 0.28,
+        transform: [{ translateX: position.interpolate({ inputRange: [0, 1], outputRange: [-trackWidth * 0.28, trackWidth] }) }],
+      }]} /> : <View style={[styles.firmwareProgressFill, { width: `${percent}%` }]} />}
+    </View>}
+  </View>;
 }
 
 function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
@@ -934,7 +990,6 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
   const [revision, setRevision] = useState(0);
   const [checking, setChecking] = useState(true);
   const [selection, setSelection] = useState<FirmwareSelection | null>(null);
-  const [testVersion, setTestVersion] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [checkError, setCheckError] = useState('');
   const [installError, setInstallError] = useState('');
@@ -943,8 +998,14 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', state => setForeground(state === 'active'));
+    const browser = Platform.OS === 'web' && typeof window !== 'undefined' ? window : null;
+    const checkOnFocus = () => {
+      if (watchingUpdate.current) setRevision(value => value + 1);
+    };
+    browser?.addEventListener('focus', checkOnFocus);
     return () => {
       subscription.remove();
+      browser?.removeEventListener('focus', checkOnFocus);
       installRequest.current?.abort();
     };
   }, []);
@@ -955,7 +1016,7 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     async function check() {
-      let delay = 10_000;
+      let delay = 2_500;
       try {
         const next = await fetchDeviceFirmware(deviceId, controller.signal);
         if (controller.signal.aborted) return;
@@ -990,18 +1051,13 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
   const job = status?.job;
   const running = job?.state === 'queued' || job?.state === 'downloading';
   const canRequestUpdate = !!status?.ready && status.canUpdate && !running && !checkError;
-  const stableVersion = status?.availableVersion;
-  const canInstallTest = canRequestUpdate && status.canInstallTest === true;
+  const availableVersion = status?.availableVersion;
+  const availableChannel = status?.availableChannel;
   const versionParts = firmwareVersionParts(status?.currentVersion);
-  const enteredVersion = testVersion.trim();
-  const testParts = firmwareVersionParts(enteredVersion);
-  const newerTestVersion = !!(testParts && versionParts &&
-    testParts.reduce((difference, part, index) => difference || part - versionParts[index], 0) > 0);
   const usbRequired = !status?.ready && !!versionParts && (versionParts[0] < 3 ||
     (versionParts[0] === 3 && (versionParts[1] < 2 || (versionParts[1] === 2 && versionParts[2] < 7))));
-  const confirmation = canRequestUpdate && selection && (selection.channel === 'test'
-    ? canInstallTest && newerTestVersion && selection.version === enteredVersion
-    : selection.version === stableVersion) ? selection : null;
+  const confirmation = canRequestUpdate && selection?.version === availableVersion && selection?.channel === availableChannel ? selection : null;
+  const canCheckAgain = !running && (!!checkError || !!status?.canUpdate && !status.ready && !usbRequired);
 
   async function install() {
     if (!confirmation || installRequest.current || checking) return;
@@ -1013,7 +1069,7 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
     setInstallError('');
     try {
       const next = await installDeviceFirmware(deviceId, confirmation.version, ownershipEpoch,
-        { signal: controller.signal, channel: confirmation.channel === 'test' ? 'test' : undefined });
+        { signal: controller.signal, channel: confirmation.channel });
       if (!controller.signal.aborted) {
         watchingUpdate.current = next.job?.state === 'queued' || next.job?.state === 'downloading';
         setStatus(next);
@@ -1031,53 +1087,36 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
 
   return <View style={styles.actionForm} testID="device-firmware-update">
     {status && <Text style={styles.secondary}>Installed firmware {status.currentVersion ?? 'unknown'}</Text>}
-    {job && <Text style={styles.secondary} accessibilityLiveRegion="polite">{{
-      queued: `Firmware ${job.version} is queued. The update starts when the device checks in.`,
-      downloading: `Installing firmware ${job.version}. The device may briefly go offline and restart.`,
-      installed: `Firmware ${job.version} installed successfully.`,
-      failed: `Firmware ${job.version} could not be installed. Check the device’s internet connection and try again.`,
-      rolled_back: `Firmware ${job.version} failed its startup check. The device restored its previous firmware.`,
-      expired: `The request to install firmware ${job.version} expired. Check that the device is online and try again.`,
-    }[job.state]}</Text>}
+    {job && <FirmwareUpdateProgress job={job} running={running} theme={theme} styles={styles} />}
     {checking && !status && <View style={styles.statusRow} accessibilityLiveRegion="polite">
       <ActivityIndicator color={theme.primary} /><Text style={styles.secondary}>Checking firmware…</Text>
     </View>}
     {checkError && <Text accessibilityRole="alert" style={styles.error}>{checkError}</Text>}
     {installError && <Text accessibilityRole="alert" style={styles.error}>{installError}</Text>}
-    {status && !status.ready && <Text style={styles.secondary}>{usbRequired
+    {status && !status.ready && !running && <Text style={styles.secondary}>{usbRequired
       ? 'Install the update-enabled firmware over USB once to enable future wireless updates.'
       : 'Waiting for the device to report wireless update support. Connect it to the internet, then check again.'}</Text>}
     {status && !status.canUpdate && <Text style={styles.secondary}>The first paired owner can install firmware updates.</Text>}
-    {status?.ready && status.canUpdate && !running && !confirmation && !checkError && <Text style={styles.secondary}>
-      {stableVersion ? `Firmware ${stableVersion} is available.` : 'No newer stable firmware is available.'}
+    {canRequestUpdate && !confirmation && (!job || availableVersion) && <Text style={styles.secondary}>
+      {availableVersion ? `Firmware ${availableVersion} is available.` : 'No firmware update available.'}
     </Text>}
     {confirmation ? <View style={styles.actionForm}>
-      <Text style={styles.itemTitle}>Install {confirmation.channel === 'test' ? 'test firmware' : 'firmware'} {confirmation.version} on {name}?</Text>
-      {confirmation.channel === 'test' && <Text style={styles.secondary}>This prerelease is for testing.</Text>}
-      <Text style={styles.secondary}>Keep the device powered and connected to the internet. You can start the update from any network and leave this screen once it’s queued.</Text>
+      <Text style={styles.itemTitle}>Install firmware {confirmation.version} on {name}?</Text>
+      <Text style={styles.secondary}>Keep the device powered and connected to the internet until the update finishes.</Text>
       <View style={styles.actionButtons}>
         <Button label="Cancel" onPress={() => setSelection(null)} disabled={submitting} theme={theme} styles={styles} />
-        <Button label={submitting ? 'Requesting…' : confirmation.channel === 'test' ? 'Start test update' : 'Start update'}
+        <Button label={submitting ? 'Starting update…' : 'Start update'}
           onPress={install} disabled={checking || submitting} primary theme={theme} styles={styles} />
       </View>
-    </View> : !running && <>
-      <View style={styles.actions}>
-        <Button label={checking ? 'Checking…' : 'Check for updates'} onPress={() => {
-          setSelection(null);
-          setCheckError('');
-          setInstallError('');
-          setRevision(value => value + 1);
-        }} disabled={checking || submitting} theme={theme} styles={styles} />
-        {canRequestUpdate && stableVersion && <Button label={`Install ${stableVersion}`} primary disabled={checking || submitting}
-          onPress={() => setSelection({ version: stableVersion, channel: 'stable' })} theme={theme} styles={styles} />}
-      </View>
-      {canInstallTest && <View style={styles.subpanel} testID="device-test-firmware">
-        <Text role="heading" aria-level={2} style={styles.itemTitle}>Test firmware</Text>
-        <SetupField label="GitHub prerelease version" hint="Enter a released test version newer than the installed firmware, for example 3.2.8."
-          value={testVersion} onChange={setTestVersion} maxLength={14} disabled={checking || submitting} theme={theme} styles={styles} />
-        <Button label="Review test update" onPress={() => setSelection({ version: enteredVersion, channel: 'test' })}
-          disabled={!newerTestVersion || checking || submitting} theme={theme} styles={styles} />
-      </View>}
+    </View> : <>
+      {canRequestUpdate && availableVersion && <Button label="Update firmware" primary disabled={checking || submitting}
+        onPress={() => setSelection({ version: availableVersion, channel: availableChannel })} theme={theme} styles={styles} />}
+      {canCheckAgain && <Button label={checking ? 'Checking…' : 'Check again'} onPress={() => {
+        setSelection(null);
+        setCheckError('');
+        setInstallError('');
+        setRevision(value => value + 1);
+      }} disabled={checking || submitting} theme={theme} styles={styles} />}
     </>}
   </View>;
 }
@@ -1235,6 +1274,11 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean, c
   actionRowText: { ...typography.body, color: theme.text, fontWeight: '600', flex: 1 },
   actionForm: { gap: spacing.md },
   actionButtons: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.sm },
+  firmwareProgress: { gap: spacing.sm },
+  firmwareProgressLabel: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },
+  firmwareProgressText: { flex: 1 },
+  firmwareProgressTrack: { height: 8, borderRadius: 4, backgroundColor: theme.border, overflow: 'hidden' },
+  firmwareProgressFill: { height: '100%', borderRadius: 4, backgroundColor: theme.primary },
   form: { gap: spacing.md },
   field: { gap: spacing.sm },
   fieldLabel: { ...typography.h4, color: theme.text },

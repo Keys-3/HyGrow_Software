@@ -46,9 +46,18 @@ export function createDeviceSetupRouter({
         throw new HttpError(503, 'The released firmware size could not be verified.');
       }
       res.type('application/octet-stream').set('Content-Length', String(offer.size));
-      const bytes = verifiedFirmwareImage(image.body, offer, () => firmware.confirmDownload(req.user, id), signal);
+      const report = async bytesSent => {
+        try { await firmware.recordProgress(req.user, id, offer.lease, bytesSent); }
+        catch { /* Progress is best-effort and cannot interrupt firmware delivery. */ }
+      };
+      const bytes = verifiedFirmwareImage(image.body, offer, () => firmware.confirmDownload(req.user, id, offer.lease), signal,
+        bytesSent => { void report(bytesSent); });
       try { await pipeline(bytes, res, { signal }); }
-      catch (error) { if (!res.destroyed) throw error; }
+      catch (error) {
+        if (!res.destroyed) throw error;
+        return;
+      }
+      await report(offer.size);
     }));
   }
   router.post('/telemetry', authenticate, createRateLimit({ max: 120 }), route(async (devices, req, res) =>

@@ -43,10 +43,14 @@ export interface DeviceOwner {
 export interface DeviceFirmwareStatus {
   currentVersion: string | null;
   availableVersion: string | null;
+  availableChannel?: 'test';
   ready: boolean;
   canUpdate: boolean;
-  canInstallTest?: boolean;
-  job: { version: string; state: 'queued' | 'downloading' | 'installed' | 'failed' | 'rolled_back' | 'expired' } | null;
+  job: {
+    version: string;
+    state: 'queued' | 'downloading' | 'installed' | 'failed' | 'rolled_back' | 'expired';
+    progress?: { stage: 'waiting' | 'downloading' | 'restarting'; bytesSent: number; totalBytes: number };
+  } | null;
 }
 
 export interface CycleObservation {

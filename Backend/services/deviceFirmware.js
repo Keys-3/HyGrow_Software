@@ -98,7 +98,16 @@ function currentFirmware(device, { currentVersion, job }, reading) {
   };
 }
 
-function publicStatus(device, uid, state, { reading, latest, allowTest } = {}) {
+function publicJob(job) {
+  if (!job) return null;
+  const { version, state, size: totalBytes } = job;
+  if (!activeStates.has(state)) return { version, state };
+  const bytesSent = job.bytesSent ?? 0;
+  const stage = job.downloadStartedAt == null ? 'waiting' : bytesSent === totalBytes ? 'restarting' : 'downloading';
+  return { version, state, progress: { stage, bytesSent, totalBytes } };
+}
+
+function publicStatus(device, uid, state, { reading, offer, allowTest } = {}) {
   const { version, ready } = currentFirmware(device, state, reading);
   const canUpdate = firstDeviceOwner(device) === uid;
   return {
@@ -106,8 +115,9 @@ function publicStatus(device, uid, state, { reading, latest, allowTest } = {}) {
     ready,
     canUpdate,
     canInstallTest: canUpdate && allowTest,
-    availableVersion: ready && newerFirmware(latest?.version, version) ? latest.version : null,
-    job: state.job ? { version: state.job.version, state: state.job.state } : null,
+    availableVersion: offer?.version ?? null,
+    ...(offer?.channel === 'test' && { availableChannel: 'test' }),
+    job: publicJob(state.job),
   };
 }
 
@@ -120,6 +130,7 @@ function signedJob(deviceId, device, job) {
 
 export function createDeviceFirmwareService(db, {
   now = Date.now, getLatest = latestFirmware, getTestRelease = testFirmware, testDevices = firmwareTestDevices(),
+  labVersion = process.env.HYGROW_FIRMWARE_LAB_VERSION?.trim(),
 } = {}) {
   const testAllowed = device => testDevices.has(device.hardwareId);
   const readState = (device, time) => firmwareState(device, time, testAllowed(device));
@@ -141,9 +152,23 @@ export function createDeviceFirmwareService(db, {
   async function info(uid, id) {
     const { device, reading } = await readOwnerDevice(uid, id);
     const state = readState(device, now());
-    const { ready } = currentFirmware(device, state, reading);
-    const latest = ready && firstDeviceOwner(device) === uid && !activeStates.has(state.job?.state) ? await getLatest() : null;
-    return status(device, uid, now(), { reading, latest });
+    const { ready, version } = currentFirmware(device, state, reading);
+    const offer = ready && firstDeviceOwner(device) === uid && !activeStates.has(state.job?.state)
+      ? await availableRelease(device, version) : null;
+    return status(device, uid, now(), { reading, offer });
+  }
+
+  async function availableRelease(device, installed) {
+    const labEligible = testAllowed(device) && newerFirmware(labVersion, installed);
+    const [stable, lab] = await Promise.allSettled([getLatest(), labEligible ? getTestRelease(labVersion) : null]);
+    const stableOffer = newerFirmware(stable.value?.version, installed) ? stable.value : null;
+    if (lab.value && lab.value.version === labVersion && (!stableOffer || newerFirmware(labVersion, stableOffer.version))) {
+      return { version: labVersion, channel: 'test' };
+    }
+    if (stableOffer) return { version: stableOffer.version };
+    if (stable.status === 'rejected') throw stable.reason;
+    if (lab.status === 'rejected') throw lab.reason;
+    return null;
   }
 
   async function install(uid, id, input) {
@@ -246,20 +271,36 @@ export function createDeviceFirmwareService(db, {
       if (job.attempts >= maxDownloadAttempts || hasDownloadLease(job, time)) {
         throw new HttpError(409, 'The device already has a firmware download in progress.');
       }
+      const lease = { startedAt: time, attempt: job.attempts + 1 };
       transaction.update(ref, { firmwareUpdate: { ...device.firmwareUpdate,
-        job: { ...job, downloadStartedAt: time, attempts: job.attempts + 1 },
+        job: { ...job, downloadStartedAt: lease.startedAt, attempts: lease.attempt, bytesSent: 0 },
       } });
       return { url: `https://github.com/${repository}/releases/download/${firmwareTag(job.version, job.channel)}/${assetName}`,
-        size: job.size, sha256: job.sha256 };
+        size: job.size, sha256: job.sha256, lease };
     });
   }
 
-  async function confirmDownload(user, id) {
+  async function confirmDownload(user, id, lease) {
     const deviceId = identifier(user.deviceId);
     await db.runTransaction(async transaction => {
       const device = (await transaction.get(registryRef(db, deviceId))).data();
       const reading = (await transaction.get(latestReading(deviceId))).data();
-      activeDownload(device, user, id, now(), reading);
+      const time = now();
+      const job = activeDownload(device, user, id, time, reading);
+      if (!ownsLease(job, lease, time)) throw new HttpError(409, 'The firmware download has expired.');
+    });
+  }
+
+  async function recordProgress(user, id, lease, bytesSent) {
+    const ref = registryRef(db, identifier(user.deviceId));
+    await db.runTransaction(async transaction => {
+      const device = (await transaction.get(ref)).data();
+      requireFirmwareDevice(device, user);
+      const time = now();
+      const { job } = readState(device, time);
+      if (job?.id !== id || job.state !== 'downloading' || !ownsLease(job, lease, time) ||
+          !Number.isSafeInteger(bytesSent) || bytesSent <= (job.bytesSent ?? 0) || bytesSent > job.size) return;
+      transaction.update(ref, { firmwareUpdate: { ...device.firmwareUpdate, job: { ...job, bytesSent } } });
     });
   }
 
@@ -272,7 +313,11 @@ export function createDeviceFirmwareService(db, {
     return job;
   }
 
-  return { info, install, poll, image, confirmDownload };
+  return { info, install, poll, image, confirmDownload, recordProgress };
+}
+
+function ownsLease(job, lease, time) {
+  return !!lease && job.downloadStartedAt === lease.startedAt && job.attempts === lease.attempt && hasDownloadLease(job, time);
 }
 
 export async function fetchFirmwareImage(url, signal, request = fetch) {
@@ -290,17 +335,29 @@ export async function fetchFirmwareImage(url, signal, request = fetch) {
   throw new HttpError(503, 'The firmware download is temporarily unavailable.');
 }
 
-export async function* verifiedFirmwareImage(body, { size, sha256 }, confirmDownload, signal) {
+export async function* verifiedFirmwareImage(body, { size, sha256 }, confirmDownload, signal, onProgress) {
   const hash = createHash('sha256');
   let received = 0;
   let lastChunk;
+  let lastCheckpoint = 0;
+  let lastReportedAt = Date.now();
+  const interval = Math.ceil(size / 5);
   for await (const chunk of body) {
     signal.throwIfAborted();
     if (!chunk.byteLength) continue;
     received += chunk.byteLength;
     if (received > size) throw new HttpError(503, 'The released firmware size could not be verified.');
     hash.update(chunk);
-    if (lastChunk) yield lastChunk;
+    if (lastChunk) {
+      yield lastChunk;
+      const forwarded = received - chunk.byteLength;
+      const time = Date.now();
+      if (onProgress && forwarded >= lastCheckpoint + interval && time - lastReportedAt >= 1000) {
+        lastCheckpoint = forwarded;
+        lastReportedAt = time;
+        onProgress(forwarded);
+      }
+    }
     lastChunk = chunk;
   }
   if (received !== size || hash.digest('hex') !== sha256) throw new HttpError(503, 'The released firmware could not be verified.');
