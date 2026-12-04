@@ -64,7 +64,7 @@ export default function DashboardScreen() {
   const {
     sensorSets, activeSet, activeTelemetry: current, source,
     localError, cloudError, activeSetAlerts, history, visibleSensorKeys,
-    loading, deviceDirectoryConfirmed, deviceDirectoryError, mode, switchingTo, isOffline, isLastKnown, selectDevice,
+    loading, deviceDirectoryConfirmed, deviceDirectoryError, mode, switchingTo, isOffline, isLastKnown, selectDevice, refresh,
   } = useMultiSensorSets();
 
   const connected = source === 'local' || source === 'cloud';
@@ -89,7 +89,7 @@ export default function DashboardScreen() {
   };
   const sourceStatus = activeSource ?? (loading ? 'loading' : isLastKnown ? 'saved' : 'offline');
   const offline = Boolean(activeSet && isOffline && !firstLoad && !switchingTo);
-  const localPermissionDenied = Boolean(localError?.includes('Allow Local Network'));
+  const localPermissionDenied = Boolean(localError?.includes('Local Network Access is blocked'));
   const localStatus = localError
     ? localPermissionDenied ? (Platform.OS === 'web' ? 'Browser blocked local access' : 'Local network access is blocked')
       : localError.includes('Bonjour discovery') ? 'Local discovery unavailable' : 'Device not found on local Wi-Fi'
@@ -151,8 +151,8 @@ export default function DashboardScreen() {
         </View>
         <View style={styles.toolbarActions}>
           {activeSet && (desktop || Platform.OS === 'web') &&
-            <TelemetrySourceIcon source={sourceStatus} managedDevice localError={localError} firmwareVersion={current?.firmwareVersion}
-              switchingTo={switchingTo} offline={offline} />}
+            <TelemetrySourceIcon source={sourceStatus} localError={localError} firmwareVersion={current?.firmwareVersion}
+              switchingTo={switchingTo} offline={offline} onConnected={refresh} />}
           {desktop && <DashboardAlerts alerts={activeSetAlerts} deviceName={activeSet?.name} onAdjust={adjust} />}
         </View>
       </View>

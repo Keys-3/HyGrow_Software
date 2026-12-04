@@ -26,9 +26,25 @@ This repository contains the Android, iOS, and web app for [HyGrow](https://gith
 | --- | --- |
 | **Dashboard** | Shows the selected device’s readings, recent trends, and sensor alerts. |
 | **Plant Logs** | Tracks a crop from planting to harvest with daily readings, photos, notes, and exports. |
-| **Device setup** | Pairs boards over Bluetooth in the mobile app and supported web browsers. The native app also supports Direct readings. |
+| **Device setup** | Pairs boards over Bluetooth. Supported browsers and the mobile app find the selected device automatically for Direct readings. |
+| **Firmware updates** | Installs a released firmware build from Manage Devices while the board is connected to the internet. |
 | **Inventory and Market** | Manages stock, listings, and orders, with server-validated checkout. |
 | **Plant tools** | Runs enabled disease, growth, and chat services through the API. |
+
+## Firmware updates
+
+In **Manage Devices**, open a paired board and select **Firmware update**. The device owner can install the latest stable GitHub release. The board needs power and internet access. The phone or browser can be on a different network, and the board continues the update if the page closes. Direct readings and calibration still use the local network.
+
+Boards on 3.2.6 or earlier need one USB installation of the enrolled 3.2.7 firmware. During this setup, verify the installed bootloader supports rollback using the procedure in the IoT repository. An update writes the inactive app slot and preserves Wi-Fi, pairing, calibration, and LittleFS. The ESP32 verifies the download before activating it and keeps the previous app if the trial boot fails.
+
+For a development board, add its ID to the backend's `HYGROW_FIRMWARE_TEST_DEVICES` setting and publish an exact `firmware-test-vX.Y.Z` prerelease from the firmware repository. Its version must be newer than the version on the board. Use the explicit test channel with the board's ID. Stable updates ignore test releases.
+
+```powershell
+node scripts/firmware-update.mjs status --device esp32-0123456789ab
+node scripts/firmware-update.mjs install --device esp32-0123456789ab --version 3.2.8 --channel test --wait
+```
+
+Supply the authorized owner's session in `HYGROW_OWNER_TOKEN` or use `HYGROW_OWNER_EMAIL` and `HYGROW_OWNER_PASSWORD` supplied through the environment. Keep credentials in the team's secret store. The script uses the same ownership checks and update queue as the app.
 
 ## System design
 

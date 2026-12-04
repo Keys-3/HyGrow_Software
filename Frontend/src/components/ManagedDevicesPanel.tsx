@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Image, Keyboard, Linking, Platform, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Animated, AppState, Image, Keyboard, Linking, Platform, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import { openBrowserAsync } from 'expo-web-browser';
-import { ArrowRight, Bluetooth, ChevronRight, Cpu, Droplets, ExternalLink, Eye, EyeOff, Info, KeyRound, NotebookPen, Pencil, Plus, SlidersHorizontal, Sprout, Trash2, Users, Wifi } from 'lucide-react-native';
+import { ArrowRight, Bluetooth, ChevronRight, Cpu, Download, Droplets, ExternalLink, Eye, EyeOff, Info, KeyRound, NotebookPen, Pencil, Plus, SlidersHorizontal, Sprout, Trash2, Users, Wifi } from 'lucide-react-native';
 import { BrandIcon } from './BrandIcon';
 import { PressableScale } from './PressableScale';
 import { SettingsHeading } from './SettingsLayout';
@@ -10,10 +10,12 @@ import { BluetoothScanStatus } from './devices/BluetoothScanStatus';
 import { borderRadius, buttonLabelAlignment, spacing, typography, useThemeColors } from '../theme/theme';
 import {
   cancelPairing, changeDoctorPassword, configureWifi, getConnectedWifiSsid, identifyPairingDevice, isDeviceTransportAvailable,
-  isWebDoctorAvailable, listPairingDevices, listWifiNetworks, loadDeviceKey, readOwnedStatus, readPairingInfo, readWebDoctorUrl,
+  isWebDoctorAvailable, listPairingDevices, listWifiNetworks, loadDeviceKey, readPairingInfo, readWebDoctorUrl,
   recoverWifi, type PairingDevice,
 } from '../services/deviceTransport';
-import { beginDeviceClaim, fetchDeviceOwners, releaseOwnedDevice, removeDeviceOwner, renameOwnedDevice, type DeviceOwner, type OwnedDevice } from '../services/ownedDevices';
+import { beginDeviceClaim, fetchDeviceFirmware, fetchDeviceOwners, installDeviceFirmware, releaseOwnedDevice,
+  removeDeviceOwner, renameOwnedDevice, type DeviceFirmwareStatus, type DeviceOwner, type OwnedDevice } from '../services/ownedDevices';
+import { usesCoolifyAccounts } from '../services/coolifyAccount';
 import { managedSetId, refreshOwnedDevices, selectManagedDevice, useDeviceDirectory } from '../store/deviceDirectory';
 import useAppStore from '../store/useAppStore';
 import useSensorData from '../hooks/useSensorData';
@@ -21,7 +23,7 @@ import { useIllustrationProgress } from '../hooks/useIllustrationProgress';
 import { useOwnedDevicePresence } from '../hooks/useOwnedDevicePresence';
 import { getCropImage } from '../utils/cropImages';
 import { captureAuthSession } from '../services/authHeaders';
-import { boardOrigin, defaultBoardAddress } from '../services/ownedLocalWeb';
+import { boardOrigin, browserLanError, defaultBoardAddress, discoverOwnedLanStatus } from '../services/ownedLocalWeb';
 import { calibrationSensors, fitPhCalibration, openCalibrationSession, webCalibrationIssue,
   type CalibrationReading, type CalibrationSensor } from '../services/sensorCalibration';
 
@@ -34,12 +36,12 @@ const browserPairingSteps = [
 type DeviceTarget = Pick<OwnedDevice, 'deviceId' | 'name'>;
 type TargetedSetup = { device: DeviceTarget; action: 'wifi' | 'password' };
 type SetupDialog = 'network' | 'manual' | 'doctor';
-type DeviceActionsView = 'actions' | 'rename' | 'connection' | 'calibration' | 'owners' | 'info' | 'remove';
+type DeviceActionsView = 'actions' | 'rename' | 'connection' | 'calibration' | 'firmware' | 'owners' | 'info' | 'remove';
 type PairingScan = { controller: AbortController; selected?: PairingDevice };
 
 const actionTitles: Record<Exclude<DeviceActionsView, 'actions'>, string> = {
   rename: 'Edit name', connection: 'Connection settings', calibration: 'Calibrate sensor',
-  owners: 'Device owners', info: 'Device information', remove: 'Remove from my devices?',
+  firmware: 'Firmware update', owners: 'Device owners', info: 'Device information', remove: 'Remove from my devices?',
 };
 
 export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack, onOpenDevice, onOpenCrop, onAssignCrop, onOpenThresholds, onStartSetup, onRemoved }: {
@@ -76,9 +78,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
   const [passwordPrompt, setPasswordPrompt] = useState<(DeviceTarget & { ownerUid: string | null }) | null>(null);
   const [actionsView, setActionsView] = useState<DeviceActionsView>(initialView);
   const [name, setName] = useState('');
-  const [doctorAddress, setDoctorAddress] = useState('');
   const [doctorUrl, setDoctorUrl] = useState('');
-  const [manualDoctor, setManualDoctor] = useState(false);
   const [calibrationSensor, setCalibrationSensor] = useState<CalibrationSensor | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -92,12 +92,9 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
   const canPair = isDeviceTransportAvailable();
   const webPairing = Platform.OS === 'web' && canPair;
   const canOpenWebDoctor = isWebDoctorAvailable();
-  const canOpenWebDoctorByAddress = isWebDoctorAvailable(true);
   const actionDevice = devices.find(device => device.deviceId === deviceId);
   const web = Platform.OS === 'web';
   const calibrationIssue = web ? webCalibrationIssue() : null;
-  const suggestedDoctorAddress = actionDevice && localDevice?.deviceId === actionDevice.deviceId &&
-    localDevice.ownershipEpoch === actionDevice.ownershipEpoch ? localDevice.ip : (deviceId ? defaultBoardAddress(deviceId) : '');
   const changeFor = setup?.action === 'password' ? setup.device : null;
   const pairingActive = nearby !== null || pairing !== null;
   const scanning = busy && activeScan.current !== null;
@@ -325,17 +322,27 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
     return { key, current };
   }
 
-  function openWebDoctor(device: OwnedDevice, address?: string, anchor?: string, inApp = false) {
+  async function findWebBoard(device: OwnedDevice, signal?: AbortSignal) {
+    const { key, current } = await deviceKey(device);
+    const previousAddress = localDevice?.deviceId === device.deviceId && localDevice.ownershipEpoch === device.ownershipEpoch
+      ? localDevice.ip : undefined;
+    const { status, address } = await discoverOwnedLanStatus(device, key, signal, { requestPermission: true, previousAddress });
+    if (!current() || signal?.aborted || typeof status.bootId !== 'string' || !status.bootId) throw new Error('Could not verify this paired device.');
+    return { address, bootId: status.bootId };
+  }
+
+  function openWebDoctor(device: OwnedDevice, anchor?: string, inApp = false) {
     Keyboard.dismiss();
     return work(async () => {
       let doctor;
       if (web) {
-        const target = address || suggestedDoctorAddress;
-        if (!target) throw new Error('Enter the board address shown in your router.');
-        doctor = boardOrigin(target) + '/';
+        const hostname = defaultBoardAddress(device.hardwareId || device.deviceId) || defaultBoardAddress(device.deviceId);
+        if (!hostname) throw new Error('Could not find this device on Wi-Fi.');
+        const address = browserLanError() ? hostname : (await findWebBoard(device)).address;
+        doctor = boardOrigin(address) + '/';
       } else {
         const { key, current } = await deviceKey(device);
-        doctor = await readWebDoctorUrl(device.deviceId, device.ownershipEpoch, key, address);
+        doctor = await readWebDoctorUrl(device.deviceId, device.ownershipEpoch, key);
         if (!current()) return;
       }
       const url = anchor ? `${doctor.split('#')[0]}#${anchor}` : doctor;
@@ -366,7 +373,6 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
     Keyboard.dismiss();
     setError('');
     setDoctorUrl('');
-    setManualDoctor(false);
     setCalibrationSensor(null);
     setActionsView(view);
     onStartSetup?.();
@@ -581,6 +587,8 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
             onPress={() => showActionsView('calibration')} />
           {((canPair && !webPairing) || canOpenWebDoctor) && <DeviceAction icon={Wifi} label="Connection settings" theme={theme} styles={styles}
             onPress={() => showActionsView('connection')} />}
+          {usesCoolifyAccounts && <DeviceAction icon={Download} label="Firmware update" theme={theme} styles={styles}
+            onPress={() => showActionsView('firmware')} />}
           <DeviceAction icon={Users} label="Device owners" theme={theme} styles={styles} onPress={() => showActionsView('owners')} />
           <DeviceAction icon={Info} label="Device information" theme={theme} styles={styles} onPress={() => showActionsView('info')} />
         </>}
@@ -599,27 +607,14 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
           {calibrationSensor ? <>
             <Button label="Back to sensors" onPress={() => setCalibrationSensor(null)} theme={theme} styles={styles} />
             <Text role="heading" aria-level={2} style={styles.title}>{calibrationSensors[calibrationSensor].label}</Text>
-            {web && <SetupField label="Board address" value={doctorAddress} onChange={setDoctorAddress}
-              hint={suggestedDoctorAddress ? `Uses ${suggestedDoctorAddress} if left blank. You can enter the board’s IP instead.` : 'Enter the board’s IP from your router.'}
-              maxLength={100} styles={styles} theme={theme} disabled={busy} />}
             {web && !calibrationIssue && focused && <WebCalibrationForm
-              key={`${uid}:${actionDevice.deviceId}:${actionDevice.ownershipEpoch}:${calibrationSensor}:${doctorAddress || suggestedDoctorAddress}`}
+              key={`${uid}:${actionDevice.deviceId}:${actionDevice.ownershipEpoch}:${calibrationSensor}`}
               sensor={calibrationSensor} deviceId={actionDevice.deviceId} theme={theme} styles={styles}
-              address={doctorAddress || suggestedDoctorAddress} verify={async (address, signal) => {
-                const { key, current } = await deviceKey(actionDevice);
-                if (signal.aborted) throw new Error('Calibration was cancelled.');
-                const status = await readOwnedStatus(actionDevice.deviceId, actionDevice.ownershipEpoch, key, address, signal, 25000) as {
-                  bootId?: string; hardwareId?: string;
-                };
-                if (!current() || signal.aborted || !status.bootId || (actionDevice.hardwareId && status.hardwareId !== actionDevice.hardwareId)) {
-                  throw new Error('Could not verify this paired board. Check the address and try again.');
-                }
-                return status.bootId;
-              }} />}
+              verify={signal => findWebBoard(actionDevice, signal)} />}
             {web && calibrationIssue && <Text style={styles.secondary}>{calibrationIssue}</Text>}
             {!web && canOpenWebDoctor && <Button primary label="Calibrate in HyGrow" disabled={busy} theme={theme} styles={styles}
-              onPress={() => openWebDoctor(actionDevice, undefined, calibrationSensors[calibrationSensor].anchor, true)} />}
-            {!web && !canOpenWebDoctor && <Text style={styles.secondary}>This app build cannot open device calibration. Update HyGrow or open Web Doctor at the board’s IP address.</Text>}
+              onPress={() => openWebDoctor(actionDevice, calibrationSensors[calibrationSensor].anchor, true)} />}
+            {!web && !canOpenWebDoctor && <Text style={styles.secondary}>Update HyGrow to calibrate this device from the app.</Text>}
           </> : <>
             <Text style={styles.secondary}>Choose a sensor. Connect to the same Wi-Fi as the board.</Text>
             {(Object.keys(calibrationSensors) as CalibrationSensor[]).map(sensor => <DeviceAction key={sensor} icon={Droplets}
@@ -634,21 +629,9 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
             <DeviceAction icon={KeyRound} label="Change Web Doctor password" theme={theme} styles={styles} disabled={busy}
               onPress={() => scan({ device: actionDevice, action: 'password' })} />
           </>}
-          {web && !calibrationSensor && <SetupField label="Board address" value={doctorAddress} onChange={setDoctorAddress}
-            hint={suggestedDoctorAddress ? `Uses ${suggestedDoctorAddress} if left blank. You can enter the board’s IP instead.` : 'Enter the board’s IP from your router.'}
-            maxLength={100} styles={styles} theme={theme} disabled={busy} />}
           {canOpenWebDoctor && <DeviceAction icon={ExternalLink} label={busy ? 'Opening Web Doctor…' : 'Open Web Doctor'} theme={theme}
-            styles={styles} disabled={busy} onPress={() => openWebDoctor(actionDevice, web ? doctorAddress : undefined,
+            styles={styles} disabled={busy} onPress={() => openWebDoctor(actionDevice,
               actionsView === 'calibration' ? (calibrationSensor ? calibrationSensors[calibrationSensor].anchor : 'calibration') : undefined)} />}
-          {!web && canOpenWebDoctorByAddress && !manualDoctor && <Button label="Use board IP" theme={theme} styles={styles} disabled={busy}
-            onPress={() => { setError(''); setManualDoctor(true); }} />}
-          {canOpenWebDoctorByAddress && manualDoctor && <View style={styles.form}>
-            <SetupField label="Board IP address" value={doctorAddress} onChange={setDoctorAddress} maxLength={15}
-              hint="Find the board’s current IP in your router’s device list." disabled={busy} theme={theme} styles={styles} />
-            <Button label="Open by IP" theme={theme} styles={styles} disabled={busy || !doctorAddress.trim()}
-              onPress={() => openWebDoctor(actionDevice, doctorAddress, actionsView === 'calibration'
-                ? (calibrationSensor ? calibrationSensors[calibrationSensor].anchor : 'calibration') : undefined, actionsView === 'calibration')} />
-          </View>}
           {doctorUrl ? <Text selectable style={styles.secondary}>{doctorUrl}</Text> : null}
         </>}
         {actionsView === 'info' && <>
@@ -659,6 +642,9 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
           <DeviceAction icon={Trash2} label="Remove from my devices" theme={theme} styles={styles} danger onPress={() => showActionsView('remove')} />
         </>}
         {actionsView === 'owners' && <DeviceOwners key={uid + ':' + actionDevice.deviceId} deviceId={actionDevice.deviceId} theme={theme} styles={styles} />}
+        {actionsView === 'firmware' && focused && uid && <FirmwareUpdatePanel
+          key={`${uid}:${actionDevice.deviceId}:${actionDevice.ownershipEpoch}`}
+          device={actionDevice} ownerUid={uid} theme={theme} styles={styles} />}
         {actionsView === 'remove' && <View style={styles.actionForm}>
           <Text style={styles.secondary}>This ends your active crop and removes the board from your account. Your crop history stays saved.</Text>
           <View style={styles.actionButtons}>
@@ -753,9 +739,9 @@ function OptionCard({ title, description, icon: Icon, disabled, onPress, styles,
   </PressableScale>;
 }
 
-function WebCalibrationForm({ sensor, deviceId, address, verify, theme, styles }: {
-  sensor: CalibrationSensor; deviceId: string; address: string;
-  verify: (address: string, signal: AbortSignal) => Promise<string>; theme: DeviceTheme; styles: ThemedStyles;
+function WebCalibrationForm({ sensor, deviceId, verify, theme, styles }: {
+  sensor: CalibrationSensor; deviceId: string;
+  verify: (signal: AbortSignal) => Promise<{ address: string; bootId: string }>; theme: DeviceTheme; styles: ThemedStyles;
 }) {
   const [password, setPassword] = useState('');
   const [reference, setReference] = useState('');
@@ -790,7 +776,7 @@ function WebCalibrationForm({ sensor, deviceId, address, verify, theme, styles }
   }
 
   function connect() {
-    if (!address || !password) return;
+    if (!password) return;
     run(async () => {
       const attempt = new AbortController();
       controller.current?.abort();
@@ -799,7 +785,7 @@ function WebCalibrationForm({ sensor, deviceId, address, verify, theme, styles }
       setPh7(null);
       setPh4(null);
       setPassword('');
-      const bootId = await verify(address, attempt.signal);
+      const { address, bootId } = await verify(attempt.signal);
       if (!alive.current || attempt.signal.aborted) return;
       const device = openCalibrationSession(address, deviceId, bootId, password, attempt.signal,
         () => { if (alive.current) updateReading(revision => revision + 1); });
@@ -855,7 +841,7 @@ function WebCalibrationForm({ sensor, deviceId, address, verify, theme, styles }
       <SetupField label="Web Doctor password" value={password} onChange={setPassword} secret maxLength={64}
         styles={styles} theme={theme} disabled={pending} />
       <Button primary label={pending ? 'Connecting…' : 'Connect to board'} onPress={connect}
-        styles={styles} theme={theme} disabled={pending || !password || !address.trim()} />
+        styles={styles} theme={theme} disabled={pending || !password} />
     </> : <>
       <Text style={styles.secondary}>{instruction}</Text>
       {reading && <Text style={styles.fieldLabel}>Live signal: {reading.value.toFixed(sensor === 'tds' ? 1 : 0)} {sensor === 'tds' ? 'ppm' : 'mV'}</Text>}
@@ -931,6 +917,141 @@ function DeviceOwners({ deviceId, theme, styles }: { deviceId: string; theme: De
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     {!owners && error && <Button label="Retry" onPress={() => setRetry(value => value + 1)} styles={styles} theme={theme} />}
   </>;
+}
+
+function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
+  device: OwnedDevice; ownerUid: string; theme: DeviceTheme; styles: ThemedStyles;
+}) {
+  const { deviceId, ownershipEpoch, name } = device;
+  const [foreground, setForeground] = useState(() => !AppState.currentState || AppState.currentState === 'active');
+  const [status, setStatus] = useState<DeviceFirmwareStatus | null>(null);
+  const [revision, setRevision] = useState(0);
+  const [checking, setChecking] = useState(true);
+  const [versionToInstall, setVersionToInstall] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [checkError, setCheckError] = useState('');
+  const [installError, setInstallError] = useState('');
+  const installRequest = useRef<AbortController | null>(null);
+  const watchingUpdate = useRef(false);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', state => setForeground(state === 'active'));
+    return () => {
+      subscription.remove();
+      installRequest.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!foreground || submitting) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    async function check() {
+      let delay = 10_000;
+      try {
+        const next = await fetchDeviceFirmware(deviceId, controller.signal);
+        if (controller.signal.aborted) return;
+        watchingUpdate.current = next.job?.state === 'queued' || next.job?.state === 'downloading';
+        setStatus(next);
+        setCheckError('');
+        if (watchingUpdate.current) setInstallError('');
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        if ([401, 403, 404].includes((error as { status?: number })?.status ?? 0)) {
+          watchingUpdate.current = false;
+          setStatus(null);
+        }
+        delay = 30_000;
+        setCheckError(error instanceof Error ? error.message : 'Could not check firmware. Try again.');
+      } finally {
+        if (!controller.signal.aborted) {
+          setChecking(false);
+          if (watchingUpdate.current) timer = setTimeout(check, delay);
+        }
+      }
+    }
+
+    setChecking(true);
+    void check();
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [deviceId, revision, foreground, submitting]);
+
+  async function install() {
+    if (!versionToInstall || versionToInstall !== status?.availableVersion || installRequest.current || checking || checkError) return;
+    const directory = useDeviceDirectory.getState();
+    if (directory.uid !== ownerUid || !directory.devices.some(item => item.deviceId === deviceId && item.ownershipEpoch === ownershipEpoch)) return;
+    const controller = new AbortController();
+    installRequest.current = controller;
+    setSubmitting(true);
+    setInstallError('');
+    try {
+      const next = await installDeviceFirmware(deviceId, versionToInstall, ownershipEpoch, controller.signal);
+      if (!controller.signal.aborted) {
+        watchingUpdate.current = next.job?.state === 'queued' || next.job?.state === 'downloading';
+        setStatus(next);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) setInstallError(error instanceof Error ? error.message : 'Could not confirm the update request.');
+    } finally {
+      installRequest.current = null;
+      if (!controller.signal.aborted) {
+        setVersionToInstall(null);
+        setSubmitting(false);
+      }
+    }
+  }
+
+  const job = status?.job;
+  const running = job?.state === 'queued' || job?.state === 'downloading';
+  const canInstall = !!status?.availableVersion && status.ready && status.canUpdate && !running && !checkError;
+  const versionParts = status?.currentVersion?.match(/^(\d+)\.(\d+)\.(\d+)$/)?.slice(1).map(Number);
+  const usbRequired = !status?.ready && !!versionParts && (versionParts[0] < 3 ||
+    (versionParts[0] === 3 && (versionParts[1] < 2 || (versionParts[1] === 2 && versionParts[2] < 7))));
+  const confirmation = versionToInstall && canInstall && versionToInstall === status.availableVersion;
+
+  return <View style={styles.actionForm} testID="device-firmware-update">
+    {status && <Text style={styles.secondary}>Installed firmware {status.currentVersion ?? 'unknown'}</Text>}
+    {job && <Text style={styles.secondary} accessibilityLiveRegion="polite">{{
+      queued: `Firmware ${job.version} is queued. The update starts when the device checks in.`,
+      downloading: `Installing firmware ${job.version}. The device may briefly go offline and restart.`,
+      installed: `Firmware ${job.version} installed successfully.`,
+      failed: `Firmware ${job.version} could not be installed. Check the device’s internet connection and try again.`,
+      rolled_back: `Firmware ${job.version} failed its startup check. The device restored its previous firmware.`,
+      expired: `The request to install firmware ${job.version} expired. Check that the device is online and try again.`,
+    }[job.state]}</Text>}
+    {checking && !status && <View style={styles.statusRow} accessibilityLiveRegion="polite">
+      <ActivityIndicator color={theme.primary} /><Text style={styles.secondary}>Checking firmware…</Text>
+    </View>}
+    {checkError && <Text accessibilityRole="alert" style={styles.error}>{checkError}</Text>}
+    {installError && <Text accessibilityRole="alert" style={styles.error}>{installError}</Text>}
+    {status && !status.ready && <Text style={styles.secondary}>{usbRequired
+      ? 'Install the update-enabled firmware over USB once to enable future wireless updates.'
+      : 'Waiting for the device to report wireless update support. Connect it to the internet, then check again.'}</Text>}
+    {status && !status.canUpdate && <Text style={styles.secondary}>The first paired owner can install firmware updates.</Text>}
+    {status?.ready && status.canUpdate && !running && !confirmation && !checkError && <Text style={styles.secondary}>
+      {status.availableVersion ? `Firmware ${status.availableVersion} is available.` : 'No newer firmware is available.'}
+    </Text>}
+    {confirmation ? <View style={styles.actionForm}>
+      <Text style={styles.itemTitle}>Install firmware {versionToInstall} on {name}?</Text>
+      <Text style={styles.secondary}>Keep the device powered and connected to the internet. You can start the update from any network and leave this screen once it’s queued.</Text>
+      <View style={styles.actionButtons}>
+        <Button label="Cancel" onPress={() => setVersionToInstall(null)} disabled={submitting} theme={theme} styles={styles} />
+        <Button label={submitting ? 'Requesting…' : 'Start update'} onPress={install} disabled={checking || submitting} primary theme={theme} styles={styles} />
+      </View>
+    </View> : !running && <View style={styles.actions}>
+      <Button label={checking ? 'Checking…' : 'Check for updates'} onPress={() => {
+        setCheckError('');
+        setInstallError('');
+        setRevision(value => value + 1);
+      }} disabled={checking || submitting} theme={theme} styles={styles} />
+      {canInstall && <Button label={`Install ${status.availableVersion}`} primary disabled={checking || submitting}
+        onPress={() => setVersionToInstall(status.availableVersion)} theme={theme} styles={styles} />}
+    </View>}
+  </View>;
 }
 
 function DeviceAction({ icon: Icon, label, onPress, styles, theme, disabled, danger }: {

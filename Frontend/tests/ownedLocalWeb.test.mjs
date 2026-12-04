@@ -47,7 +47,31 @@ test('unsupported browsers and a denied local network permission have distinct f
   const denied = load('ownedLocalWeb', { ...inside, navigator: { userAgent: 'Chrome/158.0', permissions: {
     query: async () => ({ state: 'denied' }),
   } }, fetch: async () => { throw new TypeError('Blocked'); } }, { './localIotService': parser });
-  await assert.rejects(denied.fetchOwnedLanStatus(board, 2, secret, '192.168.0.111'), /Allow Local Network Access/);
+  await assert.rejects(denied.fetchOwnedLanStatus(board, 2, secret, '192.168.0.111'), /Local Network Access is blocked/);
+});
+
+test('automatic discovery waits for consent, then proves the selected device without a configured address', async () => {
+  let permission = 'prompt';
+  const requests = [];
+  const transport = load('ownedLocalWeb', { ...inside, navigator: { userAgent: 'Chrome/158.0', permissions: {
+    query: async () => ({ state: permission }),
+  } }, fetch: async (url, options) => {
+    requests.push(url);
+    permission = 'granted';
+    const { nonce, ownershipEpoch } = JSON.parse(options.body);
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', Buffer.from(secret, 'hex'), iv);
+    const body = { requestNonce: nonce, ownershipEpoch, status: { deviceId: board, hardwareId: board } };
+    const ciphertext = Buffer.concat([cipher.update(JSON.stringify(body)), cipher.final()]);
+    return { ok: true, json: async () => ({ iv: iv.toString('hex'), ciphertext: ciphertext.toString('hex'), tag: cipher.getAuthTag().toString('hex') }) };
+  } }, { './localIotService': parser });
+  const paired = { deviceId: board, hardwareId: board, ownershipEpoch: 2 };
+  await assert.rejects(transport.discoverOwnedLanStatus(paired, secret), /Allow Local Network Access/);
+  assert.deepEqual(requests, []);
+  const match = await transport.discoverOwnedLanStatus(paired, secret, undefined, { requestPermission: true });
+  assert.equal(match.address, 'hygrow-f6e8.local');
+  assert.equal(match.status.deviceId, board);
+  assert.deepEqual(requests, ['http://hygrow-f6e8.local/api/owned-status']);
 });
 
 test('pH fitting requires healthy raw voltages from sequential samples of the same boot', () => {

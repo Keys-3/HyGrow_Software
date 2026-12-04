@@ -55,6 +55,7 @@ function normalizeStatus(input, id) {
     sampleSequence: sequence, sampledUptimeMs: uptime, readIntervalMs: interval, sensorStatus,
     tds_comp_using_fake_water_temp: fallback === true, status: 'Online',
   };
+  if (typeof input.firmwareOtaReady === 'boolean') status.firmwareOtaReady = input.firmwareOtaReady;
   if (Number.isSafeInteger(input.uploadIntervalMs) && bounded(input.uploadIntervalMs, 100, 86400000)) status.uploadIntervalMs = input.uploadIntervalMs;
   const readings = {};
   for (const [key, [healthKey, nestedField, flatField]] of Object.entries(channels)) {

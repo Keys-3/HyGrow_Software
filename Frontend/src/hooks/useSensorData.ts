@@ -9,7 +9,7 @@ import { fetchOwnedDeviceLatest } from '../services/ownedDevices';
 import useAppStore from '../store/useAppStore';
 import { parseManagedSetId, useDeviceDirectory } from '../store/deviceDirectory';
 import { loadDeviceKey, readOwnedStatus } from '../services/deviceTransport';
-import { browserLanError } from '../services/ownedLocalWeb';
+import { browserLanError, discoverOwnedLanStatus } from '../services/ownedLocalWeb';
 import { effectiveConnectionMode, fetchLocalStatus, getConfiguredHardwareId, getConfiguredLocalAddress, getLocalTransportError, resolveLocalEndpoint } from '../services/localIotService';
 import { resolveSensorDeviceId } from '../utils/deviceAssignment';
 import type { ConnectionMode } from '../store/slices/sensorSlice';
@@ -183,11 +183,8 @@ function createSensorStream(sensorSetId?: string) {
       let nextUrl: string | null = null;
       let policyError: string | null = null;
 
-      if (managed && mode !== 'cloud') {
-        if (Platform.OS !== 'web') nextUrl = 'owned-device';
-        else if (binding?.ownershipEpoch === managed.ownershipEpoch && binding.isReachable) nextUrl = binding.ip;
-        else if (mode === 'local') policyError = 'Connect to this board in Reading source to use Direct.';
-      } else if (!enrolledId && mode !== 'cloud' && (address || mode === 'local')) {
+      if (managed && mode !== 'cloud') nextUrl = 'owned-device';
+      else if (!enrolledId && mode !== 'cloud' && (address || mode === 'local')) {
         if (platformError) policyError = platformError;
         else if (!identity) policyError = 'Sign in to connect to the selected device.';
         else if (!address) policyError = 'Enter the device address in connection settings.';
@@ -226,11 +223,13 @@ function createSensorStream(sensorSetId?: string) {
         let snapshot: Telemetry;
         if (paired && managed && identity) {
           const device = managed;
+          const binding = localBinding?.deviceId === device.deviceId && localBinding.ownershipEpoch === device.ownershipEpoch
+            ? localBinding : null;
           const lanKey = await loadDeviceKey(identity, device.deviceId, device.ownershipEpoch);
           if (!isCurrent()) return;
           if (!lanKey) throw new Error('Connect to the internet once to enable direct readings for this device.');
           const status = Platform.OS === 'web'
-            ? await readOwnedStatus(device.deviceId, device.ownershipEpoch, lanKey, localUrl, abort.signal)
+            ? (await discoverOwnedLanStatus(device, lanKey, abort.signal, { previousAddress: binding?.ip })).status
             : await readOwnedStatus(device.deviceId, device.ownershipEpoch, lanKey);
           snapshot = normalizeTelemetry(status, device.deviceId, 'local');
           if (device.hardwareId && snapshot.hardwareId !== device.hardwareId) throw new Error('Device identity could not be verified.');
@@ -256,7 +255,7 @@ function createSensorStream(sensorSetId?: string) {
         }
         localError = 'Local unavailable: ' + message(error);
         failures++;
-        if (!paired) interval = Math.min(15_000, RECOVERY_POLL_MS * 2 ** Math.min(failures - 1, 3));
+        if (!paired || Platform.OS === 'web') interval = Math.min(15_000, RECOVERY_POLL_MS * 2 ** Math.min(failures - 1, 3));
         pendingSources.delete('local');
         state = { ...state, loading: false };
         publish();

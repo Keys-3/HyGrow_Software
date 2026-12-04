@@ -85,5 +85,6 @@ export function useMultiSensorSets() {
     stale,
     isLastKnown: Boolean(activeSet && isLastKnown),
     selectDevice: selectManagedDevice,
+    refresh: effectiveSensorData.refresh,
   };
 }

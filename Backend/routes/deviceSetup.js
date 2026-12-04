@@ -1,12 +1,17 @@
 import { json, Router } from 'express';
+import { pipeline } from 'node:stream/promises';
 import { requireAccount, requireAuth } from '../middleware/auth.js';
 import { createRateLimit } from '../middleware/rateLimit.js';
 import { getDatabase } from '../services/firebase.js';
 import { createDeviceSetupService } from '../services/deviceSetup.js';
+import { createDeviceFirmwareService, fetchFirmwareImage, verifiedFirmwareImage } from '../services/deviceFirmware.js';
 import { identifier } from '../services/deviceCycles.js';
 import { HttpError } from '../utils/errors.js';
 
-export function createDeviceSetupRouter({ database = getDatabase, authenticate = requireAuth, service = createDeviceSetupService, directCredentials = false } = {}) {
+export function createDeviceSetupRouter({
+  database = getDatabase, authenticate = requireAuth, service = createDeviceSetupService, directCredentials = false,
+  firmwareService = createDeviceFirmwareService, downloadFirmwareImage = fetchFirmwareImage,
+} = {}) {
   const router = Router();
   const humanLimit = createRateLimit();
   router.use((req, res, next) => {
@@ -14,6 +19,7 @@ export function createDeviceSetupRouter({ database = getDatabase, authenticate =
     next();
   });
   const route = handler => async (req, res) => handler(service(await database()), req, res);
+  const firmwareRoute = handler => async (req, res) => handler(firmwareService(await database()), req, res);
 
   // The unclaimed board cannot have a Firebase session yet. Completion uses a
   // board-signed proof and a current reservation to bootstrap that session.
@@ -22,6 +28,28 @@ export function createDeviceSetupRouter({ database = getDatabase, authenticate =
   if (directCredentials) {
     router.post('/token', createRateLimit({ max: 120 }), route(async (devices, req, res) =>
       res.json(await devices.renew(req.body))));
+    const firmwareLimit = createRateLimit({ max: 120 });
+    router.post('/firmware/poll', authenticate, firmwareLimit, firmwareRoute(async (firmware, req, res) => {
+      res.json(await firmware.poll(req.user, req.body));
+    }));
+    router.head('/firmware/image/:id', authenticate, firmwareLimit, (_req, res) => res.sendStatus(405));
+    router.get('/firmware/image/:id', authenticate, firmwareLimit, firmwareRoute(async (firmware, req, res) => {
+      const { id } = req.params;
+      const offer = await firmware.image(req.user, id);
+      const request = new AbortController();
+      res.once('close', () => { if (!res.writableFinished) request.abort(); });
+      const signal = AbortSignal.any([request.signal, AbortSignal.timeout(120_000)]);
+      const image = await downloadFirmwareImage(offer.url, signal);
+      const encoding = image.headers.get('content-encoding');
+      if (image.headers.get('content-length') !== String(offer.size) || (encoding && encoding !== 'identity')) {
+        await image.body.cancel();
+        throw new HttpError(503, 'The released firmware size could not be verified.');
+      }
+      res.type('application/octet-stream').set('Content-Length', String(offer.size));
+      const bytes = verifiedFirmwareImage(image.body, offer, () => firmware.confirmDownload(req.user, id), signal);
+      try { await pipeline(bytes, res, { signal }); }
+      catch (error) { if (!res.destroyed) throw error; }
+    }));
   }
   router.post('/telemetry', authenticate, createRateLimit({ max: 120 }), route(async (devices, req, res) =>
     res.json(await devices.telemetry(req.user, req.body))));
@@ -32,6 +60,12 @@ export function createDeviceSetupRouter({ database = getDatabase, authenticate =
       if (req.user.role !== 'farmer') throw new HttpError(403, 'A farmer account is required to manage devices.');
       next();
     });
+    router.get('/devices/:deviceId/firmware', firmwareRoute(async (firmware, req, res) => {
+      res.json(await firmware.info(req.user.uid, req.params.deviceId));
+    }));
+    router.post('/devices/:deviceId/firmware', firmwareRoute(async (firmware, req, res) => {
+      res.json(await firmware.install(req.user.uid, req.params.deviceId, req.body));
+    }));
   }
   router.post('/claim', route(async (devices, req, res) => res.json(await devices.claim(req.user.uid, req.body))));
   router.get('/devices', route(async (devices, req, res) => res.json({ devices: await devices.devices(req.user.uid) })));

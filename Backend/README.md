@@ -6,6 +6,8 @@ Express APIs for accounts, device pairing, telemetry, crop history, plant tools,
 
 Use Node 22.13 or newer. Run `npm ci`, copy `.env.example` to `.env`, and configure `DATABASE_URL`, `REDIS_URL`, and `HYGROW_DEVICE_TOKEN_KEY`. Set `MONGODB_URI` to enable raw telemetry archiving and include the database name in the URI. Use isolated databases for local development. Run `npm start` or `npm run dev` from this directory, or `./dev.ps1 Local` from the software root.
 
+Stable firmware updates use the latest published firmware release from HyGrow IoT. To install an exact official prerelease on a development board, add its case-sensitive hardware ID to `HYGROW_FIRMWARE_TEST_DEVICES`. Separate multiple IDs with commas. Leaving the value empty disables test updates. Removing an ID blocks further downloads for that board’s queued test release.
+
 Run `npm test`. CI starts PostgreSQL and MongoDB for the integration tests. For local integration tests, set `HYGROW_TEST_POSTGRES_URL` and `HYGROW_TEST_MONGODB_URI` to isolated databases. These tests cover ownership, telemetry retries, account sessions, and order consistency. `/readyz` reports PostgreSQL and Redis readiness and, when configured, MongoDB connectivity and delivery status.
 
 ## Production APIs

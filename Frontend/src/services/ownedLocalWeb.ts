@@ -21,9 +21,50 @@ export function defaultBoardAddress(deviceId: string) {
 export function boardOrigin(address: string) { return parseLocalStatusUrl(address).origin; }
 
 export async function localNetworkPermission() {
-  try {
-    return (await globalThis.navigator?.permissions?.query({ name: 'local-network' as PermissionName }))?.state;
-  } catch { return undefined; }
+  for (const name of ['local-network', 'local-network-access']) {
+    try { return (await globalThis.navigator?.permissions?.query({ name: name as PermissionName }))?.state; }
+    catch { /* Older Chromium releases use the previous permission name. */ }
+  }
+}
+
+export const localPermissionPrompt = 'Allow Local Network Access to use Direct.';
+const localPermissionDenied = 'Local Network Access is blocked. Allow it in this site’s browser settings, then try again.';
+type Board = { deviceId: string; ownershipEpoch: number; hardwareId?: string };
+const verifiedHostnames = new Map<string, string>();
+
+export async function discoverOwnedLanStatus(board: Board, lanKey: string, signal?: AbortSignal,
+  { requestPermission = false, previousAddress }: { requestPermission?: boolean; previousAddress?: string } = {}) {
+  const unsupported = browserLanError();
+  if (unsupported) throw new Error(unsupported);
+  const permission = await localNetworkPermission();
+  if (permission === 'denied') throw new Error(localPermissionDenied);
+  if (permission === 'prompt' && !requestPermission) throw new Error(localPermissionPrompt);
+  const hardwareId = board.hardwareId && defaultBoardAddress(board.hardwareId) ? board.hardwareId : board.deviceId;
+  const hostname = defaultBoardAddress(hardwareId);
+  const uniqueHostname = hostname ? `${hardwareId.toLowerCase()}.local` : '';
+  const boardKey = `${board.deviceId}:${board.ownershipEpoch}`;
+  const candidates = [...new Set([verifiedHostnames.get(boardKey), hostname, uniqueHostname, previousAddress]
+    .filter((address): address is string => Boolean(address)))];
+  for (const address of candidates) {
+    if (signal?.aborted) throw new Error('Cancelled.');
+    try {
+      const status = await fetchOwnedLanStatus(board.deviceId, board.ownershipEpoch, lanKey, address, signal,
+        requestPermission && permission !== 'granted' ? 25000 : 2500);
+      if (signal?.aborted) throw new Error('Cancelled.');
+      if (!board.hardwareId || status.hardwareId === board.hardwareId) {
+        if (address === hostname || address === uniqueHostname) {
+          const oldest = verifiedHostnames.keys().next().value;
+          if (oldest && verifiedHostnames.size >= 100 && !verifiedHostnames.has(boardKey)) verifiedHostnames.delete(oldest);
+          verifiedHostnames.set(boardKey, address);
+        }
+        return { status, address };
+      }
+    } catch {
+      if (signal?.aborted) throw new Error('Cancelled.');
+      if (await localNetworkPermission() === 'denied') throw new Error(localPermissionDenied);
+    }
+  }
+  throw new Error('Couldn’t find this device on Wi-Fi. Check that it’s powered on and on the same network.');
 }
 
 const hex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
@@ -61,8 +102,8 @@ export async function fetchOwnedLanStatus(deviceId: string, epoch: number, lanKe
     try { response = await fetch(endpoint, options); }
     catch {
       if (signal?.aborted) throw new Error('Cancelled.');
-      if (await localNetworkPermission() === 'denied') throw new Error('Allow Local Network Access in this site’s Chrome or Edge permissions, then try again.');
-      throw new Error('Could not reach the board. Allow Local Network Access when asked, check the board’s Wi-Fi and address, and use firmware 3.2.6 or later.');
+      if (await localNetworkPermission() === 'denied') throw new Error(localPermissionDenied);
+      throw new Error('Could not reach the board over Wi-Fi.');
     }
     if (response.status === 403) throw new Error('This address did not verify as the selected board. Check its address or reconnect to your account.');
     if (!response.ok) throw new Error('The board did not return Direct readings. Check its firmware and try again.');
