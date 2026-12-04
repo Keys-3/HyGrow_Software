@@ -7,7 +7,7 @@ import { createCoolifyApp } from '../coolifyApp.js';
 import { createDeviceSetupRouter } from '../routes/deviceSetup.js';
 import { createDeviceSetupService } from '../services/deviceSetup.js';
 import { createDeviceCredentials } from '../services/deviceCredentials.js';
-import { createDeviceFirmwareService, fetchFirmwareImage, firmwareTestDevices, newerFirmware, parseFirmwareRelease, verifiedFirmwareImage } from '../services/deviceFirmware.js';
+import { createDeviceFirmwareService, fetchFirmwareImage, newerFirmware, parseFirmwareRelease, verifiedFirmwareImage } from '../services/deviceFirmware.js';
 import { authenticated, request } from './helpers.js';
 
 const boardId = 'grow-01';
@@ -116,7 +116,7 @@ const stableImage = { version: '3.2.8', size: 65536, sha256: 'ab'.repeat(32) };
 const boardReport = { model: firmwareModel, version: '3.2.7' };
 const installIntent = { version: stableImage.version, ownershipEpoch: 3 };
 
-function otaFixture({ getLatest = async () => stableImage, getTestRelease, testDevices = new Set(), labVersion = null } = {}) {
+function otaFixture({ getLatest = async () => stableImage, getStableRelease = async () => null, getStableHistory = async () => [] } = {}) {
   let time = startTime;
   const board = { uid: 'board-token-uid', deviceId: boardId, ownershipEpoch: 3, hygrowDevice: true };
   const registered = {
@@ -125,20 +125,18 @@ function otaFixture({ getLatest = async () => stableImage, getTestRelease, testD
   };
   const db = store({ [registry]: registered, [latest]: { device_auth_uid: board.uid, ownershipEpoch: 3, firmwareVersion: '3.2.6' } });
   return { board, db, registered, advance: ms => { time += ms; },
-    service: createDeviceFirmwareService(db, { now: () => time, getLatest, getTestRelease, testDevices, labVersion }) };
+    service: createDeviceFirmwareService(db, { now: () => time, getLatest, getStableRelease, getStableHistory }) };
 }
 
-test('published firmware metadata requires the expected stable or test tag and a valid application asset', () => {
+test('published firmware metadata requires a stable tag and a valid application asset', () => {
   const asset = { name: 'hygrow-esp32-s3-n16r8.bin', size: stableImage.size, digest: 'sha256:' + stableImage.sha256, state: 'uploaded' };
   const release = { tag_name: 'firmware-v3.2.8', draft: false, prerelease: false, assets: [asset] };
   const preview = { ...release, tag_name: 'firmware-test-v3.2.8', prerelease: true };
   assert.deepEqual(parseFirmwareRelease(release), stableImage);
-  assert.deepEqual(parseFirmwareRelease(preview, 'test'), stableImage);
-  for (const candidate of [preview, { ...release, draft: true }, { ...release, assets: [asset, asset] },
+  for (const candidate of [preview, { ...release, prerelease: true }, { ...preview, prerelease: false },
+    { ...release, draft: true }, { ...release, assets: [asset, asset] },
     { ...release, assets: 'ignored' }, { ...release, assets: [null, { ...asset, size: 0x300001 }] },
     { ...release, assets: [{ ...asset, digest: undefined }] }]) assert.equal(parseFirmwareRelease(candidate), null);
-  assert.equal(parseFirmwareRelease(release, 'test'), null);
-  assert.equal(parseFirmwareRelease({ ...preview, prerelease: false }, 'test'), null);
   assert.equal(newerFirmware('3.10.1', '3.9.99'), true);
   assert.equal(newerFirmware('3.2.8', '3.2.8'), false);
   assert.equal(newerFirmware(['3.2.8'], '3.2.7'), false);
@@ -147,7 +145,7 @@ test('published firmware metadata requires the expected stable or test tag and a
 test('OTA requires the first device owner and stays scoped to the current pairing even after ownership changes', async () => {
   const { board, db, registered, service } = otaFixture();
   assert.deepEqual(await service.info('buyer', boardId), {
-    currentVersion: '3.2.6', ready: false, canUpdate: true, canInstallTest: false, availableVersion: null, job: null,
+    currentVersion: '3.2.6', ready: false, canUpdate: true, availableVersion: null, job: null,
   });
   await assert.rejects(service.install('buyer', boardId, installIntent), { status: 409 });
   await assert.rejects(service.info('stranger', boardId), { status: 404 });
@@ -232,7 +230,7 @@ test('newer authenticated USB recovery telemetry clears stale idle OTA readiness
   advance(1000);
   report('3.2.6', startTime + 1000);
   assert.deepEqual(await service.info('buyer', boardId), {
-    ready: false, currentVersion: '3.2.6', availableVersion: null, canUpdate: true, canInstallTest: false, job: null,
+    ready: false, currentVersion: '3.2.6', availableVersion: null, canUpdate: true, job: null,
   });
   await assert.rejects(service.install('buyer', boardId, installIntent), { status: 409 });
   report('3.2.7', startTime + 1000);
@@ -242,7 +240,7 @@ test('newer authenticated USB recovery telemetry clears stale idle OTA readiness
   advance(1000);
   report('3.2.8', startTime + 2000);
   assert.deepEqual(await service.info('buyer', boardId), {
-    ready: true, currentVersion: '3.2.7', availableVersion: null, canUpdate: true, canInstallTest: false,
+    ready: true, currentVersion: '3.2.7', availableVersion: null, canUpdate: true,
     job: { version: '3.2.8', state: 'downloading', progress: { stage: 'downloading', bytesSent: 0, totalBytes: stableImage.size } },
   });
   await service.poll(board, { ...boardReport, jobId: job.id, result: 'installed', version: '3.2.8' });
@@ -312,103 +310,136 @@ test('OTA progress is monotonic for one lease and resets when a download is retr
   assert.equal(await readProgress(), undefined);
 });
 
-test('OTA stable discovery cannot select a test build, but an owner can opt in to one exact prerelease', async () => {
-  const preview = { ...stableImage, version: '3.2.9', sha256: 'cd'.repeat(32) };
-  const allowlist = firmwareTestDevices(' esp32-ffff00001111 ,INVALID, esp32-00112233ABCD');
-  const { board, db, service } = otaFixture({ testDevices: allowlist,
-    getTestRelease: async version => version === preview.version ? preview : null });
+test('prerelease installs are rejected and previously queued prerelease images are revoked', async () => {
+  const { board, db, service } = otaFixture();
   await service.poll(board, boardReport);
-  const status = await service.info('buyer', boardId);
-  assert.equal(status.availableVersion, stableImage.version);
-  assert.equal(status.canInstallTest, false);
-  await assert.rejects(service.install('buyer', boardId, { ...installIntent, version: preview.version }), { status: 409 });
-  await assert.rejects(service.install('buyer', boardId, { ...installIntent, version: preview.version, channel: 'test' }), { status: 403 });
-  allowlist.add(hardwareId);
-  assert.equal((await service.info('buyer', boardId)).canInstallTest, true);
-  assert.equal((await service.info('partner', boardId)).canInstallTest, false);
-  await assert.rejects(service.install('buyer', boardId, { ...installIntent, version: '3.3.0', channel: 'test' }), { status: 409 });
-  const queued = await service.install('buyer', boardId, { ...installIntent, version: preview.version, channel: 'test' });
-  assert.equal(queued.canInstallTest, true);
-  const { job } = await service.poll(board, boardReport);
-  assert.equal(db.data.get(registry).firmwareUpdate.job.channel, 'test');
-  assert.equal(job.sha256, preview.sha256);
-  assert.match((await service.image(board, job.id)).url, /\/firmware-test-v3\.2\.9\//);
-  assert.deepEqual(await service.poll(board, { ...boardReport, jobId: job.id, result: 'rolled_back' }), { job: null });
-  assert.equal((await service.info('buyer', boardId)).job.state, 'rolled_back');
-});
-
-test('the normal firmware offer includes an exact lab release only for an allowlisted first owner', async () => {
-  const labVersion = '3.2.9';
-  const preview = { ...stableImage, version: labVersion, sha256: 'cd'.repeat(32) };
-  const allowlist = new Set(['esp32-ffff00001111']);
-  const lookups = [];
-  let stable = stableImage;
-  let githubPreview = preview;
-  const { board, service } = otaFixture({ labVersion, testDevices: allowlist,
-    getLatest: async () => stable,
-    getTestRelease: async version => { lookups.push(version); return githubPreview; },
-  });
-  await service.poll(board, boardReport);
-  const status = await service.info('buyer', boardId);
-  assert.equal(status.availableVersion, stableImage.version);
-  assert.equal(status.availableChannel, undefined);
-  assert.deepEqual(lookups, []);
-  allowlist.add(hardwareId);
-  assert.equal((await service.info('partner', boardId)).availableVersion, null);
-  assert.deepEqual(lookups, []);
-  const lab = await service.info('buyer', boardId);
-  assert.equal(lab.availableVersion, labVersion);
-  assert.equal(lab.availableChannel, 'test');
-  assert.deepEqual(lookups, [labVersion]);
-  githubPreview = { ...preview, version: '3.3.0' };
-  assert.equal((await service.info('buyer', boardId)).availableChannel, undefined);
-  githubPreview = preview;
-  for (const version of [labVersion, '3.3.0']) {
-    stable = { ...stableImage, version };
-    const offer = await service.info('buyer', boardId);
-    assert.equal(offer.availableVersion, version);
-    assert.equal(offer.availableChannel, undefined);
-  }
-  stable = stableImage;
-  const queued = await service.install('buyer', boardId, { version: lab.availableVersion, ownershipEpoch: 3, channel: lab.availableChannel });
-  assert.equal(queued.job.version, labVersion);
-  assert.equal(queued.availableVersion, null);
-  const { job } = await service.poll(board, boardReport);
-  await service.image(board, job.id);
-  await service.poll(board, { ...boardReport, version: job.version, jobId: job.id, result: 'installed' });
-  const checkCount = lookups.length;
-  const installed = await service.info('buyer', boardId);
-  assert.equal(installed.availableVersion, null);
-  assert.equal(installed.availableChannel, undefined);
-  assert.equal(lookups.length, checkCount);
-});
-
-test('a stable update remains available when the lab release lookup fails', async () => {
-  const unavailable = Object.assign(new Error('Release lookup is temporarily unavailable.'), { status: 503 });
-  const { board, service } = otaFixture({ labVersion: '3.2.9', testDevices: new Set([hardwareId]),
-    getTestRelease: async () => { throw unavailable; },
-  });
-  await service.poll(board, boardReport);
-  const status = await service.info('buyer', boardId);
-  assert.equal(status.availableVersion, stableImage.version);
-  assert.equal(status.availableChannel, undefined);
-});
-
-test('enabling and disabling test firmware does not affect stable downloads and revokes an in-flight test image', async () => {
-  const allowlist = firmwareTestDevices(hardwareId);
-  const { board, service } = otaFixture({ testDevices: allowlist, getTestRelease: async () => stableImage });
-  await service.poll(board, boardReport);
-  await service.install('buyer', boardId, { ...installIntent, channel: 'test' });
+  assert.equal((await service.info('buyer', boardId)).availableVersion, stableImage.version);
+  await assert.rejects(service.install('buyer', boardId, { ...installIntent, channel: 'test' }), { status: 400 });
+  await assert.rejects(service.install('buyer', boardId, { ...installIntent, channel: 'test', mode: 'restore' }), { status: 400 });
+  await service.install('buyer', boardId, installIntent);
   const { job } = await service.poll(board, boardReport);
   const { lease } = await service.image(board, job.id);
-  allowlist.clear();
-  assert.equal((await service.info('buyer', boardId)).canInstallTest, false);
+  const old = db.data.get(registry);
+  const oldEntry = { ...old.firmwareUpdate, job: { ...old.firmwareUpdate.job, channel: 'test' } };
+  db.data.set(registry, { ...old, firmwareUpdate: oldEntry });
   await assert.rejects(service.confirmDownload(board, job.id, lease), { status: 403 });
   assert.deepEqual(await service.poll(board, boardReport), { job: null });
   await assert.rejects(service.image(board, job.id), { status: 403 });
-  await service.install('buyer', boardId, installIntent);
-  const { job: stable } = await service.poll(board, boardReport);
-  assert.match((await service.image(board, stable.id)).url, /\/firmware-v3\.2\.8\//);
+  assert.equal((await service.info('buyer', boardId)).job.state, 'failed');
+  db.data.set(registry, { ...old, firmwareUpdate: { ...oldEntry, currentVersion: '3.2.8',
+    job: { ...oldEntry.job, state: 'installed' },
+  } });
+  assert.deepEqual((await service.info('buyer', boardId)).job, { version: '3.2.8', state: 'installed' });
+});
+
+test('restore catalog stays scoped to the first owner, current firmware support, and older stable versions', async () => {
+  const history = ['3.2.8', '3.2.10', '3.2.7', 'unofficial', '3.2.11', '3.2.9'];
+  let catalogReads = 0;
+  const { board, db, service } = otaFixture({ getStableHistory: async () => { catalogReads++; return history; } });
+  await service.poll(board, { ...boardReport, restoreSupported: true });
+  assert.deepEqual(await service.releases('buyer', boardId), { previousVersion: null, versions: [] });
+  assert.equal(catalogReads, 0);
+  const capable = { ...boardReport, version: '3.2.10', restoreSupported: true };
+  await service.poll(board, capable);
+  assert.equal((await service.info('buyer', boardId)).canRestore, true);
+  assert.equal((await service.info('partner', boardId)).canRestore, undefined);
+  await assert.rejects(service.releases('partner', boardId), { status: 403 });
+  await assert.rejects(service.releases('stranger', boardId), { status: 404 });
+
+  // A record from before the catalog feature can recover its previous version from the confirmed job.
+  const record = db.data.get(registry);
+  const { previousVersion, ...stored } = record.firmwareUpdate;
+  db.data.set(registry, { ...record, firmwareUpdate: { ...stored,
+    job: { state: 'installed', version: capable.version, fromVersion: '3.2.8' },
+  } });
+  await service.poll(board, { ...boardReport, version: capable.version });
+  assert.deepEqual(await service.releases('buyer', boardId), { previousVersion: '3.2.8', versions: ['3.2.9', '3.2.8'] });
+  history.splice(0, 1);
+  assert.deepEqual(await service.releases('buyer', boardId), { previousVersion: null, versions: ['3.2.9'] });
+  db.data.set(registry, { ...db.data.get(registry), ownershipEpoch: 4, authReadyEpoch: 4 });
+  await service.poll({ ...board, ownershipEpoch: 4 }, { ...boardReport, version: capable.version });
+  assert.equal((await service.info('buyer', boardId)).canRestore, undefined);
+  assert.deepEqual(await service.releases('buyer', boardId), { previousVersion: null, versions: [] });
+});
+
+test('a previously installed stable version survives a later failed firmware attempt', async () => {
+  const stable = { ...stableImage, version: '3.2.11' };
+  const { board, db, service } = otaFixture({ getLatest: async () => stable, getStableHistory: async () => ['3.2.8', '3.2.9'] });
+  const capable = { ...boardReport, version: '3.2.10', restoreSupported: true };
+  await service.poll(board, capable);
+  const record = db.data.get(registry);
+  const { previousVersion, ...stored } = record.firmwareUpdate;
+  db.data.set(registry, { ...record, firmwareUpdate: { ...stored,
+    job: { state: 'installed', version: capable.version, fromVersion: '3.2.9' },
+  } });
+  await service.install('buyer', boardId, { ...installIntent, version: stable.version });
+  const { job } = await service.poll(board, capable);
+  await service.poll(board, { ...capable, jobId: job.id, result: 'failed' });
+  assert.equal((await service.info('buyer', boardId)).job.state, 'failed');
+  assert.deepEqual(await service.releases('buyer', boardId), { previousVersion: '3.2.9', versions: ['3.2.9', '3.2.8'] });
+});
+
+test('restore queues an exact stable release and uses its own signed offer and normal boot confirmation', async () => {
+  const { board, service } = otaFixture({ getStableHistory: async () => [stableImage.version],
+    getStableRelease: async version => ({ ...stableImage, version }),
+  });
+  const capable = { ...boardReport, version: '3.2.10', restoreSupported: true };
+  const restore = { ...installIntent, mode: 'restore' };
+  await service.poll(board, { ...boardReport, version: capable.version });
+  await assert.rejects(service.install('buyer', boardId, restore), { status: 409 });
+  await service.poll(board, capable);
+  await assert.rejects(service.install('partner', boardId, restore), { status: 403 });
+  await assert.rejects(service.install('buyer', boardId, { ...restore, ownershipEpoch: 2 }), { status: 409 });
+  await assert.rejects(service.install('buyer', boardId, { ...restore, version: '3.2.7' }), { status: 409 });
+  await assert.rejects(service.install('buyer', boardId, { ...restore, version: '3.2.9' }), { status: 409 });
+  await assert.rejects(service.install('buyer', boardId, { ...restore, version: '3.2.11' }), { status: 409 });
+  await assert.rejects(service.install('buyer', boardId, installIntent), { status: 409 });
+  const accepted = await service.install('buyer', boardId, restore);
+  assert.equal(accepted.job.mode, 'restore');
+  assert.deepEqual((await service.install('buyer', boardId, restore)).job, accepted.job);
+  await assert.rejects(service.install('buyer', boardId, installIntent), { status: 409 });
+
+  const { job } = await service.poll(board, { ...boardReport, version: capable.version });
+  const material = [firmwareModel, boardId, 3, job.id, restore.version, stableImage.size, stableImage.sha256].join('\n');
+  assert.equal(job.mode, 'restore');
+  assert.equal(job.proof, proof('hygrow-ota-restore-v1\n' + material));
+  assert.notEqual(job.proof, proof('hygrow-ota-v1\n' + material));
+  const { url, lease } = await service.image(board, job.id);
+  assert.match(url, /\/firmware-v3\.2\.8\//);
+  await service.confirmDownload(board, job.id, lease);
+  assert.deepEqual(await service.poll(board, { ...boardReport, version: restore.version, jobId: job.id, result: 'installed' }), { job: null });
+  const installed = await service.info('buyer', boardId);
+  assert.equal(installed.currentVersion, restore.version);
+  assert.equal(installed.canRestore, undefined);
+  assert.deepEqual(installed.job, { version: restore.version, state: 'installed', mode: 'restore' });
+  assert.deepEqual((await service.install('buyer', boardId, restore)).job, installed.job);
+});
+
+test('a withdrawn stable release and a capability revoked during lookup cannot queue a restore', async () => {
+  let image = null;
+  let handleLookup = async () => image;
+  const { board, db, service } = otaFixture({
+    getStableHistory: async () => ['3.2.8'],
+    getStableRelease: () => handleLookup(),
+  });
+  const capable = { ...boardReport, version: '3.2.10', restoreSupported: true };
+  const restore = { ...installIntent, mode: 'restore' };
+  await service.poll(board, capable);
+  assert.deepEqual((await service.releases('buyer', boardId)).versions, ['3.2.8']);
+  await assert.rejects(service.install('buyer', boardId, restore), { status: 409 });
+
+  let unblock;
+  let started;
+  const blocked = new Promise(resolve => { unblock = resolve; });
+  const lookupStarted = new Promise(resolve => { started = resolve; });
+  image = stableImage;
+  handleLookup = async () => { started(); await blocked; return image; };
+  const install = service.install('buyer', boardId, restore);
+  await lookupStarted;
+  await service.poll(board, { ...capable, restoreSupported: false });
+  unblock();
+  await assert.rejects(install, { status: 409 });
+  assert.equal(db.data.get(registry).firmwareUpdate.job, null);
 });
 
 test('firmware streaming aborts on a substituted digest, oversized asset, or revoked download', async () => {
@@ -445,7 +476,7 @@ test('the Coolify device router serves a verified firmware image only to that bo
   const { board, db, service } = otaFixture({ getLatest: async () => image });
   const tokens = {
     board, owner: { uid: 'buyer', role: 'farmer' },
-    visitor: { uid: 'partner', role: 'customer' },
+    partner: { uid: 'partner', role: 'farmer' }, visitor: { uid: 'partner', role: 'customer' },
   };
   const deviceRouter = createDeviceSetupRouter({ database: async () => db, directCredentials: true,
     authenticate(req, res, next) {
@@ -470,6 +501,10 @@ test('the Coolify device router serves a verified firmware image only to that bo
   assert.equal((await send(ownerPath, 'visitor')).status, 403);
   assert.equal((await send('/firmware/poll', 'owner', boardReport)).status, 403);
   assert.equal((await send('/firmware/poll', 'board', boardReport)).status, 200);
+  const releases = await send(ownerPath + '/releases', 'owner');
+  assert.equal(releases.status, 200);
+  assert.deepEqual(await releases.json(), { previousVersion: null, versions: [] });
+  assert.equal((await send(ownerPath + '/releases', 'partner')).status, 403);
   const preview = await send(ownerPath, 'owner', installIntent);
   assert.equal(preview.status, 200);
   assert.equal((await preview.json()).job.state, 'queued');

@@ -72,6 +72,9 @@ export function createDeviceSetupRouter({
     router.get('/devices/:deviceId/firmware', firmwareRoute(async (firmware, req, res) => {
       res.json(await firmware.info(req.user.uid, req.params.deviceId));
     }));
+    router.get('/devices/:deviceId/firmware/releases', firmwareRoute(async (firmware, req, res) => {
+      res.json(await firmware.releases(req.user.uid, req.params.deviceId));
+    }));
     router.post('/devices/:deviceId/firmware', firmwareRoute(async (firmware, req, res) => {
       res.json(await firmware.install(req.user.uid, req.params.deviceId, req.body));
     }));

@@ -43,14 +43,20 @@ export interface DeviceOwner {
 export interface DeviceFirmwareStatus {
   currentVersion: string | null;
   availableVersion: string | null;
-  availableChannel?: 'test';
   ready: boolean;
   canUpdate: boolean;
+  canRestore?: boolean;
   job: {
     version: string;
     state: 'queued' | 'downloading' | 'installed' | 'failed' | 'rolled_back' | 'expired';
+    mode?: 'restore';
     progress?: { stage: 'waiting' | 'downloading' | 'restarting'; bytesSent: number; totalBytes: number };
   } | null;
+}
+
+export interface DeviceFirmwareReleases {
+  previousVersion: string | null;
+  versions: string[];
 }
 
 export interface CycleObservation {
@@ -137,10 +143,12 @@ export const fetchDeviceOwners = (id: string, signal?: AbortSignal) =>
   request<{ owners: DeviceOwner[] }>(devicePath(id) + '/owners', 'GET', undefined, signal);
 export const fetchDeviceFirmware = (id: string, signal?: AbortSignal) =>
   request<DeviceFirmwareStatus>(devicePath(id) + '/firmware', 'GET', undefined, signal);
+export const fetchDeviceFirmwareReleases = (id: string, signal?: AbortSignal) =>
+  request<DeviceFirmwareReleases>(devicePath(id) + '/firmware/releases', 'GET', undefined, signal);
 export const installDeviceFirmware = (id: string, version: string, ownershipEpoch: number,
-  { signal, channel }: { signal?: AbortSignal; channel?: 'test' } = {}) =>
+  { signal, mode }: { signal?: AbortSignal; mode?: 'restore' } = {}) =>
   request<DeviceFirmwareStatus>(devicePath(id) + '/firmware', 'POST',
-    { version, ownershipEpoch, ...(channel && { channel }) }, signal);
+    { version, ownershipEpoch, ...(mode && { mode }) }, signal);
 export const removeDeviceOwner = (id: string, accountId: string) =>
   request<{ released: boolean }>(devicePath(id) + '/owners/' + encodeURIComponent(accountId), 'DELETE');
 export const listDeviceCycles = (id: string) => request<{ cycles: DeviceCycle[] }>(devicePath(id) + '/cycles');

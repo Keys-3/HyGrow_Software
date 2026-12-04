@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, AppState, Image, Keyboard, Linking, Platform, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import { openBrowserAsync } from 'expo-web-browser';
-import { ArrowRight, Bluetooth, ChevronRight, Cpu, Download, Droplets, ExternalLink, Eye, EyeOff, Info, KeyRound, NotebookPen, Pencil, Plus, SlidersHorizontal, Sprout, Trash2, Users, Wifi } from 'lucide-react-native';
+import { ArrowRight, Bluetooth, ChevronRight, Cpu, Download, Droplets, ExternalLink, Eye, EyeOff, Info, KeyRound, NotebookPen, Pencil, Plus, RotateCcw, SlidersHorizontal, Sprout, Trash2, Users, Wifi } from 'lucide-react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { BrandIcon } from './BrandIcon';
 import { PressableScale } from './PressableScale';
@@ -14,8 +14,8 @@ import {
   isWebDoctorAvailable, listPairingDevices, listWifiNetworks, loadDeviceKey, readPairingInfo, readWebDoctorUrl,
   recoverWifi, type PairingDevice,
 } from '../services/deviceTransport';
-import { beginDeviceClaim, fetchDeviceFirmware, fetchDeviceOwners, installDeviceFirmware, releaseOwnedDevice,
-  removeDeviceOwner, renameOwnedDevice, type DeviceFirmwareStatus, type DeviceOwner, type OwnedDevice } from '../services/ownedDevices';
+import { beginDeviceClaim, fetchDeviceFirmware, fetchDeviceFirmwareReleases, fetchDeviceOwners, installDeviceFirmware, releaseOwnedDevice,
+  removeDeviceOwner, renameOwnedDevice, type DeviceFirmwareReleases, type DeviceFirmwareStatus, type DeviceOwner, type OwnedDevice } from '../services/ownedDevices';
 import { usesCoolifyAccounts } from '../services/coolifyAccount';
 import { managedSetId, refreshOwnedDevices, selectManagedDevice, useDeviceDirectory } from '../store/deviceDirectory';
 import useAppStore from '../store/useAppStore';
@@ -920,17 +920,65 @@ function DeviceOwners({ deviceId, theme, styles }: { deviceId: string; theme: De
   </>;
 }
 
-type FirmwareSelection = { version: string; channel?: DeviceFirmwareStatus['availableChannel'] };
+type FirmwareSelection = { version: string; mode?: 'restore' };
 type FirmwareJob = NonNullable<DeviceFirmwareStatus['job']>;
 
 function firmwareVersionParts(version: string | null | undefined) {
   return version?.match(/^(\d{1,4})\.(\d{1,4})\.(\d{1,4})$/)?.slice(1).map(Number);
 }
 
+function FirmwareRestorePicker({ deviceId, foreground, onBack, onSelect, theme, styles }: {
+  deviceId: string; foreground: boolean; onBack: () => void; onSelect: (version: string) => void;
+  theme: DeviceTheme; styles: ThemedStyles;
+}) {
+  const [releases, setReleases] = useState<DeviceFirmwareReleases | null>(null);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (!foreground) return;
+    const controller = new AbortController();
+    setReleases(null);
+    setError('');
+    void fetchDeviceFirmwareReleases(deviceId, controller.signal).then(result => {
+      if (!controller.signal.aborted) setReleases(result);
+    }, reason => {
+      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Could not load firmware versions.');
+    });
+    return () => controller.abort();
+  }, [deviceId, foreground, attempt]);
+
+  const previous = releases?.previousVersion;
+  const versions = releases?.versions.filter(version => version !== previous) ?? [];
+
+  return <View testID="firmware-restore-picker" style={styles.actionForm}>
+    <Button label="Back to firmware update" onPress={onBack} styles={styles} theme={theme} />
+    <Text style={styles.title} accessibilityRole="header">Restore firmware</Text>
+    {!releases && !error && <View style={styles.statusRow} accessibilityLiveRegion="polite">
+      <ActivityIndicator color={theme.primary} /><Text style={styles.secondary}>Loading firmware versions…</Text>
+    </View>}
+    {!!error && <>
+      <Text accessibilityRole="alert" style={styles.error}>{error}</Text>
+      <Button label="Try again" onPress={() => setAttempt(value => value + 1)} styles={styles} theme={theme} />
+    </>}
+    {previous && <View style={styles.form}>
+      <Text style={styles.secondary}>Previous firmware {previous}</Text>
+      <DeviceAction icon={RotateCcw} label="Restore previous firmware" onPress={() => onSelect(previous)} styles={styles} theme={theme} />
+    </View>}
+    {versions.length > 0 && <View style={styles.form}>
+      <Text style={styles.fieldLabel} accessibilityRole="header">Choose a version</Text>
+      {versions.map(version => <DeviceAction key={version} icon={Download} label={`Firmware ${version}`}
+        onPress={() => onSelect(version)} styles={styles} theme={theme} />)}
+    </View>}
+    {releases && !previous && !versions.length && <Text style={styles.secondary}>No compatible earlier firmware is available.</Text>}
+  </View>;
+}
+
 function FirmwareUpdateProgress({ job, running, theme, styles }: {
   job: FirmwareJob; running: boolean; theme: DeviceTheme; styles: ThemedStyles;
 }) {
   const { progress, state, version } = job;
+  const restoring = job.mode === 'restore';
   const stage = progress?.stage;
   const { bytesSent, totalBytes } = progress ?? {};
   const percent = state === 'installed' ? 100
@@ -954,11 +1002,11 @@ function FirmwareUpdateProgress({ job, running, theme, styles }: {
 
   const statusText = {
     queued: `Firmware ${version} is waiting for the device.`,
-    downloading: stage === 'restarting' ? 'Waiting for the device to restart and verify the update.'
+    downloading: stage === 'restarting' ? `Waiting for the device to restart and verify the ${restoring ? 'restore' : 'update'}.`
       : stage === 'waiting' ? `Firmware ${version} is waiting for the device.`
       : stage === 'downloading' ? 'Downloading firmware.' : `Installing firmware ${version}. The device may briefly go offline.`,
-    installed: `Firmware ${version} installed successfully.`,
-    failed: `Firmware ${version} could not be installed. Check the device’s internet connection and try again.`,
+    installed: `Firmware ${version} ${restoring ? 'restored' : 'installed'} successfully.`,
+    failed: `Firmware ${version} could not be ${restoring ? 'restored' : 'installed'}. Check the device’s internet connection and try again.`,
     rolled_back: `Firmware ${version} failed its startup check. The device restored its previous firmware.`,
     expired: `The request to install firmware ${version} expired. Check that the device is online and try again.`,
   }[state];
@@ -989,6 +1037,7 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
   const [status, setStatus] = useState<DeviceFirmwareStatus | null>(null);
   const [revision, setRevision] = useState(0);
   const [checking, setChecking] = useState(true);
+  const [restoreOpen, setRestoreOpen] = useState(false);
   const [selection, setSelection] = useState<FirmwareSelection | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [checkError, setCheckError] = useState('');
@@ -1023,7 +1072,10 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
         watchingUpdate.current = next.job?.state === 'queued' || next.job?.state === 'downloading';
         setStatus(next);
         setCheckError('');
-        if (watchingUpdate.current) setInstallError('');
+        if (watchingUpdate.current) {
+          setInstallError('');
+          setRestoreOpen(false);
+        }
       } catch (error) {
         if (controller.signal.aborted) return;
         if ([401, 403, 404].includes((error as { status?: number })?.status ?? 0)) {
@@ -1051,12 +1103,15 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
   const job = status?.job;
   const running = job?.state === 'queued' || job?.state === 'downloading';
   const canRequestUpdate = !!status?.ready && status.canUpdate && !running && !checkError;
+  const canRestore = canRequestUpdate && status.canRestore === true;
   const availableVersion = status?.availableVersion;
-  const availableChannel = status?.availableChannel;
   const versionParts = firmwareVersionParts(status?.currentVersion);
   const usbRequired = !status?.ready && !!versionParts && (versionParts[0] < 3 ||
     (versionParts[0] === 3 && (versionParts[1] < 2 || (versionParts[1] === 2 && versionParts[2] < 7))));
-  const confirmation = canRequestUpdate && selection?.version === availableVersion && selection?.channel === availableChannel ? selection : null;
+  const confirmation = selection && (selection.mode === 'restore' ? canRestore
+    : canRequestUpdate && selection.version === availableVersion) ? selection : null;
+  const restoring = confirmation?.mode === 'restore';
+  const choosingRestore = restoreOpen && canRestore && !confirmation;
   const canCheckAgain = !running && (!!checkError || !!status?.canUpdate && !status.ready && !usbRequired);
 
   async function install() {
@@ -1069,13 +1124,14 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
     setInstallError('');
     try {
       const next = await installDeviceFirmware(deviceId, confirmation.version, ownershipEpoch,
-        { signal: controller.signal, channel: confirmation.channel });
+        { signal: controller.signal, mode: confirmation.mode });
       if (!controller.signal.aborted) {
         watchingUpdate.current = next.job?.state === 'queued' || next.job?.state === 'downloading';
         setStatus(next);
+        setRestoreOpen(false);
       }
     } catch (error) {
-      if (!controller.signal.aborted) setInstallError(error instanceof Error ? error.message : 'Could not confirm the update request.');
+      if (!controller.signal.aborted) setInstallError(error instanceof Error ? error.message : 'Could not start the firmware request.');
     } finally {
       installRequest.current = null;
       if (!controller.signal.aborted) {
@@ -1097,26 +1153,33 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
       ? 'Install the update-enabled firmware over USB once to enable future wireless updates.'
       : 'Waiting for the device to report wireless update support. Connect it to the internet, then check again.'}</Text>}
     {status && !status.canUpdate && <Text style={styles.secondary}>The first paired owner can install firmware updates.</Text>}
-    {canRequestUpdate && !confirmation && (!job || availableVersion) && <Text style={styles.secondary}>
+    {canRequestUpdate && !confirmation && !choosingRestore && (!job || availableVersion) && <Text style={styles.secondary}>
       {availableVersion ? `Firmware ${availableVersion} is available.` : 'No firmware update available.'}
     </Text>}
     {confirmation ? <View style={styles.actionForm}>
-      <Text style={styles.itemTitle}>Install firmware {confirmation.version} on {name}?</Text>
-      <Text style={styles.secondary}>Keep the device powered and connected to the internet until the update finishes.</Text>
+      <Text style={styles.itemTitle}>{restoring ? 'Restore' : 'Install'} firmware {confirmation.version} on {name}?</Text>
+      {restoring && <Text style={styles.secondary}>The device will restart. Pairing and calibration are kept.</Text>}
+      <Text style={styles.secondary}>Keep the device powered and connected to the internet until the {restoring ? 'restore' : 'update'} finishes.</Text>
       <View style={styles.actionButtons}>
         <Button label="Cancel" onPress={() => setSelection(null)} disabled={submitting} theme={theme} styles={styles} />
-        <Button label={submitting ? 'Starting update…' : 'Start update'}
+        <Button label={restoring ? (submitting ? 'Starting restore…' : 'Start restore') : (submitting ? 'Starting update…' : 'Start update')}
           onPress={install} disabled={checking || submitting} primary theme={theme} styles={styles} />
       </View>
-    </View> : <>
-      {canRequestUpdate && availableVersion && <Button label="Update firmware" primary disabled={checking || submitting}
-        onPress={() => setSelection({ version: availableVersion, channel: availableChannel })} theme={theme} styles={styles} />}
-      {canCheckAgain && <Button label={checking ? 'Checking…' : 'Check again'} onPress={() => {
-        setSelection(null);
-        setCheckError('');
-        setInstallError('');
-        setRevision(value => value + 1);
-      }} disabled={checking || submitting} theme={theme} styles={styles} />}
+    </View> : choosingRestore ? <FirmwareRestorePicker deviceId={deviceId} foreground={foreground} theme={theme} styles={styles}
+      onBack={() => { setRestoreOpen(false); setInstallError(''); }}
+      onSelect={version => { setInstallError(''); setSelection({ version, mode: 'restore' }); }} /> : <>
+      <View style={styles.actions}>
+        {canRequestUpdate && availableVersion && <Button label="Update firmware" primary disabled={checking || submitting}
+          onPress={() => { setInstallError(''); setSelection({ version: availableVersion }); }} theme={theme} styles={styles} />}
+        {canRestore && <Button label="Restore firmware" disabled={checking || submitting}
+          onPress={() => { setInstallError(''); setRestoreOpen(true); }} theme={theme} styles={styles} />}
+        {canCheckAgain && <Button label={checking ? 'Checking…' : 'Check again'} onPress={() => {
+          setSelection(null);
+          setCheckError('');
+          setInstallError('');
+          setRevision(value => value + 1);
+        }} disabled={checking || submitting} theme={theme} styles={styles} />}
+      </View>
     </>}
   </View>;
 }

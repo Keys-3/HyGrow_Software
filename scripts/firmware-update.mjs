@@ -4,22 +4,23 @@ import { setTimeout as delay } from 'node:timers/promises';
 const production = 'https://hygrow-india.duckdns.org';
 const usage = `Usage
   node scripts/firmware-update.mjs status --device esp32-0123456789ab
-  node scripts/firmware-update.mjs install --device esp32-0123456789ab --version 3.2.8 [--channel stable|test] [--wait]
+  node scripts/firmware-update.mjs releases --device esp32-0123456789ab
+  node scripts/firmware-update.mjs install --device esp32-0123456789ab --version 3.2.10 [--wait]
+  node scripts/firmware-update.mjs restore --device esp32-0123456789ab --version 3.2.9 [--wait]
 
 Set HYGROW_OWNER_TOKEN or both HYGROW_OWNER_EMAIL and HYGROW_OWNER_PASSWORD in the environment.
-HYGROW_API_ORIGIN defaults to ${production}. Test firmware must be published as an exact GitHub prerelease.`;
-
-const { values, positionals } = parseArgs({ allowPositionals: true, options: {
-  device: { type: 'string' }, version: { type: 'string' }, channel: { type: 'string', default: 'stable' },
-  wait: { type: 'boolean' }, help: { type: 'boolean' },
-} });
+HYGROW_API_ORIGIN defaults to ${production}. Firmware must be an official stable release.`;
 
 async function main() {
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: {
+    device: { type: 'string' }, version: { type: 'string' },
+    wait: { type: 'boolean' }, help: { type: 'boolean' },
+  } });
   if (values.help) { process.stdout.write(usage + '\n'); return; }
   const [action] = positionals;
-  if (positionals.length !== 1 || (action !== 'status' && action !== 'install') || !/^esp32-[a-f0-9]{12}$/.test(values.device || '') ||
-      !['stable', 'test'].includes(values.channel) ||
-      (action === 'install' ? !/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(values.version || '') : !!values.version || !!values.wait || values.channel !== 'stable')) {
+  const mutating = action === 'install' || action === 'restore';
+  if (positionals.length !== 1 || (!mutating && action !== 'status' && action !== 'releases') || !/^esp32-[a-f0-9]{12}$/.test(values.device || '') ||
+      (mutating ? !/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(values.version || '') : !!values.version || !!values.wait)) {
     throw new Error(usage);
   }
 
@@ -51,10 +52,12 @@ async function main() {
   const log = status => process.stdout.write(JSON.stringify({ deviceId: values.device, ...status }) + '\n');
   try {
     if (action === 'status') { log(await request(path)); return; }
+    if (action === 'releases') { log(await request(path + '/releases')); return; }
     const { devices } = await request(devicesPath);
     const board = devices?.find(device => device.deviceId === values.device);
     if (!Number.isSafeInteger(board?.ownershipEpoch) || board.ownershipEpoch < 1) throw new Error('This device is not paired to the signed-in account.');
-    let status = await request(path, 'POST', { version: values.version, ownershipEpoch: board.ownershipEpoch, channel: values.channel });
+    let status = await request(path, 'POST', { version: values.version, ownershipEpoch: board.ownershipEpoch,
+      ...(action === 'restore' && { mode: 'restore' }) });
     log(status);
     if (status.job?.version !== values.version) throw new Error('A different firmware update is already in progress.');
     if (!values.wait) return;

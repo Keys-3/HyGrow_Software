@@ -6,9 +6,7 @@ Express APIs for accounts, device pairing, telemetry, crop history, plant tools,
 
 Use Node 22.13 or newer. Run `npm ci`, copy `.env.example` to `.env`, and configure `DATABASE_URL`, `REDIS_URL`, and `HYGROW_DEVICE_TOKEN_KEY`. Set `MONGODB_URI` to enable raw telemetry archiving and include the database name in the URI. Use isolated databases for local development. Run `npm start` or `npm run dev` from this directory, or `./dev.ps1 Local` from the software root.
 
-Stable firmware updates use the latest published firmware release from HyGrow IoT. To install an exact official prerelease on a development board, add its case-sensitive hardware ID to `HYGROW_FIRMWARE_TEST_DEVICES`. Separate multiple IDs with commas. Leaving the value empty disables test updates. Removing an ID blocks further downloads for that board’s queued test release.
-
-To offer a specific prerelease in the app to first owners of allowlisted boards, set `HYGROW_FIRMWARE_LAB_VERSION` to the bare version, such as `3.2.9` for `firmware-test-v3.2.9`. The app prefers a stable release at the same or a newer version. Omitting the value keeps the app on stable releases, and eligible lab operators can still use the CLI to request an exact prerelease.
+Firmware updates use the latest stable release published by HyGrow IoT. A device's first owner can restore an older published stable release from 3.2.8 onward when the board runs firmware that reports restore support. The device uses the same verified transfer and boot checks for updates and restores.
 
 Run `npm test`. CI starts PostgreSQL and MongoDB for the integration tests. For local integration tests, set `HYGROW_TEST_POSTGRES_URL` and `HYGROW_TEST_MONGODB_URI` to isolated databases. These tests cover ownership, telemetry retries, account sessions, and order consistency. `/readyz` reports PostgreSQL and Redis readiness and, when configured, MongoDB connectivity and delivery status.
 

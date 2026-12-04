@@ -6,28 +6,40 @@ import { HttpError } from '../utils/errors.js';
 const repository = 'Vaibhavsh0120/HyGrow_IoT';
 const model = 'esp32-s3-n16r8';
 const assetName = 'hygrow-esp32-s3-n16r8.bin';
-const hardwarePattern = /^esp32-[0-9a-f]{12}$/;
 const versionPattern = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
 const idPattern = /^[a-f0-9]{32}$/;
 const jobLifetime = 6 * 60 * 60_000;
 const downloadLease = 120_000;
 const maxDownloadAttempts = 3;
+const oldestRestoreTarget = '3.2.8';
+const firstRestoreCapableVersion = '3.2.10';
 const finalStates = new Set(['installed', 'failed', 'rolled_back']);
 const activeStates = new Set(['queued', 'downloading']);
 const validVersion = value => typeof value === 'string' && versionPattern.test(value);
 const hasDownloadLease = (job, time) => job.downloadStartedAt != null && time - job.downloadStartedAt < downloadLease;
-const firmwareTag = (version, channel) => (channel === 'test' ? 'firmware-test-v' : 'firmware-v') + version;
+const firmwareTag = version => 'firmware-v' + version;
 
 export function newerFirmware(candidate, current) {
-  if (!validVersion(candidate) || !validVersion(current)) return false;
-  const installed = current.split('.').map(Number);
-  return candidate.split('.').map(Number).reduce((difference, part, i) => difference || part - installed[i], 0) > 0;
+  return validVersion(candidate) && validVersion(current) && compareFirmware(candidate, current) > 0;
 }
 
-export function parseFirmwareRelease(release, channel = 'stable') {
-  const tagPrefix = firmwareTag('', channel);
+function compareFirmware(candidate, current) {
+  const installed = current.split('.').map(Number);
+  return candidate.split('.').map(Number).reduce((difference, part, i) => difference || part - installed[i], 0);
+}
+
+function supportsRestore(version) {
+  return validVersion(version) && !newerFirmware(firstRestoreCapableVersion, version);
+}
+
+function restorableFirmware(version, current) {
+  return newerFirmware(current, version) && !newerFirmware(oldestRestoreTarget, version);
+}
+
+export function parseFirmwareRelease(release) {
+  const tagPrefix = firmwareTag('');
   const version = typeof release?.tag_name === 'string' && release.tag_name.startsWith(tagPrefix) ? release.tag_name.slice(tagPrefix.length) : '';
-  if (!validVersion(version) || release.draft !== false || release.prerelease !== (channel === 'test') || !Array.isArray(release.assets)) return null;
+  if (!validVersion(version) || release.draft !== false || release.prerelease !== false || !Array.isArray(release.assets)) return null;
   const images = release.assets.filter(asset => asset?.name === assetName);
   if (images.length !== 1) return null;
   const { size, digest, state } = images[0];
@@ -37,30 +49,51 @@ export function parseFirmwareRelease(release, channel = 'stable') {
 }
 
 const releaseCache = new Map();
-async function firmwareRelease(path, channel) {
+async function cachedRelease(path, load) {
   const time = Date.now();
   const cached = releaseCache.get(path);
   if (cached?.until > time) return cached.value;
   for (const [entry, state] of releaseCache) if (state.until <= time) releaseCache.delete(entry);
-  if (channel === 'test' && releaseCache.size >= 32) throw new HttpError(503, 'Firmware release lookup is temporarily busy.');
+  if (path.startsWith('tags/') && releaseCache.size >= 32) throw new HttpError(503, 'Firmware release lookup is temporarily busy.');
   const value = (async () => {
-    try {
-      const response = await fetch(`https://api.github.com/repos/${repository}/releases/${path}`, {
-        redirect: 'error', signal: AbortSignal.timeout(8000), headers: { Accept: 'application/vnd.github+json' },
-      });
-      if (response.status === 404) return null;
-      if (!response.ok) throw new Error('GitHub release lookup failed.');
-      return parseFirmwareRelease(await response.json(), channel);
-    } catch {
-      throw new HttpError(503, 'Firmware releases are temporarily unavailable.');
-    }
+    try { return await load(); }
+    catch { throw new HttpError(503, 'Firmware releases are temporarily unavailable.'); }
   })();
   releaseCache.set(path, { until: time + 90_000, value });
   return value;
 }
 
-const latestFirmware = () => firmwareRelease('latest', 'stable');
-const testFirmware = version => firmwareRelease('tags/' + firmwareTag(version, 'test'), 'test');
+async function githubReleases(path) {
+  const response = await fetch(`https://api.github.com/repos/${repository}/releases${path}`, {
+    redirect: 'error', signal: AbortSignal.timeout(8000), headers: { Accept: 'application/vnd.github+json' },
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error('GitHub release lookup failed.');
+  return response.json();
+}
+
+const firmwareRelease = path => cachedRelease(path, async () => parseFirmwareRelease(await githubReleases('/' + path)));
+const latestFirmware = () => firmwareRelease('latest');
+const stableFirmware = version => firmwareRelease('tags/' + firmwareTag(version));
+
+function stableFirmwareHistory() {
+  return cachedRelease('stable-history', async () => {
+    const versions = new Set();
+    // Bound rate and latency even when the release repository grows.
+    const pageSize = 100;
+    for (let page = 1; page <= 3; page++) {
+      const releases = await githubReleases(`?per_page=${pageSize}&page=${page}`);
+      if (releases === null) break;
+      if (!Array.isArray(releases)) throw new Error('Invalid GitHub release list.');
+      for (const release of releases) {
+        const image = parseFirmwareRelease(release);
+        if (image) versions.add(image.version);
+      }
+      if (releases.length < pageSize) break;
+    }
+    return [...versions];
+  });
+}
 
 function requireFirmwareDevice(device, user) {
   if (!device || user?.hygrowDevice !== true || !device.lanKey || device.firebaseUid !== user.uid ||
@@ -68,19 +101,21 @@ function requireFirmwareDevice(device, user) {
       !/^[a-f0-9]{64}$/.test(device.bootstrapKey || '')) throw new HttpError(403, 'This device pairing is no longer current.');
 }
 
-export function firmwareTestDevices(value = process.env.HYGROW_FIRMWARE_TEST_DEVICES ?? '') {
-  return new Set(value.split(',').map(id => id.trim()).filter(id => hardwarePattern.test(id)));
-}
-
-function firmwareState(device, now, allowTest) {
+function firmwareState(device, now) {
   const entry = device.firmwareUpdate;
-  if (entry?.epoch !== device.ownershipEpoch) return { currentVersion: null, job: null };
+  if (entry?.epoch !== device.ownershipEpoch) return { currentVersion: null, previousVersion: null, restoreSupported: false, job: null };
+  const { currentVersion } = entry;
+  const restoreSupported = entry.restoreSupported === true && supportsRestore(currentVersion);
   let job = entry.job;
+  // Older records stored the previous confirmed version only on a successful job.
+  const previousVersion = entry.previousVersion === undefined && job?.state === 'installed' && job.version === currentVersion
+    ? job.fromVersion ?? null : entry.previousVersion ?? null;
   if (job && activeStates.has(job.state)) {
-    if (job.requestedBy !== firstDeviceOwner(device) || (job.channel === 'test' && !allowTest)) job = { ...job, state: 'failed' };
+    if (job.requestedBy !== firstDeviceOwner(device) || job.channel === 'test' ||
+        (job.mode === 'restore' && !restoreSupported)) job = { ...job, state: 'failed' };
     else if (job.expiresAt <= now) job = { ...job, state: 'expired' };
   }
-  return { currentVersion: entry.currentVersion, job: job ?? null };
+  return { currentVersion, previousVersion, restoreSupported, job: job ?? null };
 }
 
 const authenticatedReading = (device, reading) => reading && reading.ownershipEpoch === device.ownershipEpoch && reading.device_auth_uid === device.firebaseUid;
@@ -101,42 +136,39 @@ function currentFirmware(device, { currentVersion, job }, reading) {
 function publicJob(job) {
   if (!job) return null;
   const { version, state, size: totalBytes } = job;
-  if (!activeStates.has(state)) return { version, state };
+  const details = { version, state, ...(job.mode === 'restore' && { mode: 'restore' }) };
+  if (!activeStates.has(state)) return details;
   const bytesSent = job.bytesSent ?? 0;
   const stage = job.downloadStartedAt == null ? 'waiting' : bytesSent === totalBytes ? 'restarting' : 'downloading';
-  return { version, state, progress: { stage, bytesSent, totalBytes } };
+  return { ...details, progress: { stage, bytesSent, totalBytes } };
 }
 
-function publicStatus(device, uid, state, { reading, offer, allowTest } = {}) {
+function publicStatus(device, uid, state, { reading, offer } = {}) {
   const { version, ready } = currentFirmware(device, state, reading);
   const canUpdate = firstDeviceOwner(device) === uid;
   return {
     currentVersion: version,
     ready,
     canUpdate,
-    canInstallTest: canUpdate && allowTest,
+    ...(ready && canUpdate && state.restoreSupported && { canRestore: true }),
     availableVersion: offer?.version ?? null,
-    ...(offer?.channel === 'test' && { availableChannel: 'test' }),
     job: publicJob(state.job),
   };
 }
 
 function signedJob(deviceId, device, job) {
   const { id, version, size, sha256 } = job;
-  const message = ['hygrow-ota-v1', model, deviceId, device.ownershipEpoch, id, version, size, sha256].join('\n');
+  const restore = job.mode === 'restore';
+  const message = [restore ? 'hygrow-ota-restore-v1' : 'hygrow-ota-v1', model, deviceId,
+    device.ownershipEpoch, id, version, size, sha256].join('\n');
   const proof = createHmac('sha256', Buffer.from(device.bootstrapKey, 'hex')).update(message).digest('hex');
-  return { id, version, size, sha256, proof };
+  return { id, version, size, sha256, proof, ...(restore && { mode: 'restore' }) };
 }
 
 export function createDeviceFirmwareService(db, {
-  now = Date.now, getLatest = latestFirmware, getTestRelease = testFirmware, testDevices = firmwareTestDevices(),
-  labVersion = process.env.HYGROW_FIRMWARE_LAB_VERSION?.trim(),
+  now = Date.now, getLatest = latestFirmware, getStableRelease = stableFirmware, getStableHistory = stableFirmwareHistory,
 } = {}) {
-  const testAllowed = device => testDevices.has(device.hardwareId);
-  const readState = (device, time) => firmwareState(device, time, testAllowed(device));
-  const status = (device, uid, time, options) => publicStatus(device, uid, readState(device, time), {
-    ...options, allowTest: testAllowed(device),
-  });
+  const status = (device, uid, time, options) => publicStatus(device, uid, firmwareState(device, time), options);
   const latestReading = id => db.collection('devices').doc(id);
 
   async function readOwnerDevice(uid, id) {
@@ -151,65 +183,72 @@ export function createDeviceFirmwareService(db, {
 
   async function info(uid, id) {
     const { device, reading } = await readOwnerDevice(uid, id);
-    const state = readState(device, now());
+    const state = firmwareState(device, now());
     const { ready, version } = currentFirmware(device, state, reading);
-    const offer = ready && firstDeviceOwner(device) === uid && !activeStates.has(state.job?.state)
-      ? await availableRelease(device, version) : null;
+    const latest = ready && firstDeviceOwner(device) === uid && !activeStates.has(state.job?.state) ? await getLatest() : null;
+    const offer = newerFirmware(latest?.version, version) ? latest : null;
     return status(device, uid, now(), { reading, offer });
   }
 
-  async function availableRelease(device, installed) {
-    const labEligible = testAllowed(device) && newerFirmware(labVersion, installed);
-    const [stable, lab] = await Promise.allSettled([getLatest(), labEligible ? getTestRelease(labVersion) : null]);
-    const stableOffer = newerFirmware(stable.value?.version, installed) ? stable.value : null;
-    if (lab.value && lab.value.version === labVersion && (!stableOffer || newerFirmware(labVersion, stableOffer.version))) {
-      return { version: labVersion, channel: 'test' };
-    }
-    if (stableOffer) return { version: stableOffer.version };
-    if (stable.status === 'rejected') throw stable.reason;
-    if (lab.status === 'rejected') throw lab.reason;
-    return null;
+  async function releases(uid, id) {
+    const { device, reading } = await readOwnerDevice(uid, id);
+    if (firstDeviceOwner(device) !== uid) throw new HttpError(403, 'Only the device owner can restore firmware.');
+    const state = firmwareState(device, now());
+    const { ready, version } = currentFirmware(device, state, reading);
+    if (!ready || !state.restoreSupported) return { previousVersion: null, versions: [] };
+    const versions = (await getStableHistory()).filter(item => restorableFirmware(item, version)).sort((a, b) => compareFirmware(b, a));
+    return { previousVersion: versions.includes(state.previousVersion) ? state.previousVersion : null, versions };
+  }
+
+  async function restoreRelease(version) {
+    if (!(await getStableHistory()).includes(version)) return null;
+    return getStableRelease(version);
   }
 
   async function install(uid, id, input) {
     if (!validVersion(input?.version) || !Number.isSafeInteger(input.ownershipEpoch) || input.ownershipEpoch < 1 ||
-        (input.channel !== undefined && input.channel !== 'stable' && input.channel !== 'test')) {
+        (input.channel !== undefined && input.channel !== 'stable') || (input.mode !== undefined && input.mode !== 'restore')) {
       throw new HttpError(400, 'Invalid firmware update request.');
     }
-    const channel = input.channel ?? 'stable';
+    const restore = input.mode === 'restore';
+    const matchesRequest = job => job?.version === input.version && job.channel !== 'test' && (job.mode === 'restore') === restore;
+    const versionAllowed = restore ? restorableFirmware : newerFirmware;
     const { deviceId, device, reading } = await readOwnerDevice(uid, id);
     if (firstDeviceOwner(device) !== uid) throw new HttpError(403, 'Only the device owner can install firmware.');
-    if (channel === 'test' && !testAllowed(device)) throw new HttpError(403, 'Test firmware is disabled for this device.');
     if (device.ownershipEpoch !== input.ownershipEpoch) throw new HttpError(409, 'Device ownership changed.');
-    const prior = readState(device, now());
+    const prior = firmwareState(device, now());
     if (!currentFirmware(device, prior, reading).ready) throw new HttpError(409, 'This device has not reported wireless firmware support.');
     const idempotent = activeStates.has(prior.job?.state) ||
-      (prior.job?.state === 'installed' && prior.currentVersion === input.version && (prior.job.channel ?? 'stable') === channel);
-    const latest = idempotent ? null : await (channel === 'test' ? getTestRelease(input.version) : getLatest());
+      (prior.job?.state === 'installed' && prior.currentVersion === input.version && matchesRequest(prior.job));
+    if (!idempotent && restore && (!prior.restoreSupported || !versionAllowed(input.version, prior.currentVersion))) {
+      throw new HttpError(409, 'This device cannot restore that firmware version.');
+    }
+    const release = idempotent ? null : await (restore ? restoreRelease(input.version) : getLatest());
     const ref = registryRef(db, deviceId);
     return db.runTransaction(async transaction => {
       const current = (await transaction.get(ref)).data();
       requireDeviceMember(current, uid);
       if (firstDeviceOwner(current) !== uid || current.ownershipEpoch !== input.ownershipEpoch) throw new HttpError(409, 'Device ownership changed.');
-      if (channel === 'test' && !testAllowed(current)) throw new HttpError(403, 'Test firmware is disabled for this device.');
       const time = now();
       const currentReading = (await transaction.get(latestReading(deviceId))).data();
-      const state = readState(current, time);
-      const { currentVersion, job } = state;
+      const state = firmwareState(current, time);
+      const { currentVersion, previousVersion, restoreSupported, job } = state;
       if (!currentFirmware(current, state, currentReading).ready) throw new HttpError(409, 'This device has not reported wireless firmware support.');
       if (activeStates.has(job?.state)) {
-        if (job.version !== input.version || (job.channel ?? 'stable') !== channel) {
+        if (!matchesRequest(job)) {
           throw new HttpError(409, 'Another firmware update is already in progress.');
         }
         return status(current, uid, time, { reading: currentReading });
       }
-      if (job?.state === 'installed' && job.version === input.version && currentVersion === input.version && (job.channel ?? 'stable') === channel) {
+      if (job?.state === 'installed' && currentVersion === input.version && matchesRequest(job)) {
         return status(current, uid, time, { reading: currentReading });
       }
-      if (!latest || latest.version !== input.version) throw new HttpError(409, 'The available firmware changed. Check for updates again.');
-      if (!newerFirmware(latest.version, currentVersion)) throw new HttpError(409, 'This device is not ready for that update.');
-      const firmwareUpdate = { ...current.firmwareUpdate, epoch: current.ownershipEpoch, currentVersion,
-        job: { ...latest, channel, fromVersion: currentVersion, id: randomBytes(16).toString('hex'), requestedBy: uid,
+      if (!release || release.version !== input.version) throw new HttpError(409, 'The firmware release is unavailable. Check for updates again.');
+      if ((restore && !restoreSupported) || !versionAllowed(release.version, currentVersion)) {
+        throw new HttpError(409, 'This device is not ready for that firmware version.');
+      }
+      const firmwareUpdate = { ...current.firmwareUpdate, epoch: current.ownershipEpoch, currentVersion, previousVersion,
+        job: { ...release, ...(restore && { mode: 'restore' }), fromVersion: currentVersion, id: randomBytes(16).toString('hex'), requestedBy: uid,
           state: 'queued', attempts: 0, expiresAt: time + jobLifetime },
       };
       transaction.update(ref, { firmwareUpdate });
@@ -221,6 +260,7 @@ export function createDeviceFirmwareService(db, {
     if (user?.hygrowDevice !== true) throw new HttpError(403, 'A device identity is required.');
     const deviceId = identifier(user.deviceId);
     if (input?.model !== model || !validVersion(input.version) ||
+        (input.restoreSupported !== undefined && typeof input.restoreSupported !== 'boolean') ||
         ((input.jobId !== undefined || input.result !== undefined) &&
          (typeof input.jobId !== 'string' || !idPattern.test(input.jobId) || !finalStates.has(input.result)))) {
       throw new HttpError(400, 'Invalid firmware report.');
@@ -230,8 +270,12 @@ export function createDeviceFirmwareService(db, {
       const device = (await transaction.get(ref)).data();
       requireFirmwareDevice(device, user);
       const time = now();
-      const prior = readState(device, time);
+      const prior = firmwareState(device, time);
       let job = prior.job;
+      const sameVersion = prior.currentVersion === input.version;
+      const restoreSupported = supportsRestore(input.version) &&
+        (input.restoreSupported ?? (sameVersion && prior.restoreSupported));
+      let previousVersion = sameVersion ? prior.previousVersion : null;
       if (input.result !== undefined) {
         if (!job || job.id !== input.jobId ||
             (job.state !== 'downloading' && !(job.state === 'expired' && job.attempts > 0))) return { job: null };
@@ -239,11 +283,14 @@ export function createDeviceFirmwareService(db, {
           : input.version === job.fromVersion && (input.result === 'failed' || job.attempts > 0);
         if (!validResult) return { job: null };
         job = { ...job, state: input.result };
+        if (input.result === 'installed') previousVersion = job.fromVersion;
       }
       let offer = null;
       if (activeStates.has(job?.state) && !hasDownloadLease(job, time)) {
         const reading = (await transaction.get(latestReading(deviceId))).data();
-        if (job.attempts >= maxDownloadAttempts || job.fromVersion !== input.version || !newerFirmware(job.version, input.version) ||
+        const versionAllowed = job.mode === 'restore' ? restoreSupported && restorableFirmware(job.version, input.version)
+          : newerFirmware(job.version, input.version);
+        if (job.attempts >= maxDownloadAttempts || job.fromVersion !== input.version || !versionAllowed ||
             blockedByTelemetry(device, reading)) {
           job = { ...job, state: 'failed' };
         } else {
@@ -252,8 +299,10 @@ export function createDeviceFirmwareService(db, {
         }
       }
       const polledAt = device.firmwareUpdate?.polledAt;
-      if (prior.currentVersion !== input.version || (device.firmwareUpdate?.job ?? null) !== job || !Number.isFinite(polledAt)) {
-        transaction.update(ref, { firmwareUpdate: { epoch: user.ownershipEpoch, currentVersion: input.version, polledAt: time, job } });
+      if (!sameVersion || prior.restoreSupported !== restoreSupported || prior.previousVersion !== previousVersion ||
+          (device.firmwareUpdate?.job ?? null) !== job || !Number.isFinite(polledAt)) {
+        transaction.update(ref, { firmwareUpdate: { epoch: user.ownershipEpoch, currentVersion: input.version, previousVersion,
+          restoreSupported, polledAt: time, job } });
       }
       return { job: offer };
     });
@@ -275,7 +324,7 @@ export function createDeviceFirmwareService(db, {
       transaction.update(ref, { firmwareUpdate: { ...device.firmwareUpdate,
         job: { ...job, downloadStartedAt: lease.startedAt, attempts: lease.attempt, bytesSent: 0 },
       } });
-      return { url: `https://github.com/${repository}/releases/download/${firmwareTag(job.version, job.channel)}/${assetName}`,
+      return { url: `https://github.com/${repository}/releases/download/${firmwareTag(job.version)}/${assetName}`,
         size: job.size, sha256: job.sha256, lease };
     });
   }
@@ -297,7 +346,7 @@ export function createDeviceFirmwareService(db, {
       const device = (await transaction.get(ref)).data();
       requireFirmwareDevice(device, user);
       const time = now();
-      const { job } = readState(device, time);
+      const { job } = firmwareState(device, time);
       if (job?.id !== id || job.state !== 'downloading' || !ownsLease(job, lease, time) ||
           !Number.isSafeInteger(bytesSent) || bytesSent <= (job.bytesSent ?? 0) || bytesSent > job.size) return;
       transaction.update(ref, { firmwareUpdate: { ...device.firmwareUpdate, job: { ...job, bytesSent } } });
@@ -306,14 +355,14 @@ export function createDeviceFirmwareService(db, {
 
   function activeDownload(device, user, id, time, reading) {
     requireFirmwareDevice(device, user);
-    const { job } = readState(device, time);
+    const { job } = firmwareState(device, time);
     if (!job || job.id !== id || job.state !== 'downloading' || blockedByTelemetry(device, reading)) {
       throw new HttpError(403, 'This firmware download is unavailable.');
     }
     return job;
   }
 
-  return { info, install, poll, image, confirmDownload, recordProgress };
+  return { info, releases, install, poll, image, confirmDownload, recordProgress };
 }
 
 function ownsLease(job, lease, time) {
