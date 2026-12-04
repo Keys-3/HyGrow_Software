@@ -37,7 +37,7 @@ In **Manage Devices**, open a paired board and select **Firmware update**. The d
 
 Boards on 3.2.6 or earlier need one USB installation of the enrolled 3.2.7 firmware. During this setup, verify the installed bootloader supports rollback using the procedure in the IoT repository. An update writes the inactive app slot and preserves Wi-Fi, pairing, calibration, and LittleFS. The ESP32 verifies the download before activating it and keeps the previous app if the trial boot fails.
 
-For a development board, add its ID to the backend's `HYGROW_FIRMWARE_TEST_DEVICES` setting and publish an exact `firmware-test-vX.Y.Z` prerelease from the firmware repository. Its version must be newer than the version on the board. Use the explicit test channel with the board's ID. Stable updates ignore test releases.
+For a development board, add its ID to the backend's `HYGROW_FIRMWARE_TEST_DEVICES` setting and publish an exact `firmware-test-vX.Y.Z` prerelease from the firmware repository. Its version must be newer than the version on the board. The device owner can enter it under **Firmware update → Test firmware** or use the explicit test channel below. Stable updates ignore test releases.
 
 ```powershell
 node scripts/firmware-update.mjs status --device esp32-0123456789ab

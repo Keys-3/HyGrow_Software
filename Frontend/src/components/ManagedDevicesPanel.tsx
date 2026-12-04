@@ -919,6 +919,12 @@ function DeviceOwners({ deviceId, theme, styles }: { deviceId: string; theme: De
   </>;
 }
 
+type FirmwareSelection = { version: string; channel: 'stable' | 'test' };
+
+function firmwareVersionParts(version: string | null | undefined) {
+  return version?.match(/^(\d{1,4})\.(\d{1,4})\.(\d{1,4})$/)?.slice(1).map(Number);
+}
+
 function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
   device: OwnedDevice; ownerUid: string; theme: DeviceTheme; styles: ThemedStyles;
 }) {
@@ -927,7 +933,8 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
   const [status, setStatus] = useState<DeviceFirmwareStatus | null>(null);
   const [revision, setRevision] = useState(0);
   const [checking, setChecking] = useState(true);
-  const [versionToInstall, setVersionToInstall] = useState<string | null>(null);
+  const [selection, setSelection] = useState<FirmwareSelection | null>(null);
+  const [testVersion, setTestVersion] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [checkError, setCheckError] = useState('');
   const [installError, setInstallError] = useState('');
@@ -980,8 +987,24 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
     };
   }, [deviceId, revision, foreground, submitting]);
 
+  const job = status?.job;
+  const running = job?.state === 'queued' || job?.state === 'downloading';
+  const canRequestUpdate = !!status?.ready && status.canUpdate && !running && !checkError;
+  const stableVersion = status?.availableVersion;
+  const canInstallTest = canRequestUpdate && status.canInstallTest === true;
+  const versionParts = firmwareVersionParts(status?.currentVersion);
+  const enteredVersion = testVersion.trim();
+  const testParts = firmwareVersionParts(enteredVersion);
+  const newerTestVersion = !!(testParts && versionParts &&
+    testParts.reduce((difference, part, index) => difference || part - versionParts[index], 0) > 0);
+  const usbRequired = !status?.ready && !!versionParts && (versionParts[0] < 3 ||
+    (versionParts[0] === 3 && (versionParts[1] < 2 || (versionParts[1] === 2 && versionParts[2] < 7))));
+  const confirmation = canRequestUpdate && selection && (selection.channel === 'test'
+    ? canInstallTest && newerTestVersion && selection.version === enteredVersion
+    : selection.version === stableVersion) ? selection : null;
+
   async function install() {
-    if (!versionToInstall || versionToInstall !== status?.availableVersion || installRequest.current || checking || checkError) return;
+    if (!confirmation || installRequest.current || checking) return;
     const directory = useDeviceDirectory.getState();
     if (directory.uid !== ownerUid || !directory.devices.some(item => item.deviceId === deviceId && item.ownershipEpoch === ownershipEpoch)) return;
     const controller = new AbortController();
@@ -989,7 +1012,8 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
     setSubmitting(true);
     setInstallError('');
     try {
-      const next = await installDeviceFirmware(deviceId, versionToInstall, ownershipEpoch, controller.signal);
+      const next = await installDeviceFirmware(deviceId, confirmation.version, ownershipEpoch,
+        { signal: controller.signal, channel: confirmation.channel === 'test' ? 'test' : undefined });
       if (!controller.signal.aborted) {
         watchingUpdate.current = next.job?.state === 'queued' || next.job?.state === 'downloading';
         setStatus(next);
@@ -999,19 +1023,11 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
     } finally {
       installRequest.current = null;
       if (!controller.signal.aborted) {
-        setVersionToInstall(null);
+        setSelection(null);
         setSubmitting(false);
       }
     }
   }
-
-  const job = status?.job;
-  const running = job?.state === 'queued' || job?.state === 'downloading';
-  const canInstall = !!status?.availableVersion && status.ready && status.canUpdate && !running && !checkError;
-  const versionParts = status?.currentVersion?.match(/^(\d+)\.(\d+)\.(\d+)$/)?.slice(1).map(Number);
-  const usbRequired = !status?.ready && !!versionParts && (versionParts[0] < 3 ||
-    (versionParts[0] === 3 && (versionParts[1] < 2 || (versionParts[1] === 2 && versionParts[2] < 7))));
-  const confirmation = versionToInstall && canInstall && versionToInstall === status.availableVersion;
 
   return <View style={styles.actionForm} testID="device-firmware-update">
     {status && <Text style={styles.secondary}>Installed firmware {status.currentVersion ?? 'unknown'}</Text>}
@@ -1033,24 +1049,36 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
       : 'Waiting for the device to report wireless update support. Connect it to the internet, then check again.'}</Text>}
     {status && !status.canUpdate && <Text style={styles.secondary}>The first paired owner can install firmware updates.</Text>}
     {status?.ready && status.canUpdate && !running && !confirmation && !checkError && <Text style={styles.secondary}>
-      {status.availableVersion ? `Firmware ${status.availableVersion} is available.` : 'No newer firmware is available.'}
+      {stableVersion ? `Firmware ${stableVersion} is available.` : 'No newer stable firmware is available.'}
     </Text>}
     {confirmation ? <View style={styles.actionForm}>
-      <Text style={styles.itemTitle}>Install firmware {versionToInstall} on {name}?</Text>
+      <Text style={styles.itemTitle}>Install {confirmation.channel === 'test' ? 'test firmware' : 'firmware'} {confirmation.version} on {name}?</Text>
+      {confirmation.channel === 'test' && <Text style={styles.secondary}>This prerelease is for testing.</Text>}
       <Text style={styles.secondary}>Keep the device powered and connected to the internet. You can start the update from any network and leave this screen once it’s queued.</Text>
       <View style={styles.actionButtons}>
-        <Button label="Cancel" onPress={() => setVersionToInstall(null)} disabled={submitting} theme={theme} styles={styles} />
-        <Button label={submitting ? 'Requesting…' : 'Start update'} onPress={install} disabled={checking || submitting} primary theme={theme} styles={styles} />
+        <Button label="Cancel" onPress={() => setSelection(null)} disabled={submitting} theme={theme} styles={styles} />
+        <Button label={submitting ? 'Requesting…' : confirmation.channel === 'test' ? 'Start test update' : 'Start update'}
+          onPress={install} disabled={checking || submitting} primary theme={theme} styles={styles} />
       </View>
-    </View> : !running && <View style={styles.actions}>
-      <Button label={checking ? 'Checking…' : 'Check for updates'} onPress={() => {
-        setCheckError('');
-        setInstallError('');
-        setRevision(value => value + 1);
-      }} disabled={checking || submitting} theme={theme} styles={styles} />
-      {canInstall && <Button label={`Install ${status.availableVersion}`} primary disabled={checking || submitting}
-        onPress={() => setVersionToInstall(status.availableVersion)} theme={theme} styles={styles} />}
-    </View>}
+    </View> : !running && <>
+      <View style={styles.actions}>
+        <Button label={checking ? 'Checking…' : 'Check for updates'} onPress={() => {
+          setSelection(null);
+          setCheckError('');
+          setInstallError('');
+          setRevision(value => value + 1);
+        }} disabled={checking || submitting} theme={theme} styles={styles} />
+        {canRequestUpdate && stableVersion && <Button label={`Install ${stableVersion}`} primary disabled={checking || submitting}
+          onPress={() => setSelection({ version: stableVersion, channel: 'stable' })} theme={theme} styles={styles} />}
+      </View>
+      {canInstallTest && <View style={styles.subpanel} testID="device-test-firmware">
+        <Text role="heading" aria-level={2} style={styles.itemTitle}>Test firmware</Text>
+        <SetupField label="GitHub prerelease version" hint="Enter a released test version newer than the installed firmware, for example 3.2.8."
+          value={testVersion} onChange={setTestVersion} maxLength={14} disabled={checking || submitting} theme={theme} styles={styles} />
+        <Button label="Review test update" onPress={() => setSelection({ version: enteredVersion, channel: 'test' })}
+          disabled={!newerTestVersion || checking || submitting} theme={theme} styles={styles} />
+      </View>}
+    </>}
   </View>;
 }
 

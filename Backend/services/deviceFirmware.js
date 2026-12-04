@@ -98,12 +98,14 @@ function currentFirmware(device, { currentVersion, job }, reading) {
   };
 }
 
-function publicStatus(device, uid, state, { reading, latest } = {}) {
+function publicStatus(device, uid, state, { reading, latest, allowTest } = {}) {
   const { version, ready } = currentFirmware(device, state, reading);
+  const canUpdate = firstDeviceOwner(device) === uid;
   return {
     currentVersion: version,
     ready,
-    canUpdate: firstDeviceOwner(device) === uid,
+    canUpdate,
+    canInstallTest: canUpdate && allowTest,
     availableVersion: ready && newerFirmware(latest?.version, version) ? latest.version : null,
     job: state.job ? { version: state.job.version, state: state.job.state } : null,
   };
@@ -121,7 +123,9 @@ export function createDeviceFirmwareService(db, {
 } = {}) {
   const testAllowed = device => testDevices.has(device.hardwareId);
   const readState = (device, time) => firmwareState(device, time, testAllowed(device));
-  const status = (device, uid, time, options) => publicStatus(device, uid, readState(device, time), options);
+  const status = (device, uid, time, options) => publicStatus(device, uid, readState(device, time), {
+    ...options, allowTest: testAllowed(device),
+  });
   const latestReading = id => db.collection('devices').doc(id);
 
   async function readOwnerDevice(uid, id) {

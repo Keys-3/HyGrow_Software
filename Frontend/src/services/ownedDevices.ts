@@ -45,6 +45,7 @@ export interface DeviceFirmwareStatus {
   availableVersion: string | null;
   ready: boolean;
   canUpdate: boolean;
+  canInstallTest?: boolean;
   job: { version: string; state: 'queued' | 'downloading' | 'installed' | 'failed' | 'rolled_back' | 'expired' } | null;
 }
 
@@ -132,8 +133,10 @@ export const fetchDeviceOwners = (id: string, signal?: AbortSignal) =>
   request<{ owners: DeviceOwner[] }>(devicePath(id) + '/owners', 'GET', undefined, signal);
 export const fetchDeviceFirmware = (id: string, signal?: AbortSignal) =>
   request<DeviceFirmwareStatus>(devicePath(id) + '/firmware', 'GET', undefined, signal);
-export const installDeviceFirmware = (id: string, version: string, ownershipEpoch: number, signal?: AbortSignal) =>
-  request<DeviceFirmwareStatus>(devicePath(id) + '/firmware', 'POST', { version, ownershipEpoch }, signal);
+export const installDeviceFirmware = (id: string, version: string, ownershipEpoch: number,
+  { signal, channel }: { signal?: AbortSignal; channel?: 'test' } = {}) =>
+  request<DeviceFirmwareStatus>(devicePath(id) + '/firmware', 'POST',
+    { version, ownershipEpoch, ...(channel && { channel }) }, signal);
 export const removeDeviceOwner = (id: string, accountId: string) =>
   request<{ released: boolean }>(devicePath(id) + '/owners/' + encodeURIComponent(accountId), 'DELETE');
 export const listDeviceCycles = (id: string) => request<{ cycles: DeviceCycle[] }>(devicePath(id) + '/cycles');

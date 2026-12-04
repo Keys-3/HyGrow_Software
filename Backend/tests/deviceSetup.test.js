@@ -147,7 +147,7 @@ test('published firmware metadata requires the expected stable or test tag and a
 test('OTA requires the first device owner and stays scoped to the current pairing even after ownership changes', async () => {
   const { board, db, registered, service } = otaFixture();
   assert.deepEqual(await service.info('buyer', boardId), {
-    currentVersion: '3.2.6', ready: false, canUpdate: true, availableVersion: null, job: null,
+    currentVersion: '3.2.6', ready: false, canUpdate: true, canInstallTest: false, availableVersion: null, job: null,
   });
   await assert.rejects(service.install('buyer', boardId, installIntent), { status: 409 });
   await assert.rejects(service.info('stranger', boardId), { status: 404 });
@@ -231,7 +231,7 @@ test('newer authenticated USB recovery telemetry clears stale idle OTA readiness
   advance(1000);
   report('3.2.6', startTime + 1000);
   assert.deepEqual(await service.info('buyer', boardId), {
-    ready: false, currentVersion: '3.2.6', availableVersion: null, canUpdate: true, job: null,
+    ready: false, currentVersion: '3.2.6', availableVersion: null, canUpdate: true, canInstallTest: false, job: null,
   });
   await assert.rejects(service.install('buyer', boardId, installIntent), { status: 409 });
   report('3.2.7', startTime + 1000);
@@ -241,7 +241,8 @@ test('newer authenticated USB recovery telemetry clears stale idle OTA readiness
   advance(1000);
   report('3.2.8', startTime + 2000);
   assert.deepEqual(await service.info('buyer', boardId), {
-    ready: true, currentVersion: '3.2.7', availableVersion: null, canUpdate: true, job: { version: '3.2.8', state: 'downloading' },
+    ready: true, currentVersion: '3.2.7', availableVersion: null, canUpdate: true, canInstallTest: false,
+    job: { version: '3.2.8', state: 'downloading' },
   });
   await service.poll(board, { ...boardReport, jobId: job.id, result: 'installed', version: '3.2.8' });
   assert.equal((await service.info('buyer', boardId)).currentVersion, '3.2.8');
@@ -287,12 +288,17 @@ test('OTA stable discovery cannot select a test build, but an owner can opt in t
   const { board, db, service } = otaFixture({ testDevices: allowlist,
     getTestRelease: async version => version === preview.version ? preview : null });
   await service.poll(board, boardReport);
-  assert.equal((await service.info('buyer', boardId)).availableVersion, stableImage.version);
+  const status = await service.info('buyer', boardId);
+  assert.equal(status.availableVersion, stableImage.version);
+  assert.equal(status.canInstallTest, false);
   await assert.rejects(service.install('buyer', boardId, { ...installIntent, version: preview.version }), { status: 409 });
   await assert.rejects(service.install('buyer', boardId, { ...installIntent, version: preview.version, channel: 'test' }), { status: 403 });
   allowlist.add(hardwareId);
+  assert.equal((await service.info('buyer', boardId)).canInstallTest, true);
+  assert.equal((await service.info('partner', boardId)).canInstallTest, false);
   await assert.rejects(service.install('buyer', boardId, { ...installIntent, version: '3.3.0', channel: 'test' }), { status: 409 });
-  await service.install('buyer', boardId, { ...installIntent, version: preview.version, channel: 'test' });
+  const queued = await service.install('buyer', boardId, { ...installIntent, version: preview.version, channel: 'test' });
+  assert.equal(queued.canInstallTest, true);
   const { job } = await service.poll(board, boardReport);
   assert.equal(db.data.get(registry).firmwareUpdate.job.channel, 'test');
   assert.equal(job.sha256, preview.sha256);
@@ -309,6 +315,7 @@ test('enabling and disabling test firmware does not affect stable downloads and 
   const { job } = await service.poll(board, boardReport);
   await service.image(board, job.id);
   allowlist.clear();
+  assert.equal((await service.info('buyer', boardId)).canInstallTest, false);
   await assert.rejects(service.confirmDownload(board, job.id), { status: 403 });
   assert.deepEqual(await service.poll(board, boardReport), { job: null });
   await assert.rejects(service.image(board, job.id), { status: 403 });
