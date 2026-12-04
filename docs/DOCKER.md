@@ -9,6 +9,8 @@ in Coolify. Use the private destination shared by HyGrow PostgreSQL, Redis, and 
 - **HyGrow Frontend** uses `deploy/web.coolify.Dockerfile` with the repository root
   as build context. Assign `https://hygrow-india.duckdns.org` to port 80. Nginx
   serves the Expo web export and proxies backend requests to `hygrow-api:3000`.
+  Coolify routes public HTTP to HTTPS. Nginx sends HSTS, a Content Security
+  Policy that blocks framing, and explicit referrer and content-type policies.
 
 The backend image expects requests to arrive through the Coolify ingress and the
 frontend Nginx proxy. Keep port 3000 private so network rate limits can use the
@@ -27,4 +29,10 @@ Set the following variables in Coolify.
 | Backend | `MONGODB_URI` | Private URI with the `hygrow_telemetry` database and scoped credentials |
 | Backend | `HYGROW_DEVICE_TOKEN_KEY` | 32 random bytes encoded as lowercase hex |
 
-Test the deployed page and `/readyz` on the HTTPS origin. Confirm all three database checks pass, then verify a new device upload reaches MongoDB. The [Coolify guide](COOLIFY.md) describes raw telemetry delivery. For local Expo development, use `dev.ps1 Local`.
+For email delivery, use an SMTP relay that supports implicit TLS on port 465
+or STARTTLS on the configured port, which defaults to 587.
+
+Test the deployed page and `/readyz` on the HTTPS origin. Confirm the HTTP
+redirect, security headers, and three database checks, then verify a new device
+upload reaches MongoDB. The [Coolify guide](COOLIFY.md) describes raw telemetry
+delivery. For local Expo development, use `dev.ps1 Local`.

@@ -1,8 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import nodemailer from 'nodemailer';
-import { configuredEmailSender } from '../services/mailTransport.js';
+import { configuredEmailSender, getTransport } from '../services/mailTransport.js';
 import { passwordResetEmail, sensorAlertEmail, verificationEmail, welcomeEmail } from '../services/transactionalEmails.js';
+
+test('SMTP requires TLS on both implicit TLS and STARTTLS ports', () => {
+  const env = { SMTP_HOST: 'mail.example.test', SMTP_USER: 'test', SMTP_PASS: 'fixture' };
+  const startTls = getTransport(env).options;
+  assert.equal(startTls.port, 587);
+  assert.equal(startTls.secure, false);
+  assert.equal(startTls.requireTLS, true);
+  const implicitTls = getTransport({ ...env, SMTP_PORT: '465' }).options;
+  assert.equal(implicitTls.secure, true);
+  assert.equal(implicitTls.requireTLS, false);
+});
 
 test('verification shows the same six digits and expiration in HTML and plain text', async () => {
   const message = verificationEmail('012345');

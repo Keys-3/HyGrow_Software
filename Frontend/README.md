@@ -16,7 +16,7 @@ for that tool only. Android and iOS fingerprint outputs were compared against
 Expo's original dependency. Remove the override once Expo ships a patched
 matcher by default.
 
-Farmers manage enrolled boards under **Settings → Manage devices**. Pairing requires the Android or iOS app. Multiple accounts can pair through the board, and the first owner can remove other owners. Renaming a board preserves its hardware-derived Device ID. The API authorizes every device and crop operation. See [SECURITY.md](SECURITY.md).
+Farmers manage enrolled boards under **Settings → Manage devices**. Use the Android or iOS app, or a supported HTTPS browser with Web Bluetooth, to pair. Multiple accounts can pair through the board. The first owner can remove another owner's cloud access. Renaming a board preserves its hardware-derived Device ID. The API authorizes every device and crop operation. See [SECURITY.md](SECURITY.md).
 
 After changing `.env`, restart Expo; web exports must be rebuilt because Expo
 embeds public environment values at build time. Encrypted `.env.age` files are
@@ -50,8 +50,9 @@ and supplies a monochrome version for launchers that support Themed icons.
 ## Local monitoring without internet
 
 An enrolled ESP32 on the same Wi-Fi can send Direct readings to the iOS or
-Android app after first sign-in, pairing and key sync. The hosted web app
-receives Cloud readings. See the
+Android app after first sign-in, pairing and key sync. A current desktop Chrome
+or Edge browser can also use Direct after the user grants Local Network Access.
+Browsers without Direct support use Cloud. See the
 [telemetry guide](../docs/TELEMETRY.md) for device setup, optional known-address LAN configuration, and physical-device checks.
 
 ## Sensor visibility

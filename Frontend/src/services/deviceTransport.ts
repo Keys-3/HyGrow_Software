@@ -1,4 +1,4 @@
-import { checkClaim, parsePairingInfo, parseWifiNetworks, validHex, wifiCredentials } from './pairingProtocol';
+import { checkAdminPassword, checkClaim, parsePairingInfo, parseWifiNetworks, validHex, wifiCredentials } from './pairingProtocol';
 import { boardOrigin, defaultBoardAddress, fetchOwnedLanStatus } from './ownedLocalWeb';
 
 export interface PairingDevice {
@@ -201,21 +201,25 @@ async function sendWifi(id: string, pairingKey: string, envelope: object, creden
   throw new Error('The board did not finish Wi-Fi setup in time. Check Manage devices before trying again.');
 }
 
-export async function recoverWifi(
-  id: string, lanKey: string, epoch: number, challenge: string, ssid: string, password: string, adminPassword: string, useSavedWifi = false,
-): Promise<void> {
+function ownerOperation(id: string, lanKey: string, epoch: number, challenge: string, action: string, fields: object) {
   if (!validHex(lanKey, 32) || !Number.isSafeInteger(epoch) || epoch < 1 || !/^[0-9a-f]{32,128}$/.test(challenge)) {
     throw new Error('This browser does not have current access to the device.');
   }
-  const action = 'recover_wifi';
-  return sendWifi(id, lanKey, { action }, { action, ownershipEpoch: epoch, challenge,
-    ...wifiCredentials(ssid, password, adminPassword, useSavedWifi) });
+  return sendWifi(id, lanKey, { action }, { action, ownershipEpoch: epoch, challenge, ...fields });
+}
+
+export async function recoverWifi(
+  id: string, lanKey: string, epoch: number, challenge: string, ssid: string, password: string, adminPassword: string, useSavedWifi = false,
+): Promise<void> {
+  return ownerOperation(id, lanKey, epoch, challenge, 'recover_wifi', wifiCredentials(ssid, password, adminPassword, useSavedWifi));
 }
 
 export async function changeDoctorPassword(
-  _id: string, _lanKey: string, _epoch: number, _challenge: string, _adminPassword: string, _newAdminPassword: string,
+  id: string, lanKey: string, epoch: number, challenge: string, adminPassword: string, newAdminPassword: string,
 ): Promise<void> {
-  return nativeOnly();
+  checkAdminPassword(adminPassword);
+  checkAdminPassword(newAdminPassword, 8);
+  return ownerOperation(id, lanKey, epoch, challenge, 'change_admin', { adminPassword, newAdminPassword });
 }
 
 export async function readOwnedStatus(

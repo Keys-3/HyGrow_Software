@@ -19,7 +19,7 @@ Check GitHub Actions for delivery and Coolify Deployment Logs for the matching c
 - PostgreSQL stores accounts and sessions, device ownership, crop cycles and summaries, crop log photos, inventory, listings, and orders including cash-on-delivery records. The API reads the latest dashboard snapshot and crop summaries here so existing queries and alerts stay available.
 - Redis handles rate limits, short-lived sign-in challenges, and notification coordination.
 - MongoDB stores one normalized raw document per accepted ESP32 sample in `hygrow_telemetry.sensor_samples`. It indexes device, ownership period, and capture time. The expiry index retains samples for seven days from server receipt.
-- The backend checks ownership on every device and crop operation. The web and mobile apps read through the backend API. Device discovery and local readings are available through the mobile app.
+- The backend checks ownership on every device and crop operation. The web and mobile apps read Cloud data through the backend API. The mobile app and supported HTTPS browsers can also discover paired boards and read encrypted Direct data on the local network.
 
 ### Raw telemetry delivery
 
@@ -53,11 +53,11 @@ again at save time.
 ## Device lifecycle
 
 1. Derive the ID of a new board from the ESP32's permanent hardware identity. Provision a unique device credential. The ID identifies the board and the credential authenticates it. Enrollment links the two on the backend.
-2. The signed-in mobile app discovers the board over Bluetooth, asks for its Web Doctor password, and sends Wi-Fi credentials over the encrypted pairing channel. Each owner pairs through the board. The first owner can remove other owners from the device.
+2. A signed-in Farmer uses the mobile app or a supported Web Bluetooth browser to select the board and enter its device access password. The owner can provide new Wi-Fi credentials or keep the saved network on firmware 3.2.11 or later. Pairing messages are encrypted. Each owner pairs through the board. The first owner can remove other owners' cloud access. Reset ownership with BOOT and pair again to revoke the old LAN key.
 3. Every paired board appears in Plant Logs. Each account can track one active crop per paired board. Completed cycles stay with the account that recorded them.
 4. The ESP32 sends signed, measured samples to the backend over HTTPS. Each sample has a device ID, ownership period, boot ID, sequence number, capture time, and validity per sensor. Deduplicate retries and assign delayed readings to the cycle active at capture time.
 5. During a WAN outage, a phone with the cached owner key can read the board over a shared LAN. The board queues measured readings for upload after reconnecting. If neither transport is available, the app displays the last known reading with its timestamp. The existing first claim needs internet.
-6. Hold BOOT for 3 seconds and release it to toggle the five-minute setup window. Hold it for 30 seconds and release it to reset saved pairing, Wi-Fi, and the Web Doctor password. The hardware identity stays fixed. The backend changes the ownership period once it verifies the board's newer reset state.
+6. Hold BOOT for 3 seconds and release it to toggle the five-minute setup window. Hold it for 30 seconds and release it to reset saved pairing, Wi-Fi, and the device access password. The hardware identity stays fixed. The backend changes the ownership period once it verifies the board's newer reset state.
 
 For each board, pipe its 64-character hexadecimal bootstrap key into `node scripts/enrollDevice.js DEVICE_ID HARDWARE_ID [NAME]` from the running backend container using its PostgreSQL environment. Match both identifiers to the board's pairing status. Enrollment preserves an existing registration for the same device ID.
 

@@ -336,6 +336,63 @@ test('iOS notification settings allow the scroll view to reveal an active verifi
   assert.equal(SettingsPage({ keyboardAware: true }).automaticallyAdjustKeyboardInsets, false);
 });
 
+test('calibration opens the verified board page separately and keeps native calibration in the app', async () => {
+  const device = { deviceId: 'esp32-12345678f6e8', name: 'Fixture board', ownershipEpoch: 2 };
+  const directory = () => ({ uid: 'farmer', devices: [device], confirmed: true });
+  directory.getState = directory;
+  const appStore = select => select(appStore.getState());
+  appStore.getState = () => ({ user: { id: 'farmer' }, connectionMode: 'auto' });
+  const hostname = 'hygrow-f6e8.local';
+
+  for (const OS of ['web', 'ios', 'android']) {
+    const slots = [];
+    const opened = [];
+    const tab = { opener: {}, location: { replace: url => opened.push(url) } };
+    let blocked = false;
+    let slot = 0;
+    const Panel = loadRoute('../src/components/ManagedDevicesPanel.tsx', {
+      react: {
+        useState(initial) {
+          const index = slot++;
+          if (!(index in slots)) slots[index] = initial;
+          return [slots[index], value => { slots[index] = value; }];
+        },
+        useRef: current => ({ current }),
+        useEffect: effect => { effect(); },
+      },
+      'react-native': { ...native, Platform: { OS }, Keyboard: { dismiss: noop }, Linking: { openURL: url => opened.push(url) } },
+      'expo-router': { useIsFocused: () => true },
+      'expo-web-browser': { openBrowserAsync: async url => opened.push(url) },
+      '../theme/theme': { useThemeColors: () => theme, borderRadius: scale, spacing: scale, typography: {} },
+      '../services/deviceTransport': { isDeviceTransportAvailable: () => false, isWebDoctorAvailable: () => true,
+        cancelPairing: noop, loadDeviceKey: async () => 'fixture-key', readWebDoctorUrl: async () => `http://${hostname}/` },
+      '../services/ownedLocalWeb': { boardOrigin: address => `http://${address}`, defaultBoardAddress: () => hostname,
+        browserLanError: () => null, discoverOwnedLanStatus: async () => ({ address: hostname }) },
+      '../store/deviceDirectory': { useDeviceDirectory: directory },
+      '../store/useAppStore': { __esModule: true, default: appStore },
+      '../hooks/useOwnedDevicePresence': { useOwnedDevicePresence: () => () => 'online' },
+    }, 'ManagedDevicesPanel', { window: { open: () => blocked ? null : tab } });
+    function render() {
+      slot = 0;
+      return Panel({ deviceId: device.deviceId, initialView: 'calibration' });
+    }
+    const button = label => collect(render(), node => node.label === label);
+    for (const [label, anchor] of [['Total dissolved solids (TDS)', 'tds-calibration'], ['Water level', 'water-level-calibration'], ['pH sensor', 'ph-calibration']]) {
+      button(label)[0].onPress();
+      assert.equal(button('Device access password').length, 0);
+      const action = button(OS === 'web' ? 'Open Web Doctor' : 'Calibrate in HyGrow');
+      assert.equal(action.length, 1);
+      blocked = OS === 'web' && anchor === 'water-level-calibration';
+      await action[0].onPress();
+      if (blocked) button('Open Web Doctor in a new tab')[0].onPress();
+      assert.equal(opened.at(-1), `http://${hostname}/#${anchor}`);
+      button('Back to sensors')[0].onPress();
+      assert.equal(button('Open Web Doctor in a new tab').length, 0);
+    }
+    if (OS === 'web') assert.equal(tab.opener, null);
+  }
+});
+
 test('native discovery continues across scan windows, stops on navigation and clears cancelled credentials', async () => {
   const slots = [];
   let cursor = 0;

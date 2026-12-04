@@ -13,7 +13,6 @@ on:
   push:
     branches:
       - main
-      - master
     paths:
       - 'Frontend/**'
       - '!Frontend/**/*.md'
@@ -28,7 +27,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   APP_NAME: HyGrow
@@ -39,6 +38,9 @@ env:
 jobs:
   prepare:
     name: Reserve next release version
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -71,6 +73,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
@@ -173,6 +177,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
@@ -344,6 +350,8 @@ jobs:
 
   publish-release:
     name: Publish GitHub Release
+    permissions:
+      contents: write
     needs:
       - prepare
       - build-android
@@ -356,6 +364,8 @@ jobs:
     steps:
       - name: Checkout source generator
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Download APK
         uses: actions/download-artifact@v5

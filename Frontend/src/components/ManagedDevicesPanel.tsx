@@ -25,9 +25,13 @@ import { useOwnedDevicePresence } from '../hooks/useOwnedDevicePresence';
 import { getCropImage } from '../utils/cropImages';
 import { captureAuthSession } from '../services/authHeaders';
 import { boardOrigin, browserLanError, defaultBoardAddress, discoverOwnedLanStatus } from '../services/ownedLocalWeb';
-import { calibrationSensors, fitPhCalibration, openCalibrationSession, webCalibrationIssue,
-  type CalibrationReading, type CalibrationSensor } from '../services/sensorCalibration';
 
+const calibrationSensors = {
+  tds: { label: 'Total dissolved solids (TDS)', anchor: 'tds-calibration' },
+  water_level: { label: 'Water level', anchor: 'water-level-calibration' },
+  ph: { label: 'pH sensor', anchor: 'ph-calibration' },
+} as const;
+type CalibrationSensor = keyof typeof calibrationSensors;
 const defaultDoctorPassword = 'hygrowadmin';
 const browserPairingSteps = [
   ['Prepare your board', 'With the board on, hold BOOT for 3 seconds, then release.'],
@@ -98,7 +102,6 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
   const canOpenWebDoctor = isWebDoctorAvailable();
   const actionDevice = devices.find(device => device.deviceId === deviceId);
   const web = Platform.OS === 'web';
-  const calibrationIssue = web ? webCalibrationIssue() : null;
   const changeFor = setup?.action === 'password' ? setup.device : null;
   const pairingActive = nearby !== null || pairing !== null;
   const scanning = busy && activeScan.current !== null;
@@ -305,7 +308,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
       }
       if (!alive.current) return;
       stopPairing();
-      if (usedDefaultPassword && !webPairing) setPasswordPrompt({ deviceId: proof.deviceId, name: pairing.name, ownerUid: uid });
+      if (usedDefaultPassword) setPasswordPrompt({ deviceId: proof.deviceId, name: pairing.name, ownerUid: uid });
       if (changeFor) setPasswordPrompt(prompt => prompt?.deviceId === changeFor.deviceId ? null : prompt);
       if (!changeFor) {
         if (!owned) {
@@ -315,7 +318,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
         selectManagedDevice(proof.deviceId);
       }
       setFeedback(changeFor ? 'Device access password updated.' : owned ? useSavedWifi ? 'Saved Wi-Fi kept.' : 'Device connected to Wi-Fi.'
-        : `${pairing.name} paired.${usedDefaultPassword && webPairing ? ' Change the default device access password in the mobile app.' : ''}`);
+        : `${pairing.name} paired.`);
     });
   }
 
@@ -333,23 +336,24 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
     return { key, current };
   }
 
-  async function findWebBoard(device: OwnedDevice, signal?: AbortSignal) {
+  async function findWebBoardAddress(device: OwnedDevice) {
     const { key, current } = await deviceKey(device);
     const previousAddress = localDevice?.deviceId === device.deviceId && localDevice.ownershipEpoch === device.ownershipEpoch
       ? localDevice.ip : undefined;
-    const { status, address } = await discoverOwnedLanStatus(device, key, signal, { requestPermission: true, previousAddress });
-    if (!current() || signal?.aborted || typeof status.bootId !== 'string' || !status.bootId) throw new Error('Could not verify this paired device.');
-    return { address, bootId: status.bootId };
+    const { address } = await discoverOwnedLanStatus(device, key, undefined, { requestPermission: true, previousAddress });
+    if (!current()) throw new Error('Could not verify this paired device.');
+    return address;
   }
 
   function openWebDoctor(device: OwnedDevice, anchor?: string, inApp = false) {
     Keyboard.dismiss();
     return work(async () => {
+      setDoctorUrl('');
       let doctor;
       if (web) {
         const hostname = defaultBoardAddress(device.hardwareId || device.deviceId) || defaultBoardAddress(device.deviceId);
         if (!hostname) throw new Error('Could not find this device on Wi-Fi.');
-        const address = browserLanError() ? hostname : (await findWebBoard(device)).address;
+        const address = browserLanError() ? hostname : await findWebBoardAddress(device);
         doctor = boardOrigin(address) + '/';
       } else {
         const { key, current } = await deviceKey(device);
@@ -357,18 +361,26 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
         if (!current()) return;
       }
       const url = anchor ? `${doctor.split('#')[0]}#${anchor}` : doctor;
-      setDoctorUrl(url);
-      try {
-        if (inApp && !web) await openBrowserAsync(url);
-        else await Linking.openURL(url);
-      }
-      catch { throw new Error('Open the address below in your browser.'); }
+      if (web) {
+        const tab = window.open('about:blank', '_blank');
+        if (tab) {
+          tab.opener = null;
+          tab.location.replace(url);
+        } else setDoctorUrl(url);
+      } else if (inApp) await openBrowserAsync(url);
+      else await Linking.openURL(url);
     });
   }
 
   function openDevice(device: OwnedDevice) {
     stopPairing();
     onOpenDevice?.(device.deviceId);
+  }
+
+  function chooseCalibrationSensor(sensor: CalibrationSensor | null) {
+    setCalibrationSensor(sensor);
+    setDoctorUrl('');
+    setError('');
   }
 
   function goBack() {
@@ -626,34 +638,31 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
         </View>}
         {actionsView === 'calibration' && <>
           {calibrationSensor ? <>
-            <Button label="Back to sensors" onPress={() => setCalibrationSensor(null)} theme={theme} styles={styles} />
+            <Button label="Back to sensors" onPress={() => chooseCalibrationSensor(null)} disabled={busy} theme={theme} styles={styles} />
             <Text role="heading" aria-level={2} style={styles.title}>{calibrationSensors[calibrationSensor].label}</Text>
-            {web && !calibrationIssue && focused && <WebCalibrationForm
-              key={`${uid}:${actionDevice.deviceId}:${actionDevice.ownershipEpoch}:${calibrationSensor}`}
-              sensor={calibrationSensor} deviceId={actionDevice.deviceId} theme={theme} styles={styles}
-              verify={signal => findWebBoard(actionDevice, signal)} />}
-            {web && calibrationIssue && <Text style={styles.secondary}>{calibrationIssue}</Text>}
-            {!web && canOpenWebDoctor && <Button primary centered label="Calibrate in HyGrow" disabled={busy} theme={theme} styles={styles}
+            {web && <Text style={styles.secondary}>Web Doctor opens in a new tab. Stay on the same Wi-Fi as the board.</Text>}
+            {canOpenWebDoctor && !doctorUrl && <Button primary centered label={busy ? 'Opening Web Doctor…' : web ? 'Open Web Doctor' : 'Calibrate in HyGrow'} disabled={busy} theme={theme} styles={styles}
               onPress={() => openWebDoctor(actionDevice, calibrationSensors[calibrationSensor].anchor, true)} />}
             {!web && !canOpenWebDoctor && <Text style={styles.secondary}>Update HyGrow to calibrate this device from the app.</Text>}
           </> : <>
             <Text style={styles.secondary}>Choose a sensor. Connect to the same Wi-Fi as the board.</Text>
             {(Object.keys(calibrationSensors) as CalibrationSensor[]).map(sensor => <DeviceAction key={sensor} icon={Droplets}
-              label={calibrationSensors[sensor].label} onPress={() => setCalibrationSensor(sensor)} theme={theme} styles={styles} />)}
+              label={calibrationSensors[sensor].label} onPress={() => chooseCalibrationSensor(sensor)} disabled={busy} theme={theme} styles={styles} />)}
           </>}
         </>}
         {(actionsView === 'connection' || actionsView === 'calibration') && <>
-          {actionsView === 'connection' && web && <Text style={styles.secondary}>Use the HyGrow mobile app to change the device access password.{!canPair ? ' It can also set up Wi-Fi.' : ''}</Text>}
+          {actionsView === 'connection' && web && !canPair && <Text style={styles.secondary}>Use the HyGrow mobile app to set up Wi-Fi or change the device access password.</Text>}
           {actionsView === 'connection' && canPair && <>
             <DeviceAction icon={Wifi} label="Set up Wi-Fi" theme={theme} styles={styles} disabled={busy}
               onPress={() => scan({ device: actionDevice, action: 'wifi' })} />
-            {!web && <DeviceAction icon={KeyRound} label="Change device access password" theme={theme} styles={styles} disabled={busy}
-              onPress={() => scan({ device: actionDevice, action: 'password' })} />}
+            <DeviceAction icon={KeyRound} label="Change device access password" theme={theme} styles={styles} disabled={busy}
+              onPress={() => scan({ device: actionDevice, action: 'password' })} />
           </>}
-          {canOpenWebDoctor && <DeviceAction icon={ExternalLink} label={busy ? 'Opening Web Doctor…' : 'Open Web Doctor'} theme={theme}
+          {canOpenWebDoctor && !doctorUrl && !(actionsView === 'calibration' && calibrationSensor) && <DeviceAction icon={ExternalLink} label={busy ? 'Opening Web Doctor…' : 'Open Web Doctor'} theme={theme}
             styles={styles} disabled={busy} onPress={() => openWebDoctor(actionDevice,
-              actionsView === 'calibration' ? (calibrationSensor ? calibrationSensors[calibrationSensor].anchor : 'calibration') : undefined)} />}
-          {doctorUrl ? <Text selectable style={styles.secondary}>{doctorUrl}</Text> : null}
+              actionsView === 'calibration' ? 'calibration' : undefined)} />}
+          {doctorUrl && <Button primary centered label="Open Web Doctor in a new tab" theme={theme} styles={styles}
+            onPress={() => { void Linking.openURL(doctorUrl); }} />}
         </>}
         {actionsView === 'info' && <>
           <View style={styles.actionForm}>
@@ -760,128 +769,6 @@ function OptionCard({ title, description, icon: Icon, disabled, onPress, styles,
   </PressableScale>;
 }
 
-function WebCalibrationForm({ sensor, deviceId, verify, theme, styles }: {
-  sensor: CalibrationSensor; deviceId: string;
-  verify: (signal: AbortSignal) => Promise<{ address: string; bootId: string }>; theme: DeviceTheme; styles: ThemedStyles;
-}) {
-  const [password, setPassword] = useState('');
-  const [reference, setReference] = useState('');
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-  const [session, setSession] = useState<ReturnType<typeof openCalibrationSession> | null>(null);
-  const [emptySignal, setEmptySignal] = useState<number | null>(null);
-  const [ph7, setPh7] = useState<CalibrationReading | null>(null);
-  const [ph4, setPh4] = useState<CalibrationReading | null>(null);
-  const [, updateReading] = useState(0);
-  const controller = useRef<AbortController | null>(null);
-  const alive = useRef(false);
-  const working = useRef(false);
-  useEffect(() => {
-    alive.current = true;
-    return () => { alive.current = false; controller.current?.abort(); };
-  }, []);
-
-  function run(task: () => Promise<void>) {
-    if (working.current) return;
-    working.current = true;
-    setPending(true);
-    setError('');
-    setNotice('');
-    void task().catch(failure => {
-      if (alive.current) setError(failure instanceof Error ? failure.message : 'Calibration could not be completed.');
-    }).finally(() => {
-      working.current = false;
-      if (alive.current) setPending(false);
-    });
-  }
-
-  function connect() {
-    if (!password) return;
-    run(async () => {
-      const attempt = new AbortController();
-      controller.current?.abort();
-      controller.current = attempt;
-      setEmptySignal(null);
-      setPh7(null);
-      setPh4(null);
-      setPassword('');
-      const { address, bootId } = await verify(attempt.signal);
-      if (!alive.current || attempt.signal.aborted) return;
-      const device = openCalibrationSession(address, deviceId, bootId, password, attempt.signal,
-        () => { if (alive.current) updateReading(revision => revision + 1); });
-      await device.connected;
-      if (alive.current && !attempt.signal.aborted) setSession(device);
-    });
-  }
-
-  const locked = !session || Boolean(session.error);
-  let reading: CalibrationReading | null = null;
-  let readingError = '';
-  if (!locked) {
-    try { reading = session.getReading(sensor); }
-    catch (failure) { readingError = (failure as Error).message; }
-  }
-
-  function capture() {
-    if (!session) return;
-    run(async () => {
-      if (sensor === 'water_level') {
-        const signal = await session.captureWater(emptySignal !== null);
-        if (!alive.current) return;
-        if (emptySignal !== null) { setEmptySignal(null); setNotice('Water-level calibration saved on the board.'); }
-        else if (signal !== undefined) setEmptySignal(signal);
-        else throw new Error('The board did not confirm its empty reading. Capture it again.');
-      } else if (sensor === 'tds') {
-        await session.saveTds(reference);
-        if (alive.current) setNotice('TDS calibration saved on the board.');
-      } else if (!ph7) setPh7(session.getReading('ph'));
-      else if (!ph4) {
-        const next = session.getReading('ph');
-        fitPhCalibration(ph7, next);
-        setPh4(next);
-      } else {
-        await session.savePh(ph7, ph4);
-        if (alive.current) { setPh7(null); setPh4(null); setNotice('pH calibration saved on the board.'); }
-      }
-    });
-  }
-
-  const instruction = sensor === 'tds' ? 'Place the probe in a known TDS reference solution. Wait for a stable reading and enter the value on the solution label.'
-    : sensor === 'water_level' ? emptySignal === null ? 'Switch off the pump, empty the tank, and let the probe dry before capturing empty.'
-      : `Empty captured at ${emptySignal} mV. Fill the tank to your normal full mark, then capture full to save.`
-      : !ph7 ? 'Rinse the probe and place it in pH 7.0 buffer. Wait for the reading to stabilize, then capture it.'
-        : !ph4 ? 'Rinse the probe, place it in pH 4.0 buffer, and wait for a new stable reading.'
-          : `pH 7.0 was ${ph7.value.toFixed(0)} mV and pH 4.0 was ${ph4.value.toFixed(0)} mV. Review both readings before saving.`;
-  const action = sensor === 'tds' ? 'Save TDS calibration' : sensor === 'water_level'
-    ? (emptySignal === null ? 'Capture empty' : 'Capture full and save')
-    : (!ph7 ? 'Capture pH 7.0' : !ph4 ? 'Capture pH 4.0' : 'Save pH calibration');
-
-  return <View style={styles.actionForm} testID="app-sensor-calibration">
-    {locked ? <>
-      <SetupField label="Device access password" value={password} onChange={setPassword} secret maxLength={64}
-        styles={styles} theme={theme} disabled={pending} />
-      <Button primary centered label={pending ? 'Connecting…' : 'Connect to board'} onPress={connect}
-        styles={styles} theme={theme} disabled={pending || !password} />
-    </> : <>
-      <Text style={styles.secondary}>{instruction}</Text>
-      {reading && <Text style={styles.fieldLabel}>Live signal: {reading.value.toFixed(sensor === 'tds' ? 1 : 0)} {sensor === 'tds' ? 'ppm' : 'mV'}</Text>}
-      {readingError && <Text style={styles.secondary}>{readingError}</Text>}
-      {sensor === 'tds' && <SetupField label="Reference value (ppm)" value={reference} onChange={setReference}
-        maxLength={12} styles={styles} theme={theme} disabled={pending} />}
-      <View style={(emptySignal !== null || ph7) ? styles.actionButtons : styles.centeredActions}>
-        {(emptySignal !== null || ph7) && <Button label="Start over" onPress={() => {
-          setEmptySignal(null); setPh7(null); setPh4(null); setError(''); setNotice('');
-        }} styles={styles} theme={theme} disabled={pending} />}
-        <Button primary label={pending ? 'Working…' : action} onPress={capture} styles={styles} theme={theme}
-          disabled={pending || !reading || (sensor === 'tds' && !reference.trim())} />
-      </View>
-    </>}
-    {Boolean(error || session?.error) && <Text accessibilityRole="alert" style={styles.error}>{error || session?.error}</Text>}
-    {Boolean(notice) && <Text accessibilityLiveRegion="polite" style={styles.secondary}>{notice}</Text>}
-  </View>;
-}
-
 function DeviceOwners({ deviceId, theme, styles }: { deviceId: string; theme: DeviceTheme; styles: ThemedStyles }) {
   const [owners, setOwners] = useState<DeviceOwner[] | null>(null);
   const [retry, setRetry] = useState(0);
@@ -930,6 +817,7 @@ function DeviceOwners({ deviceId, theme, styles }: { deviceId: string; theme: De
     </View>)}
     {selected && <View style={styles.actionForm}>
       <Text style={styles.itemTitle}>Remove {selected.name}?</Text>
+      <Text style={styles.secondary}>This removes their cloud access. If they used Direct, reset the board’s ownership and pair it again to revoke their local access.</Text>
       <View style={styles.actionButtons}>
         <Button label="Cancel" disabled={removing} onPress={() => setSelected(null)} styles={styles} theme={theme} />
         <Button label={removing ? 'Removing…' : 'Remove owner'} disabled={removing} danger onPress={remove} styles={styles} theme={theme} />

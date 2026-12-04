@@ -6,7 +6,7 @@ Express APIs for accounts, device pairing, telemetry, crop history, plant tools,
 
 Use Node 22.13 or newer. Run `npm ci`, copy `.env.example` to `.env`, and configure `DATABASE_URL`, `REDIS_URL`, and `HYGROW_DEVICE_TOKEN_KEY`. Set `MONGODB_URI` to enable raw telemetry archiving and include the database name in the URI. Use isolated databases for local development. Run `npm start` or `npm run dev` from this directory, or `./dev.ps1 Local` from the software root.
 
-Firmware updates use the latest stable release published by HyGrow IoT. A device's first owner can restore an older published stable release from 3.2.8 onward when the board runs firmware that reports restore support. The device uses the same verified transfer and boot checks for updates and restores.
+Firmware updates use the latest stable release published by HyGrow IoT. The board downloads through the API over the internet. The API tracks transfer progress, and the board reports the final boot result. The app or browser can be on a different network. A device's first owner can restore an older published stable release from 3.2.8 onward when the board runs firmware that reports restore support. The device uses the same verified transfer and boot checks for updates and restores.
 
 Run `npm test`. CI starts PostgreSQL and MongoDB for the integration tests. For local integration tests, set `HYGROW_TEST_POSTGRES_URL` and `HYGROW_TEST_MONGODB_URI` to isolated databases. These tests cover ownership, telemetry retries, account sessions, and order consistency. `/readyz` reports PostgreSQL and Redis readiness and, when configured, MongoDB connectivity and delivery status.
 
@@ -26,7 +26,7 @@ Run `npm test`. CI starts PostgreSQL and MongoDB for the integration tests. For 
 
 ### Account email and contact
 
-With SMTP configured, the API sends a welcome email after password or Google signup. Set `HYGROW_PUBLIC_ORIGIN` to the public HTTPS web origin to include a link to the app. Notification verification and sensor alerts use the same email transport.
+With SMTP configured, the API sends a welcome email after password or Google signup. Use port 465 for implicit TLS. Other ports require STARTTLS, including the default port 587. Set `HYGROW_PUBLIC_ORIGIN` to the public HTTPS web origin to include a link to the app. Notification verification and sensor alerts use the same email transport.
 
 Account recovery uses the same SMTP configuration. Existing users can verify their sign-in email under **Settings → Sign-in and security**. A verified password account can request a one-time reset link valid for 20 minutes. Changing the sign-in email requires approval from both inboxes. Users choose their mobile calling code from a country list, and PostgreSQL stores the calling code and national number separately as contact information.
 
@@ -40,7 +40,7 @@ Enroll the board in the running Coolify backend. Current firmware uses its eFuse
 Get-Content -LiteralPath .\board-key.txt | node scripts/enrollDevice.js esp32-aabbccddeeff esp32-aabbccddeeff "Grow rack"
 ```
 
-Set `HYGROW_SETUP_API_URL` and `HYGROW_SETUP_BOOTSTRAP_KEY_HEX` in the board's ignored `secrets.h`. The signed-in mobile app starts the claim. The board completes it over HTTPS and renews its short-lived device token using its bootstrap key. See the [device lifecycle](../docs/COOLIFY.md#device-lifecycle).
+Set `HYGROW_SETUP_API_URL` and `HYGROW_SETUP_BOOTSTRAP_KEY_HEX` in the board's ignored `secrets.h`. A signed-in Farmer starts the claim from the mobile app or a supported Web Bluetooth browser. The board completes it over HTTPS and renews its short-lived device token using its bootstrap key. See the [device lifecycle](../docs/COOLIFY.md#device-lifecycle).
 
 | Path under `/api/device-setup` | Result |
 | --- | --- |
@@ -48,6 +48,7 @@ Set `HYGROW_SETUP_API_URL` and `HYGROW_SETUP_BOOTSTRAP_KEY_HEX` in the board's i
 | `POST /complete`, `POST /token` | A board proof completes pairing or renews the device token. |
 | `POST /telemetry` | A device token and signed proof submit the latest reading and up to 16 delayed samples from the preceding seven days. |
 | `GET /devices`, `GET /devices/:deviceId/latest` | Returns the account's device list or its selected device's cloud reading. |
+| `GET /devices/:deviceId/firmware`, `GET /devices/:deviceId/firmware/releases`, `POST /devices/:deviceId/firmware` | Reads firmware status and progress, lists compatible stable releases, or starts an update or restore. Starting a transfer requires the device's first owner. |
 | `GET /cycles`, `GET /devices/:deviceId/cycles` | Returns the account's crop cycles, including completed cycles for released boards. |
 | `POST /devices/:deviceId/cycles` | Starts a crop for the account and board. |
 | `POST /devices/:deviceId/cycles/:cycleId/harvest` | Marks the account's active crop as harvested. |

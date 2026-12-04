@@ -35,6 +35,12 @@ This repository contains the Android, iOS, and web app for [HyGrow](https://gith
 
 Hold **BOOT** for three seconds and release it. In **Manage Devices → Add device**, select the board. Choose **Keep saved Wi-Fi** if the board can still reach its saved network, or **Connect to a new Wi-Fi network** to enter the new location’s 2.4 GHz Wi-Fi details. Enter the **Device access password** the owner gave you to finish. Keeping saved Wi-Fi during pairing requires firmware 3.2.11 or later. The original account stays first owner. The borrower is added as a shared owner once the board confirms pairing online.
 
+After first pairing, set a unique device access password in the board’s **Connection settings**. Hold **BOOT** for three seconds to connect over Bluetooth from the mobile app or a supported desktop browser.
+
+## Sensor calibration
+
+In **Calibrate sensor**, select TDS, water level, or pH. The web app opens the selected calibration in a separate Web Doctor tab. The mobile app opens Web Doctor in its in-app browser. Connect to the same Wi-Fi as the board for calibration.
+
 ## Firmware updates
 
 In **Manage Devices**, open a paired board, select **Firmware update**, and choose **Update firmware** when an update is available. The board needs power and internet access. The phone or browser can be on a different network, and the board continues the update if the page closes. The update card shows transfer progress and waits for the board to confirm the new version after restarting. Direct readings and calibration still use the local network.
@@ -46,11 +52,11 @@ The owner can open **Restore firmware** on a supported board to restore the prev
 ```powershell
 node scripts/firmware-update.mjs status --device esp32-0123456789ab
 node scripts/firmware-update.mjs releases --device esp32-0123456789ab
-node scripts/firmware-update.mjs install --device esp32-0123456789ab --version 3.2.10 --wait
+node scripts/firmware-update.mjs install --device esp32-0123456789ab --version 3.2.13 --wait
 node scripts/firmware-update.mjs restore --device esp32-0123456789ab --version 3.2.9 --wait
 ```
 
-Supply the authorized owner's session in `HYGROW_OWNER_TOKEN` or use `HYGROW_OWNER_EMAIL` and `HYGROW_OWNER_PASSWORD` supplied through the environment. Keep credentials in the team's secret store. The script uses the same ownership checks and update queue as the app.
+Use your paired device ID. Check `status` for the available update or `releases` for compatible restore versions. Supply the authorized owner's session in `HYGROW_OWNER_TOKEN` or use `HYGROW_OWNER_EMAIL` and `HYGROW_OWNER_PASSWORD` supplied through the environment. Keep credentials in the team's secret store. The script uses the same ownership checks and update queue as the app.
 
 ## System design
 

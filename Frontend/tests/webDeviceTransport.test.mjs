@@ -83,6 +83,15 @@ test('web pairing uses a service-filtered chooser and encrypts setup for the boa
   assert.equal(recovery.action, 'recover_wifi');
   assert.deepEqual(decodeWifi(recovery.wifi), { action: 'recover_wifi', ownershipEpoch: 7, challenge: proof.challenge,
     useSavedWifi: true, adminPassword: credentials.adminPassword });
+  parts.length = 0;
+  const newAdminPassword = 'new fixture password';
+  await transport.changeDoctorPassword(id, pairingKey, 7, proof.challenge, credentials.adminPassword, newAdminPassword);
+  const changeFrame = Buffer.concat(parts).toString('utf8');
+  assert.ok(!changeFrame.includes(newAdminPassword));
+  const change = JSON.parse(changeFrame);
+  assert.equal(change.action, 'change_admin');
+  assert.deepEqual(decodeWifi(change.wifi), { action: 'change_admin', ownershipEpoch: 7, challenge: proof.challenge,
+    adminPassword: credentials.adminPassword, newAdminPassword });
   transport.cancelPairing();
   assert.equal(gatt.connected, false);
 
