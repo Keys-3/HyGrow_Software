@@ -93,7 +93,7 @@ export default function FAQScreen() {
       <Stack.Screen options={{ headerShown: false, title: 'Frequently Asked Questions | HyGrow' }} />
       <PublicHeader activeRoute="faq" />
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+      <ScrollView testID="public-page-content" showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         {/* Hero Section */}
         <View style={styles.heroSection}>
           <LinearGradient colors={themeColors.globalBackground} style={styles.heroGradient}>

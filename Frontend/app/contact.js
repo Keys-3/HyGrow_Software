@@ -90,7 +90,7 @@ export default function ContactScreen() {
       <Stack.Screen options={{ headerShown: false, title: 'Contact Agronomy & Engineering | HyGrow' }} />
       <PublicHeader activeRoute="contact" />
 
-      <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+      <ScrollView testID="public-page-content" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         {/* Hero Section */}
         <View style={styles.heroSection}>
           <LinearGradient colors={themeColors.globalBackground} style={styles.heroGradient}>

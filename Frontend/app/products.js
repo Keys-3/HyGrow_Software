@@ -69,7 +69,7 @@ export default function ProductsScreen() {
       <Stack.Screen options={{ headerShown: false, title: 'Products & Technology | HyGrow' }} />
       <PublicHeader activeRoute="products" />
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+      <ScrollView testID="public-page-content" showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         {/* Hero Section */}
         <View style={styles.heroSection}>
           <LinearGradient

@@ -113,7 +113,7 @@ jobs:
         working-directory: ${{ env.FRONTEND_DIR }}/android
         env:
           GRADLE_OPTS: "-Dorg.gradle.jvmargs='-Xmx4096m -XX:MaxMetaspaceSize=2048m' -Dorg.gradle.daemon=false"
-        run: python "$GITHUB_WORKSPACE/scripts/gradle_release.py" "$RUNNER_TEMP/gradle-release.log" ./gradlew assembleRelease --build-cache --no-daemon --stacktrace --info -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=2048m"
+        run: python "$GITHUB_WORKSPACE/scripts/gradle_release.py" "$RUNNER_TEMP/gradle-release.log" ./gradlew :app:assembleRelease --parallel --build-cache --no-daemon --stacktrace --info -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=2048m"
 
       - name: Print Gradle errors on failure
         if: failure()
@@ -164,6 +164,8 @@ jobs:
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
       APP_VERSION: ${{ needs.prepare.outputs.version }}
       BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+      EXPO_USE_PRECOMPILED_MODULES: '1'
+      EXPO_PRECOMPILED_FLAVOR: release
     # The standard Intel pool still builds the arm64 iPhone artifact with the iPhoneOS SDK.
     runs-on: macos-26-intel
     timeout-minutes: 45
@@ -181,7 +183,8 @@ jobs:
 
       - name: Install dependencies
         working-directory: ${{ env.FRONTEND_DIR }}
-        run: npm ci --prefer-offline --no-audit --no-fund
+        timeout-minutes: 8
+        run: npm ci --prefer-offline --no-audit --no-fund --fetch-retries=2 --fetch-timeout=45000
 
       - name: Set iOS release version
         run: python3 scripts/release_version.py apply --version "$APP_VERSION" --build-number "$BUILD_NUMBER"
@@ -215,10 +218,31 @@ jobs:
           path: |
             ${{ env.FRONTEND_DIR }}/ios/Pods
             ~/Library/Caches/CocoaPods
-          key: ${{ runner.os }}-${{ runner.arch }}-pods-${{ steps.xcode.outputs.version }}-${{ needs.prepare.outputs.config_hash }}-${{ hashFiles('Frontend/package-lock.json', 'Frontend/native/modules/**/*.podspec') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-pods-release-xcframeworks-${{ steps.xcode.outputs.version }}-${{ needs.prepare.outputs.config_hash }}-${{ hashFiles('Frontend/package-lock.json', 'Frontend/native/modules/**/*.podspec') }}
           restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-pods-${{ steps.xcode.outputs.version }}-
-            ${{ runner.os }}-pods-
+            ${{ runner.os }}-${{ runner.arch }}-pods-release-xcframeworks-${{ steps.xcode.outputs.version }}-
+
+      - name: Set up the iOS compiler cache
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          if ! command -v ccache >/dev/null && ! brew install ccache; then
+            echo '::warning::ccache is unavailable. Continuing with the standard compiler.'
+            exit 0
+          fi
+          echo 'USE_CCACHE=1' >> "$GITHUB_ENV"
+          echo "CCACHE_DIR=$HOME/.cache/hygrow-ios-ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=500M" >> "$GITHUB_ENV"
+
+      - name: Restore iOS compiler cache
+        if: env.USE_CCACHE == '1'
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/hygrow-ios-ccache
+          key: ios-ccache-v1-${{ runner.arch }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('Frontend/package-lock.json', 'Frontend/native/modules/**') }}
+          restore-keys: |
+            ios-ccache-v1-${{ runner.arch }}-${{ steps.xcode.outputs.version }}-
 
       - name: Install CocoaPods
         working-directory: ${{ env.FRONTEND_DIR }}/ios
@@ -247,11 +271,17 @@ jobs:
             -sdk iphoneos \
             -destination generic/platform=iOS \
             -derivedDataPath "$RUNNER_TEMP/ios-derived-data" \
+            -showBuildTimingSummary \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             ONLY_ACTIVE_ARCH=NO \
+            COMPILER_INDEX_STORE_ENABLE=NO \
             build 2>&1 | tee "$RUNNER_TEMP/xcodebuild-archive.log"
+
+      - name: Show iOS compiler cache statistics
+        if: ${{ always() && env.USE_CCACHE == '1' }}
+        run: ccache --show-stats
 
       - name: Display Xcode failure logs
         if: failure()

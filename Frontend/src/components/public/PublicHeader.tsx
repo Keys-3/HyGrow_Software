@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { View, Text, StyleSheet, Platform, ScrollView, useWindowDimensions, type ViewStyle } from 'react-native';
+import { View, Text, StyleSheet, Platform, useWindowDimensions, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ShoppingBag, ArrowRight, Sun, Moon } from 'lucide-react-native';
 import { BrandIcon } from '../BrandIcon';
@@ -8,13 +8,19 @@ import useAuth from '../../hooks/useAuth';
 import { useThemeColors } from '../../theme/theme';
 import useAppStore from '../../store/useAppStore';
 import { useNavigationTransition } from '../transitions/ScreenTransitionProvider';
+import { usePublicPageNavigation } from './PublicPageNavigation';
 
 interface PublicHeaderProps {
   activeRoute?: 'home' | 'products' | 'blogs' | 'faq' | 'contact';
 }
 
+const currentPage = (selected: boolean) => Platform.OS === 'web'
+  ? { 'aria-current': selected ? 'page' : undefined }
+  : { accessibilityState: { selected } };
+
 export function PublicHeader({ activeRoute = 'home' }: PublicHeaderProps) {
   const navigateWithTransition = useNavigationTransition();
+  const { warm, open, routeName, focused } = usePublicPageNavigation();
   const { user, isAuthenticated } = useAuth();
   const themeColors = useThemeColors();
   const { top } = useSafeAreaInsets();
@@ -24,6 +30,7 @@ export function PublicHeader({ activeRoute = 'home' }: PublicHeaderProps) {
   const styles = useMemo(() => createStyles(themeColors, isMobile, isSmallMobile), [themeColors, isMobile, isSmallMobile]);
   const { isDarkMode } = themeColors;
   const toggleTheme = useAppStore((state) => state.toggleTheme);
+  const openPage = (path: string, label: string) => open(path, () => navigateWithTransition(path, label, 'section'));
 
   const navLinks = [
     { key: 'home', label: 'Home', path: '/home' },
@@ -35,12 +42,18 @@ export function PublicHeader({ activeRoute = 'home' }: PublicHeaderProps) {
   ];
 
   return (
-    <View style={[styles.headerContainer, Platform.OS !== 'web' && { paddingTop: top + (isMobile ? 12 : 16) }]}>
+    <View testID={`public-header-${routeName}`}
+      {...(Platform.OS === 'web' && { dataSet: { publicPageFocused: String(focused) } })}
+      style={[styles.headerContainer, Platform.OS !== 'web' && { paddingTop: top + (isMobile ? 12 : 16) }]}>
       <View style={styles.mainRow}>
         {/* Brand / Logo */}
         <PressableScale
           style={styles.brandRow}
-          onPress={() => navigateWithTransition('/home', 'Home', 'section')}
+          onPress={() => openPage('/home', 'Home')}
+          onHoverIn={() => warm('/home')}
+          onFocus={() => warm('/home')}
+          accessibilityRole="button"
+          accessibilityLabel="HyGrow home"
           activeScale={0.97}
         >
           <BrandIcon size={32} />
@@ -55,7 +68,11 @@ export function PublicHeader({ activeRoute = 'home' }: PublicHeaderProps) {
               return (
                 <PressableScale
                   key={link.key}
-                  onPress={() => navigateWithTransition(link.path, link.label, 'section')}
+                  onPress={() => openPage(link.path, link.label)}
+                  onHoverIn={() => warm(link.path)}
+                  onFocus={() => warm(link.path)}
+                  accessibilityRole="button"
+                  {...currentPage(isActive)}
                   style={[styles.navItem, isActive && styles.navItemActive]}
                   activeScale={0.96}
                 >
@@ -86,7 +103,7 @@ export function PublicHeader({ activeRoute = 'home' }: PublicHeaderProps) {
 
           {!isMobile && (
             <PressableScale
-            onPress={() => navigateWithTransition('/(tabs)/market', 'Marketplace', 'section')}
+              onPress={() => openPage('/(tabs)/market', 'Marketplace')}
               style={styles.navLinkMarket}
               activeScale={0.96}
             >
@@ -98,13 +115,12 @@ export function PublicHeader({ activeRoute = 'home' }: PublicHeaderProps) {
           <PressableScale
             onPress={() => {
               if (isAuthenticated) {
-                navigateWithTransition(
+                openPage(
                   user?.role === 'customer' ? '/(tabs)/market' : '/(tabs)/dashboard',
                   user?.role === 'customer' ? 'Marketplace' : 'Dashboard',
-                  'section',
                 );
               } else {
-                navigateWithTransition('/login', 'Sign in', 'section');
+                openPage('/login', 'Sign in');
               }
             }}
             style={styles.navSignInBtn}
@@ -120,20 +136,19 @@ export function PublicHeader({ activeRoute = 'home' }: PublicHeaderProps) {
         </View>
       </View>
 
-      {/* Mobile Horizontal Subnav Scroll for Small Screens */}
       {isMobile && (
         <View style={styles.mobileNavWrapper}>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.mobileNavContent}
-          >
+          <View style={styles.mobileNavContent}>
             {navLinks.map((link) => {
               const isActive = activeRoute === link.key;
               return (
                 <PressableScale
                   key={link.key}
-                  onPress={() => navigateWithTransition(link.path, link.label, 'section')}
+                  onPress={() => openPage(link.path, link.label)}
+                  onHoverIn={() => warm(link.path)}
+                  onFocus={() => warm(link.path)}
+                  accessibilityRole="button"
+                  {...currentPage(isActive)}
                   style={[styles.mobilePill, isActive && styles.mobilePillActive]}
                   activeScale={0.95}
                 >
@@ -148,7 +163,7 @@ export function PublicHeader({ activeRoute = 'home' }: PublicHeaderProps) {
                 </PressableScale>
               );
             })}
-          </ScrollView>
+          </View>
         </View>
       )}
     </View>
@@ -268,6 +283,9 @@ const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolea
       paddingBottom: 2,
     },
     mobileNavContent: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      justifyContent: 'center',
       gap: 8,
       paddingVertical: 2,
       paddingHorizontal: isSmallMobile ? 4 : 8,

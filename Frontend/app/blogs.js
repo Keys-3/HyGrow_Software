@@ -139,7 +139,7 @@ export default function BlogsScreen() {
       <Stack.Screen options={{ headerShown: false, title: 'Agronomy & Technology Blog | HyGrow' }} />
       <PublicHeader activeRoute="blogs" />
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+      <ScrollView testID="public-page-content" showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         {/* Hero Section */}
         <View style={styles.heroSection}>
           <LinearGradient colors={themeColors.globalBackground} style={styles.heroGradient}>

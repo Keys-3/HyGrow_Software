@@ -18,7 +18,7 @@ export function HeroBotanicalVisual() {
   const isSmall = width < 440;
   const svgSize = isSmall ? Math.max(260, Math.min(width - 56, 320)) : 360;
   const styles = createStyles(theme, isSmall);
-  const orbit = useIllustrationProgress({ duration: 4800 });
+  const orbit = useIllustrationProgress({ duration: 4800, loop: true });
   return (
     <View style={styles.container}>
       <LinearGradient

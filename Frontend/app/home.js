@@ -1,5 +1,8 @@
-import React, { useState, useRef, useMemo } from 'react';
-import { KeyboardAvoidingView,
+import React, { useCallback, useEffect, useLayoutEffect, useState, useRef, useMemo } from 'react';
+import { Animated,
+  AppState,
+  Easing,
+  KeyboardAvoidingView,
   View,
   Text,
   StyleSheet,
@@ -11,14 +14,17 @@ import { KeyboardAvoidingView,
   Platform,
   useWindowDimensions,
 } from 'react-native';
-import { Stack } from 'expo-router';
+import { Stack, useIsFocused } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useReducedMotion } from 'react-native-reanimated';
 import {
   Droplets,
   Radio,
   ShoppingBag,
   ChevronLeft,
   ChevronRight,
+  Pause,
+  Play,
   Send,
   CheckCircle2,
   ArrowRight,
@@ -44,13 +50,146 @@ const GALLERY_PHOTOS = [
   { source: require('../assets/images/slide1.jpg'), caption: 'Indoor growing racks under LED lights' },
   { source: require('../assets/images/slide2.jpg'), caption: 'Tomatoes and leafy greens growing side by side' },
   { source: require('../assets/images/slide3.jpg'), caption: 'Greenhouse growing channels with sensor displays' },
+  { source: require('../assets/crops/lettuce.jpg'), caption: 'Lettuce growing in hydroponic channels' },
+  { source: require('../assets/crops/strawberry.jpg'), caption: 'Strawberries ripening above a growing channel' },
 ];
+const GALLERY_INTERVAL = 5000;
+
+function HydroponicsGallery({ loadImages, inView, styles, themeColors }) {
+  const focused = useIsFocused();
+  const reducedMotion = useReducedMotion();
+  const [appActive, setAppActive] = useState(() => !AppState.currentState || AppState.currentState === 'active');
+  const [paused, setPaused] = useState(false);
+  const [swiping, setSwiping] = useState(false);
+  const [frameWidth, setFrameWidth] = useState(0);
+  const [slide, setSlide] = useState({ index: 1, from: null, direction: 1 });
+  const [progress] = useState(() => new Animated.Value(1));
+  const playing = focused && appActive && inView && !paused && !swiping && !reducedMotion;
+
+  const advancePhoto = useCallback((direction) => {
+    setSlide(({ index }) => ({
+      index: (index + direction + GALLERY_PHOTOS.length) % GALLERY_PHOTOS.length,
+      from: index,
+      direction,
+    }));
+  }, []);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', state => setAppActive(state === 'active'));
+    return () => subscription.remove();
+  }, []);
+
+  useEffect(() => {
+    if (!playing) return;
+    const timer = setTimeout(() => advancePhoto(1), GALLERY_INTERVAL);
+    return () => clearTimeout(timer);
+  }, [advancePhoto, playing, slide.index]);
+
+  useLayoutEffect(() => {
+    if (slide.from === null || reducedMotion) return;
+    progress.setValue(0);
+    const animation = Animated.timing(progress, {
+      toValue: 1,
+      duration: 340,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: Platform.OS !== 'web',
+      isInteraction: false,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [progress, reducedMotion, slide]);
+
+  const swipeHandlers = useMemo(() => PanResponder.create({
+    onMoveShouldSetPanResponder: (_, { dx, dy }) => Math.abs(dx) > 16 && Math.abs(dx) > Math.abs(dy) * 1.4,
+    onPanResponderGrant: () => setSwiping(true),
+    onPanResponderRelease: (_, { dx }) => {
+      setSwiping(false);
+      if (Math.abs(dx) >= 40) advancePhoto(dx < 0 ? 1 : -1);
+    },
+    onPanResponderTerminate: () => setSwiping(false),
+  }).panHandlers, [advancePhoto]);
+
+  const offset = frameWidth * slide.direction;
+  const PauseIcon = paused ? Play : Pause;
+  return (
+    <View style={styles.carouselContainer} testID="hydroponics-gallery">
+      <View
+        style={styles.carouselImageFrame}
+        testID="gallery-photo-frame"
+        onLayout={({ nativeEvent }) => setFrameWidth(nativeEvent.layout.width)}
+        {...swipeHandlers}
+      >
+        {loadImages && GALLERY_PHOTOS.map(({ source, caption }, index) => {
+          const current = index === slide.index;
+          const outgoing = !reducedMotion && index === slide.from;
+          const animated = !reducedMotion && slide.from !== null && (current || outgoing);
+          return (
+            <Animated.View
+              key={caption}
+              pointerEvents="none"
+              aria-hidden={!current}
+              accessibilityElementsHidden={!current}
+              importantForAccessibility={current ? 'auto' : 'no-hide-descendants'}
+              style={[StyleSheet.absoluteFill, { opacity: current || outgoing ? 1 : 0 }, animated && {
+                transform: [{ translateX: progress.interpolate({
+                  inputRange: [0, 1], outputRange: current ? [offset, 0] : [0, -offset],
+                }) }],
+              }]}
+            >
+              <Image
+                source={source}
+                style={StyleSheet.absoluteFill}
+                resizeMode="cover"
+                fadeDuration={0}
+                accessibilityLabel={caption}
+              />
+            </Animated.View>
+          );
+        })}
+      </View>
+      <Text style={styles.carouselCaption} testID="gallery-caption" accessibilityLiveRegion={playing ? 'off' : 'polite'}>
+        {GALLERY_PHOTOS[slide.index].caption}
+      </Text>
+      <View style={styles.carouselControls} testID="gallery-controls">
+        {!reducedMotion && (
+          <PressableScale style={styles.controlBtn} onPress={() => setPaused(value => !value)}
+            accessibilityRole="button" accessibilityLabel={paused ? 'Play photos' : 'Pause photos'}>
+            <PauseIcon size={18} color={themeColors.text} />
+          </PressableScale>
+        )}
+        <PressableScale style={styles.controlBtn} onPress={() => advancePhoto(-1)} accessibilityRole="button" accessibilityLabel="Previous photo">
+          <ChevronLeft size={21} color={themeColors.text} />
+        </PressableScale>
+        <View style={styles.dotsWrap}>
+          {GALLERY_PHOTOS.map(({ caption }, index) => (
+            <PressableScale
+              key={caption}
+              style={styles.dotTarget}
+              onPress={() => setSlide(current => current.index === index ? current : {
+                index, from: current.index, direction: index > current.index ? 1 : -1,
+              })}
+              accessibilityRole="button"
+              accessibilityLabel={`Photo ${index + 1}: ${caption}`}
+              {...(Platform.OS === 'web' ? { 'aria-pressed': slide.index === index }
+                : { accessibilityState: { selected: slide.index === index } })}
+            >
+              <View style={[styles.dot, slide.index === index && styles.activeDot]} />
+            </PressableScale>
+          ))}
+        </View>
+        <PressableScale style={styles.controlBtn} onPress={() => advancePhoto(1)} accessibilityRole="button" accessibilityLabel="Next photo">
+          <ChevronRight size={21} color={themeColors.text} />
+        </PressableScale>
+      </View>
+    </View>
+  );
+}
 
 export default function HomeScreen() {
   const navigateWithTransition = useNavigationTransition();
   const { user, isAuthenticated } = useAuth();
-  const carouselTop = useRef(Number.POSITIVE_INFINITY);
-  const scrollBottom = useRef(0);
+  const carouselLayout = useRef(null);
+  const pageScrollTop = useRef(0);
   const themeColors = useThemeColors();
   const { width: screenWidth, height: windowHeight } = useWindowDimensions();
   const isDesktop = screenWidth >= 960;
@@ -65,34 +204,32 @@ export default function HomeScreen() {
   const [isSending, setIsSending] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
   const [formError, setFormError] = useState('');
-  const [activeSlide, setActiveSlide] = useState(0);
-  const [showCarouselImages, setShowCarouselImages] = useState(false);
+  const [galleryVisibility, setGalleryVisibility] = useState({ loaded: false, inView: false });
   const [contentHeight, setContentHeight] = useState(0);
-  const currentPhoto = GALLERY_PHOTOS[activeSlide];
-  const gallerySwipe = useMemo(() => PanResponder.create({
-    onMoveShouldSetPanResponder: (_, { dx, dy }) => Math.abs(dx) > 16 && Math.abs(dx) > Math.abs(dy) * 1.4,
-    onPanResponderRelease: (_, { dx }) => {
-      if (Math.abs(dx) >= 40) {
-        setActiveSlide((index) => (index + (dx < 0 ? 1 : -1) + GALLERY_PHOTOS.length) % GALLERY_PHOTOS.length);
-      }
-    },
-  }), []);
 
   // Interactive Product Architecture Tab
   const [activeProductTab, setActiveProductTab] = useState('telemetry');
 
-  const advancePhoto = (direction) => {
-    setActiveSlide((index) => (index + direction + GALLERY_PHOTOS.length) % GALLERY_PHOTOS.length);
+  const updateGalleryVisibility = (height = contentHeight || windowHeight) => {
+    if (!carouselLayout.current) return;
+    const { y, height: galleryHeight } = carouselLayout.current;
+    const top = pageScrollTop.current;
+    const bottom = top + height;
+    const inView = Math.min(bottom, y + galleryHeight) - Math.max(top, y) >= 160;
+    setGalleryVisibility(previous => {
+      const loaded = previous.loaded || (y <= bottom + 200 && y + galleryHeight >= top);
+      return previous.loaded === loaded && previous.inView === inView ? previous : { loaded, inView };
+    });
   };
 
   const handlePageScroll = ({ nativeEvent }) => {
-    scrollBottom.current = nativeEvent.contentOffset.y + (nativeEvent.layoutMeasurement?.height || windowHeight);
-    if (carouselTop.current <= scrollBottom.current + 200) setShowCarouselImages(true);
+    pageScrollTop.current = nativeEvent.contentOffset.y;
+    updateGalleryVisibility(nativeEvent.layoutMeasurement?.height);
   };
 
   const handleCarouselLayout = ({ nativeEvent }) => {
-    carouselTop.current = nativeEvent.layout.y;
-    if (carouselTop.current <= (scrollBottom.current || windowHeight) + 200) setShowCarouselImages(true);
+    carouselLayout.current = nativeEvent.layout;
+    updateGalleryVisibility();
   };
 
   const handleSendFeedback = async () => {
@@ -133,11 +270,15 @@ export default function HomeScreen() {
       <PublicHeader activeRoute="home" />
 
       <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
+        testID="public-page-content"
         style={styles.scroller}
         bounces={false}
         showsVerticalScrollIndicator={false}
-        onLayout={({ nativeEvent }) => setContentHeight(nativeEvent.layout.height)}
-        onScroll={showCarouselImages ? undefined : handlePageScroll}
+        onLayout={({ nativeEvent }) => {
+          setContentHeight(nativeEvent.layout.height);
+          updateGalleryVisibility(nativeEvent.layout.height);
+        }}
+        onScroll={handlePageScroll}
         scrollEventThrottle={100}
         contentContainerStyle={styles.scrollContent}
       >
@@ -325,7 +466,7 @@ export default function HomeScreen() {
         {/* ========================================================================= */}
         {/* SECTION 4: INSIDE THE FACILITY — CAROUSEL                                  */}
         {/* ========================================================================= */}
-        <View style={styles.carouselSection} onLayout={showCarouselImages ? undefined : handleCarouselLayout}>
+        <View style={styles.carouselSection} onLayout={handleCarouselLayout}>
           <View style={styles.sectionHeader}>
             <View style={styles.pillTag}>
               <Text style={styles.pillTagText}>HYDROPONICS</Text>
@@ -336,48 +477,8 @@ export default function HomeScreen() {
             </Text>
           </View>
 
-          <View style={styles.carouselContainer}>
-            <View
-              style={styles.carouselImageFrame}
-              {...gallerySwipe.panHandlers}
-            >
-              {showCarouselImages && (
-                <Image
-                  source={currentPhoto.source}
-                  style={StyleSheet.absoluteFill}
-                  resizeMode="cover"
-                  fadeDuration={0}
-                  accessibilityRole={Platform.OS === 'web' ? undefined : 'image'}
-                  accessibilityLabel={currentPhoto.caption}
-                />
-              )}
-            </View>
-            <Text style={styles.carouselCaption} accessibilityLiveRegion="polite">{currentPhoto.caption}</Text>
-            <View style={styles.carouselControls}>
-              <PressableScale style={styles.controlBtn} onPress={() => advancePhoto(-1)} accessibilityRole="button" accessibilityLabel="Previous photo">
-                <ChevronLeft size={21} color={themeColors.text} />
-              </PressableScale>
-
-              <View style={styles.dotsWrap}>
-                {GALLERY_PHOTOS.map(({ caption }, index) => (
-                  <PressableScale
-                    key={caption}
-                    style={styles.dotTarget}
-                    onPress={() => setActiveSlide(index)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Photo ${index + 1}: ${caption}`}
-                    accessibilityState={{ selected: activeSlide === index }}
-                  >
-                    <View style={[styles.dot, activeSlide === index && styles.activeDot]} />
-                  </PressableScale>
-                ))}
-              </View>
-
-              <PressableScale style={styles.controlBtn} onPress={() => advancePhoto(1)} accessibilityRole="button" accessibilityLabel="Next photo">
-                <ChevronRight size={21} color={themeColors.text} />
-              </PressableScale>
-            </View>
-          </View>
+          <HydroponicsGallery loadImages={galleryVisibility.loaded} inView={galleryVisibility.inView}
+            styles={styles} themeColors={themeColors} />
         </View>
 
         {/* ========================================================================= */}
@@ -1196,9 +1297,10 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   },
   carouselControls: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 10,
+    gap: screenWidth < 380 ? 4 : 8,
     marginTop: 10,
   },
   controlBtn: {
@@ -1215,7 +1317,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     flexDirection: 'row',
   },
   dotTarget: {
-    width: 44,
+    width: screenWidth < 380 ? 28 : 36,
     height: 44,
     alignItems: 'center',
     justifyContent: 'center',
