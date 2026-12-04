@@ -33,7 +33,7 @@ This repository contains the Android, iOS, and web app for [HyGrow](https://gith
 
 ## Pair a borrowed board
 
-Hold **BOOT** for three seconds and release it. In **Manage Devices → Add device**, select the board and enter the **Device access password** the owner gave you. Choose **Keep saved Wi-Fi** if the board can still reach its saved network, or **Connect to a new Wi-Fi network** to enter the new location’s 2.4 GHz Wi-Fi details. Keeping saved Wi-Fi during pairing requires firmware 3.2.11 or later. The original account stays first owner. The borrower is added as a shared owner once the board confirms pairing online.
+Hold **BOOT** for three seconds and release it. In **Manage Devices → Add device**, select the board. Choose **Keep saved Wi-Fi** if the board can still reach its saved network, or **Connect to a new Wi-Fi network** to enter the new location’s 2.4 GHz Wi-Fi details. Enter the **Device access password** the owner gave you to finish. Keeping saved Wi-Fi during pairing requires firmware 3.2.11 or later. The original account stays first owner. The borrower is added as a shared owner once the board confirms pairing online.
 
 ## Firmware updates
 

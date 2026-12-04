@@ -512,7 +512,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
           </View>
         </>}
         </>}
-        <Button label="Cancel setup" onPress={stopPairing} theme={theme} styles={styles} disabled={busy} />
+        <Button label="Cancel setup" onPress={stopPairing} theme={theme} styles={styles} disabled={busy} centered />
       </View>}
       {setupForm}
       {(pairingActive || webPairing) && !dialog && error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
@@ -633,7 +633,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
               sensor={calibrationSensor} deviceId={actionDevice.deviceId} theme={theme} styles={styles}
               verify={signal => findWebBoard(actionDevice, signal)} />}
             {web && calibrationIssue && <Text style={styles.secondary}>{calibrationIssue}</Text>}
-            {!web && canOpenWebDoctor && <Button primary label="Calibrate in HyGrow" disabled={busy} theme={theme} styles={styles}
+            {!web && canOpenWebDoctor && <Button primary centered label="Calibrate in HyGrow" disabled={busy} theme={theme} styles={styles}
               onPress={() => openWebDoctor(actionDevice, calibrationSensors[calibrationSensor].anchor, true)} />}
             {!web && !canOpenWebDoctor && <Text style={styles.secondary}>Update HyGrow to calibrate this device from the app.</Text>}
           </> : <>
@@ -861,7 +861,7 @@ function WebCalibrationForm({ sensor, deviceId, verify, theme, styles }: {
     {locked ? <>
       <SetupField label="Device access password" value={password} onChange={setPassword} secret maxLength={64}
         styles={styles} theme={theme} disabled={pending} />
-      <Button primary label={pending ? 'Connecting…' : 'Connect to board'} onPress={connect}
+      <Button primary centered label={pending ? 'Connecting…' : 'Connect to board'} onPress={connect}
         styles={styles} theme={theme} disabled={pending || !password} />
     </> : <>
       <Text style={styles.secondary}>{instruction}</Text>
@@ -869,7 +869,7 @@ function WebCalibrationForm({ sensor, deviceId, verify, theme, styles }: {
       {readingError && <Text style={styles.secondary}>{readingError}</Text>}
       {sensor === 'tds' && <SetupField label="Reference value (ppm)" value={reference} onChange={setReference}
         maxLength={12} styles={styles} theme={theme} disabled={pending} />}
-      <View style={styles.actionButtons}>
+      <View style={(emptySignal !== null || ph7) ? styles.actionButtons : styles.centeredActions}>
         {(emptySignal !== null || ph7) && <Button label="Start over" onPress={() => {
           setEmptySignal(null); setPh7(null); setPh4(null); setError(''); setNotice('');
         }} styles={styles} theme={theme} disabled={pending} />}
@@ -936,7 +936,7 @@ function DeviceOwners({ deviceId, theme, styles }: { deviceId: string; theme: De
       </View>
     </View>}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-    {!owners && error && <Button label="Retry" onPress={() => setRetry(value => value + 1)} styles={styles} theme={theme} />}
+    {!owners && error && <Button label="Retry" onPress={() => setRetry(value => value + 1)} styles={styles} theme={theme} centered />}
   </>;
 }
 
@@ -979,7 +979,7 @@ function FirmwareRestorePicker({ deviceId, foreground, onBack, onSelect, theme, 
     </View>}
     {!!error && <>
       <Text accessibilityRole="alert" style={styles.error}>{error}</Text>
-      <Button label="Try again" onPress={() => setAttempt(value => value + 1)} styles={styles} theme={theme} />
+      <Button label="Try again" onPress={() => setAttempt(value => value + 1)} styles={styles} theme={theme} centered />
     </>}
     {previous && <View style={styles.form}>
       <Text style={styles.secondary}>Previous firmware {previous}</Text>
@@ -1083,16 +1083,24 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
     if (!foreground || submitting) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let readinessChecks = 0;
 
     async function check() {
       let delay = 2_500;
       try {
         const next = await fetchDeviceFirmware(deviceId, controller.signal);
         if (controller.signal.aborted) return;
-        watchingUpdate.current = next.job?.state === 'queued' || next.job?.state === 'downloading';
+        const inProgress = next.job?.state === 'queued' || next.job?.state === 'downloading';
+        // The boot report can arrive before the first ready telemetry sample.
+        const waitingForReadiness = next.job?.state === 'installed' && next.canUpdate && !next.ready && readinessChecks < 6;
+        if (waitingForReadiness) {
+          readinessChecks += 1;
+          delay = 5_000;
+        }
+        watchingUpdate.current = inProgress || waitingForReadiness;
         setStatus(next);
         setCheckError('');
-        if (watchingUpdate.current) {
+        if (inProgress) {
           setInstallError('');
           setRestoreOpen(false);
         }
@@ -1188,7 +1196,7 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
     </View> : choosingRestore ? <FirmwareRestorePicker deviceId={deviceId} foreground={foreground} theme={theme} styles={styles}
       onBack={() => { setRestoreOpen(false); setInstallError(''); }}
       onSelect={version => { setInstallError(''); setSelection({ version, mode: 'restore' }); }} /> : <>
-      <View style={styles.actions}>
+      <View style={styles.centeredActions}>
         {canRequestUpdate && availableVersion && <Button label="Update firmware" primary disabled={checking || submitting}
           onPress={() => { setInstallError(''); setSelection({ version: availableVersion }); }} theme={theme} styles={styles} />}
         {canRestore && <Button label="Restore firmware" disabled={checking || submitting}
@@ -1255,12 +1263,12 @@ function SetupField({ label, hint, value, onChange, maxLength, secret, disabled,
   </View>;
 }
 
-function Button({ label, onPress, styles, theme, disabled, primary, danger, stretch }: {
+function Button({ label, onPress, styles, theme, disabled, primary, danger, stretch, centered }: {
   label: string; onPress: () => void; styles: ReturnType<typeof createStyles>; theme: ReturnType<typeof useThemeColors>;
-  disabled?: boolean; primary?: boolean; danger?: boolean; stretch?: boolean;
+  disabled?: boolean; primary?: boolean; danger?: boolean; stretch?: boolean; centered?: boolean;
 }) {
   return <PressableScale accessibilityRole="button" accessibilityState={{ disabled }} style={[
-    styles.action, stretch && styles.fullAction, primary && styles.primaryAction, disabled && styles.disabled,
+    styles.action, stretch && styles.fullAction, centered && styles.centeredAction, primary && styles.primaryAction, disabled && styles.disabled,
   ]} onPress={onPress} disabled={disabled}>
     <Text style={[styles.actionText, primary && styles.primaryActionText, danger && { color: theme.danger }]}>{label}</Text>
   </PressableScale>;
@@ -1346,8 +1354,10 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean, c
   scanHelp: { ...typography.bodySmall, color: theme.textSecondary, textAlign: 'center' },
   subpanel: { gap: spacing.md, paddingTop: spacing.md, borderTopWidth: 1, borderTopColor: theme.border },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  centeredActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: spacing.sm },
   action: { minHeight: 44, maxWidth: '100%', alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.md },
   fullAction: { alignSelf: 'stretch' },
+  centeredAction: { alignSelf: 'center' },
   actionText: { ...typography.bodySmall, ...buttonLabelAlignment, flexShrink: 1, color: theme.primary, fontWeight: '700' },
   primaryAction: { paddingHorizontal: spacing.md, borderColor: theme.primary, backgroundColor: theme.primary },
   primaryActionText: { color: theme.adapt('#151515', '#FFFFFF') },
