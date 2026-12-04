@@ -92,7 +92,9 @@ export function openCalibrationSession(address: string, deviceId: string, verifi
     let message;
     try { message = JSON.parse(event.data); } catch { return; }
     if (message?.type === 'auth_status') {
-      if (authenticated || message.boot_id !== verifiedBootId) return stop('The board session changed. Verify its address and reconnect.');
+      if (authenticated) return stop('Web Doctor locked this session. Reconnect before calibrating.');
+      if (typeof message.telemetry_boot_id !== 'string') return stop('Update this device to calibrate here, or open Web Doctor.');
+      if (message.telemetry_boot_id !== verifiedBootId) return stop('The board restarted or the connection changed. Reconnect before calibrating.');
       if (message.setup_required) return stop('Set a device access password on this board before calibrating here.');
       if (!password) return;
       socket.send(JSON.stringify({ command: 'auth', password, session_only: true }));
