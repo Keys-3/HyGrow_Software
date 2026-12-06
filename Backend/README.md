@@ -6,7 +6,7 @@ See [Ask HyGrow](ASK_HYGROW.md) for retrieval sources, supported actions, and co
 
 ## Run and verify
 
-Use Node 22.13 or newer. Run `./dev.ps1 Setup` from the software root and use `./dev.ps1 Hosted` to work with the deployed API. For isolated API development, copy `.env.example` to `.env.local` in this directory, configure development values for `DATABASE_URL`, `REDIS_URL`, and `HYGROW_DEVICE_TOKEN_SIGNING_KEY`, then run `./dev.ps1 Local` from the software root. Set `MONGODB_URI` with a development database name to test raw telemetry archiving. Reserve `Backend/.env` for the encrypted Coolify backup and its authorized restore.
+Use Node 22.13 or newer. Run `./dev.ps1 SetupLocal` from the software root to create `.env.local` for isolated development databases, then run `./dev.ps1 Local`. Supply a development MongoDB URI with the database name to test the full raw telemetry flow. See the [development setup](../README.md#development-setup) for hosted mode and separate development profiles.
 
 The signing key stays on the server and signs the short-lived credentials used by paired boards for cloud uploads. The app's Direct connection uses a separate credential for the paired board.
 

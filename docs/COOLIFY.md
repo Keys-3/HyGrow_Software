@@ -4,7 +4,7 @@ Oracle Coolify hosts the Expo web app, Express API, and the private PostgreSQL, 
 
 ## Local development
 
-Run `./dev.ps1 Hosted` to start Expo against the Coolify API. Metro proxies web API requests through the Expo origin, so web sign-in stays same-origin. The Hosted launcher uses production records through the deployed API. For isolated development use `./dev.ps1 Local` with development PostgreSQL and Redis URLs and a device-token signing key in `Backend/.env.local`. Set `EXPO_PUBLIC_BACKEND_URL` in `Frontend/.env` to the Coolify HTTPS origin for native development. Native sign-in requires an HTTPS origin.
+Run `./dev.ps1 Hosted` to start Expo against the Coolify API. Metro proxies web API requests through the Expo origin, so web sign-in stays same-origin. The Hosted launcher uses production records through the deployed API. For isolated development run `./dev.ps1 SetupLocal` with development service URLs, then run `./dev.ps1 Local`. Set `EXPO_PUBLIC_BACKEND_URL` in `Frontend/.env` to the Coolify HTTPS origin for native development. Native sign-in requires an HTTPS origin.
 
 Open `http://localhost:8081/readyz` to check the proxy. It should return JSON with `ready`, `postgres`, and `redis` set to `true`. When `MONGODB_URI` is set, check that `mongo` is also `true`. If the request returns the Expo page, restart the development server. Signup checks email format and requires an 8–128 character password. The API creates the account and session in one PostgreSQL statement, then the app signs the user in.
 

@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('Setup', 'CheckEnv', 'Decrypt', 'Encrypt', 'Local', 'Hosted', 'PgAdmin')]
+    [ValidateSet('Setup', 'SetupLocal', 'CheckEnv', 'Decrypt', 'Encrypt', 'Local', 'Hosted', 'PgAdmin')]
     [string]$Action,
 
     # Public recipient for the existing HyGrow age backups.
@@ -43,6 +43,7 @@ function Select-DevAction {
         '5' = @('Hosted', 'Run the frontend with the Coolify backend')
         '6' = @('Local', 'Run with separately configured development databases')
         '7' = @('PgAdmin', 'Open HyGrow pgAdmin')
+        '8' = @('SetupLocal', 'Create isolated local API settings')
     }
 
     Write-Host ''
@@ -193,22 +194,187 @@ function Invoke-EnvironmentBackup([bool]$Decrypting) {
     }
 }
 
-function Start-LocalBackend {
+function Get-LocalBackendEnvPath {
     $isolatedEnv = $LocalBackendEnvFile
     if (!$isolatedEnv) { $isolatedEnv = Join-Path $backend '.env.local' }
-    if (!(Test-Path -LiteralPath $isolatedEnv -PathType Leaf)) {
-        throw 'Copy Backend/.env.example to Backend/.env.local and set development credentials, or use Hosted for Coolify.'
-    }
-    $isolatedEnv = (Resolve-Path -LiteralPath $isolatedEnv).Path
+    $isolatedEnv = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($isolatedEnv)
     $backup = Join-Path $backend '.env'
-    if ((Test-Path -LiteralPath $backup -PathType Leaf) -and (
-        $isolatedEnv -eq (Resolve-Path -LiteralPath $backup).Path -or
+    if ($isolatedEnv -eq $backup -or (
+        (Test-Path -LiteralPath $isolatedEnv -PathType Leaf) -and (Test-Path -LiteralPath $backup -PathType Leaf) -and
         (Get-FileHash -LiteralPath $isolatedEnv).Hash -eq (Get-FileHash -LiteralPath $backup).Hash)) {
-        throw 'Use a separate development file for Local. Backend/.env is the Coolify backup. Use Hosted to connect to Coolify.'
+        throw 'Use a separate development file for local API settings. Backend/.env is the Coolify backup. Use Hosted to connect to Coolify.'
     }
-    foreach ($key in @('DATABASE_URL', 'REDIS_URL', 'HYGROW_DEVICE_TOKEN_SIGNING_KEY')) {
-        if (!(Read-DotEnv $isolatedEnv $key)) { throw "Set $key in the isolated backend environment file." }
+    return $isolatedEnv
+}
+
+function Assert-LocalEnvDestination([string]$Path) {
+    if ([IO.Path]::GetFileName($Path) -notmatch '^\.env(?:\.[a-z0-9_-]+)?\.local$') {
+        throw 'Choose an ignored file named .env.local or .env.<profile>.local.'
     }
+    if (Test-Path -LiteralPath (Join-Path $PSScriptRoot '.git')) {
+        $git = Get-DevApplication 'git' 'Use the HyGrow software checkout for its ignored environment files.'
+        & $git -C $PSScriptRoot check-ignore --quiet -- $Path 2>$null
+        if ($LASTEXITCODE -ne 0) { throw 'Choose an ignored local environment file inside the HyGrow software checkout.' }
+    }
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if ($item -and ($item.PSIsContainer -or $item.LinkType -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint))) {
+        throw 'Choose a local environment file without links.'
+    }
+    $directory = Get-Item -LiteralPath (Split-Path $Path -Parent) -Force
+    while ($directory) {
+        if ($directory.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw 'Choose a directory without symbolic links or junctions.'
+        }
+        $directory = $directory.Parent
+    }
+}
+
+function Read-DevelopmentDatabaseUrl([string]$Prompt) {
+    $value = Read-Host $Prompt -AsSecureString
+    if (!$value) { return '' }
+    try { return [System.Net.NetworkCredential]::new('', $value).Password.Trim() }
+    finally { $value.Dispose() }
+}
+
+function Test-DevelopmentDatabases([string]$ConfigPath, [switch]$CheckConnections) {
+    # Validate isolated settings without logging URLs or starting the API's database migrations.
+    $probe = @'
+import { readFileSync, existsSync } from 'node:fs';
+import { parseEnv } from 'node:util';
+
+const [, , configPath, backupPath, checkConnections] = process.argv;
+const env = parseEnv(readFileSync(configPath, 'utf8'));
+const backup = existsSync(backupPath) ? parseEnv(readFileSync(backupPath, 'utf8')) : {};
+const services = [
+  ['DATABASE_URL', ['postgres:', 'postgresql:'], '5432'],
+  ['REDIS_URL', ['redis:', 'rediss:'], '6379'],
+  ['MONGODB_URI', ['mongodb:', 'mongodb+srv:'], '27017'],
+];
+
+function endpoint(url, defaultPort) {
+  return `${url.hostname.toLowerCase().replace(/\.$/, '')}:${url.port || defaultPort}`;
+}
+
+let runtime;
+let mongo;
+try {
+  const signingKey = env.HYGROW_DEVICE_TOKEN_SIGNING_KEY ?? '';
+  if (!/^[a-f0-9]{64}$/.test(signingKey) || signingKey === backup.HYGROW_DEVICE_TOKEN_SIGNING_KEY) {
+    throw new Error('Use SetupLocal to generate a separate 32-byte development device signing key.');
+  }
+  for (const [key, protocols, defaultPort] of services) {
+    const value = env[key];
+    if (key === 'MONGODB_URI' && !value) continue;
+    const url = URL.parse(value ?? '');
+    if (!url?.hostname || !protocols.includes(url.protocol) || (key !== 'REDIS_URL' && url.pathname.length < 2)) {
+      throw new Error('Enter a valid development ' + key + ' with a database name for PostgreSQL or MongoDB.');
+    }
+    const saved = URL.parse(backup[key] ?? '');
+    if (saved && endpoint(url, defaultPort) === endpoint(saved, defaultPort)) {
+      throw new Error(key + ' points to a service in the Coolify backup. Use an isolated development service.');
+    }
+  }
+  if (checkConnections === 'True') {
+    const { createCoolifyRuntime } = await import('./services/coolifyRuntime.js');
+    runtime = createCoolifyRuntime({ env });
+    const { postgres, redis } = await runtime.checkReadiness();
+    if (!postgres) throw new Error('Development PostgreSQL is unavailable. Check that it is running and verify the database URL and login.');
+    if (!redis) throw new Error('Development Redis is unavailable. Check that it is running and verify the Redis URL and login.');
+    if (env.MONGODB_URI) {
+      try {
+        const { MongoClient } = await import('mongodb');
+        mongo = new MongoClient(env.MONGODB_URI, { serverSelectionTimeoutMS: 3000, connectTimeoutMS: 3000, socketTimeoutMS: 3000 });
+        await mongo.db().command({ ping: 1 });
+      } catch {
+        throw new Error('Development MongoDB is unavailable. Check its URL and login or omit it for development without raw telemetry.');
+      }
+    }
+  }
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
+} finally {
+  await Promise.allSettled([runtime?.close(), mongo?.close()]);
+}
+'@
+    Push-Location -LiteralPath $backend
+    try {
+        $node = Get-DevNode
+        $probe | & $node --input-type=module - $ConfigPath (Join-Path $backend '.env') ([string][bool]$CheckConnections)
+        if ($LASTEXITCODE -ne 0) { throw 'Development database settings failed validation.' }
+    } finally {
+        Pop-Location
+    }
+}
+
+function Initialize-LocalBackend {
+    $isolatedEnv = Get-LocalBackendEnvPath
+    Assert-LocalEnvDestination $isolatedEnv
+    if ((Test-Path -LiteralPath $isolatedEnv) -and !$Force) {
+        Write-Host 'Local settings already exist. Run Local to use them or SetupLocal -Force to replace them.' -ForegroundColor Yellow
+        return
+    }
+
+    $databaseUrl = $env:HYGROW_DEV_DATABASE_URL
+    $redisUrl = $env:HYGROW_DEV_REDIS_URL
+    $mongoUrl = $env:HYGROW_DEV_MONGODB_URI
+    if (!$databaseUrl -and !$redisUrl -and !$mongoUrl) {
+        Write-Host 'Use running development database services for this setup.' -ForegroundColor Cyan
+        $databaseUrl = Read-DevelopmentDatabaseUrl 'Development PostgreSQL URL'
+        $redisUrl = Read-DevelopmentDatabaseUrl 'Development Redis URL'
+        $mongoUrl = Read-DevelopmentDatabaseUrl 'Development MongoDB URL (Enter to skip)'
+    }
+    if (!$databaseUrl -or !$redisUrl) {
+        throw 'Provide URLs for running development PostgreSQL and Redis services.'
+    }
+    foreach ($url in @($databaseUrl, $redisUrl, $mongoUrl)) {
+        if ($url -match '[\s#"\x27\x60]') { throw 'Percent-encode spaces, quotes, and hash characters in database URLs.' }
+    }
+
+    $random = [Security.Cryptography.RandomNumberGenerator]::Create()
+    $signingBytes = [byte[]]::new(32)
+    try { $random.GetBytes($signingBytes) }
+    finally { $random.Dispose() }
+    $settings = @{
+        PORT = $ApiPort
+        DATABASE_URL = $databaseUrl
+        REDIS_URL = $redisUrl
+        MONGODB_URI = $mongoUrl
+        ALLOWED_ORIGINS = "http://localhost:${ExpoPort},http://127.0.0.1:${ExpoPort}"
+        HYGROW_DEVICE_TOKEN_SIGNING_KEY = [BitConverter]::ToString($signingBytes).Replace('-', '').ToLowerInvariant()
+    }
+    $copyDefaults = @('HYGROW_DATA_BACKEND', 'HYGROW_DISEASE_DETECTION_SPACE', 'HYGROW_GROWTH_PREDICTION_SPACE', 'GEMINI_MODEL', 'SMTP_PORT')
+    $lines = @('# Isolated HyGrow API settings. Keep this file local.')
+    foreach ($line in [IO.File]::ReadAllLines((Join-Path $backend '.env.example'))) {
+        if ($line -notmatch '^([A-Z][A-Z0-9_]*)=') { continue }
+        $key = $Matches[1]
+        if ($settings.ContainsKey($key)) { $lines += "$key=$($settings[$key])" }
+        elseif ($key -in $copyDefaults) { $lines += $line }
+        else { $lines += "$key=" }
+    }
+
+    $temporary = Join-Path (Split-Path $isolatedEnv -Parent) ".env.$([Guid]::NewGuid().ToString('N')).tmp"
+    try {
+        [IO.File]::WriteAllLines($temporary, [string[]]$lines)
+        Test-DevelopmentDatabases $temporary -CheckConnections
+        Assert-LocalEnvDestination $isolatedEnv
+        if ($Force -and (Test-Path -LiteralPath $isolatedEnv)) {
+            [IO.File]::Replace($temporary, $isolatedEnv, [NullString]::Value)
+        } else {
+            [IO.File]::Move($temporary, $isolatedEnv)
+        }
+        Write-Host 'Isolated database connections verified. Run Local to start the development API and frontend.' -ForegroundColor Green
+    } finally {
+        if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Force }
+    }
+}
+
+function Start-LocalBackend {
+    $isolatedEnv = Get-LocalBackendEnvPath
+    if (!(Test-Path -LiteralPath $isolatedEnv -PathType Leaf)) {
+        throw 'Run SetupLocal to create isolated backend settings, or use Hosted for Coolify.'
+    }
+    Test-DevelopmentDatabases $isolatedEnv
 
     $node = Get-DevNode
     $start = [System.Diagnostics.ProcessStartInfo]::new($node)
@@ -220,6 +386,7 @@ function Start-LocalBackend {
     }
     $start.EnvironmentVariables['DOTENV_CONFIG_PATH'] = $isolatedEnv
     $start.EnvironmentVariables['PORT'] = [string]$ApiPort
+    $start.EnvironmentVariables['NODE_ENV'] = 'development'
     $start.EnvironmentVariables['HYGROW_DATA_BACKEND'] = 'postgres'
     $start.EnvironmentVariables['HYGROW_BEHIND_COOLIFY_PROXY'] = 'false'
 
@@ -328,6 +495,7 @@ switch ($selectedAction) {
     }
     'Decrypt' { Invoke-EnvironmentBackup $true }
     'Encrypt' { Invoke-EnvironmentBackup $false }
+    'SetupLocal' { Initialize-LocalBackend }
     'Local' { Start-HyGrow $true }
     'Hosted' { Start-HyGrow $false }
     'PgAdmin' {

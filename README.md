@@ -106,7 +106,7 @@ flowchart LR
 
 The API checks the account session and device membership before serving device or crop data. The mobile app can also read Direct status over local Wi-Fi using its saved key for the current ownership period. The hosted web app uses the API. See the [device setup and telemetry flow](docs/TELEMETRY.md) and [research figures](https://github.com/Vaibhavsh0120/HyGrow/tree/main/HyGrow_Docs/research/architecture).
 
-## Run locally
+## Development setup
 
 Use PowerShell 5.1+ and Node.js 22.13+ from this repository. Install `age` to restore the team’s encrypted environment backups. Run these commands from a fresh checkout.
 
@@ -122,7 +122,23 @@ Use PowerShell 5.1+ and Node.js 22.13+ from this repository. Install `age` to re
 
 `Encrypt`, `Decrypt`, and `CheckEnv` accept `-Scope Root`, `-Scope Frontend`, or `-Scope Backend` to select one file. `Decrypt` keeps existing files when their contents differ unless you explicitly use `-Force`. Commit encrypted `.env.age` backups and their matching `.env.example` templates. Keep plaintext `.env` files and the private key out of Git. The root `.env` is optional and holds access details for pgAdmin, a database administration tool.
 
-For isolated API development, copy `Backend/.env.example` to `Backend/.env.local` and set your development PostgreSQL and Redis URLs and device-token signing key. `Local` reads this file by default. Use `-LocalBackendEnvFile` to select a different isolated file. MongoDB is optional for testing raw sensor archiving. Keep the decrypted Coolify backup in `Backend/.env` for authorized maintenance and use `Hosted` to work with deployed data through the API.
+### Run against isolated development databases
+
+Start or obtain access to development PostgreSQL and Redis instances. Include a development MongoDB database in the setup to exercise raw readings and the retry queue. Then run:
+
+```powershell
+.\dev.ps1 SetupLocal
+.\dev.ps1 Local
+```
+
+`SetupLocal` asks for the development connections and generates a signing key for development boards. It writes `Backend/.env.local`. `Local` uses that file and points Expo to the local API. Open `/readyz` through the Expo web address to check the configured data stores. Use `-LocalBackendEnvFile` with both commands to choose a separate development profile.
+
+Automation can provide `HYGROW_DEV_DATABASE_URL`, `HYGROW_DEV_REDIS_URL`, and, for raw telemetry, `HYGROW_DEV_MONGODB_URI` to `SetupLocal`. Use development credentials for optional providers you enable in the local profile.
+
+| File | Purpose |
+| --- | --- |
+| `Backend/.env` | Restored Coolify production settings for authorized maintenance. `Encrypt` backs up this file. |
+| `Backend/.env.local` | Isolated API development. `SetupLocal` creates this file, and `Local` reads it. |
 
 | Number | Option |
 | --- | --- |
@@ -133,6 +149,7 @@ For isolated API development, copy `Backend/.env.example` to `Backend/.env.local
 | **5** | Run the frontend with the Coolify backend |
 | **6** | Run with separately configured development databases |
 | **7** | Open HyGrow pgAdmin |
+| **8** | Set up isolated development environment keys |
 | **0** | Exit |
 
 Run `.\dev.ps1` without arguments to open the menu.
