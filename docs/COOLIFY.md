@@ -4,7 +4,7 @@ Oracle Coolify hosts the Expo web app, Express API, and the private PostgreSQL, 
 
 ## Local development
 
-Run `./dev.ps1 Hosted` to start Expo against the Coolify API. Metro proxies web API requests through the Expo origin, so web sign-in stays same-origin. The Hosted launcher uses production records. For isolated development use `./dev.ps1 Local` with a development PostgreSQL database, Redis, and a development device-token key in `Backend/.env`. Set `EXPO_PUBLIC_BACKEND_URL` in `Frontend/.env` to the Coolify HTTPS origin for native development. Native sign-in requires an HTTPS origin.
+Run `./dev.ps1 Hosted` to start Expo against the Coolify API. Metro proxies web API requests through the Expo origin, so web sign-in stays same-origin. The Hosted launcher uses production records through the deployed API. For isolated development use `./dev.ps1 Local` with development PostgreSQL and Redis URLs and a device-token signing key in `Backend/.env.local`. Set `EXPO_PUBLIC_BACKEND_URL` in `Frontend/.env` to the Coolify HTTPS origin for native development. Native sign-in requires an HTTPS origin.
 
 Open `http://localhost:8081/readyz` to check the proxy. It should return JSON with `ready`, `postgres`, and `redis` set to `true`. When `MONGODB_URI` is set, check that `mongo` is also `true`. If the request returns the Expo page, restart the development server. Signup checks email format and requires an 8–128 character password. The API creates the account and session in one PostgreSQL statement, then the app signs the user in.
 
@@ -13,6 +13,8 @@ Open `http://localhost:8081/readyz` to check the proxy. It should return JSON wi
 GitHub Actions triggers deployment after verification passes on `main`. The reusable **Deploy HyGrow to Coolify** workflow signs the push payload and sends it to the existing Coolify manual GitHub endpoint for the HyGrow Backend and Frontend. Keep the repository’s `HYGROW_COOLIFY_WEBHOOK_SECRET` in sync with both Coolify apps. A GitHub repository webhook registration is unnecessary.
 
 Check GitHub Actions for delivery and Coolify Deployment Logs for the matching commit and build result.
+
+Coolify is the source of truth for production secrets. Back up the HyGrow runtime environment to the ignored `Backend/.env`, update the public `Frontend/.env` and optional root pgAdmin `.env` from their owning services, then run `dev.ps1 CheckEnv` and `dev.ps1 Encrypt` from the software root. Commit the `.env.age` outputs and templates. The executable backend reads injected settings or a separate `.env.local` for isolated development.
 
 ## Where data lives
 
@@ -23,7 +25,7 @@ Check GitHub Actions for delivery and Coolify Deployment Logs for the matching c
 
 ### Raw telemetry delivery
 
-In Coolify, run MongoDB on the backend's private destination network and set `MONGODB_URI` only on the backend at runtime. Include the database in the URI and use a user scoped to `hygrow_telemetry`. MongoDB can be omitted for a local PostgreSQL-only environment.
+Production requires `MONGODB_URI`. Run MongoDB on the backend's private Coolify network, include the database in the URI, and use a user scoped to `hygrow_telemetry`. An isolated development API can omit MongoDB when a test does not need raw telemetry.
 
 The backend commits the deduplication record, dashboard and crop updates, and a temporary outbox entry together. A background worker upserts queued readings by stable sample ID and clears the entries after MongoDB acknowledges them. During an outage or delivery failure, uploads keep queuing and `/readyz` reports `mongo: false` independently of PostgreSQL and Redis. The worker discards entries past the seven-day retention window. Startup also queues each eligible pre-existing latest snapshot using the same sample ID. Earlier PostgreSQL deduplication rows only contain expiry metadata, so individual older readings cannot be reconstructed from them. The Coolify database has a daily local backup schedule with seven retained backups.
 

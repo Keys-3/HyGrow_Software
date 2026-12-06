@@ -122,7 +122,7 @@ Use PowerShell 5.1+ and Node.js 22.13+ from this repository. Install `age` to re
 
 `Encrypt`, `Decrypt`, and `CheckEnv` accept `-Scope Root`, `-Scope Frontend`, or `-Scope Backend` to select one file. `Decrypt` keeps existing files when their contents differ unless you explicitly use `-Force`. Commit encrypted `.env.age` backups and their matching `.env.example` templates. Keep plaintext `.env` files and the private key out of Git. The root `.env` is optional and holds access details for pgAdmin, a database administration tool.
 
-Use `Local` only for isolated API development with your own PostgreSQL and Redis services and a development device-token signing key. MongoDB is optional for testing raw sensor archiving.
+For isolated API development, copy `Backend/.env.example` to `Backend/.env.local` and set your development PostgreSQL and Redis URLs and device-token signing key. `Local` reads this file by default. Use `-LocalBackendEnvFile` to select a different isolated file. MongoDB is optional for testing raw sensor archiving. Keep the decrypted Coolify backup in `Backend/.env` for authorized maintenance and use `Hosted` to work with deployed data through the API.
 
 | Number | Option |
 | --- | --- |

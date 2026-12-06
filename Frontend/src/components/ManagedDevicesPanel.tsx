@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, AppState, Image, Keyboard, Linking, Platform, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import type { StyleProp, ViewStyle } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import { openBrowserAsync } from 'expo-web-browser';
 import { ArrowRight, Bluetooth, ChevronRight, CircleAlert, CircleCheck, Clock, CloudUpload, Cpu, Download, Droplets, ExternalLink, Eye, EyeOff, FlaskConical, Info, KeyRound, NotebookPen, Pencil, Plus, RefreshCw, RotateCcw, SlidersHorizontal, Sprout, Sun, Thermometer, Trash2, Users, Waves, Wifi, Zap } from 'lucide-react-native';
@@ -82,7 +83,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
   const wide = Platform.OS === 'web' && contentWidth >= 1024 && width >= height;
   const compact = contentWidth < 360;
   const stackActions = contentWidth < 560;
-  const styles = createStyles(theme, wide, compact, stackActions);
+  const styles = createStyles(theme, wide, compact, stackActions, contentWidth >= 720);
   const { uid, devices, activeDeviceId, loading, confirmed, error: listError } = useDeviceDirectory();
   const direct = useAppStore(state => state.connectionMode === 'local' && !state.cloudFallback);
   const localDevice = useAppStore(state => state.localDevice);
@@ -1029,14 +1030,14 @@ function FirmwareRestorePicker({ deviceId, foreground, onBack, onSelect, theme, 
   const versions = releases?.versions.filter(version => version !== previous) ?? [];
 
   return <View testID="firmware-restore-picker" style={styles.actionForm}>
-    <Button label="Back to firmware update" onPress={onBack} styles={styles} theme={theme} />
+    <Button label="Back to firmware update" onPress={onBack} style={styles.firmwareButton} styles={styles} theme={theme} />
     <Text style={styles.title} accessibilityRole="header">Restore firmware</Text>
     {!releases && !error && <View style={styles.statusRow} accessibilityLiveRegion="polite">
       <ActivityIndicator color={theme.accent} /><Text style={styles.secondary}>Loading firmware versions…</Text>
     </View>}
     {!!error && <>
       <Text accessibilityRole="alert" style={styles.error}>{error}</Text>
-      <Button label="Try again" onPress={() => setAttempt(value => value + 1)} styles={styles} theme={theme} centered />
+      <Button label="Try again" onPress={() => setAttempt(value => value + 1)} style={styles.firmwareButton} styles={styles} theme={theme} />
     </>}
     {previous && <View style={styles.form}>
       <Text style={styles.secondary}>Previous firmware {previous}</Text>
@@ -1097,7 +1098,7 @@ function FirmwareUpdateProgress({ job, running, theme, styles }: {
 
   const StatusIcon = good ? CircleCheck : bad ? CircleAlert : restoring ? RotateCcw : Download;
 
-  return <View style={[styles.firmwareProgress, styles.firmwareNotice]}>
+  return <View style={styles.firmwareProgress}>
     <View style={styles.firmwareProgressLabel}>
       <View style={styles.firmwareLabel}>
         <StatusIcon size={19} color={bad ? theme.danger : good ? theme.success : theme.info} aria-hidden />
@@ -1220,6 +1221,9 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
   const inRestoreFlow = restoreOpen && canRestore;
   const choosingRestore = inRestoreFlow && !confirmation;
   const canCheckAgain = !running && (!!checkError || !!status?.canUpdate && !usbRequired);
+  const showActions = !confirmation && !inRestoreFlow && (canCheckAgain || (canRequestUpdate && !!availableVersion));
+  const showStatus = !!((job && (!confirmation || restoring)) || (checking && !status) || checkError ||
+    (installError && !inRestoreFlow) || (status && (!status.ready && !running || !status.canUpdate)));
 
   async function install() {
     if (!confirmation || installRequest.current || checking) return;
@@ -1248,21 +1252,24 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
     }
   }
 
-  const AvailableIcon = availableVersion ? Download : status?.ready ? CircleCheck : Info;
-  const availabilityColor = availableVersion ? theme.info : status?.ready ? theme.success : theme.warningDark;
-  const confirmationCard = confirmation && <View style={[styles.actionForm, !restoring && styles.firmwareNotice]}>
+  const checkedForUpdate = status?.ready && status.canUpdate && !running && !checking && !checkError;
+  const availabilityLabel = running ? 'In progress' : availableVersion ?? (checking ? 'Checking…' :
+    checkedForUpdate ? 'No update available' : status?.canUpdate === false ? 'Owner access required' : 'Unavailable');
+  const AvailableIcon = running ? Clock : availableVersion ? Download : checkedForUpdate ? CircleCheck : Info;
+  const availabilityColor = running || availableVersion ? theme.info : theme.textSecondary;
+  const confirmationCard = confirmation && <View style={styles.actionForm}>
     <Text style={styles.itemTitle}>{restoring ? 'Restore' : 'Install'} firmware {confirmation.version} on {name}?</Text>
     <Text style={styles.secondary}>Keep the device powered and connected while it downloads, restarts, and verifies the firmware.</Text>
     {restoring && <Text style={styles.secondary}>Your pairing and calibration settings are kept.</Text>}
     <View style={styles.actionButtons}>
-      <Button grouped label="Cancel" onPress={() => setSelection(null)} disabled={submitting} theme={theme} styles={styles} />
+      <Button grouped label="Cancel" onPress={() => setSelection(null)} disabled={submitting} style={styles.firmwareButton} theme={theme} styles={styles} />
       <Button grouped label={restoring ? (submitting ? 'Starting restore…' : 'Start restore') : (submitting ? 'Starting update…' : 'Start update')}
-        onPress={install} disabled={checking || submitting} primary theme={theme} styles={styles} />
+        onPress={install} disabled={checking || submitting} style={styles.firmwareButton} primary theme={theme} styles={styles} />
     </View>
   </View>;
 
   return <View style={styles.actionForm} testID="device-firmware-update">
-    <View style={[styles.card, styles.firmwareLayout]}>
+    <View style={styles.card}>
       {status && <View style={styles.firmwareVersions} testID="firmware-version-summary">
         <View style={styles.firmwareVersion}>
           <Cpu size={20} color={theme.info} aria-hidden />
@@ -1272,32 +1279,36 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
         <View style={styles.firmwareVersion}>
           <AvailableIcon size={20} color={availabilityColor} aria-hidden />
           <Text style={styles.secondary}>Available update</Text>
-          <Text style={[styles.firmwareVersionNumber, { color: availabilityColor }]}>{availableVersion ?? (status.ready ? 'Up to date' : 'Unavailable')}</Text>
+          <Text style={[styles.firmwareVersionNumber, { color: availabilityColor }]}>{availabilityLabel}</Text>
         </View>
       </View>}
-      <View style={[styles.actionForm, styles.firmwareWorkflow]} testID="firmware-workflow">
-        {job && (!confirmation || restoring) && <FirmwareUpdateProgress job={job} running={running} theme={theme} styles={styles} />}
-        {checking && !status && <View style={styles.statusRow} accessibilityLiveRegion="polite">
-          <ActivityIndicator color={theme.info} /><Text style={styles.secondary}>Checking firmware…</Text>
-        </View>}
-        {checkError && <Text accessibilityRole="alert" style={styles.error}>{checkError}</Text>}
-        {installError && !inRestoreFlow && <Text accessibilityRole="alert" style={styles.error}>{installError}</Text>}
-        {status && !status.ready && !running && <Text style={styles.secondary}>{usbRequired
-          ? 'Install the update-enabled firmware over USB once to enable future wireless updates.'
-          : 'Waiting for the device to report wireless update support. Connect it to the internet, then check again.'}</Text>}
-        {status && !status.canUpdate && <Text style={styles.secondary}>The first paired owner can install firmware updates.</Text>}
-        {confirmation && !restoring ? confirmationCard : !inRestoreFlow && (canCheckAgain || canRequestUpdate && availableVersion) ?
-          <View style={styles.centeredActions}>
-            {canRequestUpdate && availableVersion && <Button grouped label="Update firmware" icon={Download} primary disabled={checking || submitting}
+      {(showStatus || showActions || (confirmation && !restoring)) && <View style={status && styles.firmwareDivider} testID="firmware-workflow">
+        {(showStatus || showActions) && <View style={styles.firmwareRow}>
+          {showStatus && <View style={styles.firmwareStatus}>
+            {job && (!confirmation || restoring) && <FirmwareUpdateProgress job={job} running={running} theme={theme} styles={styles} />}
+            {checking && !status && <View style={styles.statusRow} accessibilityLiveRegion="polite">
+              <ActivityIndicator color={theme.info} /><Text style={styles.secondary}>Checking firmware…</Text>
+            </View>}
+            {!!checkError && <Text accessibilityRole="alert" style={styles.error}>{checkError}</Text>}
+            {!!installError && !inRestoreFlow && <Text accessibilityRole="alert" style={styles.error}>{installError}</Text>}
+            {status && !status.ready && !running && <Text style={styles.secondary}>{usbRequired
+              ? 'Install the update-enabled firmware over USB once to enable future wireless updates.'
+              : 'Waiting for the device to report wireless update support. Connect it to the internet, then check again.'}</Text>}
+            {status && !status.canUpdate && <Text style={styles.secondary}>The first paired owner can install firmware updates.</Text>}
+          </View>}
+          {showActions && <View style={styles.firmwareControls}>
+            {canRequestUpdate && availableVersion && <Button stretch style={styles.firmwareButton} label="Update firmware" icon={Download} primary disabled={checking || submitting}
               onPress={() => { setInstallError(''); setSelection({ version: availableVersion }); }} theme={theme} styles={styles} />}
-            {canCheckAgain && <Button grouped label={checking ? 'Checking…' : 'Check again'} icon={RefreshCw} onPress={() => {
+            {canCheckAgain && <Button stretch style={styles.firmwareButton} label={checking ? 'Checking…' : 'Check again'} icon={RefreshCw} onPress={() => {
               setSelection(null);
               setCheckError('');
               setInstallError('');
               setRevision(value => value + 1);
             }} disabled={checking || submitting} theme={theme} styles={styles} />}
-          </View> : null}
-      </View>
+          </View>}
+        </View>}
+        {!restoring && confirmationCard}
+      </View>}
     </View>
     {canRestore && <View style={styles.card} testID="firmware-recovery">
       {installError && restoreOpen && <Text accessibilityRole="alert" style={styles.error}>{installError}</Text>}
@@ -1305,7 +1316,7 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
         deviceId={deviceId} foreground={foreground} theme={theme} styles={styles}
         onBack={() => { setRestoreOpen(false); setInstallError(''); }}
         onSelect={version => { setInstallError(''); setSelection({ version, mode: 'restore' }); }} /> :
-        <View style={styles.recoveryRow}>
+        <View style={styles.firmwareRow}>
           <View style={styles.recoveryDetails}>
             <View style={styles.recoveryIcon}><RotateCcw size={22} color={theme.warningDark} aria-hidden /></View>
             <View style={styles.itemCopy}>
@@ -1314,8 +1325,10 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
               <Text style={styles.secondary}>Your pairing and calibration settings stay saved.</Text>
             </View>
           </View>
-          <Button grouped label="Restore firmware" icon={RotateCcw} disabled={checking || submitting || !!confirmation}
-            onPress={() => { setInstallError(''); setRestoreOpen(true); }} theme={theme} styles={styles} />
+          <View style={styles.firmwareControls}>
+            <Button stretch style={styles.firmwareButton} label="Restore firmware" icon={RotateCcw} disabled={checking || submitting || !!confirmation}
+              onPress={() => { setInstallError(''); setRestoreOpen(true); }} theme={theme} styles={styles} />
+          </View>
         </View>}
     </View>}
   </View>;
@@ -1436,13 +1449,14 @@ function SetupField({ label, hint, value, onChange, maxLength, secret, disabled,
   </View>;
 }
 
-function Button({ label, onPress, styles, theme, disabled, primary, danger, stretch, centered, grouped, icon: Icon }: {
+function Button({ label, onPress, styles, theme, disabled, primary, danger, stretch, centered, grouped, style, icon: Icon }: {
   label: string; onPress: () => void; styles: ReturnType<typeof createStyles>; theme: ReturnType<typeof useThemeColors>;
   disabled?: boolean; primary?: boolean; danger?: boolean; stretch?: boolean; centered?: boolean; grouped?: boolean; icon?: typeof Cpu;
+  style?: StyleProp<ViewStyle>;
 }) {
   return <PressableScale accessibilityRole="button" accessibilityState={{ disabled }} style={[
     styles.action, grouped && styles.groupedAction, stretch && styles.fullAction, centered && styles.centeredAction,
-    primary && styles.primaryAction, disabled && styles.disabled,
+    primary && styles.primaryAction, disabled && styles.disabled, style,
   ]} onPress={onPress} disabled={disabled}>
     {Icon && <Icon size={16} color={primary ? theme.adapt('#151515', '#FFFFFF') : theme.primary} aria-hidden />}
     <Text style={[styles.actionText, primary && styles.primaryActionText, danger && { color: theme.danger }]}>{label}</Text>
@@ -1452,7 +1466,7 @@ function Button({ label, onPress, styles, theme, disabled, primary, danger, stre
 const inlineActions = { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm } as const;
 const stackedActions = { flexDirection: 'column', gap: spacing.sm } as const;
 
-const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean, compact: boolean, stackActions: boolean) => StyleSheet.create({
+const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean, compact: boolean, stackActions: boolean, firmwareInline: boolean) => StyleSheet.create({
   noticeHost: { position: 'relative', minWidth: 0 },
   section: { gap: spacing.lg },
   wideWorkspace: { flexDirection: 'row', alignItems: 'flex-start' },
@@ -1567,21 +1581,23 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean, c
   networkIdentity: { flex: 1, minWidth: 0, flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },
   networkRefresh: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1,
     borderColor: theme.borderStrong, borderRadius: borderRadius.md },
-  recoveryRow: { ...(stackActions ? stackedActions : inlineActions), gap: spacing.md,
-    alignItems: stackActions ? 'stretch' : 'center', justifyContent: 'center' },
-  recoveryDetails: { flexBasis: stackActions ? 'auto' : 360, flexGrow: 1, flexShrink: 1, maxWidth: '100%', flexDirection: 'row', gap: spacing.md, alignItems: 'center' },
-  recoveryIcon: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center',
+  recoveryDetails: { flexGrow: 1, flexShrink: 1, minWidth: 0, flexDirection: 'row', gap: spacing.md, alignItems: 'center' },
+  recoveryIcon: { width: 52, height: 52, flexShrink: 0, alignItems: 'center', justifyContent: 'center',
     backgroundColor: theme.surfaceLight, borderRadius: borderRadius.lg },
   firmwareWorkspace: { width: '100%', maxWidth: 1160, alignSelf: 'center' },
-  firmwareLayout: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: spacing.md },
-  firmwareVersions: { flexBasis: 340, flexShrink: 1, flexGrow: 1, maxWidth: '100%', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  firmwareWorkflow: { flexBasis: 440, flexShrink: 1, flexGrow: 2, maxWidth: '100%' },
-  firmwareVersion: { flexBasis: 130, flexShrink: 1, flexGrow: 1, padding: spacing.md, gap: spacing.xs,
+  firmwareVersions: { flexDirection: 'row', gap: spacing.sm },
+  firmwareVersion: { flex: 1, minWidth: 0, padding: compact ? spacing.sm : spacing.md, gap: spacing.xs,
     backgroundColor: theme.surfaceLight, borderRadius: borderRadius.md },
   firmwareLabel: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   firmwareLabelText: { flexShrink: 1 },
   firmwareVersionNumber: { ...typography.h3, fontWeight: '700', color: theme.text },
   firmwareNotice: { padding: spacing.md, borderColor: theme.border, borderWidth: 1, borderRadius: borderRadius.md },
+  firmwareDivider: { gap: spacing.md, borderTopColor: theme.border, borderTopWidth: 1, paddingTop: spacing.md },
+  firmwareRow: { flexDirection: firmwareInline ? 'row' : 'column', alignItems: firmwareInline ? 'center' : 'stretch',
+    justifyContent: 'flex-end', gap: spacing.md },
+  firmwareStatus: { flexGrow: 1, flexShrink: 1, minWidth: 0, gap: spacing.sm },
+  firmwareControls: { width: firmwareInline ? 176 : '100%', flexShrink: 0, gap: spacing.sm },
+  firmwareButton: { minHeight: 48 },
   firmwareSteps: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.md },
   firmwareStep: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   firmwareStepDot: { borderRadius: 4, width: 8, height: 8 },

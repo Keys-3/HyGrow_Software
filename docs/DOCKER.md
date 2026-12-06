@@ -38,7 +38,7 @@ or STARTTLS on the configured port, which defaults to 587.
 Test the deployed page and `/readyz` on the HTTPS origin. Confirm the HTTP
 redirect, security headers, and three database checks, then verify a new device
 upload reaches MongoDB. The [Coolify guide](COOLIFY.md) describes raw telemetry
-delivery. For local Expo development, use `dev.ps1 Local`.
+delivery. Use `dev.ps1 Hosted` to connect Expo to Coolify over HTTPS.
 
 The `Verify software` workflow requests the Coolify deployment and publishes the
 mobile OTA update only after the software and database checks pass on `main`.

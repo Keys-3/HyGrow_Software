@@ -11,6 +11,7 @@ param(
     [switch]$Force,
     [ValidateSet('All', 'Root', 'Frontend', 'Backend')]
     [string]$Scope = 'All',
+    [string]$LocalBackendEnvFile,
 
     [switch]$Native,
     [switch]$Tunnel,
@@ -193,20 +194,37 @@ function Invoke-EnvironmentBackup([bool]$Decrypting) {
 }
 
 function Start-LocalBackend {
+    $isolatedEnv = $LocalBackendEnvFile
+    if (!$isolatedEnv) { $isolatedEnv = Join-Path $backend '.env.local' }
+    if (!(Test-Path -LiteralPath $isolatedEnv -PathType Leaf)) {
+        throw 'Copy Backend/.env.example to Backend/.env.local and set development credentials, or use Hosted for Coolify.'
+    }
+    $isolatedEnv = (Resolve-Path -LiteralPath $isolatedEnv).Path
+    $backup = Join-Path $backend '.env'
+    if ((Test-Path -LiteralPath $backup -PathType Leaf) -and (
+        $isolatedEnv -eq (Resolve-Path -LiteralPath $backup).Path -or
+        (Get-FileHash -LiteralPath $isolatedEnv).Hash -eq (Get-FileHash -LiteralPath $backup).Hash)) {
+        throw 'Use a separate development file for Local. Backend/.env is the Coolify backup. Use Hosted to connect to Coolify.'
+    }
+    foreach ($key in @('DATABASE_URL', 'REDIS_URL', 'HYGROW_DEVICE_TOKEN_SIGNING_KEY')) {
+        if (!(Read-DotEnv $isolatedEnv $key)) { throw "Set $key in the isolated backend environment file." }
+    }
+
     $node = Get-DevNode
     $start = [System.Diagnostics.ProcessStartInfo]::new($node)
     $start.WorkingDirectory = $backend
     $start.UseShellExecute = $false
     $start.Arguments = 'server.js'
+    foreach ($key in @(Read-DotEnv (Join-Path $backend '.env.example'))) {
+        $start.EnvironmentVariables.Remove($key)
+    }
+    $start.EnvironmentVariables['DOTENV_CONFIG_PATH'] = $isolatedEnv
     $start.EnvironmentVariables['PORT'] = [string]$ApiPort
     $start.EnvironmentVariables['HYGROW_DATA_BACKEND'] = 'postgres'
+    $start.EnvironmentVariables['HYGROW_BEHIND_COOLIFY_PROXY'] = 'false'
 
     # Keep configured origins and allow the exact addresses used by this Expo session.
-    $allowed = $env:ALLOWED_ORIGINS
-    $backendEnv = Join-Path $backend '.env'
-    if (!$allowed -and (Test-Path -LiteralPath $backendEnv)) {
-        $allowed = Read-DotEnv $backendEnv 'ALLOWED_ORIGINS'
-    }
+    $allowed = Read-DotEnv $isolatedEnv 'ALLOWED_ORIGINS'
     $localOrigins = @("http://localhost:${ExpoPort}", "http://127.0.0.1:${ExpoPort}", "http://${LanAddress}:${ExpoPort}")
     $start.EnvironmentVariables['ALLOWED_ORIGINS'] = (($localOrigins + @($allowed -split ',')) |
         Where-Object { $_ } | Select-Object -Unique) -join ','

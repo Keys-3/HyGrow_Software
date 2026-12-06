@@ -1,4 +1,5 @@
-import 'dotenv/config';
+import { fileURLToPath } from 'node:url';
+import { configDotenv } from 'dotenv';
 import { coolifyAuthLimits, createCoolifyApp } from './coolifyApp.js';
 import { createRequireAuth } from './middleware/auth.js';
 import { createDeviceSetupRouter } from './routes/deviceSetup.js';
@@ -25,14 +26,28 @@ import { createChatGrounding } from './services/chatGrounding.js';
 import { createCropSeasonAdvice } from './services/cropSeasonAdvice.js';
 import { createChatActions } from './services/chatActions.js';
 import { welcomeEmail } from './services/transactionalEmails.js';
+
+const localEnvPath = process.env.DOTENV_CONFIG_PATH;
+const { error: envError } = configDotenv({
+  path: localEnvPath || fileURLToPath(new URL('.env.local', import.meta.url)),
+  quiet: true,
+});
+if (envError && (localEnvPath || envError.code !== 'ENOENT')) {
+  throw new Error('Could not load the backend environment file.');
+}
+
 const port = Number(process.env.PORT || 3000);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer between 1 and 65535.');
+const mongoUri = process.env.MONGODB_URI?.trim();
+if (process.env.NODE_ENV === 'production' && !mongoUri) {
+  throw new Error('MONGODB_URI is required for production sensor telemetry.');
+}
 const runtime = createCoolifyRuntime();
 let pruneSamples, notificationTimer, telemetryArchive, telemetryFlushTimer;
 async function startCoolify() {
   try {
     const credentials = createDeviceCredentials(process.env.HYGROW_DEVICE_TOKEN_SIGNING_KEY);
-    telemetryArchive = createSensorTelemetryArchive(runtime.pool, process.env.MONGODB_URI);
+    telemetryArchive = createSensorTelemetryArchive(runtime.pool, mongoUri);
     const database = createPostgresDeviceStore(runtime.pool, { archiveTelemetry: Boolean(telemetryArchive) });
     await runtime.pool.query(postgresAccountsSchema);
     await runtime.pool.query(chatArchiveSchema);
