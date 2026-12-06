@@ -89,4 +89,6 @@ With development PostgreSQL and Redis running, choose **8** to create `Backend/.
 
 [HyGrow Cloud](https://hygrow-india.duckdns.org/) runs on Oracle through Coolify. PostgreSQL serves application records and dashboard and crop projections. Redis handles rate limits and temporary coordination. Private MongoDB stores normalized raw sensor readings. See the [Coolify guide](docs/COOLIFY.md).
 
-If HyGrow helps with your project, [star the software repository](https://github.com/Keys-3/HyGrow_Software).
+---
+
+### 🌱 Growing or building with HyGrow? [Give this repository a star ⭐](https://github.com/Keys-3/HyGrow_Software) to help more growers and makers find it.
