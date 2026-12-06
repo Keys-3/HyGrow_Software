@@ -42,12 +42,14 @@ test('signup phone role cards and contact fields fit without horizontal expansio
     assert.equal(styles.roleCard.minWidth, 0);
     assert.equal(styles.inputWithIcon.minWidth, 0);
     assert.equal(styles.row.flexDirection, 'column');
+    assert.equal(styles.formContent.width, '96%');
     assert.equal(styles.primaryButtonText.textAlign, 'center');
     assert.equal(styles.primaryButtonText.includeFontPadding, false);
   }
   for (const [width, os] of [[834, 'ios'], [1194, 'ios'], [834, 'web'], [1440, 'web']]) {
     const styles = stylesFor('../src/components/auth/AccountForm.js', width, os);
     assert.equal(styles.cardWrapper.maxWidth, 640);
+    assert.equal(styles.formContent.maxWidth, 504);
     assert.equal(styles.roleCard.flexDirection, 'row');
     assert.equal(styles.desktopIdentity, undefined);
   }

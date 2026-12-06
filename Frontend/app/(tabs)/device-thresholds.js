@@ -110,6 +110,7 @@ function ThresholdForm({ device }) {
   const theme = useThemeColors();
   const styles = createStyles(theme);
   const { width } = useWindowDimensions();
+  const compactControls = width < 600;
   const preset = getPlantTargets({ crop: device.activeCrop });
   const saved = useMemo(() => initialRanges(device), [device.activeTargets, device.activeNightTargets]);
   const [draft, setDraft] = useState(null);
@@ -160,17 +161,20 @@ function ThresholdForm({ device }) {
   const buttonText = theme.adapt('#151515', '#FFFFFF');
 
   return <View style={styles.form}>
-    <View style={styles.toolbar}>
-      <View style={styles.toolbar} accessibilityLabel="Target period">
-        {[[Sun, 'day', 'Day · 06:00–18:00'], [Moon, 'night', 'Night · 18:00–06:00']].map(([Icon, choice, label]) =>
-          <PressableScale key={choice} accessibilityRole="button" accessibilityLabel={label}
+    <View style={[styles.toolbar, compactControls && styles.stackedToolbar]}>
+      <View style={[styles.periods, compactControls && styles.stretchPeriods]} accessibilityLabel="Target period">
+        {[[Sun, 'day', 'Day', '06:00–18:00'], [Moon, 'night', 'Night', '18:00–06:00']].map(([Icon, choice, label, hours]) =>
+          <PressableScale key={choice} accessibilityRole="button" accessibilityLabel={label + ' · ' + hours}
             accessibilityState={{ selected: period === choice }} onPress={() => setPeriod(choice)}
-            style={[styles.periodButton, period === choice && styles.selectedPeriod]}>
+            style={[styles.periodButton, compactControls && styles.stretchPeriod, period === choice && styles.selectedPeriod]}>
             <Icon size={16} color={choice === 'day' ? theme.warningDark : theme.info} aria-hidden />
-            <Text style={styles.fieldTitle}>{label}</Text>
+            {compactControls ? <View>
+              <Text style={[styles.fieldTitle, styles.periodLabel]}>{label}</Text>
+              <Text style={[styles.secondary, styles.periodLabel]}>{hours}</Text>
+            </View> : <Text style={styles.fieldTitle}>{label} · {hours}</Text>}
           </PressableScale>)}
       </View>
-      <PressableScale accessibilityRole="button" style={styles.periodButton} disabled={saving} onPress={() => {
+      <PressableScale accessibilityRole="button" style={[styles.periodButton, compactControls && styles.presetButton]} disabled={saving} onPress={() => {
         setDraft({ day: makeFields(preset.day, 'day'), night: makeFields(preset.night, 'night') });
         setPresetRevision(value => value + 1);
         setErrors({});
@@ -178,7 +182,7 @@ function ThresholdForm({ device }) {
       }}><Text style={styles.fieldTitle}>Use crop presets</Text></PressableScale>
     </View>
     <Text style={styles.secondary}>{device.timeZone || 'Asia/Kolkata'} · Drag a boundary or enter its value.</Text>
-    <View style={styles.toolbar}>
+    <View style={styles.legendRow}>
       {[['Optimal', optimalColor], ['Warning', warningColor], ['Critical', theme.danger]].map(([label, color]) =>
         <View key={label} style={styles.legend}><View style={[styles.legendDot, { backgroundColor: color }]} /><Text style={styles.secondary}>{label}</Text></View>)}
     </View>
@@ -248,10 +252,17 @@ const createStyles = theme => StyleSheet.create({
   secondary: { ...typography.bodySmall, color: theme.textSecondary },
   notice: { gap: spacing.sm, padding: spacing.md },
   form: { gap: spacing.md },
-  toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  toolbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  stackedToolbar: { flexDirection: 'column', alignItems: 'stretch' },
+  periods: { flexDirection: 'row', gap: spacing.sm },
+  stretchPeriods: { alignSelf: 'stretch' },
+  stretchPeriod: { flex: 1, minWidth: 0, minHeight: 54 },
+  periodLabel: { textAlign: 'center' },
+  presetButton: { alignSelf: 'stretch' },
   periodButton: { minHeight: 44, paddingHorizontal: spacing.sm, flexDirection: 'row', alignItems: 'center',
     justifyContent: 'center', gap: spacing.xs, borderRadius: borderRadius.sm, borderColor: theme.border, borderWidth: 1, backgroundColor: theme.surface },
   selectedPeriod: { borderColor: theme.accent },
+  legendRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   legend: { flexDirection: 'row', alignItems: 'center', gap: 5, marginRight: spacing.sm },
   legendDot: { width: 8, height: 8, borderRadius: 4 },
   sensorHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },

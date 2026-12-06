@@ -198,3 +198,4 @@ __pycache__/
 *.salive
 Frontend/.expo/
 Frontend/android/.kotlin/
+/.playwright-cli

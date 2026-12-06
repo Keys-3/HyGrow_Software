@@ -4,6 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { Paperclip, X } from 'lucide-react-native';
 import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment } from '../../../src/theme/theme';
+import { FloatingNotice } from '../../../src/components/FloatingNotice';
 
 import api from '../../../src/services/api';
 
@@ -97,13 +98,6 @@ export default function ContactSellerScreen() {
           Send a message to {farmerName || 'the seller'}.
         </Text>
 
-        {error ? <Text accessibilityRole="alert" style={styles.errorText}>{error}</Text> : null}
-        {successMsg ? (
-          <View style={styles.successBanner}>
-            <Text style={styles.successBannerText} accessibilityLiveRegion="polite">{successMsg}</Text>
-          </View>
-        ) : null}
-
         <View style={styles.formGroup}>
           <Text style={styles.label}>Subject</Text>
           <TextInput
@@ -160,6 +154,8 @@ export default function ContactSellerScreen() {
           )}
         </Pressable>
       </ScrollView>
+      <FloatingNotice message={error || successMsg} kind={error ? 'error' : 'success'}
+        onDismiss={() => { setError(''); setSuccessMsg(''); }} />
     </KeyboardAvoidingView>
   );
 }
@@ -269,20 +265,6 @@ const createStyles = (colors) => StyleSheet.create({
     ...typography.body,
     fontWeight: '700',
     color: colors.actionText,
-  },
-  successBanner: {
-    backgroundColor: 'rgba(76, 175, 80, 0.1)',
-    borderColor: '#4CAF50',
-    borderWidth: 1,
-    padding: spacing.md,
-    borderRadius: borderRadius.md,
-    marginBottom: spacing.lg,
-  },
-  successBannerText: {
-    ...typography.body,
-    color: '#4CAF50',
-    textAlign: 'center',
-    fontWeight: '600',
   },
   attachBtn: {
     flexDirection: 'row',

@@ -26,6 +26,7 @@ import {
   Tag,
 } from 'lucide-react-native';
 import { PublicHeader } from '../src/components/public/PublicHeader';
+import { PublicControlGroup } from '../src/components/public/PublicControlGroup';
 import { PublicFooter } from '../src/components/public/PublicFooter';
 import { PressableScale } from '../src/components/PressableScale';
 import { useThemeColors, buttonLabelAlignment } from '../src/theme/theme';
@@ -175,7 +176,7 @@ export default function BlogsScreen() {
             )}
           </View>
 
-          <View style={styles.categoriesRow}>
+          <PublicControlGroup label="Filter research topics" columns={width < 600 ? 2 : undefined}>
             {CATEGORIES.map((cat) => {
               const isActive = activeCategory === cat;
               return (
@@ -184,6 +185,8 @@ export default function BlogsScreen() {
                   onPress={() => setActiveCategory(cat)}
                   style={[styles.catPill, isActive && styles.catPillActive]}
                   activeScale={0.96}
+                  accessibilityRole="button"
+                  aria-pressed={isActive}
                 >
                   <Text style={[styles.catPillText, isActive && styles.catPillTextActive]}>
                     {cat}
@@ -191,7 +194,7 @@ export default function BlogsScreen() {
                 </PressableScale>
               );
             })}
-          </View>
+          </PublicControlGroup>
         </View>
 
         {/* Articles Grid */}
@@ -401,15 +404,13 @@ const createStyles = (themeColors, width = 360) => {
     color: themeColors.adapt('#F8FAF8', themeColors.text),
     fontSize: 15,
   },
-  categoriesRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-  },
   catPill: {
     backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
     paddingHorizontal: 14,
     paddingVertical: 8,
+    minHeight: width < 600 ? 52 : 44,
+    flexGrow: width < 600 ? 1 : undefined,
+    justifyContent: 'center',
     borderRadius: 9999,
     borderWidth: 1,
     borderColor: 'rgba(52, 211, 153, 0.15)',
@@ -420,6 +421,7 @@ const createStyles = (themeColors, width = 360) => {
   },
   catPillText: {
     fontSize: 13,
+    textAlign: 'center',
     color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
     fontWeight: '600',
   },

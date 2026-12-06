@@ -19,6 +19,7 @@ import {
   Sparkles,
 } from 'lucide-react-native';
 import { PublicHeader } from '../src/components/public/PublicHeader';
+import { PublicControlGroup } from '../src/components/public/PublicControlGroup';
 import { PublicFooter } from '../src/components/public/PublicFooter';
 import { PressableScale } from '../src/components/PressableScale';
 import { useThemeColors, buttonLabelAlignment } from '../src/theme/theme';
@@ -129,7 +130,7 @@ export default function FAQScreen() {
             )}
           </View>
 
-          <View style={styles.categoriesRow}>
+          <PublicControlGroup label="Filter help topics" columns={width < 600 ? 2 : undefined}>
             {CATEGORIES.map((cat) => {
               const isActive = activeCategory === cat;
               return (
@@ -138,6 +139,8 @@ export default function FAQScreen() {
                   onPress={() => setActiveCategory(cat)}
                   style={[styles.catPill, isActive && styles.catPillActive]}
                   activeScale={0.96}
+                  accessibilityRole="button"
+                  aria-pressed={isActive}
                 >
                   <Text style={[styles.catPillText, isActive && styles.catPillTextActive]}>
                     {cat}
@@ -145,7 +148,7 @@ export default function FAQScreen() {
                 </PressableScale>
               );
             })}
-          </View>
+          </PublicControlGroup>
         </View>
 
         {/* FAQ Accordion List */}
@@ -191,14 +194,16 @@ export default function FAQScreen() {
         {/* Still Have Questions CTA */}
         <View style={styles.stillQuestionsSection}>
           <View style={styles.stillQuestionsCard}>
-            <View style={styles.stillIconWrap}>
-              <Send size={24} color={themeColors.accent} />
-            </View>
-            <View style={styles.stillTextBlock}>
-              <Text style={styles.stillTitle}>Need more help?</Text>
-              <Text style={styles.stillDesc}>
-                Our agricultural engineering and software team is ready to analyze your greenhouse blueprint.
-              </Text>
+            <View style={styles.stillIntro}>
+              <View style={styles.stillIconWrap}>
+                <Send size={24} color={themeColors.accent} />
+              </View>
+              <View style={styles.stillTextBlock}>
+                <Text style={styles.stillTitle}>Need more help?</Text>
+                <Text style={styles.stillDesc}>
+                  Our agricultural engineering and software team is ready to analyze your greenhouse blueprint.
+                </Text>
+              </View>
             </View>
             <PressableScale
               style={styles.stillBtn}
@@ -301,15 +306,13 @@ const createStyles = (themeColors, width = 360) => {
     color: themeColors.adapt('#F8FAF8', themeColors.text),
     fontSize: 15,
   },
-  categoriesRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-  },
   catPill: {
     backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
     paddingHorizontal: 14,
     paddingVertical: 8,
+    minHeight: width < 600 ? 52 : 44,
+    flexGrow: width < 600 ? 1 : undefined,
+    justifyContent: 'center',
     borderRadius: 9999,
     borderWidth: 1,
     borderColor: 'rgba(52, 211, 153, 0.15)',
@@ -320,6 +323,7 @@ const createStyles = (themeColors, width = 360) => {
   },
   catPillText: {
     fontSize: 13,
+    textAlign: 'center',
     color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
     fontWeight: '600',
   },
@@ -414,12 +418,11 @@ const createStyles = (themeColors, width = 360) => {
     borderWidth: 1,
     borderColor: themeColors.adapt('rgba(52, 211, 153, 0.25)', themeColors.border),
     padding: isMobile ? 20 : 28,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 20,
+    flexDirection: isMobile ? 'column' : 'row',
+    alignItems: isMobile ? 'stretch' : 'center',
+    gap: isMobile ? 16 : 20,
   },
+  stillIntro: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12 },
   stillIconWrap: {
     width: 48,
     height: 48,
@@ -430,7 +433,7 @@ const createStyles = (themeColors, width = 360) => {
   },
   stillTextBlock: {
     flex: 1,
-    minWidth: isMobile ? '100%' : 260,
+    minWidth: 0,
   },
   stillTitle: {
     fontSize: 18,
@@ -446,11 +449,13 @@ const createStyles = (themeColors, width = 360) => {
   stillBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 8,
     backgroundColor: themeColors.action,
     paddingHorizontal: 20,
     paddingVertical: 12,
     borderRadius: 10,
+    minHeight: 44,
   },
   stillBtnText: {
     ...buttonLabelAlignment,

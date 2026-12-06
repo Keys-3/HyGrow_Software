@@ -42,6 +42,7 @@ import { borderRadius, buttonLabelAlignment, useThemeColors, spacing } from '../
 import { PressableScale } from '../PressableScale';
 import AtmosphericBackground from '../AtmosphericBackground';
 import { SessionRestoreNotice } from '../SessionRestoreNotice';
+import { FloatingNotice } from '../FloatingNotice';
 import { AuthEmailContext } from './AuthEmailContext';
 
 const ROLES = [
@@ -52,7 +53,7 @@ const ROLES = [
 export default function AccountForm({ screen = 'login' }) {
   const router = useRouter();
   const themeColors = useThemeColors();
-  const { width } = useWindowDimensions();
+  const { width, fontScale = 1 } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const isMobile = width < 600;
   const showHomeLink = Platform.OS === 'web' && width >= 768;
@@ -90,7 +91,7 @@ export default function AccountForm({ screen = 'login' }) {
   const [loading, setLoading] = useState(false);
   const signupPending = useRef(false);
   const [googleLoading, setGoogleLoading] = useState(false);
-  const [googleError, setGoogleError] = useState('');
+  const [googleUnavailable, setGoogleUnavailable] = useState(false);
   const [error, setError] = useState('');
   const minimumPasswordLength = usesCoolifyAccounts ? coolifyMinimumPasswordLength : 6;
 
@@ -156,17 +157,20 @@ export default function AccountForm({ screen = 'login' }) {
 
   const canUseGoogleButton = coolifyGoogleMobileAvailable || Platform.OS === 'web';
   const renderGoogleButton = () => Platform.OS === 'web' ? (
-    <>
+    <View style={{ minHeight: Math.max(44, 34 * fontScale) + spacing.md }}>
       <CoolifyGoogleButton mode={isLoginState ? 'signin' : 'signup'}
-        onError={error => setGoogleError(error.message || 'Could not sign in with Google.')}
+        onAvailable={() => setGoogleUnavailable(false)}
+        onUnavailable={() => setGoogleUnavailable(true)}
+        onError={error => setError(error.message || 'Could not sign in with Google.')}
         onCredential={async (credential, nonce) => {
           setError('');
-          setGoogleError('');
           const account = await loginCoolifyGoogle(credential, nonce, isLoginState ? undefined : role);
           useAppStore.getState().login(account);
         }} />
-      {!!googleError && <Text style={styles.googleError} accessibilityLiveRegion="polite">{googleError}</Text>}
-    </>
+      {googleUnavailable && <View style={styles.googleStatus} pointerEvents="none">
+        <Text style={styles.googleError} accessibilityLiveRegion="polite">Google sign-in is unavailable. Use email instead.</Text>
+      </View>}
+    </View>
   ) : (
     <PressableScale
       style={styles.googleButton}
@@ -288,13 +292,6 @@ export default function AccountForm({ screen = 'login' }) {
                   {resetOpen && <Text style={styles.subtitle}>Enter your account email to get a password reset link.</Text>}
                 </View>
 
-                {/* Error Banner */}
-                {!!error && isLoginState && (
-                  <View style={styles.errorContainer}>
-                    <Text style={styles.errorText} accessibilityRole="alert">{error}</Text>
-                  </View>
-                )}
-
                 {/* Form Fields */}
                 <View style={styles.formContent}>
                   <View style={styles.inputWrapper}>
@@ -321,11 +318,6 @@ export default function AccountForm({ screen = 'login' }) {
 
                   {resetOpen ? (
                     <>
-                      {resetSent && (
-                        <Text style={styles.resetStatus} accessibilityLiveRegion="polite">
-                          If this email is verified for a HyGrow password account, you’ll receive a reset link.
-                        </Text>
-                      )}
                       <PressableScale
                         style={styles.primaryButton}
                         onPress={handleReset}
@@ -423,13 +415,6 @@ export default function AccountForm({ screen = 'login' }) {
                   <Text role="heading" aria-level={1} style={styles.title}>{title}</Text>
                   <Text style={styles.subtitle}>{signupStep === 1 ? 'Step 1 of 2 · Credentials' : 'Step 2 of 2 · Optional details'}</Text>
                 </View>
-
-                {/* Error Banner */}
-                {!!error && !isLoginState && (
-                  <View style={styles.errorContainer}>
-                    <Text style={styles.errorText} accessibilityRole="alert">{error}</Text>
-                  </View>
-                )}
 
                 <View style={styles.formContent}>
                   {signupStep === 1 ? (
@@ -610,6 +595,9 @@ export default function AccountForm({ screen = 'login' }) {
             </Pressable>
           </Link>}
         </ScrollView>
+        <FloatingNotice offset={insets.top + spacing.sm}
+          message={error || (resetSent ? 'If this email is verified for a HyGrow password account, you’ll receive a reset link.' : '')}
+          kind={error ? 'error' : 'success'} onDismiss={() => { setError(''); setResetSent(false); }} />
       </KeyboardAvoidingView>
     </AtmosphericBackground>
   );
@@ -671,7 +659,8 @@ const createStyles = (colors, isMobile) =>
       fontWeight: '700',
       fontSize: 15,
     },
-    googleError: { color: colors.textSecondary, textAlign: 'center', marginTop: spacing.sm, fontSize: 13 },
+    googleStatus: { position: 'absolute', top: spacing.md, bottom: 0, left: 0, right: 0, justifyContent: 'center' },
+    googleError: { color: colors.textSecondary, textAlign: 'center', fontSize: 13, lineHeight: 17 },
     cardFace: {
       width: '100%',
       borderRadius: isMobile ? 18 : 24,
@@ -718,23 +707,10 @@ const createStyles = (colors, isMobile) =>
       lineHeight: 18,
       maxWidth: 340,
     },
-    errorContainer: {
-      backgroundColor: colors.danger + '15',
-      borderWidth: 1,
-      borderColor: colors.danger + '35',
-      paddingHorizontal: spacing.md,
-      paddingVertical: 10,
-      borderRadius: 12,
-      marginBottom: spacing.md,
-    },
-    errorText: {
-      color: colors.danger,
-      fontSize: 14,
-      fontWeight: '500',
-      textAlign: 'center',
-    },
     formContent: {
-      width: '100%',
+      width: isMobile ? '96%' : '100%',
+      maxWidth: 504,
+      alignSelf: 'center',
     },
     fieldsGroup: {
       marginBottom: spacing.sm,
@@ -898,11 +874,6 @@ const createStyles = (colors, isMobile) =>
     forgotAction: {
       alignSelf: 'flex-end',
       marginTop: -spacing.sm,
-    },
-    resetStatus: {
-      color: colors.textSecondary,
-      textAlign: 'center',
-      marginBottom: spacing.sm,
     },
     switchModeText: {
       fontSize: 14,

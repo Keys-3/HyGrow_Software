@@ -31,6 +31,7 @@ export default function CustomAlert({ visible, title, message, buttons = [], onD
       onPress: onDismiss,
     }
   ];
+  const pairedActions = activeButtons.length === 2;
 
   const content = (
       <KeyboardAvoidingView enabled={!embedded}
@@ -44,7 +45,7 @@ export default function CustomAlert({ visible, title, message, buttons = [], onD
             <Text nativeID={messageId} style={styles.message}>{message}</Text>
           </ScrollView>
 
-          <View style={styles.buttonContainer}>
+          <View style={[styles.buttonContainer, pairedActions && styles.pairedActions]}>
             {activeButtons.map((btn, index) => {
               const isCancel = btn.style === 'cancel';
               const isDestructive = btn.style === 'destructive';
@@ -60,7 +61,8 @@ export default function CustomAlert({ visible, title, message, buttons = [], onD
                     isDestructive && styles.buttonDestructive,
                     btn.disabled && styles.buttonPressed,
                     pressed && styles.buttonPressed,
-                    activeButtons.length === 2 && styles.buttonHalf
+                    pairedActions && styles.buttonHalf,
+                    activeButtons.length === 1 && styles.buttonSingle,
                   ]}
                   onPress={() => {
                     if (btn.onPress) btn.onPress();
@@ -130,11 +132,12 @@ const createStyles = (colors: any) => StyleSheet.create({
       maxWidth: '100%'
     },
   buttonContainer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
+    alignItems: 'stretch',
     gap: 8,
     width: '100%',
-    flexWrap: 'wrap',
+  },
+  pairedActions: {
+    flexDirection: 'row',
   },
   button: {
     paddingVertical: spacing.md,
@@ -143,16 +146,15 @@ const createStyles = (colors: any) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     minWidth: 0,
-
-      minHeight: 44,
-      flexGrow: 1,
-      flexBasis: 100
+    minHeight: 44,
     },
   buttonHalf: {
     flex: 1,
-    minWidth: 0,
-
-      flexBasis: 0
+  },
+  buttonSingle: {
+    width: '100%',
+    maxWidth: 240,
+    alignSelf: 'center',
     },
   buttonDefault: {
     backgroundColor: colors.action,

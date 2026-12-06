@@ -38,13 +38,15 @@ export default function PlantLogsCatalog({
 
   return (
     <ScrollView testID="plant-logs-catalog" style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <View style={styles.header}>
-        <Text accessibilityRole="header" style={styles.title}>Plant logs</Text>
-        {telemetry && <View style={styles.telemetry} accessibilityLiveRegion="polite">
-          <View style={[styles.dot, { backgroundColor: telemetry.live ? theme.successDark : theme.textMuted }]} />
-          <Text style={telemetry.live ? styles.liveText : styles.secondary}>{telemetry.label}</Text>
-        </View>}
-        {addDeviceAction && <PressableScale accessibilityRole="button" onPress={addDeviceAction} style={styles.inlineAction}>
+      <View style={styles.headingRow}>
+        <View style={styles.header}>
+          <Text accessibilityRole="header" style={styles.title}>Plant logs</Text>
+          {telemetry && <View style={styles.telemetry} accessibilityLiveRegion="polite">
+            <View style={[styles.dot, { backgroundColor: telemetry.live ? theme.successDark : theme.textMuted }]} />
+            <Text style={telemetry.live ? styles.liveText : styles.secondary}>{telemetry.label}</Text>
+          </View>}
+        </View>
+        {addDeviceAction && <PressableScale accessibilityRole="button" onPress={addDeviceAction} style={[styles.inlineAction, styles.keepAction]}>
           <Plus size={16} color={theme.accent} /><Text style={styles.link}>Add device</Text>
         </PressableScale>}
       </View>
@@ -106,9 +108,9 @@ function CropCard({ crop, width, onOpen, onManageCrop, styles, theme }) {
       </View>
     </PressableScale>
     {(crop.status || manage) && <View style={styles.cardFooter}>
-      {crop.status ? <Text style={styles.secondary}>{crop.status}</Text> : null}
+      {crop.status ? <Text style={[styles.secondary, styles.cardStatus]}>{crop.status}</Text> : null}
       {manage && <PressableScale accessibilityRole="button" accessibilityLabel={(unassigned ? 'Choose crop for ' : 'Change crop on ') + crop.name}
-        style={styles.inlineAction} onPress={manage}>
+        style={[styles.inlineAction, styles.keepAction]} onPress={manage}>
         <Text style={styles.link}>{unassigned ? 'Choose crop' : 'Change crop'}</Text>
       </PressableScale>}
     </View>}
@@ -125,7 +127,8 @@ function makeStyles(theme, compact) {
       paddingHorizontal: compact ? 16 : 32, paddingTop: compact ? 20 : 32,
       paddingBottom: spacing.xxl, gap: spacing.md,
     },
-    header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: compact ? spacing.sm : spacing.md },
+    headingRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+    header: { flex: 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: compact ? spacing.sm : spacing.md },
     title: { color: theme.text, fontSize: compact ? 36 : 52, lineHeight: compact ? 43 : 60, fontWeight: '700',
       fontFamily: Platform.select({ web: 'Fraunces, Georgia, serif', ios: 'Georgia', android: 'serif' }) },
     telemetry: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm },
@@ -151,9 +154,11 @@ function makeStyles(theme, compact) {
     cardBody: { padding: inset, paddingBottom: 7, gap: 7 },
     cardTitleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     cardTitle: { ...typography.h3, color: theme.text, fontWeight: '800', flex: 1, minWidth: 0 },
-    cardFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: spacing.xs,
+    cardFooter: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs,
       paddingLeft: inset, paddingRight: inset - 4, paddingBottom: 5, minHeight: 42 },
+    cardStatus: { flex: 1, minWidth: 0 },
     inlineAction: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 44, paddingHorizontal: 4 },
+    keepAction: { flexShrink: 0, marginLeft: 'auto' },
     link: { ...typography.bodySmall, color: theme.accent, fontWeight: '700' },
   });
 }

@@ -30,13 +30,13 @@ export default function MarketCartScreen() {
           <Text style={[typography.h3, { color: colors.text }]}>{item.title}</Text>
           <View style={styles.actions}>
             <PressableScale accessibilityRole="button" accessibilityLabel={`Remove ${item.title} from cart`}
-              style={styles.button} onPress={() => remove(item.id)}>
-              <Text style={{ color: colors.textSecondary }}>Remove</Text>
+              style={[styles.button, styles.itemButton]} onPress={() => remove(item.id)}>
+              <Text style={[styles.itemLabel, { color: colors.textSecondary }]}>Remove</Text>
             </PressableScale>
             <PressableScale accessibilityRole="button" accessibilityLabel={`Checkout ${item.title}`}
-              style={[styles.button, { backgroundColor: colors.action }]}
+              style={[styles.button, styles.itemButton, { backgroundColor: colors.action }]}
               onPress={() => router.push({ pathname: '/market/[listingId]', params: { listingId: item.id, checkout: 'cart' } })}>
-              <Text style={[styles.checkoutLabel, { color: colors.actionText }]}>Checkout</Text>
+              <Text style={[styles.itemLabel, styles.checkoutLabel, { color: colors.actionText }]}>Checkout</Text>
               <ChevronRight size={16} color={colors.actionText} />
             </PressableScale>
           </View>
@@ -49,7 +49,9 @@ export default function MarketCartScreen() {
 const styles = StyleSheet.create({
   content: { width: '100%', maxWidth: 720, alignSelf: 'center', padding: spacing.lg, gap: spacing.md },
   card: { borderWidth: 1, borderRadius: borderRadius.lg, padding: spacing.md, gap: spacing.sm },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: spacing.sm },
+  actions: { flexDirection: 'row', gap: spacing.sm },
+  itemButton: { flex: 1, minWidth: 0, alignSelf: 'stretch', justifyContent: 'center' },
+  itemLabel: { flexShrink: 1, textAlign: 'center' },
   button: {
     alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: spacing.xs,
     minHeight: 44, paddingHorizontal: spacing.sm, borderRadius: borderRadius.md,

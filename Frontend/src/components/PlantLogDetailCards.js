@@ -14,6 +14,7 @@ function useCardTheme() {
 export function AssignedDeviceCard({ deviceName, growingSystem, groups }) {
   const { theme, styles } = useCardTheme();
   const { width } = useWindowDimensions();
+  const compact = width < 600;
   const [expanded, setExpanded] = useState(false);
   const Chevron = expanded ? ChevronUp : ChevronDown;
 
@@ -25,7 +26,7 @@ export function AssignedDeviceCard({ deviceName, growingSystem, groups }) {
           <Text accessibilityRole="header" style={styles.title}>Assigned device</Text>
         </View>
         <PressableScale accessibilityRole="button" accessibilityState={{ expanded }}
-          style={styles.button} onPress={() => setExpanded(open => !open)}>
+          style={[styles.button, styles.optionsButton, compact && styles.compactOptionsButton]} onPress={() => setExpanded(open => !open)}>
           <Sliders size={15} color={theme.accent} />
           <Text style={styles.buttonLabel}>Crop options</Text>
           <Chevron size={15} color={theme.textSecondary} />
@@ -43,11 +44,11 @@ export function AssignedDeviceCard({ deviceName, growingSystem, groups }) {
         </View>
       </View>
 
-      {expanded && <View style={[styles.actionGroups, width >= 900 && styles.actionGroupsWide]}>
+      {expanded && <View style={styles.actionGroups}>
         {groups.map(({ title, actions }) => (
-          <View key={title} style={styles.actionGroup}>
-            <Text style={styles.label}>{title}</Text>
-            <View style={styles.actions}>
+          <View key={title} style={[styles.actionGroup, width >= 900 && styles.actionGroupWide]}>
+            <Text style={[styles.label, width >= 900 && styles.actionGroupLabel]}>{title}</Text>
+            <View style={[styles.actions, compact && styles.actionsCompact]}>
               {actions.map(({ label, busyLabel, Icon, onPress, busy, disabled, danger }) => (
                 <PressableScale key={label} accessibilityRole="button"
                   style={[styles.button, danger && styles.dangerButton, (busy || disabled) && styles.disabled]}
@@ -115,7 +116,7 @@ function createStyles(theme) {
     },
     cardHeader: {
       flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-      flexWrap: 'wrap', columnGap: spacing.md, rowGap: spacing.sm,
+      columnGap: spacing.sm, rowGap: spacing.sm,
     },
     stackedHeader: { flexDirection: 'column', alignItems: 'flex-start' },
     heading: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexShrink: 1 },
@@ -125,9 +126,11 @@ function createStyles(theme) {
     label: { ...typography.bodySmall, color: theme.textSecondary, fontWeight: '600' },
     fieldValue: { ...typography.body, color: theme.text, fontWeight: '700' },
     actionGroups: { borderTopWidth: 1, borderTopColor: theme.border, paddingTop: spacing.md, gap: spacing.md },
-    actionGroupsWide: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.xl },
-    actionGroup: { gap: spacing.sm, maxWidth: '100%' },
-    actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+    actionGroup: { gap: spacing.sm },
+    actionGroupWide: { flexDirection: 'row', alignItems: 'center' },
+    actionGroupLabel: { width: 112 },
+    actions: { flex: 1, flexDirection: 'row', gap: spacing.sm },
+    actionsCompact: { flexDirection: 'column' },
     button: {
       minHeight: 44, maxWidth: '100%', flexShrink: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
       gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm,
@@ -135,6 +138,8 @@ function createStyles(theme) {
       backgroundColor: theme.surfaceLight,
     },
     buttonLabel: { ...typography.bodySmall, ...buttonLabelAlignment, color: theme.text, fontWeight: '700', flexShrink: 1 },
+    optionsButton: { flexShrink: 0 },
+    compactOptionsButton: { paddingHorizontal: spacing.sm, gap: spacing.xs },
     disabled: { opacity: 0.6 },
     dangerButton: { backgroundColor: theme.surface, borderColor: theme.dangerBorder },
     dangerLabel: { color: theme.dangerDark },

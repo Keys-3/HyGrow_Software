@@ -5,10 +5,11 @@ import SafeImage from '../SafeImage';
 import React, { useCallback, useState, useMemo, useEffect } from 'react';
 import { View, Text, StyleSheet, FlatList, RefreshControl, ActivityIndicator, Platform, useWindowDimensions } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { ShoppingBag, Plus, Lock, PackageOpen, Clock, ChevronRight, UserCheck, AlertCircle } from 'lucide-react-native';
+import { ShoppingBag, Plus, Lock, PackageOpen, Clock, ChevronRight, UserCheck } from 'lucide-react-native';
 
 import useInventory from '../../hooks/useInventory';
 import { CommercePageHeader, CommerceToolbar } from '../CommercePage';
+import { FloatingNotice } from '../FloatingNotice';
 import useAdminUsers from '../../hooks/useAdminUsers';
 import useAppStore from '../../store/useAppStore';
 import { usesCoolifyAccounts } from '../../services/coolifyAccount';
@@ -46,6 +47,7 @@ export default function InventoryWorkspace({ section = 'available' }) {
   const user = useAppStore((state) => state.user);
   const adminSelectedFarmerId = useAppStore((state) => state.adminSelectedFarmerId);
   const [reloadRevision, setReloadRevision] = useState(0);
+  const [dismissedError, setDismissedError] = useState('');
   const [search, setSearch] = useState('');
   const [stockFilter, setStockFilter] = useState(section === 'available' ? 'in-stock' : 'all');
   const searchTerm = search.trim().toLowerCase();
@@ -76,6 +78,7 @@ export default function InventoryWorkspace({ section = 'available' }) {
   };
 
   const onRefresh = () => {
+    setDismissedError('');
     if (refreshInventory) return refreshInventory();
     setReloadRevision(revision => revision + 1);
   };
@@ -130,22 +133,17 @@ export default function InventoryWorkspace({ section = 'available' }) {
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
           <>
-            <CommercePageHeader title="Inventory" subtitle={section === 'listed' ? 'Manage produce published on Marketplace.' : 'Prepare unlisted harvests for Marketplace.'} meta={section === 'listed' ? listedCount + ' published batches' : availableCount + ' unlisted batches'} actionLabel="Add stock" onAction={() => navigateToEdit()} actionIcon={<Plus size={16} color={themeColors.background} />} primary />
-
-            {user?.role !== 'admin' && canOpenMarketOrders(user?.role) && <PressableScale accessibilityRole="button" style={[styles.emptyBtn, { alignSelf: 'flex-start', marginBottom: spacing.md }]} onPress={() => router.push('/orders')}><ShoppingBag size={16} color={themeColors.adapt('#FFFFFF', themeColors.text)} /><Text style={styles.emptyBtnText}>Customer orders</Text></PressableScale>}
+            <CommercePageHeader title="Inventory" subtitle={section === 'listed' ? 'Manage produce published on Marketplace.' : 'Prepare unlisted harvests for Marketplace.'}
+              meta={section === 'listed' ? listedCount + ' published batches' : availableCount + ' unlisted batches'}
+              actionLabel="Add stock" onAction={() => navigateToEdit()} actionIcon={<Plus size={16} color={themeColors.actionText} />} primary>
+              {user?.role !== 'admin' && canOpenMarketOrders(user?.role) && <PressableScale accessibilityRole="button"
+                style={styles.ordersShortcut} onPress={() => router.push('/orders')}>
+                <ShoppingBag size={16} color={themeColors.accent} />
+                <Text style={styles.ordersShortcutLabel}>Customer orders</Text>
+              </PressableScale>}
+            </CommercePageHeader>
             <InventorySectionTabs selected={section} availableCount={availableCount} listedCount={listedCount} onSelect={next => router.replace(inventorySectionHref(next))} />
             <CommerceToolbar search={search} onSearch={setSearch} searchLabel={section === 'listed' ? 'Search listed items' : 'Search available stock'} filters={[{ key: 'all', label: section === 'listed' ? 'All listed' : 'All unlisted', count: sectionItems.length }, { key: 'in-stock', label: 'In stock', count: inStockCount }, { key: 'out-of-stock', label: 'Out of stock', count: outOfStockCount }]} selected={stockFilter} onSelect={setStockFilter} resultLabel={loading && !inventory.length ? 'Loading inventory…' : filteredInventory.length + ' batches'} />
-
-            {/* Error Message */}
-            {error ? (
-              <View style={styles.errorBanner}>
-                <AlertCircle size={15} color={themeColors.danger} />
-                <Text accessibilityRole="alert" style={styles.errorText}>{error}</Text>
-                <PressableScale accessibilityRole="button" disabled={loading} style={styles.retryBtn} onPress={onRefresh}>
-                  <Text style={styles.retryBtnText}>Try again</Text>
-                </PressableScale>
-              </View>
-            ) : null}
 
             {/* Loading Indicator */}
             {loading && filteredInventory.length === 0 ? (
@@ -196,6 +194,8 @@ export default function InventoryWorkspace({ section = 'available' }) {
           ) : null
         }
       />
+      <FloatingNotice message={error && error !== dismissedError ? error : ''} onDismiss={() => setDismissedError(error)}
+        action={{ label: 'Try again', run: onRefresh, disabled: loading }} />
     </View>
   );
 }
@@ -211,10 +211,14 @@ const createStyles = (theme, isMobile = false) =>
     stockNumbers: { flexDirection: 'row', gap: 16, minWidth: 0, flexBasis: isMobile ? 'auto' : 200, maxWidth: '100%' },
     stockNumber: { flex: 1, minWidth: 0, gap: 3 },
     stockValue: { fontSize: 15, lineHeight: 22, fontWeight: '600', color: theme.text, flexShrink: 1 },
-    stockFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, minWidth: 0, flexBasis: isMobile ? 'auto' : 200, borderTopWidth: isMobile ? 1 : 0, borderTopColor: theme.border, paddingTop: isMobile ? 12 : 0 },
+    stockFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, minWidth: 0, flexBasis: isMobile ? 'auto' : 200, borderTopWidth: isMobile ? 1 : 0, borderTopColor: theme.border, paddingTop: isMobile ? 12 : 0 },
     stockState: { fontSize: 12, fontWeight: '600', flexShrink: 1, backgroundColor: theme.surfaceLight, paddingHorizontal: 10, paddingVertical: 6, borderRadius: borderRadius.full, overflow: 'hidden' },
     stockManage: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, paddingHorizontal: 10, borderRadius: borderRadius.md, backgroundColor: theme.surfaceLight },
     stockManageText: { fontSize: 13, fontWeight: '600', color: theme.accent },
+    ordersShortcut: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm, minHeight: 44,
+      flexShrink: 1, minWidth: 0, paddingHorizontal: spacing.md, paddingVertical: 10, borderRadius: borderRadius.md,
+      backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border },
+    ordersShortcutLabel: { color: theme.accent, fontSize: 14, fontWeight: '600', textAlign: 'center', flexShrink: 1 },
     container: {
       flex: 1,
       backgroundColor: theme.background,
@@ -411,27 +415,6 @@ const createStyles = (theme, isMobile = false) =>
       fontWeight: '700',
       letterSpacing: 0.2,
     },
-    errorBanner: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.sm,
-      backgroundColor: theme.danger + '15',
-      padding: spacing.md,
-      borderRadius: borderRadius.md,
-      marginBottom: spacing.md,
-      borderWidth: 1,
-      borderColor: theme.danger + '30',
-    },
-    errorText: {
-      ...typography.bodySmall,
-      color: theme.danger,
-      flex: 1,
-    },
-    retryBtn: {
-      minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.sm,
-      backgroundColor: theme.action, borderRadius: borderRadius.sm,
-    },
-    retryBtnText: { ...typography.caption, ...buttonLabelAlignment, color: theme.actionText, fontWeight: '700' },
     loadingContainer: {
       alignItems: 'center',
       padding: spacing.xl,

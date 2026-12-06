@@ -379,14 +379,14 @@ export default function PlantEvidenceWorkspace({
   const logLabel = (sensorSet?.name || 'Unassigned device') + ' · ' + (plant?.name || 'No crop');
   const logSelector = <PressableScale accessibilityRole="button" accessibilityLabel={'Choose crop log, ' + logLabel}
     accessibilityState={{ expanded: picker === 'log' }} onPress={() => setPicker('log')}
-    disabled={!logOptions.length} style={phone && plant ? styles.heroControl : styles.control}>
+    disabled={!logOptions.length} style={phone && plant ? styles.heroControl : [styles.control, !desktop && styles.controlStretch]}>
     <MapPin size={17} color={theme.accent} />
     <Text style={styles.controlLabel} numberOfLines={phone ? 2 : 1}>{logLabel}</Text>
     {!!logOptions.length && <ChevronDown size={16} color={theme.textSecondary} />}
   </PressableScale>;
   const periodSelector = <PressableScale accessibilityRole="button" accessibilityLabel={'Choose date range, ' + selectedPeriod?.label}
     accessibilityState={{ expanded: picker === 'period' }}
-    onPress={() => { setMetricOpen(false); setPicker('period'); }} style={phone ? styles.metricPicker : styles.control}>
+    onPress={() => { setMetricOpen(false); setPicker('period'); }} style={phone ? styles.metricPicker : [styles.control, !desktop && styles.controlStretch]}>
     <CalendarDays size={17} color={theme.accent} /><Text style={styles.controlLabel} numberOfLines={1}>{phone ? selectedPeriod?.compactLabel : selectedPeriod?.label}</Text><ChevronDown size={16} color={theme.textSecondary} />
   </PressableScale>;
   const pickerTitle = picker === 'log' ? 'Choose crop log' : 'Date range';
@@ -423,9 +423,9 @@ export default function PlantEvidenceWorkspace({
       </View>
     </View>
   </Modal>;
-  const phoneAction = phone && [styles.phoneControl, styles.centerAction, onMarkHarvested && styles.compactAction];
+  const phoneAction = phone && [styles.phoneControl, styles.centerAction];
   const addLog = canAdd && <PressableScale accessibilityRole="button" onPress={onAdd}
-    style={[styles.action, styles.primaryAction, phoneAction]}>
+    style={[styles.action, styles.primaryAction, phone && styles.centerAction]}>
     <Plus size={18} color={theme.adapt('#111914', '#FFFFFF')} /><Text style={styles.primaryLabel}>Add log</Text>
   </PressableScale>;
   const markHarvested = onMarkHarvested && <PressableScale accessibilityRole="button" onPress={onMarkHarvested}
@@ -486,15 +486,16 @@ export default function PlantEvidenceWorkspace({
     const readings = orderedMetrics.filter(item => Number.isFinite(log.readings?.[item.key]));
     const dayPhotos = (log.photos ?? []).filter(item => item.imageUrl);
     const stage = getStageLabel(plant, log.dateString, timeZone, log);
+    const downloadDay = <PressableScale accessibilityRole="button" onPress={() => onDownload(log)} style={styles.textAction}>
+      <Download size={16} color={theme.accent} /><Text style={styles.linkLabel}>Download day</Text>
+    </PressableScale>;
     return <View style={styles.dayDetail} testID="plant-day-detail">
-      <View style={[styles.entriesHeader, width < 360 && styles.narrowDayHeader]}>
+      <View style={styles.entriesHeader}>
         <View style={styles.dayHeading}>
           <Text accessibilityRole="header" style={styles.reading}>{readingDateLabel(log.dateString)}</Text>
           {!!stage && <Text style={styles.secondary}>{stage}</Text>}
         </View>
-        <PressableScale accessibilityRole="button" onPress={() => onDownload(log)} style={styles.textAction}>
-          <Download size={16} color={theme.accent} /><Text style={styles.linkLabel}>Download day</Text>
-        </PressableScale>
+        {!phone && downloadDay}
       </View>
       {readings.length > 0 ? <View style={[styles.dayReadings, phone && styles.phoneReadings]}>
         <Text style={styles.reading}>{log.sampleCount > 0
@@ -515,6 +516,7 @@ export default function PlantEvidenceWorkspace({
         </PressableScale>)}
       </ScrollView> : showPhotoEmpty && <Text style={styles.secondary}>No photos attached.</Text>}
       {renderDayActions?.(log)}
+      {phone && <View style={styles.dayFooter}>{downloadDay}</View>}
     </View>;
   }
 
@@ -556,8 +558,9 @@ export default function PlantEvidenceWorkspace({
         </PressableScale>
         {periodSelector}
       </View>
-      <View style={styles.actions}>
-        {addLog}{markHarvested}{exportRecords}
+      <View style={styles.phoneActionGroup}>
+        {addLog}
+        <View style={styles.actions}>{markHarvested}{exportRecords}</View>
       </View>
       {dayOpen && !!recentLogs.length && <View style={styles.periodOptions}>
         {recentLogs.map(log => <PressableScale key={log.id} accessibilityRole="button" accessibilityState={{ selected: log.id === selectedLog?.id }}
@@ -573,7 +576,7 @@ export default function PlantEvidenceWorkspace({
       <View style={styles.selectors}>
         {logSelector}{periodSelector}
       </View>
-      <View style={styles.actions}>
+      <View style={[styles.actions, !desktop && styles.tabletActions]}>
         {addLog}{markHarvested}{exportRecords}
       </View>
     </View>}
@@ -666,13 +669,15 @@ function createStyles(theme, desktop) {
     title: { fontFamily: serif, fontSize: desktop ? 54 : 34, lineHeight: desktop ? 60 : 42, color: theme.text, fontWeight: '700' },
     secondary: { ...typography.bodySmall, color: theme.textSecondary },
     toolbar: { flexDirection: desktop ? 'row' : 'column', justifyContent: 'space-between', gap: spacing.sm },
-    selectors: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, flexShrink: 1 },
-    control: { ...button, flexShrink: 1, minWidth: 145, maxWidth: 270, flexGrow: 1, paddingHorizontal: spacing.md },
+    selectors: { flexDirection: 'row', gap: spacing.sm, flexShrink: 1 },
+    control: { ...button, flex: 1, minWidth: 0, maxWidth: 270, paddingHorizontal: spacing.md },
+    controlStretch: { maxWidth: '100%' },
     controlLabel: { ...typography.bodySmall, color: theme.text, flexShrink: 1, fontWeight: '600' },
     actions: { flexDirection: 'row', gap: spacing.sm },
+    phoneActionGroup: { gap: spacing.sm },
+    tabletActions: { justifyContent: 'flex-end' },
     action: { ...button, paddingHorizontal: spacing.md },
     phoneControl: { flex: 1, minWidth: 0 },
-    compactAction: { gap: spacing.xs, paddingHorizontal: spacing.xs },
     actionLabel: { flexShrink: 1 },
     centerAction: { justifyContent: 'center' },
     centerLabel: buttonLabelAlignment,
@@ -723,14 +728,13 @@ function createStyles(theme, desktop) {
     dayMetric: { ...edge, minWidth: 98, padding: spacing.sm, borderRadius: borderRadius.sm, gap: spacing.xs },
     phoneMetric: { minWidth: 0, flexBasis: '45%', flexGrow: 1, minHeight: 62 },
     lastPhoneMetric: { flexBasis: '100%' },
-    narrowDayHeader: { alignItems: 'flex-start', gap: 0 },
+    dayFooter: { alignItems: 'flex-end' },
     dayPhoto: { width: 100, height: 70, overflow: 'hidden', borderRadius: borderRadius.md },
     stageChip: { alignSelf: 'flex-start', backgroundColor: theme.activeTint, borderRadius: borderRadius.full, overflow: 'hidden', paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
     reading: { ...typography.bodySmall, color: theme.text, fontWeight: '700' },
-    textAction: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+    textAction: { minHeight: 44, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
     linkLabel: { ...typography.bodySmall, fontWeight: '700', color: theme.accent },
-    entriesHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
-    entryActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+    entriesHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
     entryRow: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.sm, borderTopWidth: 1, borderTopColor: theme.border,
       borderLeftWidth: 3, borderLeftColor: 'transparent' },
     selectedEntry: { backgroundColor: theme.activeTint, borderLeftColor: theme.accent, borderRadius: borderRadius.sm },

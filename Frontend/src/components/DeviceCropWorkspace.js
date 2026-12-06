@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { randomUUID } from 'expo-crypto';
@@ -45,6 +45,8 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
   const devices = directory.uid === uid ? directory.devices : [];
   const activeDeviceId = directory.uid === uid ? directory.activeDeviceId : null;
   const theme = useThemeColors();
+  const { width } = useWindowDimensions();
+  const compact = width < 600;
   const styles = useMemo(() => createStyles(theme), [theme]);
   const scrollRef = useRef(null);
   const observationAttempt = useRef(null);
@@ -317,9 +319,13 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
   const filtered = plantLogsInWindow(allLogs, actualPeriod, getFarmDateString(reference, timeZone));
   const input = (label, value, onChangeText, options = {}) => <TextInput accessibilityLabel={label} placeholder={label}
     placeholderTextColor={theme.textMuted} value={value} onChangeText={onChangeText} style={styles.input} {...options} />;
-  const Button = ({ label, onPress, disabled = false, selected, centered }) => <PressableScale accessibilityRole="button"
+  const Button = ({ label, onPress, disabled = false, selected, centered, grouped, primary }) => <PressableScale accessibilityRole="button"
     accessibilityState={selected === undefined ? undefined : { selected }} onPress={onPress} disabled={disabled}
-    style={[styles.button, selected && styles.selectedButton, centered && styles.centeredButton, disabled && { opacity: 0.55 }]}><Text style={styles.buttonText}>{label}</Text></PressableScale>;
+    style={[styles.button, selected && styles.selectedButton, centered && styles.centeredButton,
+      grouped && compact && styles.groupedButton, primary && styles.primaryButton, disabled && { opacity: 0.55 }]}>
+    <Text style={[styles.buttonText, primary && styles.primaryButtonText]}>{label}</Text>
+  </PressableScale>;
+  const closePanel = () => { setAction(null); setPhoto(null); };
   const backToCatalog = () => router.navigate('/plants');
   const openLegacyCatalog = () => router.push({ pathname: '/plants', params: { mode: 'legacy' } });
   const cropHref = (item, keepView = false) => ({ pathname: '/plant-log', params: {
@@ -406,28 +412,31 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
   }
   const earlierRecords = !usesCoolifyAccounts && <Button label="Earlier plant records" onPress={openLegacyCatalog} />;
   const controls = <>
-    {!cycle && <View style={styles.actions}>
+    {!cycle && <View style={styles.emptyActions}>
       {device && !device.activeCycleId && <Button label="Choose a crop" onPress={() => manageCrop(device)} disabled={busy} />}
       {earlierRecords}
     </View>}
     {usesCoolifyAccounts && role === 'farmer' && cycle?.status === 'harvested' && <View style={styles.card}>
       <Text accessibilityRole="header" style={styles.heading}>Harvest recorded</Text>
-      <Button label="Add harvest to inventory" centered onPress={() => router.push({
+      <Button label="Add harvest to inventory" centered primary onPress={() => router.push({
         pathname: '/inventory/edit', params: { harvestCrop: cycle.crop },
       })} />
     </View>}
     {action === 'harvest' && <View style={styles.card}>
       <Text style={styles.secondary}>{usesCoolifyAccounts ? 'End this crop cycle and keep its readings and notes in the archive.'
         : 'End this crop cycle and keep its readings, photos and notes in the archive.'}</Text>
-      <Button label="Confirm harvest" disabled={busy} onPress={() => work(async () => {
-        const { cycle: harvested } = await harvestDeviceCycle(selected.deviceId, cycle.id);
-        if (currentDeviceOwner() !== uid) return;
-        setCatalog(previous => previous.uid === uid
-          ? { ...previous, items: previous.items.map(item => item.id === harvested.id ? harvested : item) } : previous);
-        setAction(null);
-        router.replace(cropHref(harvested, true));
-        void Promise.allSettled([refreshCycles(), refreshOwnedDevices()]);
-      })} />
+      <View style={styles.formActions}>
+        <Button label="Cancel" grouped onPress={closePanel} disabled={busy} />
+        <Button label="Confirm harvest" grouped primary disabled={busy} onPress={() => work(async () => {
+          const { cycle: harvested } = await harvestDeviceCycle(selected.deviceId, cycle.id);
+          if (currentDeviceOwner() !== uid) return;
+          setCatalog(previous => previous.uid === uid
+            ? { ...previous, items: previous.items.map(item => item.id === harvested.id ? harvested : item) } : previous);
+          setAction(null);
+          router.replace(cropHref(harvested, true));
+          void Promise.allSettled([refreshCycles(), refreshOwnedDevices()]);
+        })} />
+      </View>
     </View>}
     {action === 'log' && <View style={styles.card}>
       <Text accessibilityRole="header" style={styles.heading}>{editing ? 'Edit crop log' : 'Add crop log'}</Text>
@@ -438,20 +447,23 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
         {getCropStageNames(cycle?.crop ?? '', stage).map(value => <Button key={value} label={value} selected={value === stage} onPress={() => setStage(value)} />)}
       </View>
       {(photo?.uri || editing?.imageUrl) && <SafeImage useFallback={false} source={{ uri: photo?.uri || editing.imageUrl }} style={styles.photo} resizeMode="cover" />}
-      <View style={styles.actions}>
-        <Button label="Choose photo" onPress={() => choosePhoto(false)} disabled={busy} />
-        {Platform.OS !== 'web' && <Button label="Take photo" onPress={() => choosePhoto(true)} disabled={busy} />}
+      <View style={styles.photoActions}>
+        <Button label="Choose photo" grouped onPress={() => choosePhoto(false)} disabled={busy} />
+        {Platform.OS !== 'web' && <Button label="Take photo" grouped onPress={() => choosePhoto(true)} disabled={busy} />}
       </View>
       {usesCoolifyAccounts && photo && <Text style={styles.secondary}>Photos are kept for three months.</Text>}
-      <Button label="Save log" onPress={saveLog} disabled={busy || (!notes.trim() && !photo && !editing)} centered />
+      <View style={styles.formActions}>
+        <Button label="Cancel" grouped onPress={closePanel} disabled={busy} />
+        <Button label="Save log" grouped primary onPress={saveLog} disabled={busy || (!notes.trim() && !photo && !editing)} />
+      </View>
     </View>}
     {action === 'photo' && editing?.imageUrl && <View style={styles.card}>
       <Text accessibilityRole="header" style={styles.heading}>Saved photo</Text>
       <SafeImage useFallback={false} source={{ uri: editing.imageUrl }} style={styles.photo} resizeMode="contain"
         accessibilityLabel="Saved crop photo" />
       {editing.photoExpiresAt && <Text style={styles.secondary}>Available until {new Date(editing.photoExpiresAt).toLocaleDateString()}.</Text>}
+      <Button label="Close photo" onPress={closePanel} disabled={busy} centered />
     </View>}
-    {action && <Button label="Close" onPress={() => { setAction(null); setPhoto(null); }} disabled={busy} />}
     {busy && <ActivityIndicator color={theme.accent} />}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     {pending.scope === recordScope && pending.items.length > 0 && <View style={styles.card}>
@@ -491,10 +503,17 @@ function createStyles(theme) {
     secondary: { ...typography.bodySmall, color: theme.textSecondary },
     error: { ...typography.bodySmall, color: theme.danger },
     actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-    button: { minHeight: 44, maxWidth: '100%', alignSelf: 'flex-start', alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.sm, backgroundColor: theme.surface, borderRadius: borderRadius.md, borderWidth: 1, borderColor: theme.border },
+    emptyActions: { gap: spacing.sm },
+    photoActions: { flexDirection: 'row', gap: spacing.sm },
+    formActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm, paddingTop: spacing.sm,
+      borderTopWidth: 1, borderTopColor: theme.border },
+    button: { minHeight: 44, maxWidth: '100%', alignSelf: 'flex-start', alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.md, paddingVertical: spacing.xs, backgroundColor: theme.surface, borderRadius: borderRadius.md, borderWidth: 1, borderColor: theme.border },
     centeredButton: { alignSelf: 'center', paddingHorizontal: spacing.lg },
+    groupedButton: { flex: 1, minWidth: 0, alignSelf: 'stretch' },
+    primaryButton: { backgroundColor: theme.action, borderColor: theme.action },
     selectedButton: { backgroundColor: theme.activeTint, borderColor: theme.primary },
     buttonText: { ...typography.bodySmall, ...buttonLabelAlignment, color: theme.accent, fontWeight: '700' },
+    primaryButtonText: { color: theme.actionText },
     input: { minHeight: 44, paddingHorizontal: spacing.sm, borderRadius: borderRadius.md, borderWidth: 1, borderColor: theme.border, color: theme.text },
     photo: { width: '100%', height: 180, borderRadius: borderRadius.md, backgroundColor: theme.surfaceLight },
   });

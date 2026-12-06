@@ -8,6 +8,7 @@ import { PressableScale } from '../PressableScale';
 import { useThemeColors } from '../../theme/theme';
 import useAppStore from '../../store/useAppStore';
 import { usePublicAccountDestination, usePublicPageNavigation } from './PublicPageNavigation';
+import { PublicControlGroup } from './PublicControlGroup';
 
 interface PublicHeaderProps {
   activeRoute?: 'home' | 'products' | 'blogs' | 'faq' | 'contact';
@@ -114,8 +115,8 @@ export function PublicHeader({ activeRoute = 'home' }: PublicHeaderProps) {
       </View>
 
       {isMobile && (
-        <View style={styles.mobileNavWrapper}>
-          <View role="navigation" accessibilityLabel="Main navigation" style={styles.mobileNavContent}>
+        <PublicControlGroup label="Main navigation" style={styles.mobileNavWrapper} centered navigation
+          columns={width < 600 ? 3 : undefined}>
             {navLinks.map((item) => {
               const isActive = activeRoute === item.key;
               return (
@@ -137,8 +138,7 @@ export function PublicHeader({ activeRoute = 'home' }: PublicHeaderProps) {
                 <Text style={styles.mobilePillText}>Marketplace</Text>
               </PressableScale>
             </Link>}
-          </View>
-        </View>
+        </PublicControlGroup>
       )}
     </View>
   );
@@ -254,19 +254,12 @@ const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolea
     },
     mobileNavWrapper: {
       marginTop: 8,
-      paddingBottom: 2,
-    },
-    mobileNavContent: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      justifyContent: 'center',
-      gap: 8,
-      paddingVertical: 2,
-      paddingHorizontal: isSmallMobile ? 4 : 8,
     },
     mobilePill: {
-      paddingHorizontal: 12,
+      paddingHorizontal: isSmallMobile ? 8 : 12,
       paddingVertical: 6,
+      minHeight: 44,
+      justifyContent: 'center',
       borderRadius: 9999,
       backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.05)', themeColors.surfaceLight),
       borderWidth: 1,
@@ -278,6 +271,7 @@ const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolea
     },
     mobilePillText: {
       fontSize: 13,
+      textAlign: 'center',
       color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
       fontWeight: '600',
     },

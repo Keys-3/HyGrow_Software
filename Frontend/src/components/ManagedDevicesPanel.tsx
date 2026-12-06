@@ -5,6 +5,7 @@ import { openBrowserAsync } from 'expo-web-browser';
 import { ArrowRight, Bluetooth, ChevronRight, CircleAlert, CircleCheck, Cpu, Download, Droplets, ExternalLink, Eye, EyeOff, Info, KeyRound, NotebookPen, Pencil, Plus, RefreshCw, RotateCcw, SlidersHorizontal, Sprout, Trash2, Users, Wifi } from 'lucide-react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { BrandIcon } from './BrandIcon';
+import { FloatingNotice } from './FloatingNotice';
 import { PressableScale } from './PressableScale';
 import { SettingsHeading } from './SettingsLayout';
 import { BluetoothScanStatus } from './devices/BluetoothScanStatus';
@@ -65,9 +66,11 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
   const theme = useThemeColors();
   const { width, height, fontScale = 1 } = useWindowDimensions();
   const focused = useIsFocused();
-  const wide = Platform.OS === 'web' && width >= 1024 * Math.max(1, fontScale) && width >= height;
-  const compact = width < 360 * Math.max(1, fontScale);
-  const styles = createStyles(theme, wide, compact);
+  const contentWidth = width / Math.max(1, fontScale);
+  const wide = Platform.OS === 'web' && contentWidth >= 1024 && width >= height;
+  const compact = contentWidth < 360;
+  const stackActions = contentWidth < 560;
+  const styles = createStyles(theme, wide, compact, stackActions);
   const { uid, devices, activeDeviceId, loading, confirmed, error: listError } = useDeviceDirectory();
   const direct = useAppStore(state => state.connectionMode === 'local' && !state.cloudFallback);
   const localDevice = useAppStore(state => state.localDevice);
@@ -470,6 +473,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
   function showActionsView(view: DeviceActionsView) {
     Keyboard.dismiss();
     setError('');
+    setFeedback('');
     setDoctorUrl('');
     setCalibrationSensor(null);
     setActionsView(view);
@@ -493,9 +497,9 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
       onChange={setNewAdminPassword} secret maxLength={64} styles={styles} theme={theme} disabled={busy} />}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     <View style={styles.actionButtons}>
-      <Button label="Cancel" onPress={dismissDialog} theme={theme} styles={styles} disabled={busy} />
+      <Button grouped label="Cancel" onPress={dismissDialog} theme={theme} styles={styles} disabled={busy} />
       <Button primary label={busy ? (changeFor ? 'Saving…' : 'Connecting…') : changeFor ? 'Save password' : setup ? 'Update Wi-Fi' : 'Pair device'}
-        onPress={pair} theme={theme} styles={styles} disabled={busy || !readyToSubmit} />
+        grouped onPress={pair} theme={theme} styles={styles} disabled={busy || !readyToSubmit} />
     </View>
   </View>;
 
@@ -555,9 +559,9 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
         <Text style={styles.itemTitle}>Change the default device access password</Text>
         <Text style={styles.secondary}>{passwordPrompt.name} is paired. Hold BOOT for 3 seconds and release, then choose a new password.</Text>
         <View style={styles.actions}>
-          <Button label="Change password" onPress={() => scan({ device: passwordPrompt, action: 'password' })}
+          <Button grouped label="Change password" onPress={() => scan({ device: passwordPrompt, action: 'password' })}
             theme={theme} styles={styles} disabled={busy} />
-          <Button label="Later" onPress={() => setPasswordPrompt(null)} theme={theme} styles={styles} disabled={busy} />
+          <Button grouped label="Later" onPress={() => setPasswordPrompt(null)} theme={theme} styles={styles} disabled={busy} />
         </View>
       </View>}
 
@@ -570,8 +574,8 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
           {nearby.map(device => <OptionCard key={device.id} title={device.name} icon={Cpu} onPress={() => choose(device)} disabled={busy && !scanning} styles={styles} theme={theme} />)}
         </View>}
         {scanning ? <Button label="Cancel search" onPress={stopPairing} theme={theme} styles={styles} stretch />
-          : <View style={styles.actions}><Button label="Cancel search" onPress={stopPairing} theme={theme} styles={styles} disabled={busy} />
-            {!busy && <Button label="Scan again" onPress={() => scan(setup, true)} primary theme={theme} styles={styles} />}</View>}
+          : <View style={styles.actions}><Button grouped label="Cancel search" onPress={stopPairing} theme={theme} styles={styles} disabled={busy} />
+            {!busy && <Button grouped label="Scan again" onPress={() => scan(setup, true)} primary theme={theme} styles={styles} />}</View>}
         <Text style={styles.scanHelp}>Board missing? Hold BOOT for 3 seconds, then release.</Text>
       </View>}
 
@@ -641,11 +645,13 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
       </View>}
 
       {!webPairing && !actionDevice && !pairingActive && error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-      {feedback ? <Text accessibilityLiveRegion="polite" style={styles.secondary}>{feedback}</Text> : null}
     </View>
   );
 
-  if (!deviceId) return <View testID="managed-devices">
+  const feedbackNotice = <FloatingNotice message={feedback} kind="success" offset={spacing.xl + spacing.md}
+    onDismiss={() => setFeedback('')} />;
+
+  if (!deviceId) return <View testID="managed-devices" style={styles.noticeHost}>
     <SettingsHeading title="Manage devices" description="View connected devices and pair new ones." onBack={goBack}
       actions={devices.length > 1 && onlineCount > 0 ? <View style={styles.statusDotRow}>
         <View style={[styles.statusDot, { backgroundColor: theme.success }]} />
@@ -654,6 +660,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
     <View style={[styles.section, wide && styles.wideWorkspace]} testID="manage-devices-layout">
       {pairingFirst ? <>{newDevices}{pairedDevices}</> : <>{pairedDevices}{newDevices}</>}
     </View>
+    {feedbackNotice}
   </View>;
 
   if (!actionDevice) return <View>
@@ -668,7 +675,12 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
     </View>
   </View>;
 
+  const cropAction = onAssignCrop && <Button label={actionDevice.activeCycleId ? 'Change crop' : 'Assign crop'}
+    onPress={() => onAssignCrop(actionDevice)} icon={Sprout} stretch={stackActions} centered={!stackActions}
+    theme={theme} styles={styles} />;
+
   return <View testID="device-detail-content" style={[
+    styles.noticeHost,
     actionsView === 'firmware' && styles.firmwareWorkspace,
     actionsView === 'connection' && styles.connectionWorkspace,
   ]}>
@@ -676,18 +688,20 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
       description={actionsView === 'actions' ? undefined : actionDevice.name}
       onBack={goBack} backLabel={actionsView === 'actions' ? 'Manage devices' : actionDevice.name} />
     {pairingActive ? newDevices : <View style={[styles.section, wide && actionsView === 'actions' && styles.wideWorkspace]}>
-      {actionsView === 'actions' && <View style={[styles.card, styles.detailSummary, wide && styles.wideDetailSummary]}>
-        <CropPhoto crop={actionDevice.activeCrop} styles={styles} theme={theme} large={wide} />
-        <View style={styles.cropSummary}>
-          <View style={styles.cropSummaryCopy}>
-            <Text style={styles.cropLabel}>Current crop</Text>
-            <Text style={styles.itemTitle}>{actionDevice.activeCrop || 'No active crop'}</Text>
-            <PairedDeviceStatus deviceId={actionDevice.deviceId} direct={direct}
-              cloudStatus={reportStatus(actionDevice.deviceId, actionDevice.ownershipEpoch)} styles={styles} theme={theme} />
+      {actionsView === 'actions' && <View style={[styles.card, wide && styles.wideDetailSummary]}>
+        <View style={[styles.cropDetail, wide && styles.wideCropDetail]}>
+          <CropPhoto crop={actionDevice.activeCrop} styles={styles} theme={theme} large={wide} />
+          <View style={styles.cropSummary}>
+            <View style={styles.cropSummaryCopy}>
+              <Text style={styles.cropLabel}>Current crop</Text>
+              <Text style={styles.itemTitle}>{actionDevice.activeCrop || 'No active crop'}</Text>
+              <PairedDeviceStatus deviceId={actionDevice.deviceId} direct={direct}
+                cloudStatus={reportStatus(actionDevice.deviceId, actionDevice.ownershipEpoch)} styles={styles} theme={theme} />
+            </View>
+            {!stackActions && cropAction}
           </View>
-          {onAssignCrop && <Button label={actionDevice.activeCycleId ? 'Change crop' : 'Assign crop'}
-            onPress={() => onAssignCrop(actionDevice)} icon={Sprout} centered theme={theme} styles={styles} />}
         </View>
+        {stackActions && cropAction}
       </View>}
       <View key={actionsView} style={[actionsView !== 'firmware' && styles.card, wide && actionsView === 'actions' && styles.detailMenu]}>
         {actionsView === 'actions' && <Text role="heading" aria-level={2} style={styles.title}>Device settings</Text>}
@@ -711,8 +725,8 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
         {actionsView === 'rename' && <View style={styles.actionForm}>
           <SetupField label="Device name" value={name} onChange={setName} maxLength={60} styles={styles} theme={theme} disabled={busy} />
           <View style={styles.actionButtons}>
-            <Button label="Cancel" onPress={() => showActionsView('actions')} theme={theme} styles={styles} disabled={busy} />
-            <Button label={busy ? 'Saving…' : 'Save name'} primary onPress={() => work(async () => {
+            <Button grouped label="Cancel" onPress={() => showActionsView('actions')} theme={theme} styles={styles} disabled={busy} />
+            <Button grouped label={busy ? 'Saving…' : 'Save name'} primary onPress={() => work(async () => {
               await renameOwnedDevice(actionDevice.deviceId, name.trim());
               await refreshOwnedDevices();
               if (alive.current) { showActionsView('actions'); setFeedback('Device name saved.'); }
@@ -753,7 +767,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
           {revealedWifi !== null && <View style={[styles.actionForm, styles.firmwareNotice]}>
             <Text style={styles.secondary}>Saved Wi-Fi password</Text>
             <Text selectable style={styles.itemTitle}>{revealedWifi || 'Open network · No password'}</Text>
-            <Button label="Hide Wi-Fi password" icon={EyeOff} onPress={() => setRevealedWifi(null)} theme={theme} styles={styles} />
+            <Button grouped label="Hide Wi-Fi password" icon={EyeOff} onPress={() => setRevealedWifi(null)} theme={theme} styles={styles} />
           </View>}
           {connectionTask ? <View style={[styles.actionForm, styles.firmwareNotice]} testID="device-connection-task">
             <Text role="heading" aria-level={2} style={styles.itemTitle}>{connectionTaskTitles[connectionTask]}</Text>
@@ -770,10 +784,10 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
             </>}
             {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
             <View style={styles.actionButtons}>
-              <Button label="Cancel" disabled={busy} onPress={() => openConnectionTask(null)} theme={theme} styles={styles} />
-              {connectionTask === 'reveal' ? <Button label={busy ? 'Checking…' : 'Show Wi-Fi password'} icon={Eye}
+              <Button grouped label="Cancel" disabled={busy} onPress={() => openConnectionTask(null)} theme={theme} styles={styles} />
+              {connectionTask === 'reveal' ? <Button grouped label={busy ? 'Checking…' : 'Show Wi-Fi password'} icon={Eye}
                 primary disabled={busy || !wifiAccessPassword} onPress={() => showWifiPassword(actionDevice)} theme={theme} styles={styles} />
-                : <Button label={busy ? 'Looking for device…' : 'Find device'} icon={Bluetooth} primary disabled={busy}
+                : <Button grouped label={busy ? 'Looking for device…' : 'Find device'} icon={Bluetooth} primary disabled={busy}
                   onPress={() => scan({ device: actionDevice, action: connectionTask })} theme={theme} styles={styles} />}
             </View>
           </View> : <View style={styles.optionList}>
@@ -794,15 +808,16 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
           <DeviceAction icon={Trash2} label="Remove from my devices" theme={theme} styles={styles} danger onPress={() => showActionsView('remove')} />
         </>}
         {actionsView === 'owners' && <DeviceOwners key={uid + ':' + actionDevice.deviceId + ':' + actionDevice.ownershipEpoch}
-          deviceId={actionDevice.deviceId} ownershipEpoch={actionDevice.ownershipEpoch} theme={theme} styles={styles} />}
+          deviceId={actionDevice.deviceId} ownershipEpoch={actionDevice.ownershipEpoch} onFeedback={setFeedback}
+          theme={theme} styles={styles} />}
         {actionsView === 'firmware' && focused && uid && <FirmwareUpdatePanel
           key={`${uid}:${actionDevice.deviceId}:${actionDevice.ownershipEpoch}`}
           device={actionDevice} ownerUid={uid} theme={theme} styles={styles} />}
         {actionsView === 'remove' && <View style={styles.actionForm}>
           <Text style={styles.secondary}>This ends your active crop and removes the board from your account. Your crop history stays saved.</Text>
           <View style={styles.actionButtons}>
-            <Button label="Keep device" onPress={() => showActionsView('info')} theme={theme} styles={styles} disabled={busy} />
-            <Button label={busy ? 'Removing…' : 'Remove device'} danger onPress={() => work(async () => {
+            <Button grouped label="Keep device" onPress={() => showActionsView('info')} theme={theme} styles={styles} disabled={busy} />
+            <Button grouped label={busy ? 'Removing…' : 'Remove device'} danger onPress={() => work(async () => {
               await releaseOwnedDevice(actionDevice.deviceId);
               await refreshOwnedDevices();
               if (alive.current) onRemoved?.();
@@ -810,9 +825,9 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
           </View>
         </View>}
         {actionsView !== 'connection' && error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-        {feedback ? <Text accessibilityLiveRegion="polite" style={styles.secondary}>{feedback}</Text> : null}
       </View>
     </View>}
+    {feedbackNotice}
   </View>;
 }
 
@@ -892,12 +907,13 @@ function OptionCard({ title, description, icon: Icon, accent, disabled, onPress,
   </PressableScale>;
 }
 
-function DeviceOwners({ deviceId, ownershipEpoch, theme, styles }: { deviceId: string; ownershipEpoch: number; theme: DeviceTheme; styles: ThemedStyles }) {
+function DeviceOwners({ deviceId, ownershipEpoch, onFeedback, theme, styles }: {
+  deviceId: string; ownershipEpoch: number; onFeedback: (message: string) => void; theme: DeviceTheme; styles: ThemedStyles;
+}) {
   const [owners, setOwners] = useState<DeviceOwner[] | null>(null);
   const [retry, setRetry] = useState(0);
   const [selected, setSelected] = useState<DeviceOwner | null>(null);
   const [transferring, setTransferring] = useState(false);
-  const [feedback, setFeedback] = useState('');
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState('');
   const request = useRef<AbortController | null>(null);
@@ -926,7 +942,7 @@ function DeviceOwners({ deviceId, ownershipEpoch, theme, styles }: { deviceId: s
       if (transferring) {
         setOwners(null);
         setRetry(value => value + 1);
-        setFeedback('Ownership transferred to ' + selected.name + '.');
+        onFeedback('Ownership transferred to ' + selected.name + '.');
       } else {
         setOwners(previous => previous?.filter(owner => owner.id !== selected.id) ?? null);
       }
@@ -940,14 +956,14 @@ function DeviceOwners({ deviceId, ownershipEpoch, theme, styles }: { deviceId: s
 
   return <>
     {!owners && !error && <ActivityIndicator color={theme.accent} accessibilityLabel="Loading device owners" />}
-    {owners?.map(owner => <View style={styles.actionRow} key={owner.id}>
-      <View style={styles.itemCopy}>
+    {owners?.map(owner => <View style={[styles.actionRow, styles.ownerRow]} key={owner.id}>
+      <View style={styles.ownerCopy}>
         <Text style={styles.itemTitle}>{owner.name}{owner.isYou && owner.name !== 'You' ? ' (you)' : ''}</Text>
         {owner.isFirst && <Text style={styles.secondary}>First owner</Text>}
       </View>
       {owner.canRemove && !selected && <View style={styles.actionButtons}>
-        <Button label="Transfer ownership" onPress={() => { setTransferring(true); setSelected(owner); }} styles={styles} theme={theme} />
-        <Button label="Remove" danger onPress={() => { setTransferring(false); setSelected(owner); }} styles={styles} theme={theme} />
+        <Button grouped label="Transfer ownership" onPress={() => { setTransferring(true); setSelected(owner); }} styles={styles} theme={theme} />
+        <Button grouped label="Remove" danger onPress={() => { setTransferring(false); setSelected(owner); }} styles={styles} theme={theme} />
       </View>}
     </View>)}
     {selected && <View style={styles.actionForm}>
@@ -955,13 +971,12 @@ function DeviceOwners({ deviceId, ownershipEpoch, theme, styles }: { deviceId: s
       <Text style={styles.secondary}>{transferring ? 'They can manage owners and firmware. You stay paired as a co-owner.'
         : 'This removes their cloud access. If they used Direct, reset the board’s ownership and pair it again to revoke their local access.'}</Text>
       <View style={styles.actionButtons}>
-        <Button label="Cancel" disabled={removing} onPress={() => setSelected(null)} styles={styles} theme={theme} />
-        <Button label={removing ? 'Saving…' : transferring ? 'Confirm transfer' : 'Remove owner'} disabled={removing}
+        <Button grouped label="Cancel" disabled={removing} onPress={() => setSelected(null)} styles={styles} theme={theme} />
+        <Button grouped label={removing ? 'Saving…' : transferring ? 'Confirm transfer' : 'Remove owner'} disabled={removing}
           danger={!transferring} primary={transferring} onPress={remove} styles={styles} theme={theme} />
       </View>
     </View>}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-    {!!feedback && <Text accessibilityLiveRegion="polite" style={styles.secondary}>{feedback}</Text>}
     {!owners && error && <Button label="Retry" onPress={() => setRetry(value => value + 1)} styles={styles} theme={theme} centered />}
   </>;
 }
@@ -1224,8 +1239,8 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
     <Text style={styles.secondary}>Keep the device powered and connected while it downloads, restarts, and verifies the firmware.</Text>
     {restoring && <Text style={styles.secondary}>Your pairing and calibration settings are kept.</Text>}
     <View style={styles.actionButtons}>
-      <Button label="Cancel" onPress={() => setSelection(null)} disabled={submitting} theme={theme} styles={styles} />
-      <Button label={restoring ? (submitting ? 'Starting restore…' : 'Start restore') : (submitting ? 'Starting update…' : 'Start update')}
+      <Button grouped label="Cancel" onPress={() => setSelection(null)} disabled={submitting} theme={theme} styles={styles} />
+      <Button grouped label={restoring ? (submitting ? 'Starting restore…' : 'Start restore') : (submitting ? 'Starting update…' : 'Start update')}
         onPress={install} disabled={checking || submitting} primary theme={theme} styles={styles} />
     </View>
   </View>;
@@ -1257,9 +1272,9 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
         {status && !status.canUpdate && <Text style={styles.secondary}>The first paired owner can install firmware updates.</Text>}
         {confirmation && !restoring ? confirmationCard : !inRestoreFlow && (canCheckAgain || canRequestUpdate && availableVersion) ?
           <View style={styles.centeredActions}>
-            {canRequestUpdate && availableVersion && <Button label="Update firmware" icon={Download} primary disabled={checking || submitting}
+            {canRequestUpdate && availableVersion && <Button grouped label="Update firmware" icon={Download} primary disabled={checking || submitting}
               onPress={() => { setInstallError(''); setSelection({ version: availableVersion }); }} theme={theme} styles={styles} />}
-            {canCheckAgain && <Button label={checking ? 'Checking…' : 'Check again'} icon={RefreshCw} onPress={() => {
+            {canCheckAgain && <Button grouped label={checking ? 'Checking…' : 'Check again'} icon={RefreshCw} onPress={() => {
               setSelection(null);
               setCheckError('');
               setInstallError('');
@@ -1283,7 +1298,7 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
               <Text style={styles.secondary}>Your pairing and calibration settings stay saved.</Text>
             </View>
           </View>
-          <Button label="Restore firmware" icon={RotateCcw} disabled={checking || submitting || !!confirmation}
+          <Button grouped label="Restore firmware" icon={RotateCcw} disabled={checking || submitting || !!confirmation}
             onPress={() => { setInstallError(''); setRestoreOpen(true); }} theme={theme} styles={styles} />
         </View>}
     </View>}
@@ -1341,19 +1356,24 @@ function SetupField({ label, hint, value, onChange, maxLength, secret, disabled,
   </View>;
 }
 
-function Button({ label, onPress, styles, theme, disabled, primary, danger, stretch, centered, icon: Icon }: {
+function Button({ label, onPress, styles, theme, disabled, primary, danger, stretch, centered, grouped, icon: Icon }: {
   label: string; onPress: () => void; styles: ReturnType<typeof createStyles>; theme: ReturnType<typeof useThemeColors>;
-  disabled?: boolean; primary?: boolean; danger?: boolean; stretch?: boolean; centered?: boolean; icon?: typeof Cpu;
+  disabled?: boolean; primary?: boolean; danger?: boolean; stretch?: boolean; centered?: boolean; grouped?: boolean; icon?: typeof Cpu;
 }) {
   return <PressableScale accessibilityRole="button" accessibilityState={{ disabled }} style={[
-    styles.action, stretch && styles.fullAction, centered && styles.centeredAction, primary && styles.primaryAction, disabled && styles.disabled,
+    styles.action, grouped && styles.groupedAction, stretch && styles.fullAction, centered && styles.centeredAction,
+    primary && styles.primaryAction, disabled && styles.disabled,
   ]} onPress={onPress} disabled={disabled}>
     {Icon && <Icon size={16} color={primary ? theme.adapt('#151515', '#FFFFFF') : theme.primary} aria-hidden />}
     <Text style={[styles.actionText, primary && styles.primaryActionText, danger && { color: theme.danger }]}>{label}</Text>
   </PressableScale>;
 }
 
-const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean, compact: boolean) => StyleSheet.create({
+const inlineActions = { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm } as const;
+const stackedActions = { flexDirection: 'column', gap: spacing.sm } as const;
+
+const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean, compact: boolean, stackActions: boolean) => StyleSheet.create({
+  noticeHost: { position: 'relative', minWidth: 0 },
   section: { gap: spacing.lg },
   wideWorkspace: { flexDirection: 'row', alignItems: 'flex-start' },
   card: { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.xl,
@@ -1426,17 +1446,19 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean, c
   stepNumber: { width: 28, height: 28, flexShrink: 0, borderRadius: borderRadius.full, alignItems: 'center', justifyContent: 'center',
     backgroundColor: theme.activeTint },
   stepText: { ...typography.caption, color: theme.accent, fontWeight: '700' },
-  detailSummary: { flexDirection: 'row', alignItems: 'center' },
-  wideDetailSummary: { width: '32%', flexDirection: 'column', alignItems: 'stretch' },
+  cropDetail: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minWidth: 0 },
+  wideCropDetail: { flexDirection: 'column', alignItems: 'stretch' },
+  wideDetailSummary: { width: '32%' },
   cropSummary: { minWidth: 0, flexGrow: 1, flexShrink: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   cropSummaryCopy: { minWidth: 0, flexBasis: 145, flexGrow: 1, flexShrink: 1, gap: spacing.xs },
   detailMenu: { flex: 1, minWidth: 0, gap: spacing.sm },
   setupStage: { gap: spacing.md },
   scanHelp: { ...typography.bodySmall, color: theme.textSecondary, textAlign: 'center' },
   subpanel: { gap: spacing.md, paddingTop: spacing.md, borderTopWidth: 1, borderTopColor: theme.border },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  centeredActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: spacing.sm },
-  action: { minHeight: 44, maxWidth: '100%', alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.md },
+  actions: stackActions ? stackedActions : inlineActions,
+  centeredActions: { ...(stackActions ? stackedActions : inlineActions), justifyContent: 'center' },
+  action: { minHeight: 44, maxWidth: '100%', alignSelf: 'flex-start', flexShrink: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.md },
+  groupedAction: { alignSelf: stackActions ? 'stretch' : 'flex-start' },
   fullAction: { alignSelf: 'stretch' },
   centeredAction: { alignSelf: 'center' },
   actionText: { ...typography.bodySmall, ...buttonLabelAlignment, flexShrink: 1, color: theme.accent, fontWeight: '700' },
@@ -1447,7 +1469,9 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean, c
     gap: spacing.md, backgroundColor: theme.surfaceLight, borderRadius: borderRadius.md, borderWidth: 1, borderColor: theme.border },
   actionRowText: { ...typography.body, color: theme.text, fontWeight: '600', flex: 1 },
   actionForm: { gap: spacing.md },
-  actionButtons: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.sm },
+  actionButtons: { ...(stackActions ? stackedActions : inlineActions), justifyContent: 'flex-end' },
+  ownerRow: stackActions ? { flexDirection: 'column', alignItems: 'stretch', gap: spacing.sm } : {},
+  ownerCopy: { flexGrow: 1, flexShrink: 1, minWidth: 0, gap: spacing.xs },
   firmwareProgress: { gap: spacing.sm },
   connectionWorkspace: { width: '100%', maxWidth: 820, alignSelf: 'center' },
   networkSummary: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
@@ -1455,8 +1479,9 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean, c
   networkIdentity: { flex: 1, minWidth: 0, flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },
   networkRefresh: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1,
     borderColor: theme.borderStrong, borderRadius: borderRadius.md },
-  recoveryRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, alignItems: 'center', justifyContent: 'center' },
-  recoveryDetails: { flexBasis: 360, flexGrow: 1, flexShrink: 1, maxWidth: '100%', flexDirection: 'row', gap: spacing.md, alignItems: 'center' },
+  recoveryRow: { ...(stackActions ? stackedActions : inlineActions), gap: spacing.md,
+    alignItems: stackActions ? 'stretch' : 'center', justifyContent: 'center' },
+  recoveryDetails: { flexBasis: stackActions ? 'auto' : 360, flexGrow: 1, flexShrink: 1, maxWidth: '100%', flexDirection: 'row', gap: spacing.md, alignItems: 'center' },
   recoveryIcon: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center',
     backgroundColor: theme.surfaceLight, borderRadius: borderRadius.lg },
   firmwareWorkspace: { width: '100%', maxWidth: 1160, alignSelf: 'center' },

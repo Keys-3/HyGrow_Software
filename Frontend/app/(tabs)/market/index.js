@@ -107,15 +107,12 @@ export default function MarketScreen() {
                 <LogIn size={16} color={themeColors.accent} />
                 <Text style={styles.authBtnText}>Sign in</Text>
               </PressableScale>}
-            </CommercePageHeader>
-
-            {showOrders && <View style={styles.marketTools}>
               {showOrders && <PressableScale accessibilityRole="button" style={styles.marketTool}
                 onPress={() => navigateWithTransition('/orders', 'Orders', 'section')}>
                 <PackageOpen size={17} color={themeColors.accent} />
                 <Text style={styles.authBtnText}>Orders</Text>
               </PressableScale>}
-            </View>}
+            </CommercePageHeader>
 
             {canBrowse && <CommerceToolbar search={search} onSearch={setSearch} searchLabel="Search produce or grower" filters={['All', 'Vegetables', 'Fruits', 'Herbs', 'Microgreens'].map(category => ({ key: category, label: category }))} selected={activeCategory} onSelect={setActiveCategory} resultLabel={firstLoad ? 'Loading produce…' : filteredListings.length + ' listings'} />}
 
@@ -217,16 +214,13 @@ const createStyles = (colors, isMobile = false) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  marketTools: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-    marginBottom: spacing.md,
-  },
   marketTool: {
     minHeight: 44,
+    minWidth: 0,
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: spacing.sm,
     paddingHorizontal: spacing.md,
     backgroundColor: colors.surface,
@@ -248,6 +242,8 @@ const createStyles = (colors, isMobile = false) => StyleSheet.create({
     ...buttonLabelAlignment,
     ...typography.bodySmall,
     fontWeight: '700',
+    flexShrink: 1,
+    textAlign: 'center',
     color: colors.accent,
     letterSpacing: 0.5,
   },

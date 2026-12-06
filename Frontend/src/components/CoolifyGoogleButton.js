@@ -19,12 +19,12 @@ function loadGoogleIdentity() {
   return loadingIdentity;
 }
 
-/** @param {{ mode?: 'signin' | 'signup', onCredential: (credential: string, nonce: string) => Promise<unknown>, onError: (error: Error) => void, onAvailable?: () => void }} props */
-export default function CoolifyGoogleButton({ mode = 'signin', onCredential, onError, onAvailable }) {
+/** @param {{ mode?: 'signin' | 'signup', onCredential: (credential: string, nonce: string) => Promise<unknown>, onError: (error: Error) => void, onAvailable?: () => void, onUnavailable?: (error: Error) => void }} props */
+export default function CoolifyGoogleButton({ mode = 'signin', onCredential, onError, onAvailable, onUnavailable = onError }) {
   const theme = useThemeColors();
   const host = useRef(null);
-  const callbacks = useRef({ onCredential, onError, onAvailable });
-  callbacks.current = { onCredential, onError, onAvailable };
+  const callbacks = useRef({ onCredential, onError, onAvailable, onUnavailable });
+  callbacks.current = { onCredential, onError, onAvailable, onUnavailable };
   const [attempt, setAttempt] = useState(0);
   const [visible, setVisible] = useState(false);
 
@@ -62,7 +62,7 @@ export default function CoolifyGoogleButton({ mode = 'signin', onCredential, onE
       });
       setVisible(true);
     }
-    void render().catch(error => { if (current) callbacks.current.onError(error); });
+    void render().catch(error => { if (current) callbacks.current.onUnavailable(error); });
     return () => { current = false; container?.replaceChildren(); };
   }, [attempt, mode, theme.isDarkMode]);
 

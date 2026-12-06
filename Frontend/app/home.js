@@ -36,6 +36,7 @@ import { HeroBotanicalVisual } from '../src/components/HeroBotanicalVisual';
 import { useThemeColors, buttonLabelAlignment } from '../src/theme/theme';
 import { usePublicAccountDestination } from '../src/components/public/PublicPageNavigation';
 import { PublicHeader } from '../src/components/public/PublicHeader';
+import { PublicControlGroup } from '../src/components/public/PublicControlGroup';
 import { PublicFooter } from '../src/components/public/PublicFooter';
 
 const productFeatures = {
@@ -353,7 +354,8 @@ function HomeScreen() {
           </View>
 
           {/* Interactive Showcase Tabs */}
-          <View style={styles.productTabsRow}>
+          <PublicControlGroup label="Explore HyGrow features" style={styles.productTabsRow} centered
+            columns={screenWidth < 600 ? 3 : undefined}>
             {[
               { id: 'telemetry', label: 'Sensor monitoring', icon: Radio },
               { id: 'ai', label: 'Plant health tools', icon: Bot },
@@ -366,6 +368,8 @@ function HomeScreen() {
                   key={tab.id}
                   style={[styles.productTabBtn, isActive && styles.productTabBtnActive]}
                   onPress={() => setActiveProductTab(tab.id)}
+                  accessibilityRole="button"
+                  aria-pressed={isActive}
                 >
                   <Icon size={14} color={isActive ? themeColors.primary : themeColors.textSecondary} />
                   <Text style={[styles.productTabText, isActive && styles.productTabTextActive]}>
@@ -374,7 +378,7 @@ function HomeScreen() {
                 </PressableScale>
               );
             })}
-          </View>
+          </PublicControlGroup>
 
           <View style={styles.productViewportContainer}>
             <View style={styles.viewportBody}>
@@ -756,7 +760,6 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   },
   heroActions: {
     flexDirection: screenWidth < 460 ? 'column' : 'row',
-    flexWrap: 'wrap',
     gap: 12,
   },
   primaryBtn: {
@@ -769,6 +772,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     paddingVertical: 14,
     borderRadius: 10,
     width: screenWidth < 460 ? '100%' : 'auto',
+    minHeight: 48,
     ...Platform.select({
       web: {
         boxShadow: themeColors.adapt('0 4px 16px rgba(16, 185, 129, 0.35)', '0 6px 18px rgba(232, 65, 44, 0.22)'),
@@ -793,6 +797,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     paddingVertical: 14,
     borderRadius: 10,
     width: screenWidth < 460 ? '100%' : 'auto',
+    minHeight: 48,
   },
   secondaryBtnText: {
     ...buttonLabelAlignment,
@@ -913,20 +918,19 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     maxWidth: 800,
     width: '100%',
     alignSelf: 'center',
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    gap: 8,
     marginBottom: 24,
   },
   productTabBtn: {
-    flexDirection: 'row',
+    flexDirection: screenWidth < 600 ? 'column' : 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
     backgroundColor: themeColors.surface,
+    minHeight: screenWidth < 600 ? 68 : 44,
+    flexGrow: screenWidth < 600 ? 1 : undefined,
     borderWidth: 1,
     borderColor: themeColors.borderStrong,
-    paddingHorizontal: 16,
+    paddingHorizontal: screenWidth < 600 ? 8 : 16,
     paddingVertical: 10,
     borderRadius: 9999,
   },
@@ -937,6 +941,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   productTabText: {
     fontSize: 13,
     fontWeight: '600',
+    textAlign: 'center',
     color: themeColors.textSecondary,
   },
   productTabTextActive: {
