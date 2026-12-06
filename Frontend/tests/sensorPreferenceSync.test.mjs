@@ -10,14 +10,12 @@ const source = readFileSync(new URL('../src/store/slices/settingsSlice.ts', impo
 const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-function store(updateDoc) {
+function store(saveCoolifyPreferences) {
   const exports = {};
   const modules = {
-    '../../../firebase': { db: {} },
-    'firebase/firestore': { updateDoc, doc: (_db, ...path) => path },
     '../../utils/sensorSets': sensorSets,
     '../../utils/sensorPreferences': preferences,
-    '../../services/coolifyAccount': { usesCoolifyAccounts: false },
+    '../../services/coolifyAccount': { saveCoolifyPreferences },
   };
   runInNewContext(outputText, { exports, require: name => modules[name], console: { warn() {} } });
   const state = { user: { id: 'farmer', role: 'farmer' } };
@@ -41,7 +39,7 @@ test('a sensor change remains queued across restart and syncs one scoped field',
   assert.equal(writes.length, 0);
   restored.user = { id: 'farmer', role: 'farmer' };
   await restored.syncPendingSensorFlags();
-  assert.deepEqual(JSON.parse(JSON.stringify(writes)), [[['users', 'farmer'], { 'preferences.farmerFeatures.sensors.ph': false }]]);
+  assert.deepEqual(JSON.parse(JSON.stringify(writes)), [['farmer', { sensors: { ph: false } }]]);
   assert.equal(Object.hasOwn(restored.pendingSensorFlagsByUid, 'farmer'), false);
 });
 
@@ -54,21 +52,8 @@ test('an earlier write acknowledgment never clears a newer choice', async () => 
   assert.equal(settings.farmerFeatures.sensors.ph, true);
   resolves.shift()();
   await tick();
-  assert.deepEqual(JSON.parse(JSON.stringify(writes)), [{ 'preferences.farmerFeatures.sensors.ph': false }, { 'preferences.farmerFeatures.sensors.ph': true }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(writes)), [{ sensors: { ph: false } }, { sensors: { ph: true } }]);
   resolves.shift()();
   await tick();
   assert.equal(Object.hasOwn(settings.pendingSensorFlagsByUid, 'farmer'), false);
-});
-
-test('editing an existing sensor set does not write retired sensor metadata back', async () => {
-  const writes = [];
-  const settings = store(async (_ref, payload) => writes.push(payload));
-  const legacy = { ...sensorSets.LEGACY_SENSOR_SET_PRESETS[0], thresholds: { tds: { min: 600, max: 900 }, ec: { min: 1, max: 2 } },
-    sensorIds: ['ec-a-01', 'tds-a-01'], sensorTypes: ['Toroidal EC Probe', 'TDS probe'], calibrationOffsets: { ec: 0.2, tds: 12 } };
-  await settings.saveSensorSet(legacy);
-  const current = JSON.parse(JSON.stringify(writes[0]['preferences.sensorSets'][0]));
-  assert.deepEqual(current.sensorIds, ['tds-a-01']);
-  assert.deepEqual(current.sensorTypes, ['TDS probe']);
-  assert.deepEqual(current.calibrationOffsets, { tds: 12 });
-  assert.deepEqual(current.thresholds, { tds: { min: 600, max: 900 } });
 });

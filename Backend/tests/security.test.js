@@ -1,33 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import express from 'express';
 import { readFile } from 'node:fs/promises';
-import { IncomingMessage, ServerResponse } from 'node:http';
-import { PassThrough } from 'node:stream';
-import paymentRoutes from '../routes/payment.js';
-import diseaseRoutes from '../routes/disease.js';
-import growthRoutes from '../routes/growthPrediction.js';
 import { saveTempImage, deleteTempImage, decodeImage, MAX_IMAGE_BYTES } from '../utils/tempFile.js';
-
-async function request(app, path, body) {
-  const req = new IncomingMessage(new PassThrough());
-  req.method = 'POST'; req.url = path; req.headers = {}; req.body = body;
-  const res = new ServerResponse(req);
-  return await new Promise(resolve => {
-    res.end = () => resolve({ status: res.statusCode });
-    app.handle(req, res);
-  });
-}
-
-test('unauthenticated requests cannot verify or refund payments or invoke paid models', async () => {
-  const app = express();
-  app.use('/api/payment', paymentRoutes);
-  app.use('/api', diseaseRoutes);
-  app.use('/growth', growthRoutes);
-  for (const path of ['/api/payment/verify', '/api/payment/refund', '/api/disease-detect', '/growth']) {
-    assert.equal((await request(app, path, {})).status, 401, path);
-  }
-});
 
 const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
 

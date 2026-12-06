@@ -2,7 +2,7 @@
 
 Express APIs for accounts, device pairing, telemetry, crop history, plant tools, and marketplace checkout. The [Coolify deployment guide](../docs/COOLIFY.md) covers PostgreSQL, Redis, and MongoDB.
 
-See [Ask HyGrow](ASK_HYGROW.md) for retrieval sources, supported actions, and confirmation behavior.
+See [Ask HyGrow](../docs/ASK_HYGROW.md) for retrieval sources, supported actions, and confirmation behavior.
 
 ## Run and verify
 
@@ -13,6 +13,8 @@ The signing key stays on the server and signs the short-lived credentials used b
 Firmware updates use the latest stable release published by HyGrow IoT. The board downloads through the API over the internet. The API tracks transfer progress, and the board reports the final boot result. The app or browser can be on a different network. A device's first owner can restore an older published stable release from 3.2.8 onward when the board runs firmware that reports restore support. The device uses the same verified transfer and boot checks for updates and restores.
 
 Run `npm test`. CI starts PostgreSQL and MongoDB for the integration tests. For local integration tests, set `HYGROW_TEST_POSTGRES_URL` and `HYGROW_TEST_MONGODB_URI` to isolated databases. These tests cover ownership, telemetry retries, account sessions, and order consistency. `/readyz` reports PostgreSQL and Redis readiness and, when configured, MongoDB connectivity and delivery status.
+
+The production entry point is `server.js` and starts the Coolify API. Coolify records crop measurements through paired-device telemetry and uses cash on delivery for marketplace orders.
 
 ## Production APIs
 

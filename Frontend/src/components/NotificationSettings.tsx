@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { Bell, Mail, MessageSquare } from 'lucide-react-native';
-import { doc, updateDoc } from 'firebase/firestore';
-import { db } from '../../firebase';
-import { coolifyNotificationSettings, usesCoolifyAccounts, type NotificationSettings as CloudSettings } from '../services/coolifyAccount';
+import { coolifyNotificationSettings, type NotificationSettings as CloudSettings } from '../services/coolifyAccount';
 import { permissionManager } from '../services/permissionManager';
 import useAppStore from '../store/useAppStore';
 import { borderRadius, spacing, typography, useThemeColors } from '../theme/theme';
@@ -24,7 +22,7 @@ export function NotificationSettings({ uid }: { uid: string }) {
   const [preferences, setPreferences] = useState(() => normalizeNotificationPreferences(initial));
   const [contacts, setContacts] = useState<CloudSettings['contacts']>();
   const [retry, setRetry] = useState(0);
-  const [pending, setPending] = useState(usesCoolifyAccounts);
+  const [pending, setPending] = useState(true);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [verify, setVerify] = useState<'email' | 'sms' | null>(null);
@@ -41,19 +39,17 @@ export function NotificationSettings({ uid }: { uid: string }) {
   useEffect(() => {
     let active = true;
     void permissionManager.checkPermissions().then(result => { if (active) setAppPermission(result.notifications); });
-    if (usesCoolifyAccounts) {
-      setPending(true);
-      setError('');
-      coolifyNotificationSettings(uid).then(result => {
-        if (!active) return;
-        setPreferences(result.preferences);
-        setContacts(result.contacts);
-      }).catch(error => {
-        if (active) setError(error.message);
-      }).finally(() => {
-        if (active) setPending(false);
-      });
-    }
+    setPending(true);
+    setError('');
+    coolifyNotificationSettings(uid).then(result => {
+      if (!active) return;
+      setPreferences(result.preferences);
+      setContacts(result.contacts);
+    }).catch(error => {
+      if (active) setError(error.message);
+    }).finally(() => {
+      if (active) setPending(false);
+    });
     return () => { active = false; };
   }, [uid, retry]);
 
@@ -82,8 +78,7 @@ export function NotificationSettings({ uid }: { uid: string }) {
     void perform(async () => {
       if (channel === 'app' && enabled && !appPermission) await allowAppNotifications();
       const next = { ...preferences, [severity]: { ...preferences[severity], [channel]: enabled } };
-      if (usesCoolifyAccounts) await coolifyNotificationSettings(uid, next);
-      else await updateDoc(doc(db, 'users', uid), { 'preferences.notifications': next });
+      await coolifyNotificationSettings(uid, next);
       const store = useAppStore.getState();
       if (store.user?.id === uid) store.updateUser({ preferences: { ...store.user.preferences, notifications: next } });
       if (mounted.current) setPreferences(next);
@@ -103,7 +98,7 @@ export function NotificationSettings({ uid }: { uid: string }) {
     });
   }
 
-  if (usesCoolifyAccounts && !contacts) return <SettingsCard style={styles.feedbackCard}>
+  if (!contacts) return <SettingsCard style={styles.feedbackCard}>
     {pending ? <ActivityIndicator color={theme.accent} accessibilityLabel="Loading notification settings" /> : <>
       <Text accessibilityRole="alert" style={styles.error}>{error}</Text>
       <Action label="Retry" styles={styles} onPress={() => setRetry(value => value + 1)} />

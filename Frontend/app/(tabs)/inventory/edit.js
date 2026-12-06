@@ -1,5 +1,5 @@
 import SafeImage from '../../../src/components/SafeImage';
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   View,
   useWindowDimensions,
@@ -16,12 +16,10 @@ import {
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, Sparkles } from 'lucide-react-native';
 import useInventory from '../../../src/hooks/useInventory';
-import { usesCoolifyAccounts } from '../../../src/services/coolifyAccount';
 import useAppStore from '../../../src/store/useAppStore';
 import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment } from '../../../src/theme/theme';
 import { getProduceImageSource, getPublicProducePhotoUrl, PRODUCE_PRESETS } from '../../../src/utils/produceImages';
 import { findCropPreset, getCropPresetKey } from '../../../src/utils/plantThresholds';
-import { PressableScale } from '../../../src/components/PressableScale';
 
 const CATEGORIES = ['Vegetables', 'Fruits', 'Herbs', 'Microgreens', 'Supplies'];
 const UNITS = ['kg', 'g', 'piece', 'bundle', 'tray', 'pack', 'set', 'L'];
@@ -94,15 +92,12 @@ export default function EditInventoryScreen() {
       return false;
     }
     const stock = Number(quantity);
-    if (usesCoolifyAccounts && (!quantity.trim() || !Number.isSafeInteger(stock) || stock < 0 || stock > 1_000_000)) {
+    if ((!quantity.trim() || !Number.isSafeInteger(stock) || stock < 0 || stock > 1_000_000)) {
       setError('Enter a whole stock quantity from 0 to 1,000,000.');
       return false;
     }
-    if (!usesCoolifyAccounts && (!quantity.trim() || !Number.isFinite(stock) || stock < 0)) {
-      setError('Enter a stock quantity of 0 or more.');
-      return false;
-    }
-    const unitPrice = usesCoolifyAccounts ? Number(price) : parseFloat(price);
+
+    const unitPrice = Number(price);
     if (!price.trim() || !Number.isFinite(unitPrice) || unitPrice <= 0) {
       setError('Price must be greater than 0');
       return false;
@@ -128,9 +123,9 @@ export default function EditInventoryScreen() {
         name: name.trim(),
         description: description.trim() || null,
         category,
-        quantity: usesCoolifyAccounts ? Number(quantity) : parseFloat(quantity),
+        quantity: Number(quantity),
         unit,
-        price_per_unit: usesCoolifyAccounts ? Number(price) : parseFloat(price),
+        price_per_unit: Number(price),
         image_url: getPublicProducePhotoUrl(imageUrl),
       };
 
@@ -350,7 +345,7 @@ export default function EditInventoryScreen() {
               placeholderTextColor={themeColors.textMuted}
               value={quantity}
               onChangeText={setQuantity}
-              keyboardType={usesCoolifyAccounts ? 'number-pad' : 'decimal-pad'}
+              keyboardType={'number-pad'}
               editable={!loading}
             />
           </View>

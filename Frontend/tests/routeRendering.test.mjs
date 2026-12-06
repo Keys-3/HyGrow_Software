@@ -112,7 +112,7 @@ test('welcome links stay on the correct platform and return a signed-in user to 
 });
 
 test('Settings opens focused sections and no longer exposes manual device assignments', async () => {
-  const user = { id: 'local-test-farmer', role: 'farmer', name: 'Test farmer' };
+  const user = { id: 'local-test-farmer', role: 'farmer', name: 'Test farmer', hasPassword: true };
   const set = { id: 'saved-set', name: 'Verified test sensor set', crop: 'Lettuce', deviceId: 'test-board' };
   const state = { user, sensorSets: [set], activeSensorSetId: set.id };
   const store = Object.assign(selector => selector(state), { getState: () => state });
@@ -586,7 +586,7 @@ test('Dashboard has no selected crop or sensor cards before a device is paired',
   assert.equal(collect(Dashboard(), node => node.type === 'DashboardDeviceSetup').length, 0);
 });
 
-test('a direct logout waits for Firebase and signs out before leaving the route', async () => {
+test('a direct logout waits for account sign-out before leaving the route', async () => {
   const actions = [];
   const auth = { currentUser: null, authStateReady: async () => {
     actions.push('restore');
@@ -594,7 +594,7 @@ test('a direct logout waits for Firebase and signs out before leaving the route'
   } };
   const Logout = loadRoute('logout.js', {
     react: { useState: value => [value, noop], useRef: current => ({ current }), useEffect: callback => callback() },
-    '../firebase': { auth },
+    '../src/services/coolifyAccount': { getCoolifySessionUid: () => auth.currentUser?.uid },
     '../src/hooks/useAuth': { __esModule: true, default: () => ({ logout: async () => {
       assert.equal(auth.currentUser.uid, 'test-user');
       actions.push('sign out');
@@ -603,6 +603,7 @@ test('a direct logout waits for Firebase and signs out before leaving the route'
     '../src/theme/theme': { useThemeColors: () => theme, borderRadius: scale, spacing: scale },
     'expo-router': { useRouter: () => ({ replace: route => actions.push(route) }) },
   });
+  await auth.authStateReady();
   Logout();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(actions, ['restore', 'sign out', '/']);

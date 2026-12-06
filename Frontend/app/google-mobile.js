@@ -4,7 +4,7 @@ import { Redirect, useLocalSearchParams } from 'expo-router';
 import CoolifyGoogleButton from '../src/components/CoolifyGoogleButton';
 import { GoogleMark } from '../src/components/GoogleMark';
 import { PressableScale } from '../src/components/PressableScale';
-import { authorizeCoolifyGoogleMobile, usesCoolifyAccounts } from '../src/services/coolifyAccount';
+import { authorizeCoolifyGoogleMobile } from '../src/services/coolifyAccount';
 import { borderRadius, spacing, typography, useThemeColors } from '../src/theme/theme';
 
 const handoffValue = /^[A-Za-z0-9_-]{43}$/;
@@ -90,7 +90,7 @@ function GoogleMobileHandoff({ challenge, state, role, purpose }) {
 export default function GoogleMobileRoute() {
   const { challenge, state, role, purpose } = useLocalSearchParams();
   const theme = useThemeColors();
-  if (Platform.OS !== 'web' || !usesCoolifyAccounts) return <Redirect href="/login" />;
+  if (Platform.OS !== 'web') return <Redirect href="/login" />;
 
   if (!hasHandoffValue(challenge) || !hasHandoffValue(state) || (role !== undefined && role !== 'farmer' && role !== 'customer') ||
       (purpose !== undefined && ((purpose !== 'password' && purpose !== 'account') || role !== undefined))) {

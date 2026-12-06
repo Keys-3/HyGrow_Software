@@ -1,6 +1,4 @@
-import express from 'express';
 import { setTimeout as delay } from 'node:timers/promises';
-import { requireAuth } from '../middleware/auth.js';
 import { text } from '../utils/validation.js';
 import { HttpError } from '../utils/errors.js';
 import { chatId } from '../services/chatArchive.js';
@@ -251,11 +249,3 @@ export function createChatHandler(deps = {}) {
     return send(reply, context);
   };
 }
-
-export function createChatRouter(deps = {}) {
-  const router = express.Router();
-  router.use(deps.authenticate || requireAuth);
-  router.post('/', createChatHandler(deps));
-  return router;
-}
-export default createChatRouter();

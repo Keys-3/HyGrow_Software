@@ -1,7 +1,6 @@
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 
-export const PRODUCTION_BACKEND_URL = 'https://hygrow.onrender.com';
 export const COOLIFY_BACKEND_URL = 'https://hygrow-india.duckdns.org';
 
 export const getBackendUrl = () => {
@@ -11,7 +10,6 @@ export const getBackendUrl = () => {
   const envUrl = process.env.EXPO_PUBLIC_BACKEND_URL;
   if (envUrl && typeof envUrl === 'string' && envUrl.trim().length > 0) {
     const trimmed = envUrl.trim();
-    if (trimmed === PRODUCTION_BACKEND_URL) return COOLIFY_BACKEND_URL;
     // On physical mobile device or standalone APK, do not use localhost/10.0.2.2/internal IP
     if (Platform.OS !== 'web' && (trimmed.includes('localhost') || trimmed.includes('10.0.2.2') || trimmed.includes('127.0.0.1'))) {
       return COOLIFY_BACKEND_URL;

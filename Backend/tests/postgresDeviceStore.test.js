@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import test from 'node:test';
 import { createCoolifyApp } from '../coolifyApp.js';
 import { createDeviceSetupRouter } from '../routes/deviceSetup.js';
+import { createDeviceCredentials } from '../services/deviceCredentials.js';
 import { createDeviceSetupService } from '../services/deviceSetup.js';
 import { createPostgresDeviceStore, postgresCropPhotoSchema } from '../services/postgresDeviceStore.js';
 import { postgresAccountsSchema } from '../services/postgresAccounts.js';
@@ -152,14 +153,7 @@ test('PostgreSQL preserves concurrent writes, dedupe expiry, and the enrolled de
     const bootstrapKey = 'a1'.repeat(32);
     const sign = message => createHmac('sha256', Buffer.from(bootstrapKey, 'hex')).update(message).digest('hex');
     await registry.doc(deviceId).create({ deviceId, hardwareId, bootstrapKey, ownerUid: null, ownershipEpoch: 0, resetCounter: -1 });
-    const authProvider = async () => ({
-      async getUser() { throw Object.assign(new Error('Missing fixture user.'), { code: 'auth/user-not-found' }); },
-      async createUser() {},
-      async setCustomUserClaims() {},
-      async createCustomToken() { return 'fixture-token'; },
-    });
-    let clock = now.getTime();
-    const service = createDeviceSetupService(db, { now: () => clock, authProvider });
+    const service = createDeviceSetupService(db, { now: () => clock, deviceCredentials: createDeviceCredentials('a1'.repeat(32), () => clock) });
     const challenge = 'b1'.repeat(16);
     const { claimId } = await service.claim(owner, { deviceId, resetCounter: 0, challenge, proof: sign(`pair-v1\n${deviceId}\n0\n${challenge}`) });
     const { firebaseUid, ownershipEpoch } = await service.complete({ deviceId, claimId, proof: sign(`complete-v1\n${deviceId}\n${claimId}`) });
@@ -191,7 +185,7 @@ test('PostgreSQL preserves concurrent writes, dedupe expiry, and the enrolled de
     const tinyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jna4AAAAASUVORK5CYII=', 'base64');
     const photoBytes = Buffer.concat([tinyPng, Buffer.alloc(65_536)]);
     const photoInput = { id: randomUUID(), notes: 'First leaf', stage: 'Seedling', imageBase64: photoBytes.toString('base64') };
-    const deviceRouter = createDeviceSetupRouter({ database: async () => db, service: () => service, directCredentials: true,
+    const deviceRouter = createDeviceSetupRouter({ database: async () => db, service: () => service,
       authenticate(req, res, next) {
         if (req.get('Authorization') !== 'Bearer photo-fixture') return res.status(401).json({ error: 'Authentication required' });
         req.user = { uid: owner, role: 'farmer' };

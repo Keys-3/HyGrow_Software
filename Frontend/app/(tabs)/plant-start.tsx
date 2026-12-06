@@ -2,18 +2,15 @@ import { useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useIsFocused, useLocalSearchParams, useNavigation, useRouter, type Href } from 'expo-router';
 import { ArrowLeft, Check, ChevronDown, Cpu, Sprout } from 'lucide-react-native';
-import { auth } from '../../firebase';
-import { getCoolifySessionUid, usesCoolifyAccounts } from '../../src/services/coolifyAccount';
+import { getCoolifySessionUid } from '../../src/services/coolifyAccount';
 import CropPicker, { type CropChoice } from '../../src/components/CropPicker';
 import { PressableScale } from '../../src/components/PressableScale';
-import { usePlantProfiles } from '../../src/hooks/usePlantProfiles';
 import { startDeviceCycle } from '../../src/services/ownedDevices';
 import { refreshOwnedDevices, selectManagedDevice, useDeviceDirectory } from '../../src/store/deviceDirectory';
 import useAppStore from '../../src/store/useAppStore';
 import { borderRadius, spacing, typography, useThemeColors } from '../../src/theme/theme';
-import { estimateCropStage, getExpectedCropDays } from '../../src/utils/cropStages';
-import { resolveSensorDeviceId } from '../../src/utils/deviceAssignment';
-import { getFarmDateString, getPlantTargets, type ThresholdPolicy } from '../../src/utils/plantThresholds';
+import { getExpectedCropDays } from '../../src/utils/cropStages';
+import { getFarmDateString, getPlantTargets } from '../../src/utils/plantThresholds';
 
 const defaultTimeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
 
@@ -26,8 +23,7 @@ export default function PlantStartRoute() {
   const uid = useAppStore(state => state.user?.id);
   if (!focused || !uid) return null;
   const requestedDevice = typeof deviceId === 'string' ? deviceId : undefined;
-  return mode === 'legacy' && !usesCoolifyAccounts ? <LegacyCropStart key={uid} uid={uid} />
-    : <PairedCropStart key={uid} uid={uid} requestedDevice={requestedDevice} returnToDevice={Boolean(requestedDevice && returnTo === 'device')}
+  return <PairedCropStart key={uid} uid={uid} requestedDevice={requestedDevice} returnToDevice={Boolean(requestedDevice && returnTo === 'device')}
       replaceCycleId={requestedDevice && typeof replaceCycleId === 'string' && replaceCycleId ? replaceCycleId : undefined} />;
 }
 
@@ -59,50 +55,11 @@ function PairedCropStart({ uid, requestedDevice, returnToDevice, replaceCycleId 
       const { day, night } = getPlantTargets({ crop: draft.crop });
       const { cycle } = await startDeviceCycle(owned.deviceId, { ...draft, targets: day, nightTargets: night, ...(replaceCycleId && { replaceCycleId }) });
       await refreshOwnedDevices(uid);
-      if ((usesCoolifyAccounts ? getCoolifySessionUid() : auth?.currentUser?.uid) !== uid) return;
+      if ((getCoolifySessionUid()) !== uid) return;
       selectManagedDevice(owned.deviceId);
       if (!navigation.isFocused()) return;
       if (returnToDevice) returnToDetails();
       else router.navigate({ pathname: '/plants', params: { mode: 'paired', deviceId: owned.deviceId, cycleId: cycle.id } });
-    }} />;
-}
-
-function LegacyCropStart({ uid }: { uid: string }) {
-  const router = useRouter();
-  const navigation = useNavigation();
-  const { sensorSets, addNewPlantProfile } = usePlantProfiles();
-  const settings = useAppStore.getState();
-  const devices = sensorSets.filter(set => resolveSensorDeviceId(settings, uid, set.id)).map(set => ({
-    id: set.id, name: set.name, timeZone: set.thresholdPolicy?.timeZone,
-  }));
-  return <CropStartScreen devices={devices}
-    onStart={async (device, { crop, plantingDate, expectedDays, timeZone }) => {
-      const state = useAppStore.getState();
-      const set = state.sensorSets.find(item => item.id === device.id);
-      if (state.user?.id !== uid || !set || !resolveSensorDeviceId(state, uid, set.id)) {
-        throw new Error('Choose a device from your account.');
-      }
-      const thresholds = getPlantTargets({ crop });
-      const category = thresholds.cropKey === 'basil' ? 'Herbs' : thresholds.cropKey === 'strawberry' ? 'Fruits'
-        : thresholds.cropKey === 'tomato' || thresholds.cropKey === 'pepper' ? 'Vegetables' : 'Leafy Greens';
-      const thresholdPolicy: ThresholdPolicy = {
-        mode: 'automatic', dayStartHour: set.thresholdPolicy?.dayStartHour ?? 6,
-        nightStartHour: set.thresholdPolicy?.nightStartHour ?? 18, timeZone, day: thresholds.day, night: thresholds.night,
-      };
-      const id = `plant-${Date.now()}`;
-      const stage = estimateCropStage({ crop, plantingDate, date: getFarmDateString(new Date(), timeZone), expectedDays });
-      await addNewPlantProfile({
-        id, name: crop, variety: '', category, sensorSetId: set.id,
-        ...(set.sensorIds && { sensorIds: set.sensorIds }),
-        growingSystem: set.growingSystem || 'Hydroponic System', currentStage: stage?.stage ?? 'Seedling',
-        plantingDate: plantingDate + 'T12:00:00.000Z', harvestCycleDays: expectedDays,
-        imageUrl: '', notes: '', optimalThresholds: {
-          temperature: thresholds.day.temperature, humidity: thresholds.day.humidity,
-          ph: thresholds.day.ph, waterTemp: thresholds.day.waterTemp, ...thresholds.day,
-        }, thresholdPolicy,
-      });
-      if (useAppStore.getState().user?.id !== uid) return;
-      if (navigation.isFocused()) router.navigate({ pathname: '/plants', params: { mode: 'legacy', plantId: id } });
     }} />;
 }
 

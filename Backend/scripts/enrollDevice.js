@@ -1,4 +1,6 @@
-import 'dotenv/config';
+import { configDotenv } from 'dotenv';
+
+if (process.env.DOTENV_CONFIG_PATH) configDotenv({ path: process.env.DOTENV_CONFIG_PATH, quiet: true });
 import { createCoolifyRuntime } from '../services/coolifyRuntime.js';
 import { identifier, requiredText } from '../services/deviceCycles.js';
 import { createPostgresDeviceStore } from '../services/postgresDeviceStore.js';

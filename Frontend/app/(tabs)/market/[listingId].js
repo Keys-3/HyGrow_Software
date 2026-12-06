@@ -1,48 +1,16 @@
 import SafeImage from '../../../src/components/SafeImage';
-import React, { useState, useEffect, useRef } from 'react';
-import { useWindowDimensions, View, Text, StyleSheet, ScrollView, Pressable, Alert, ActivityIndicator, Modal, TextInput, KeyboardAvoidingView, Platform, Linking } from 'react-native';
+import { useState, useEffect, useRef } from 'react';
+import { useWindowDimensions, View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator, Modal, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ArrowLeft } from 'lucide-react-native';
-import Constants from 'expo-constants';
-import * as WebBrowser from 'expo-web-browser';
 import { randomUUID } from 'expo-crypto';
 
-let RazorpayCheckout;
-let loadRazorpayScript = () => Promise.resolve(false);
-
-if (Platform.OS !== 'web') {
-  try {
-    const rzp = require('react-native-razorpay');
-    RazorpayCheckout = rzp.default || rzp;
-  } catch (e) {
-    console.warn("Razorpay native module not found, WebBrowser fallback will be used.");
-  }
-} else {
-  loadRazorpayScript = () => {
-    return new Promise((resolve) => {
-      if (typeof window === 'undefined') return resolve(false);
-      if (window.Razorpay) return resolve(true);
-      const script = document.createElement('script');
-      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-      script.onload = () => resolve(true);
-      script.onerror = () => resolve(false);
-      document.body.appendChild(script);
-    });
-  };
-}
-
-import { doc, onSnapshot, getDoc } from 'firebase/firestore';
-import { db } from '../../../firebase';
 import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment } from '../../../src/theme/theme';
 import { formatDate } from '../../../src/utils/helpers';
-import { getProduceImageSource, getProduceImageUrl } from '../../../src/utils/produceImages';
-import useOrders from '../../../src/hooks/useOrders';
+import { getProduceImageSource } from '../../../src/utils/produceImages';
 import useAppStore from '../../../src/store/useAppStore';
 import CustomAlert from '../../../src/components/CustomAlert';
-import { getBackendUrl } from '../../../src/utils/apiConfig';
-import { isInventoryMarketListing } from '../../../src/utils/marketListings';
 import { useNavigationTransition } from '../../../src/components/transitions/ScreenTransitionProvider';
-import { usesCoolifyAccounts } from '../../../src/services/coolifyAccount';
 import { requestCoolifyMarketplace } from '../../../src/services/coolifyMarketplace';
 import { MarketCartBar, useMarketCart } from '../../../src/components/MarketCart';
 
@@ -59,12 +27,12 @@ export default function ListingDetailScreen() {
   const [error, setError] = useState(null);
 
   const user = useAppStore((state) => state.user);
-  const { createOrder } = useOrders();
+
   const cart = useMarketCart();
   const inCart = cart.items.some(item => item.id === listingId);
 
   const [isBuyModalVisible, setIsBuyModalVisible] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState('COD');
+
   const [buyQuantity, setBuyQuantity] = useState(1);
   const [address, setAddress] = useState('');
   const [city, setCity] = useState('');
@@ -90,73 +58,23 @@ export default function ListingDetailScreen() {
 
     setLoading(true);
 
-    if (usesCoolifyAccounts) {
-      const request = new AbortController();
-      void requestCoolifyMarketplace('/listings/' + String(listingId), { signal: request.signal }).then(({ listing: data }) => {
-        if (request.signal.aborted) return;
-        setError(null);
-        setListing({ ...data, currency: '₹', createdAt: data.created_at, seller: { name: data.farmer_name } });
-      }).catch(error => {
-        if (!request.signal.aborted) setError(error.message);
-      }).finally(() => {
-        if (!request.signal.aborted) setLoading(false);
-      });
-      return () => request.abort();
-    }
-
-    const listingRef = doc(db, 'market_listings', listingId);
-
-    const unsubscribe = onSnapshot(
-      listingRef,
-      (listingDoc) => {
-        if (!listingDoc.exists()) {
-          setError('Listing not found');
-          setLoading(false);
-          return;
-        }
-
-        const listingData = listingDoc.data();
-        if (!isInventoryMarketListing(listingData)) {
-          setListing(null);
-          setError('This inventory item is no longer listed for sale.');
-          setLoading(false);
-          return;
-        }
-        setError(null);
-
-        setListing({
-          id: listingDoc.id,
-          title: listingData.title,
-          description: listingData.description,
-          price: listingData.price,
-          currency: listingData.currency || '₹',
-          unit: listingData.unit,
-          category: listingData.category,
-          image_url: listingData.image_url || listingData.imageUrl,
-          stock: listingData.stock,
-          createdAt: listingData.created_at?.toDate?.()?.toISOString?.() || new Date().toISOString(),
-          seller: {
-            name: listingData.farmer_name || 'Unknown Farm',
-            location: listingData.farmer_location || 'Unknown',
-          },
-          farmer_id: listingData.farmer_id,
-        });
-        setLoading(false);
-      },
-      (err) => {
-        console.error('Error listening to listing:', err);
-        setError(err.message);
-        setLoading(false);
-      }
-    );
-
-    return () => unsubscribe();
+    const request = new AbortController();
+    void requestCoolifyMarketplace('/listings/' + String(listingId), { signal: request.signal }).then(({ listing: data }) => {
+      if (request.signal.aborted) return;
+      setError(null);
+      setListing({ ...data, currency: '₹', createdAt: data.created_at, seller: { name: data.farmer_name } });
+    }).catch(error => {
+      if (!request.signal.aborted) setError(error.message);
+    }).finally(() => {
+      if (!request.signal.aborted) setLoading(false);
+    });
+    return () => request.abort();
   }, [listingId]);
 
   useEffect(() => {
     if (checkout !== 'cart' || openedCartCheckout.current || loading || error || !inCart ||
         !user || listing?.id !== listingId || listing.farmer_id === user.id || !(listing.stock > 0) ||
-        (usesCoolifyAccounts && user.role !== 'customer')) return;
+        (user.role !== 'customer')) return;
     openedCartCheckout.current = true;
     setIsBuyModalVisible(true);
   }, [checkout, loading, error, inCart, user, listing, listingId]);
@@ -182,18 +100,6 @@ export default function ListingDetailScreen() {
     );
   }
 
-  const handleContact = () => {
-    router.push({
-      pathname: '/(tabs)/market/contact',
-      params: { 
-        listingId: listing.id,
-        farmerId: listing.farmer_id,
-        listingTitle: listing.title,
-        farmerName: listing.seller.name
-      }
-    });
-  };
-
   const handleInitiateOrder = async () => {
     if (!address.trim() || !city.trim() || !stateVal.trim() || !pincode.trim()) {
       setCustomAlert({
@@ -205,217 +111,20 @@ export default function ListingDetailScreen() {
       return;
     }
 
-    if (paymentMethod === 'ONLINE') {
-      const amount = (listing.price * buyQuantity).toFixed(2);
-      
-      try {
-        setPlacingOrder(true);
-        const backendUrl = `${getBackendUrl()}/api/payment`;
-
-        // 1. Create order on backend
-        const orderRes = await fetch(`${backendUrl}/create-order`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            amount: parseFloat(amount),
-            currency: 'INR',
-            receipt: `rcpt_${listing.id}_${Date.now()}`
-          })
-        });
-        const orderData = await orderRes.json();
-        
-        if (!orderData || !orderData.success) {
-          throw new Error((orderData && orderData.message) || 'Failed to initialize payment gateway.');
-        }
-
-        const razorpayKey = process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID || 'rzp_test_TOnbUVLiX5gQi8';
-        const options = {
-          description: `Payment for ${listing.title}`,
-          image: getProduceImageUrl(listing.title, listing.category, listing.image_url),
-          currency: 'INR',
-          key: razorpayKey,
-          amount: orderData.order.amount,
-          name: 'HYGROW Marketplace',
-          order_id: orderData.order.id,
-          theme: { color: themeColors.accent }
-        };
-
-        if (Platform.OS === 'web') {
-          // 2a. Open Razorpay Gateway (Web)
-          const isLoaded = await loadRazorpayScript();
-          if (!isLoaded) {
-            throw new Error('Razorpay SDK failed to load. Please check your internet connection.');
-          }
-
-          options.handler = async function (response) {
-            try {
-              // 3. Verify signature
-              const verifyRes = await fetch(`${backendUrl}/verify`, {
-                 method: 'POST',
-                 headers: { 'Content-Type': 'application/json' },
-                 body: JSON.stringify(response)
-              });
-              const verifyData = await verifyRes.json();
-              
-              if (verifyData.success) {
-                await handlePlaceOrder(response.razorpay_payment_id);
-              } else {
-                throw new Error("Payment verification failed. If money was deducted, it will be refunded.");
-              }
-            } catch (err) {
-              setCustomAlert({
-                visible: true, title: 'Verification Failed', message: err.message,
-                buttons: [{ text: 'OK', onPress: () => setCustomAlert(prev => ({ ...prev, visible: false })) }]
-              });
-              setPlacingOrder(false);
-            }
-          };
-
-          options.modal = {
-            ondismiss: function() {
-              setPlacingOrder(false);
-            }
-          };
-          
-          const rzpWithModal = new window.Razorpay(options);
-          rzpWithModal.on('payment.failed', function (response){
-            setCustomAlert({
-              visible: true, title: 'Payment Failed', message: response.error.description || 'Unknown error',
-              buttons: [{ text: 'OK', onPress: () => setCustomAlert(prev => ({ ...prev, visible: false })) }]
-            });
-            setPlacingOrder(false);
-          });
-          rzpWithModal.open();
-
-        } else {
-          // 2b. Open Razorpay Gateway (Mobile: Try Native, Fallback to In-App WebBrowser)
-          let paymentData = null;
-          let useWebFallback = false;
-
-          if (RazorpayCheckout && typeof RazorpayCheckout.open === 'function') {
-            try {
-              paymentData = await RazorpayCheckout.open(options);
-            } catch (nativeErr) {
-              console.warn('Native Razorpay error/cancelled:', nativeErr);
-              const errDesc = (nativeErr?.description || nativeErr?.message || '').toLowerCase();
-              if (nativeErr?.code === 0 || errDesc.includes('cancelled') || errDesc.includes('canceled')) {
-                throw new Error('Payment was cancelled.');
-              }
-              // If native library cannot run, trigger seamless WebBrowser checkout fallback
-              useWebFallback = true;
-            }
-          } else {
-            useWebFallback = true;
-          }
-
-          if (useWebFallback) {
-            const payUrl = `${backendUrl}/pay?order_id=${encodeURIComponent(orderData.order.id)}&amount=${encodeURIComponent(orderData.order.amount)}&key_id=${encodeURIComponent(options.key)}&name=${encodeURIComponent(options.name)}&description=${encodeURIComponent(options.description)}`;
-            const result = await WebBrowser.openAuthSessionAsync(payUrl, 'farmhelp://');
-
-            if (result.type === 'success' && result.url) {
-              try {
-                const parsedUrl = new URL(result.url);
-                const pId = parsedUrl.searchParams.get('razorpay_payment_id');
-                const oId = parsedUrl.searchParams.get('razorpay_order_id') || orderData.order.id;
-                const sig = parsedUrl.searchParams.get('razorpay_signature') || '';
-                if (pId) {
-                  paymentData = {
-                    razorpay_payment_id: pId,
-                    razorpay_order_id: oId,
-                    razorpay_signature: sig,
-                  };
-                } else {
-                  throw new Error('Payment was not completed.');
-                }
-              } catch (parseErr) {
-                // Handle custom scheme parsing
-                const queryMatch = result.url.match(/[?&]razorpay_payment_id=([^&]+)/);
-                if (queryMatch) {
-                  const pId = decodeURIComponent(queryMatch[1]);
-                  const oIdMatch = result.url.match(/[?&]razorpay_order_id=([^&]+)/);
-                  const sigMatch = result.url.match(/[?&]razorpay_signature=([^&]+)/);
-                  paymentData = {
-                    razorpay_payment_id: pId,
-                    razorpay_order_id: oIdMatch ? decodeURIComponent(oIdMatch[1]) : orderData.order.id,
-                    razorpay_signature: sigMatch ? decodeURIComponent(sigMatch[1]) : '',
-                  };
-                } else {
-                  throw new Error('Payment was not completed.');
-                }
-              }
-            } else {
-              throw new Error('Payment was cancelled or closed.');
-            }
-          }
-
-          if (!paymentData || !paymentData.razorpay_payment_id) {
-            throw new Error('Payment verification data not received.');
-          }
-
-          // 3. Verify signature
-          const verifyRes = await fetch(`${backendUrl}/verify`, {
-             method: 'POST',
-             headers: { 'Content-Type': 'application/json' },
-             body: JSON.stringify(paymentData)
-          });
-          const verifyData = await verifyRes.json();
-          
-          if (verifyData.success) {
-            await handlePlaceOrder(paymentData.razorpay_payment_id);
-          } else {
-            throw new Error("Payment verification failed. If money was deducted, it will be refunded.");
-          }
-        }
-      } catch (err) {
-        console.error("Payment Error:", err);
-        const errorMsg = err.description || err.message || 'Payment cancelled or could not connect to gateway.';
-        setCustomAlert({
-          visible: true, title: 'Payment Failed', message: errorMsg,
-          buttons: [{ text: 'OK', onPress: () => setCustomAlert(prev => ({ ...prev, visible: false })) }]
-        });
-      } finally {
-        setPlacingOrder(false);
-      }
-    } else {
-      // COD Flow
-      handlePlaceOrder(null);
-    }
+    await handlePlaceOrder();
   };
 
-  const handlePlaceOrder = async (transactionId = null) => {
+  const handlePlaceOrder = async () => {
     if (!user?.id || useAppStore.getState().user?.id !== user.id) return;
     try {
       setPlacingOrder(true);
 
-      const orderData = {
-        items: [{
-          seller_id: listing.farmer_id || '',
-          product_name: listing.title,
-          product_description: listing.description || '',
-          quantity: buyQuantity,
-          unit: listing.unit,
-          price_per_unit: listing.price,
-          listing_id: listing.id, // Important: pass listing_id for stock management
-        }],
-        shipping_address: address.trim(),
-        shipping_city: city.trim(),
-        shipping_state: stateVal.trim(),
-        shipping_pincode: pincode.trim(),
-        notes: "Placed via Marketplace Buy Now",
-        payment_method: paymentMethod,
-        transaction_id: transactionId,
-      };
-
-      if (usesCoolifyAccounts) {
-        checkoutKey.current ??= randomUUID();
-        await requestCoolifyMarketplace('/orders', { method: 'POST', authenticated: true, body: {
-          listing_id: listing.id, quantity: buyQuantity, idempotency_key: checkoutKey.current, expected_unit_price: listing.price,
-          shipping_address: orderData.shipping_address, shipping_city: orderData.shipping_city,
-          shipping_state: orderData.shipping_state, shipping_pincode: orderData.shipping_pincode,
-        } });
-      } else {
-        await createOrder(orderData);
-      }
+      checkoutKey.current ??= randomUUID();
+      await requestCoolifyMarketplace('/orders', { method: 'POST', authenticated: true, body: {
+        listing_id: listing.id, quantity: buyQuantity, idempotency_key: checkoutKey.current, expected_unit_price: listing.price,
+        shipping_address: address.trim(), shipping_city: city.trim(),
+        shipping_state: stateVal.trim(), shipping_pincode: pincode.trim(),
+      } });
 
       if (useAppStore.getState().user?.id !== user.id) return;
       cart.remove(listing.id);
@@ -516,17 +225,8 @@ export default function ListingDetailScreen() {
             <Text style={[styles.contactBtnText, { color: themeColors.text }]}>Manage Your Listing</Text>
           </Pressable>
         </View>
-      ) : (!usesCoolifyAccounts || !user || user.role === 'customer') && (
+      ) : (!user || user.role === 'customer') && (
         <View style={styles.buttonRow}>
-          {!usesCoolifyAccounts && <Pressable
-            style={({ pressed }) => [
-              styles.contactBtnHalf,
-              pressed && styles.pressed,
-            ]}
-            onPress={handleContact}
-          >
-            <Text style={styles.contactBtnHalfText}>Contact Seller</Text>
-          </Pressable>}
 
           <Pressable
             style={({ pressed }) => [
@@ -555,7 +255,7 @@ export default function ListingDetailScreen() {
               if (listing.stock > 0) {
                 checkoutKey.current = null;
                 setIsBuyModalVisible(true);
-                setPaymentMethod('COD');
+
               }
             }}
             disabled={listing.stock <= 0}
@@ -567,7 +267,7 @@ export default function ListingDetailScreen() {
         </View>
       )}
 
-      {user && listing.farmer_id !== user.id && (!usesCoolifyAccounts || user.role === 'customer') && listing.stock > 0 && (
+      {user && listing.farmer_id !== user.id && (user.role === 'customer') && listing.stock > 0 && (
         <Pressable accessibilityRole="button" style={styles.addToCart}
           onPress={() => inCart
             ? router.push('/market/cart')
@@ -593,7 +293,7 @@ export default function ListingDetailScreen() {
             keyboardShouldPersistTaps="handled"
           >
             <Text style={styles.modalTitle}>Checkout produce</Text>
-            
+
             <View style={styles.modalItemDetails}>
               <Text style={styles.modalItemTitle}>{listing.title}</Text>
               <Text style={styles.modalItemSub}>Price: {listing.currency}{listing.price} {listing.unit}</Text>
@@ -682,29 +382,15 @@ export default function ListingDetailScreen() {
 
             {/* Payment Method */}
             <Text style={styles.modalSectionTitle}>Payment Method</Text>
-            
+
             <View style={styles.paymentMethodContainer}>
-              <Pressable
-                style={[styles.paymentOption, paymentMethod === 'COD' && styles.paymentOptionActive]}
-                onPress={() => setPaymentMethod('COD')}
+              <View
+                style={[styles.paymentOption, styles.paymentOptionActive]}
               >
                 <Text style={styles.paymentOptionEmoji}>💵</Text>
-                <Text style={[styles.paymentOptionText, paymentMethod === 'COD' && styles.paymentOptionTextActive]}>Cash on Delivery</Text>
-              </Pressable>
+                <Text style={[styles.paymentOptionText, styles.paymentOptionTextActive]}>Cash on Delivery</Text>
+              </View>
 
-              {!usesCoolifyAccounts && <Pressable
-                style={[
-                  styles.paymentOption, 
-                  paymentMethod === 'ONLINE' && styles.paymentOptionActive,
-                ]}
-                onPress={() => setPaymentMethod('ONLINE')}
-              >
-                <Text style={styles.paymentOptionEmoji}>💳</Text>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.paymentOptionText, paymentMethod === 'ONLINE' && styles.paymentOptionTextActive]}>Pay Online (Razorpay)</Text>
-                  <Text style={styles.upiInfoText}>Secure online payment via credit/debit card, net banking, or UPI</Text>
-                </View>
-              </Pressable>}
             </View>
 
             {/* Order Summary */}
@@ -750,8 +436,6 @@ export default function ListingDetailScreen() {
           </ScrollView>
         </KeyboardAvoidingView>
       </Modal>
-
-
 
       <CustomAlert 
         visible={customAlert.visible}

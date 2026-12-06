@@ -1,5 +1,5 @@
 import { fetch as nativeFetch } from 'expo/fetch';
-import { getBackendUrl, PRODUCTION_BACKEND_URL } from '../utils/apiConfig';
+import { getBackendUrl } from '../utils/apiConfig';
 import { requireBackendUrl } from '../utils/securityPolicy';
 import type { CoolifyAccountRequest } from './coolifyAccountPlatform';
 
@@ -8,7 +8,7 @@ export const supportsCoolifyOfflineRestore = true;
 function backendOrigin() {
   const configured = requireBackendUrl(process.env.EXPO_PUBLIC_BACKEND_URL?.trim());
   const url = new URL(requireBackendUrl(getBackendUrl()));
-  if (url.origin !== new URL(configured).origin || url.origin === PRODUCTION_BACKEND_URL ||
+  if (url.origin !== new URL(configured).origin ||
     url.pathname !== '/' || url.search || url.hash) {
     throw new Error('Configure the HTTPS origin of the Coolify deployment for this app.');
   }
@@ -22,7 +22,6 @@ export function fetchCoolifyAccount(url: string, request: CoolifyAccountRequest)
 }
 
 async function secureStore() {
-  // Legacy builds can load this module without initializing the SecureStore native module.
   try {
     return await import('expo-secure-store');
   } catch {

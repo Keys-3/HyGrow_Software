@@ -18,7 +18,6 @@ import {
 } from '../services/deviceTransport';
 import { beginDeviceClaim, fetchDeviceFirmware, fetchDeviceFirmwareReleases, fetchDeviceOwners, installDeviceFirmware, releaseOwnedDevice,
   removeDeviceOwner, renameOwnedDevice, transferDeviceOwnership, type DeviceFirmwareReleases, type DeviceFirmwareStatus, type DeviceOwner, type OwnedDevice } from '../services/ownedDevices';
-import { usesCoolifyAccounts } from '../services/coolifyAccount';
 import { managedSetId, refreshOwnedDevices, selectManagedDevice, useDeviceDirectory } from '../store/deviceDirectory';
 import useAppStore from '../store/useAppStore';
 import useSensorData from '../hooks/useSensorData';
@@ -732,7 +731,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
             onPress={() => showActionsView('connection')} />}
           {canOpenWebDoctor && <DeviceAction icon={ExternalLink} label={busy ? 'Opening Web Doctor…' : 'Open Web Doctor'} theme={theme} styles={styles}
             disabled={busy} onPress={() => doctorUrl ? void Linking.openURL(doctorUrl) : openWebDoctor(actionDevice)} />}
-          {usesCoolifyAccounts && <DeviceAction icon={Download} label="Firmware update" theme={theme} styles={styles}
+          {<DeviceAction icon={Download} label="Firmware update" theme={theme} styles={styles}
             onPress={() => showActionsView('firmware')} />}
           <DeviceAction icon={Users} label="Device owners" theme={theme} styles={styles} onPress={() => showActionsView('owners')} />
           <DeviceAction icon={Info} label="Device information" theme={theme} styles={styles} onPress={() => showActionsView('info')} />

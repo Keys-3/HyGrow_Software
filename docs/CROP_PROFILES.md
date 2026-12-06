@@ -23,6 +23,12 @@ Each profile defines air temperature, humidity, VPD, light intensity, reservoir 
 
 The intermediate stage dates, humidity and VPD bands, and warning margins are adjustable HyGrow planning defaults. The grower’s conditions, cultivar, crop age at transplant, and measurement setup affect their suitability. The lux channel provides a light and dark check.
 
+## Adjust targets for a device
+
+Choose or change a crop from its device card in **Plant Logs**. Changing crops closes the previous cycle and keeps its records. **Add device** opens Manage Devices if there are no paired boards. Growth-stage labels are estimates based on the planting date and expected cycle length in the farm time zone.
+
+Open **Settings → Sensor customization → Adjust thresholds** and choose a device. Select **Day** or **Night** and drag or enter the warning and optimal boundaries. **Use crop presets** loads both schedules for review before saving. A cycle without saved night limits uses crop presets at night for active air and light sensors and shares its day limits for the other channels. Reservoir level only warns for low water. The 0–3,500 lux channel checks for low daytime light and unexpected light at night. Use a PAR meter to assess plant-available light.
+
 ## Research references
 
 - Fenugreek cutting and harvest timing. [Tamil Nadu Agricultural University](https://agritech.tnau.ac.in/horticulture/horti_spice%20crops_fenugreek.html)

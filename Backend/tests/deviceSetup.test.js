@@ -15,6 +15,7 @@ const bootstrapKey = 'c4'.repeat(32);
 const registry = 'deviceRegistry/' + boardId;
 const latest = 'devices/' + boardId;
 const startTime = Date.parse('2026-11-29T12:00:00Z');
+const fixtureCredentials = createDeviceCredentials('a1'.repeat(32), () => startTime);
 
 test('recent telemetry is opt-in and the archive is scoped to the current device membership', async () => {
   const reading = { deviceId: boardId, ownershipEpoch: 3, device_auth_uid: 'device', sampleSequence: 5 };
@@ -31,7 +32,7 @@ test('recent telemetry is opt-in and the archive is scoped to the current device
     return recent;
   } });
   const app = express();
-  app.use(createDeviceSetupRouter({ database: async () => db, authenticate: authenticated, service: () => service }));
+  app.use(createDeviceSetupRouter({ database: async () => db, authenticate: (req, res, next) => authenticated(req, res, () => { req.user.role = "farmer"; next(); }), service: () => service }));
   const get = suffix => request(app, '/devices/' + boardId + '/latest' + suffix, undefined, { method: 'GET' });
   assert.equal((await get('')).body.recent, undefined);
   assert.equal(reads, 0);
@@ -47,7 +48,7 @@ test('the latest-reading route reports server time alongside the owned sample', 
   const reading = { deviceId: boardId, sampleSequence: 5, lastUpdated: new Date(startTime) };
   app.use(createDeviceSetupRouter({
     database: async () => ({}),
-    authenticate: authenticated,
+    authenticate: (req, res, next) => authenticated(req, res, () => { req.user.role = "farmer"; next(); }),
     service: () => ({ latest: async (uid, id) => {
       assert.equal(uid, 'buyer');
       assert.equal(id, boardId);
@@ -478,7 +479,7 @@ test('the Coolify device router serves a verified firmware image only to that bo
     board, owner: { uid: 'buyer', role: 'farmer' },
     partner: { uid: 'partner', role: 'farmer' }, visitor: { uid: 'partner', role: 'customer' },
   };
-  const deviceRouter = createDeviceSetupRouter({ database: async () => db, directCredentials: true,
+  const deviceRouter = createDeviceSetupRouter({ database: async () => db,
     authenticate(req, res, next) {
       const user = tokens[req.headers.authorization?.slice(7)];
       if (!user) return res.sendStatus(401);
@@ -526,19 +527,9 @@ test('the Coolify device router serves a verified firmware image only to that bo
 function fixture(initialTime = startTime) {
   let time = initialTime;
   const db = store({ [registry]: { deviceId: boardId, hardwareId: 'esp32-01', bootstrapKey, ownerUid: null, ownershipEpoch: 0, resetCounter: -1 } });
-  const users = new Map(), revocations = [];
-  const auth = {
-    async getUser(uid) {
-      if (!users.has(uid)) throw Object.assign(new Error('not found'), { code: 'auth/user-not-found' });
-      return users.get(uid);
-    },
-    async createUser(profile) { users.set(profile.uid, profile); return profile; },
-    async revokeRefreshTokens(uid) { revocations.push(uid); },
-    async setCustomUserClaims(uid, claims) { users.get(uid).claims = claims; },
-    async createCustomToken(uid, claims) { return JSON.stringify({ uid, ...claims }); },
-  };
-  const service = createDeviceSetupService(db, { now: () => time, authProvider: async () => auth });
-  return { db, users, revocations, service, advance(ms) { time += ms; return time; } };
+
+  const service = createDeviceSetupService(db, { now: () => time, deviceCredentials: fixtureCredentials });
+  return { db, service, advance(ms) { time += ms; return time; } };
 }
 
 function hello(counter, nonce = 'ab') {
@@ -568,7 +559,7 @@ async function pair(service, uid, counter = 0, nonce = 'ab') {
 }
 
 const cycleInput = { crop: 'Methi', plantingDate: '2026-11-29', timeZone: 'Asia/Kolkata', targets: { ph: { min: 5.5, max: 6.5 } } };
-const deviceUser = identity => JSON.parse(identity.customToken);
+const deviceUser = identity => fixtureCredentials.verify(identity.backendToken);
 const rejected = status => error => error.status === status;
 
 test('threshold edits update only the current crop and its device', async () => {
@@ -627,7 +618,7 @@ test('a direct board keeps its upload credentials when a paired account leaves',
   let now = startTime;
   const { db } = fixture();
   const credentials = createDeviceCredentials('a1'.repeat(32), () => now);
-  const service = createDeviceSetupService(db, { now: () => now, deviceCredentials: credentials, authProvider: () => assert.fail() });
+  const service = createDeviceSetupService(db, { now: () => now, deviceCredentials: credentials });
   const board = await pair(service, 'farmer');
   assert.equal(credentials.verify(board.backendToken).uid, board.firebaseUid);
   assert.equal(Object.hasOwn(board, 'customToken'), false);
@@ -643,8 +634,8 @@ test('a direct board keeps its upload credentials when a paired account leaves',
   assert.equal(credentials.verify((await service.renew(request)).backendToken).ownershipEpoch, 1);
 });
 
-test('an enrolled board has one active claim and completes with a scoped Firebase identity', async () => {
-  const { service, users } = fixture();
+test('an enrolled board has one active claim and completes with a scoped device token', async () => {
+  const { service } = fixture();
   await assert.rejects(service.claim('alice', { ...hello(0), proof: '42'.repeat(32) }), rejected(401));
   const attempts = await Promise.allSettled([service.claim('alice', hello(0)), service.claim('bob', hello(0))]);
   assert.deepEqual(attempts.map(result => result.status), ['fulfilled', 'rejected']);
@@ -661,7 +652,7 @@ test('an enrolled board has one active claim and completes with a scoped Firebas
   const result = await service.complete(complete(claim));
   assert.equal(result.ownershipEpoch, 1);
   assert.equal(deviceUser(result).hygrowDevice, true);
-  assert.equal(users.get(result.firebaseUid).claims.ownershipEpoch, 1);
+
   assert.equal((await service.devices('alice'))[0].lanKey, board.lanKey);
   assert.deepEqual(await service.devices('bob'), []);
   assert.deepEqual(await service.complete(complete(claim)), result);
@@ -684,13 +675,13 @@ test('transferring the first-owner role keeps both memberships and their crop cy
   await assert.rejects(service.release('alice', boardId, 'bob'), rejected(403));
 });
 
-test('BOOT reset closes old live access, revokes once, and keeps the stable device UID and prior crop history', async () => {
-  const { service, revocations, advance } = fixture();
+test('BOOT reset closes old live access, and keeps the stable device UID and prior crop history', async () => {
+  const { service, advance } = fixture();
   const first = await pair(service, 'alice');
   const crop = await service.startCycle('alice', boardId, cycleInput);
   const retained = await pair(service, 'alice', 0, 'ac');
   assert.equal(retained.ownershipEpoch, 1);
-  assert.deepEqual(revocations, []);
+
   const bob = await pair(service, 'bob', 0, 'ad');
   assert.equal(bob.ownershipEpoch, 1);
 
@@ -702,7 +693,7 @@ test('BOOT reset closes old live access, revokes once, and keeps the stable devi
   assert.equal(second.firebaseUid, first.firebaseUid);
   assert.equal(second.ownershipEpoch, 2);
   assert.deepEqual(await service.complete(complete(claim)), second);
-  assert.deepEqual(revocations, [first.firebaseUid]);
+
   assert.equal((await service.listCycles('alice', boardId))[0].id, crop.id);
   assert.deepEqual(await service.listAllCycles('bob'), []);
   await assert.rejects(service.rename('alice', boardId, { name: 'Previous owner' }), rejected(404));
@@ -747,11 +738,11 @@ test('a second owner can pair an existing board and only the first owner can rem
 });
 
 test('a released or expired board claim cannot issue credentials for the old owner', async () => {
-  const { service, advance, users } = fixture();
+  const { service, advance } = fixture();
   const claim = await service.claim('alice', hello(0));
   advance(121_000);
   await assert.rejects(service.complete(complete(claim)), rejected(409));
-  assert.equal(users.size, 0);
+
   const fresh = await service.claim('alice', hello(0, 'bb'));
   await service.complete(complete(fresh));
   assert.deepEqual(await service.release('alice', boardId), { released: true });

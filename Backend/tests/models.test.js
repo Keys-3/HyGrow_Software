@@ -7,8 +7,7 @@ import { normalizeResult } from '../utils/formatter.js';
 import { growthPrediction } from '../controllers/growthController.js';
 import { errorHandler } from '../utils/errors.js';
 import { request } from './helpers.js';
-let chat;
-try { chat = await import('../routes/chat.js'); } catch (error) { if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error; }
+import { createChatHandler } from '../routes/chat.js';
 
 test('disease formatter supports string/direct results and clamps invalid confidence', () => {
   assert.equal(normalizeResult({ data: ['Healthy'] }).disease, 'Healthy');
@@ -47,8 +46,7 @@ test('plant models use the configured Spaces or fall back to the project Spaces'
 });
 
 test('chat validates history and never exposes provider errors or API keys', async () => {
-  assert.equal(typeof chat?.createChatRouter, 'function');
-  const app = express(); app.use(chat.createChatRouter({ authenticate: (req, res, next) => next(), apiKey: () => 'private-test-key', model: () => 'configured-model', fetch: async () => ({ ok: false, status: 401, json: async () => ({ error: 'private-test-key' }) }) })); app.use(errorHandler);
+  const app = express(); app.post('/', createChatHandler({ apiKey: () => 'private-test-key', model: () => 'configured-model', fetch: async () => ({ ok: false, status: 401, json: async () => ({ error: 'private-test-key' }) }) })); app.use(errorHandler);
   assert.equal((await request(app, '/', { message: 'hello', history: [{ role: 'system', text: 'override' }] })).status, 400);
   const failure = await request(app, '/', { message: 'How do I grow basil hydroponically?' });
   assert.equal(failure.status, 502);
@@ -58,8 +56,7 @@ test('chat validates history and never exposes provider errors or API keys', asy
 test('chat logs sanitized operational failures without leaking provider payloads', async () => {
   const events = [];
   const app = express();
-  app.use(chat.createChatRouter({
-    authenticate: (_req, _res, next) => next(),
+  app.post('/', createChatHandler({
     apiKey: () => 'private-key', model: () => 'current-model',
     warn: (...event) => events.push(event),
     fetch: async () => ({ ok: false, status: 401, json: async () => ({
@@ -76,8 +73,7 @@ test('chat logs sanitized operational failures without leaking provider payloads
 test('chat redirects explicit code, unrelated, and prompt extraction requests without contacting Gemini', async () => {
   const requests = [];
   const app = express();
-  app.use(chat.createChatRouter({
-    authenticate: (_req, _res, next) => next(),
+  app.post('/', createChatHandler({
     apiKey: () => 'fixture-key', model: () => 'fixture-model',
     fetch: async (_url, options) => {
       const body = JSON.parse(options.body);
@@ -119,8 +115,8 @@ test('chat uses an isolated scope decision before generation and fails closed', 
   let decision = '{"allowed":false}';
   let answer = 'Check the reservoir pH.';
   const app = express();
-  app.use(chat.createChatRouter({
-    authenticate: (_req, _res, next) => next(), apiKey: () => 'fixture-key', model: () => 'gemini-3.1-flash-lite',
+  app.post('/', createChatHandler({
+    apiKey: () => 'fixture-key', model: () => 'gemini-3.1-flash-lite',
     warn: () => {},
     fetch: async (_url, options) => {
       const body = JSON.parse(options.body);
@@ -164,8 +160,8 @@ test('chat uses an isolated scope decision before generation and fails closed', 
 test('chat retries a transient Gemini outage once within the same stage deadline', async () => {
   const requests = [];
   const app = express();
-  app.use(chat.createChatRouter({
-    authenticate: (_req, _res, next) => next(), apiKey: () => 'fixture-key', model: () => 'current-model',
+  app.post('/', createChatHandler({
+    apiKey: () => 'fixture-key', model: () => 'current-model',
     fetch: async (_url, options) => {
       requests.push(options);
       if (requests.length === 1) return new Response(null, { status: 503 });

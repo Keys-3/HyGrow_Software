@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { randomUUID } from 'expo-crypto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { captureAuthSession, fetchWithAuth } from '../services/authHeaders';
-import { restoreCoolifyAccount, usesCoolifyAccounts } from '../services/coolifyAccount';
+import { restoreCoolifyAccount } from '../services/coolifyAccount';
 import { refreshOwnedDevices, useDeviceDirectory } from '../store/deviceDirectory';
 import useAppStore from '../store/useAppStore';
 import { chatRequestHistory, chatTitle, legacyChatKey, readLegacyChat } from '../utils/chatSession';
@@ -186,7 +186,7 @@ export function useAskHyGrow(uid) {
       if (controllers.current.send !== controller || !isCurrent()) return false;
       if (!data.success || typeof data.reply !== 'string' || !data.reply.trim()) throw new Error('Missing answer.');
       if (data.updated === 'thresholds') void refreshOwnedDevices(uid);
-      if (data.updated === 'settings' && usesCoolifyAccounts) {
+      if (data.updated === 'settings') {
         void restoreCoolifyAccount().then(user => {
           if (user?.id === uid && isCurrent()) useAppStore.getState().login(user);
         }).catch(() => {});

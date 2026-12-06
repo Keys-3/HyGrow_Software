@@ -6,8 +6,8 @@
 ## Find the owning code
 
 - Work in `Frontend/` for the app or `Backend/` for the API. Check the software repository diff with `git status --short` from this directory before editing.
-- The app has a Coolify/Postgres mode and a legacy Firebase mode. Check `usesCoolifyAccounts` and the owning hook or service before changing sign-in, telemetry, marketplace, or plant records. Scope each action and its results to the selected account and device or crop cycle.
-- The Plant Logs catalog starts at `Frontend/app/(tabs)/plants.js`. The crop route is `/plant-log`. `DeviceCropWorkspace` owns paired crop state and mutations. `PlantEvidenceWorkspace` renders the crop overview and log actions for paired and legacy records.
+- The app uses the Coolify API for sign-in, cloud telemetry, marketplace, and plant records. Check the owning hook or service before changing those flows. Scope each action and its results to the selected account and device or crop cycle.
+- The Plant Logs catalog starts at `Frontend/app/(tabs)/plants.js`. The crop route is `/plant-log`. `DeviceCropWorkspace` owns paired crop state and mutations. `PlantEvidenceWorkspace` renders the crop overview and log actions for paired crop cycles.
 - The Dashboard shows device connectivity and live readings. Plant Logs shows saved crop evidence. Use the selected device's telemetry state for connectivity indicators. Keep loading, stale readings, and unassigned devices distinct.
 - Move or remove UI through its actual callers. When retiring a redundant view, remove its toggle and state while verifying that historical records, exports, and existing management actions remain reachable. Preserve stored records unless the user explicitly requests a data operation.
 

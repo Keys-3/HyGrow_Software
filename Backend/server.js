@@ -140,7 +140,6 @@ async function startCoolify() {
         database: async () => database,
         authenticate,
         service: () => devices,
-        directCredentials: true,
       }),
     });
   } catch {

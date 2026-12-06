@@ -1,5 +1,3 @@
-import express from 'express';
-import { requireAuth } from '../middleware/auth.js';
 import { HttpError } from '../utils/errors.js';
 
 import {
@@ -34,9 +32,3 @@ export function createDiseaseDetection(detect = detectDisease) {
     }
   };
 }
-
-const router = express.Router();
-router.use(requireAuth);
-router.post('/disease-detect', createDiseaseDetection());
-
-export default router;

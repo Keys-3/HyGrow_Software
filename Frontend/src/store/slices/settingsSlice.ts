@@ -1,10 +1,8 @@
 import type { StateCreator } from 'zustand';
 import { StoreState } from '../useAppStore';
-import { db } from '../../../firebase';
-import { doc, FieldPath, updateDoc } from 'firebase/firestore';
 import { applySensorSetThresholds, SensorSet, SensorSetThresholds, withoutRetiredSensorFields } from '../../utils/sensorSets';
 import { normalizeSensorPreferences, SENSOR_CHANNELS, type SensorPreferences } from '../../utils/sensorPreferences';
-import { saveCoolifyPreferences, usesCoolifyAccounts } from '../../services/coolifyAccount';
+import { saveCoolifyPreferences } from '../../services/coolifyAccount';
 
 export interface SettingsSlice {
   deviceIds: Record<string, string>;
@@ -82,9 +80,8 @@ export const createSettingsSlice: SettingsCreator = (set, get) => ({
         const flags = Object.entries(get().pendingSensorFlagsByUid[uid] ?? {}).filter(([key, value]) =>
           typeof value === 'boolean' && Object.hasOwn(SENSOR_CHANNELS, key));
         if (!flags.length) break;
-        const updates = Object.fromEntries(flags.map(([key, value]) => [`preferences.farmerFeatures.sensors.${key}`, value]));
-        if (usesCoolifyAccounts) await saveCoolifyPreferences(uid, { sensors: Object.fromEntries(flags) as Record<string, boolean> });
-        else await updateDoc(doc(db, 'users', uid), updates);
+
+        await saveCoolifyPreferences(uid, { sensors: Object.fromEntries(flags) as Record<string, boolean> });
         set(state => {
           const pending = { ...state.pendingSensorFlagsByUid[uid] };
           for (const [key, value] of flags) {
@@ -119,26 +116,12 @@ export const createSettingsSlice: SettingsCreator = (set, get) => ({
 
     set({ sensorSets: updatedSets });
 
-    const user = get().user;
-    if (user?.id) {
-      await updateDoc(doc(db, 'users', user.id), { 'preferences.sensorSets': updatedSets });
-    }
   },
   deleteSensorSet: async (id: string) => {
     const currentSets = get().sensorSets;
     const updatedSets = currentSets.filter((s) => s.id !== id).map(withoutRetiredSensorFields);
     set({ sensorSets: updatedSets });
 
-    const user = get().user;
-    if (user?.id) {
-      try {
-        await updateDoc(doc(db, 'users', user.id), {
-          'preferences.sensorSets': updatedSets,
-        });
-      } catch (err) {
-        throw err;
-      }
-    }
   },
   updateSensorSetThresholds: async (id: string, thresholds: SensorSetThresholds) => {
     const set = get().sensorSets.find(item => item.id === id);
@@ -153,8 +136,7 @@ export const createSettingsSlice: SettingsCreator = (set, get) => ({
     if (!userId) return;
 
     try {
-      if (usesCoolifyAccounts) await saveCoolifyPreferences(userId, { isDarkMode: nextIsDarkMode });
-      else await updateDoc(doc(db, 'users', userId), { 'preferences.isDarkMode': nextIsDarkMode });
+      await saveCoolifyPreferences(userId, { isDarkMode: nextIsDarkMode });
     } catch (err) {
       console.warn('Theme changed locally but could not sync the account preference:', err);
     }
@@ -176,15 +158,6 @@ export const createSettingsSlice: SettingsCreator = (set, get) => ({
         }
       }
     }));
-    
-    const userId = get().user?.id;
-    if (userId) {
-      try {
-        await updateDoc(doc(db, 'users', userId), new FieldPath('preferences', 'farmerFeatures', category, feature),
-          (get().farmerFeatures[category] as Record<string, boolean>)[feature]);
-      } catch (err) {
-        console.error('Failed to sync farmer features:', err);
-      }
-    }
+
   },
 });

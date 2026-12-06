@@ -13,7 +13,6 @@
       "distribution": "internal",
       "channel": "preview",
       "env": {
-        "EXPO_PUBLIC_HYGROW_DATA_BACKEND": "postgres",
         "EXPO_PUBLIC_BACKEND_URL": "https://hygrow-india.duckdns.org"
       }
     },
@@ -25,7 +24,6 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_HYGROW_DATA_BACKEND": "postgres",
         "EXPO_PUBLIC_BACKEND_URL": "https://hygrow-india.duckdns.org"
       }
     }

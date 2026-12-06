@@ -95,9 +95,9 @@ hardware ID, boot ID and sample sequence.
 
 Open **Plant Logs** for a device's daily measured summaries, notes and photos.
 Choose the device, then start a crop with a preset or a custom name, planting
-date, and editable sensor ranges. A device has one active crop cycle. The
-record shows an estimated stage based on the planting date unless the grower
-has recorded a stage. **Add log** opens a separate screen for today's photo.
+date, and editable sensor ranges. Each paired account can track one active crop
+cycle per device. HyGrow estimates the stage from its planting date unless the
+grower records a stage. **Add log** opens a separate screen for today's photo.
 Measurements are recorded automatically. Choose a date under **Recent entries**
 to review the day's measurements, observations, and saved photos. Crop reference
 images stay out of exported logs.
@@ -118,7 +118,29 @@ board again.
 
 ## Direct Wi-Fi discovery
 
-Pair a board in Manage Devices and select it. The app discovers the board on the local network and verifies its identity and ownership before accepting a LAN response. Supported browsers use local network access when granted. A legacy board can still use an account-verified local binding on supported transports, including an iOS `.local` hostname. On Android, pair the board to use Direct Wi-Fi, or use its cloud readings. All users install the same app build.
+Pair a board in Manage Devices and select it. The app discovers paired boards on the local network and verifies both board identity and ownership before accepting a response. Supported browsers use local network access when granted. Use Cloud when the board is on a different network or browser permissions block Direct Wi-Fi.
+
+### Crop logs and exports
+
+Choose a catalog crop or enter a custom crop when starting a cycle. The catalog uses English names with Hinglish alternatives and provides a photo, a growth timeline, and starting sensor limits. Farmers can adjust device and crop thresholds. After recording a harvest, open the archived cycle to prefill an inventory batch with its crop name and category. Enter the measured stock and price before saving or publishing.
+
+In a crop log, use **Export** to choose the dates and download CSV, JSON, or a ZIP with CSV and available photos. **Download day** exports the expanded entry. Files follow the sensor visibility settings for the crop workspace.
+
+## Firmware updates
+
+In **Manage Devices**, open a paired board, select **Firmware update**, and choose **Update firmware** when an update is available. The board needs power and internet access. The phone or browser can be on a different network, and the board continues the update if the page closes. The update card shows transfer progress and waits for the board to confirm the new version after restarting. Direct readings and calibration still use the local network.
+
+Boards on 3.2.6 or earlier need one USB installation of the enrolled 3.2.7 firmware. During this setup, verify the installed bootloader supports rollback using the procedure in the IoT repository. An update writes the inactive app slot and preserves Wi-Fi, pairing, calibration, and LittleFS. The ESP32 verifies the download before activating it and keeps the previous app if the trial boot fails.
+
+The owner can open **Restore firmware** on a supported board to restore the previous version or choose an earlier compatible release. The app and maintenance CLI use official releases from the firmware repository.
+
+```powershell
+$boardId = Read-Host 'Paired development board ID'
+node scripts/firmware-update.mjs status --device $boardId
+node scripts/firmware-update.mjs releases --device $boardId
+```
+
+Use `install --device $boardId --version $version --wait` with the CLI after setting `$version` to the update reported by `status`. To restore, use `restore` with an explicit version from `releases`. Supply the authorized owner's session in `HYGROW_OWNER_TOKEN` or use `HYGROW_OWNER_EMAIL` and `HYGROW_OWNER_PASSWORD` supplied through the environment. Keep credentials in the team's secret store. The script uses the same ownership checks and update queue as the app.
 
 ## Verification
 

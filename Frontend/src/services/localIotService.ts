@@ -26,7 +26,7 @@ export function getLocalTransportError(platform: string, protocol?: string) {
     return 'Pair the board in Manage Devices to use Direct Wi-Fi on Android.';
   }
   if (platform === 'web' && protocol !== 'http:') {
-    return 'Use the native app for direct Wi-Fi. This site uses Firebase.';
+    return 'Use the HyGrow app to connect directly over Wi-Fi.';
   }
   return null;
 }

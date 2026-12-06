@@ -1,4 +1,4 @@
-/** Normalize both the legacy flat device payload and the current nested Firebase document. */
+/** Normalize firmware and API telemetry payloads. */
 import { isSensorEnabled } from './sensorPreferences.ts';
 
 export type SensorHealth = { enabled: boolean; simulated: boolean; state: 'disabled' | 'waiting' | 'healthy' | 'error' | 'failing' };

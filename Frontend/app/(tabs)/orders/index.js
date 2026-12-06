@@ -1,14 +1,11 @@
 import SafeImage from '../../../src/components/SafeImage';
-import React, { useState, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import { View, Text, StyleSheet, FlatList, RefreshControl, ActivityIndicator, Platform, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Lock, ShoppingBag, ChevronRight, RefreshCw, AlertCircle, ClipboardList } from 'lucide-react-native';
 
-import useOrders from '../../../src/hooks/useOrders';
 import useCoolifyOrders from '../../../src/hooks/useCoolifyOrders';
-import { usesCoolifyAccounts } from '../../../src/services/coolifyAccount';
 import { useNavigationTransition } from '../../../src/components/transitions/ScreenTransitionProvider';
-import useAdminUsers from '../../../src/hooks/useAdminUsers';
 import useAppStore from '../../../src/store/useAppStore';
 import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment } from '../../../src/theme/theme';
 import { formatDate } from '../../../src/utils/helpers';
@@ -41,7 +38,7 @@ function OrderCard({ order, onPress, styles: propStyles }) {
   const styles = propStyles || fallbackStyles;
   const items = order.items || [];
   const first = items[0];
-  const payment = order.payment_method === 'ONLINE' ? 'Online payment' : order.payment_method === 'UPI' ? 'UPI' : order.payment_method === 'COD' ? 'Cash on delivery' : 'Payment details in order';
+  const payment = 'Cash on delivery';
   return <PressableScale accessibilityRole="button" accessibilityLabel={'View order ' + order.id} style={styles.cardWrap} onPress={onPress}>
     <View style={styles.compactCard}>
       <View style={styles.compactTop}>
@@ -64,24 +61,16 @@ function OrderCard({ order, onPress, styles: propStyles }) {
   </PressableScale>;
 }
 
-function LegacyOrdersScreen() {
-  const ordersState = useOrders();
-  const { users: adminUsers } = useAdminUsers();
-  return <OrdersScreen ordersState={ordersState} adminUsers={adminUsers} />;
-}
-
 function CoolifyOrdersScreen() {
   const ordersState = useCoolifyOrders();
   return <OrdersScreen ordersState={ordersState} />;
 }
 
 export default function OrdersRoute() {
-  return usesCoolifyAccounts ? <CoolifyOrdersScreen /> : <LegacyOrdersScreen />;
+  return <CoolifyOrdersScreen />;
 }
 
-const noAdminUsers = [];
-
-function OrdersScreen({ ordersState, adminUsers = noAdminUsers }) {
+function OrdersScreen({ ordersState }) {
   const router = useRouter();
   const navigateWithTransition = useNavigationTransition();
   const { width } = useWindowDimensions();
@@ -90,8 +79,6 @@ function OrdersScreen({ ordersState, adminUsers = noAdminUsers }) {
   const styles = useMemo(() => createStyles(themeColors, isMobile), [themeColors, isMobile]);
   const { orders, loading, error, fetchOrders } = ordersState;
   const user = useAppStore((state) => state.user);
-  const adminSelectedFarmerId = useAppStore((state) => state.adminSelectedFarmerId);
-  const adminSelectedCustomerId = useAppStore((state) => state.adminSelectedCustomerId);
   const [search, setSearch] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('all');
   const searchTerm = search.trim().toLowerCase();
@@ -112,7 +99,7 @@ function OrdersScreen({ ordersState, adminUsers = noAdminUsers }) {
     { key: dispatchStatus, label: 'Out for delivery' },
     { key: 'delivered', label: 'Delivered' },
     { key: 'cancelled', label: 'Cancelled' },
-    ...(!usesCoolifyAccounts ? [{ key: 'returned', label: 'Returned' }] : []),
+    ...([]),
   ];
 
   const filteredOrders = useMemo(() => {
@@ -137,35 +124,8 @@ function OrdersScreen({ ordersState, adminUsers = noAdminUsers }) {
       });
     }
 
-    if (user?.role === 'admin') {
-      if (adminSelectedFarmerId) {
-        items = items.filter(
-          (o) =>
-            o.seller_id === adminSelectedFarmerId ||
-            (o.items && o.items.some((i) => i.seller_id === adminSelectedFarmerId))
-        );
-      }
-      if (adminSelectedCustomerId) {
-        items = items.filter((o) => o.customer_id === adminSelectedCustomerId);
-      }
-    }
-
-    if (user?.role === 'admin') {
-      return items.map((o) => {
-        const sellerId =
-          o.seller_id || (o.items && o.items.length > 0 ? o.items[0].seller_id : null);
-        const buyer = adminUsers.find((u) => u.id === o.customer_id);
-        const seller = adminUsers.find((u) => u.id === sellerId);
-        return {
-          ...o,
-          buyer_name: buyer ? buyer.farm_name || buyer.name : 'Unknown Buyer',
-          seller_name: seller ? seller.farm_name || seller.name : 'Unknown Seller',
-        };
-      });
-    }
-
     return items;
-  }, [orders, user, adminSelectedFarmerId, adminSelectedCustomerId, adminUsers, searchTerm, selectedStatus]);
+  }, [orders, user, searchTerm, selectedStatus]);
 
   if (!user) {
     return (
@@ -190,7 +150,7 @@ function OrdersScreen({ ordersState, adminUsers = noAdminUsers }) {
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
           <>
-            <CommercePageHeader title="Orders" subtitle={user.role === 'admin' ? 'Review orders and manage fulfillment.' : isSeller ? 'Manage incoming orders for your produce.' : 'Track your purchases and delivery.'} actionLabel="Refresh" onAction={refreshOrders} busy={loading} actionIcon={<RefreshCw size={16} color={themeColors.accent} />} />
+            <CommercePageHeader title="Orders" subtitle={isSeller ? 'Manage incoming orders for your produce.' : 'Track your purchases and delivery.'} actionLabel="Refresh" onAction={refreshOrders} busy={loading} actionIcon={<RefreshCw size={16} color={themeColors.accent} />} />
             <CommerceToolbar search={search} onSearch={setSearch} searchLabel="Search orders, produce or people" filters={STATUS_TABS} selected={selectedStatus} onSelect={setSelectedStatus} resultLabel={loading && !orders.length ? 'Loading orders…' : filteredOrders.length + ' orders'} />
 
             {/* Error Message */}
@@ -238,7 +198,7 @@ function OrdersScreen({ ordersState, adminUsers = noAdminUsers }) {
               <Text style={styles.emptySubtitle}>
                 {filtersApplied
                   ? 'Try a different order status or search.'
-                  : usesCoolifyAccounts && isSeller ? 'Orders for your published produce appear here.' : 'Orders placed through the marketplace will be tracked and displayed here.'}
+                  : isSeller ? 'Orders for your published produce appear here.' : 'Orders placed through the marketplace will be tracked and displayed here.'}
               </Text>
               <PressableScale accessibilityRole="button" style={styles.shopBtn} onPress={filtersApplied ? () => {
                 setSearch('');

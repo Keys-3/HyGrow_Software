@@ -15,24 +15,9 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import {
-  Eye,
-  EyeOff,
-  Mail,
-  Lock,
-  User as UserIcon,
-  Tractor,
-  ShoppingBag,
-  MapPin,
-  Phone,
-  Warehouse,
-  Sparkles,
-  ArrowRight,
-  ArrowLeft,
-  CheckCircle2,
-} from 'lucide-react-native';
+import { Eye, EyeOff, Mail, Lock, User as UserIcon, Tractor, ShoppingBag, MapPin, Warehouse, ArrowRight, ArrowLeft, CheckCircle2 } from 'lucide-react-native';
 import useAuth, { signedInHomePath } from '../../hooks/useAuth';
-import { coolifyMinimumPasswordLength, loginCoolifyGoogle, redeemCoolifyGoogleMobile, usesCoolifyAccounts } from '../../services/coolifyAccount';
+import { coolifyMinimumPasswordLength, loginCoolifyGoogle, redeemCoolifyGoogleMobile } from '../../services/coolifyAccount';
 import { coolifyGoogleMobileAvailable, openCoolifyGoogleMobile } from '../../services/coolifyGoogleMobile';
 import useAppStore from '../../store/useAppStore';
 import CoolifyGoogleButton from '../CoolifyGoogleButton';
@@ -93,7 +78,7 @@ export default function AccountForm({ screen = 'login' }) {
   const [googleLoading, setGoogleLoading] = useState(false);
   const [googleUnavailable, setGoogleUnavailable] = useState(false);
   const [error, setError] = useState('');
-  const minimumPasswordLength = usesCoolifyAccounts ? coolifyMinimumPasswordLength : 6;
+  const minimumPasswordLength = coolifyMinimumPasswordLength;
 
   // Redirect if already authenticated
   useEffect(() => {
@@ -191,7 +176,7 @@ export default function AccountForm({ screen = 'login' }) {
     const message = !name.trim() ? 'Enter your full name.'
       : address.length > 254 || !/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/u.test(address) ? 'Enter a valid email address.'
       : password.length < minimumPasswordLength ? `Choose a password with at least ${minimumPasswordLength} characters.`
-      : !usesCoolifyAccounts && password !== confirmPassword ? 'Passwords must match.' : '';
+      : '';
     setError(message);
     return !message;
   };
@@ -208,7 +193,7 @@ export default function AccountForm({ screen = 'login' }) {
         password,
         role,
         ...(!skipDetails && {
-          ...(usesCoolifyAccounts ? { phoneRegion, phoneNumber: phone.trim() } : { phone: phone.trim() || undefined }),
+          ...({ phoneRegion, phoneNumber: phone.trim() }),
           address: address.trim() || undefined,
           city: city.trim() || undefined,
           state: state.trim() || undefined,
@@ -239,8 +224,7 @@ export default function AccountForm({ screen = 'login' }) {
       { label: 'City', value: city, setValue: setCity, maxLength: 100, autoComplete: 'address-level2' },
       { label: 'State', value: state, setValue: setState, maxLength: 100, autoComplete: 'address-level1' },
       { label: 'Postal code', value: pincode, setValue: setPincode, maxLength: 20, autoComplete: 'postal-code' },
-      ...(!usesCoolifyAccounts ? [{ label: 'Contact phone', value: phone, setValue: setPhone, icon: Phone,
-        maxLength: 30, autoComplete: 'tel', keyboardType: 'phone-pad' }] : []),
+      ...([]),
     ];
     return (
       <View style={styles.fieldsGroup}>
@@ -258,7 +242,7 @@ export default function AccountForm({ screen = 'login' }) {
             />
           </View>
         ))}
-        {usesCoolifyAccounts && <MobileNumberField region={phoneRegion} number={phone} onRegion={setPhoneRegion}
+        {<MobileNumberField region={phoneRegion} number={phone} onRegion={setPhoneRegion}
           onNumber={setPhone} disabled={loading} />}
       </View>
     );
@@ -489,7 +473,7 @@ export default function AccountForm({ screen = 'login' }) {
                             onChangeText={setPassword}
                             secureTextEntry={!showSignupPassword}
                             autoComplete="new-password"
-                            maxLength={usesCoolifyAccounts ? 128 : undefined}
+                            maxLength={128}
                           />
                           <Pressable onPress={() => setShowSignupPassword(value => !value)} hitSlop={8}
                             accessibilityRole="button" accessibilityLabel={showSignupPassword ? 'Hide password' : 'Show password'}
@@ -497,20 +481,6 @@ export default function AccountForm({ screen = 'login' }) {
                             {showSignupPassword ? <EyeOff size={18} color={themeColors.textMuted} /> : <Eye size={18} color={themeColors.textMuted} />}
                           </Pressable>
                         </View>
-                        {!usesCoolifyAccounts && <View style={[styles.inputWrapper, { flex: 1 }]}>
-                          <Lock size={16} color={themeColors.textMuted} style={styles.inputIcon} />
-                          <TextInput
-                            style={styles.inputWithIcon}
-                            accessibilityLabel="Confirm password"
-                            placeholder="Confirm"
-                            placeholderTextColor={themeColors.textMuted}
-                            value={confirmPassword}
-                            onChangeText={setConfirmPassword}
-                            secureTextEntry={!showSignupPassword}
-                            autoComplete="new-password"
-                            maxLength={usesCoolifyAccounts ? 128 : undefined}
-                          />
-                        </View>}
                       </View>
 
                       <PressableScale

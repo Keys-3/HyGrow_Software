@@ -6,7 +6,7 @@ Oracle Coolify hosts the Expo web app, Express API, and the private PostgreSQL, 
 
 Run `./dev.ps1 Hosted` to start Expo against the Coolify API. Metro proxies web API requests through the Expo origin, so web sign-in stays same-origin. The Hosted launcher uses production records through the deployed API. For isolated development run `./dev.ps1 SetupLocal` with development service URLs, then run `./dev.ps1 Local`. Set `EXPO_PUBLIC_BACKEND_URL` in `Frontend/.env` to the Coolify HTTPS origin for native development. Native sign-in requires an HTTPS origin.
 
-Open `http://localhost:8081/readyz` to check the proxy. It should return JSON with `ready`, `postgres`, and `redis` set to `true`. When `MONGODB_URI` is set, check that `mongo` is also `true`. If the request returns the Expo page, restart the development server. Signup checks email format and requires an 8–128 character password. The API creates the account and session in one PostgreSQL statement, then the app signs the user in.
+Open `http://localhost:8081/readyz` to check the proxy. It should return JSON with `ready`, `postgres`, and `redis` set to `true`. Check `mongo: true` for Hosted or any local profile configured with `MONGODB_URI`. If the request returns the Expo page, restart the development server. Signup checks email format and requires an 8–128 character password. The API creates the account and session in one PostgreSQL statement, then the app signs the user in.
 
 ## Deploy from GitHub
 
@@ -36,9 +36,10 @@ handles general hydroponics questions. A fallback model handles temporary provid
 errors, and common questions about saved readings, targets, crops, and recent
 trends can be answered directly from the records.
 
-The API authorizes each request as a Farmer account and looks up its selected
-paired device. The model can use the relevant measurements, timestamps, crop
-details, and configured targets supplied by the backend. Conversation turns are
+The API authorizes each request as a Farmer account. It can compare that
+account's paired devices and retrieve relevant current or archived crop logs.
+The backend chooses measurements, timestamps, crop details, and configured targets
+that fit the question. Conversation turns are
 saved in PostgreSQL under the authenticated account. The first question appears
 in history while the reply is pending and supplies the conversation title.
 Replies can include Markdown tables and simple flowcharts. Earlier chats saved

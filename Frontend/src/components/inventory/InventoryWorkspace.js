@@ -2,21 +2,17 @@ import { selectInventorySection, inventorySectionHref } from '../../utils/invent
 import { InventorySectionTabs } from './InventorySectionTabs';
 import { canOpenMarketOrders } from '../../utils/appNavigation';
 import SafeImage from '../SafeImage';
-import React, { useCallback, useState, useMemo, useEffect } from 'react';
+import { useCallback, useState, useMemo } from 'react';
 import { View, Text, StyleSheet, FlatList, RefreshControl, ActivityIndicator, Platform, useWindowDimensions } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { ShoppingBag, Plus, Lock, PackageOpen, Clock, ChevronRight, UserCheck } from 'lucide-react-native';
+import { ShoppingBag, Plus, Lock, PackageOpen, ChevronRight } from 'lucide-react-native';
 
 import useInventory from '../../hooks/useInventory';
 import { CommercePageHeader, CommerceToolbar } from '../CommercePage';
 import { FloatingNotice } from '../FloatingNotice';
-import useAdminUsers from '../../hooks/useAdminUsers';
 import useAppStore from '../../store/useAppStore';
-import { usesCoolifyAccounts } from '../../services/coolifyAccount';
 import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment } from '../../theme/theme';
-import { formatDate } from '../../utils/helpers';
 import PressableScale from '../PressableScale';
-import StatusBadge from '../StatusBadge';
 import { getProduceImageSource } from '../../utils/produceImages';
 
 function InventoryCard({ item, onPress, themeColors, styles }) {
@@ -43,10 +39,9 @@ function InventoryCard({ item, onPress, themeColors, styles }) {
 export default function InventoryWorkspace({ section = 'available' }) {
   const router = useRouter();
   const { inventory, loading, error, fetchInventory, refreshInventory } = useInventory();
-  const { users: adminUsers } = useAdminUsers();
+
   const user = useAppStore((state) => state.user);
-  const adminSelectedFarmerId = useAppStore((state) => state.adminSelectedFarmerId);
-  const [reloadRevision, setReloadRevision] = useState(0);
+
   const [dismissedError, setDismissedError] = useState('');
   const [search, setSearch] = useState('');
   const [stockFilter, setStockFilter] = useState(section === 'available' ? 'in-stock' : 'all');
@@ -56,17 +51,8 @@ export default function InventoryWorkspace({ section = 'available' }) {
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors, isMobile), [themeColors, isMobile]);
 
-  useEffect(() => {
-    if (!usesCoolifyAccounts && (user?.role === 'farmer' || user?.role === 'admin')) {
-      const unsubscribe = fetchInventory();
-      return () => {
-        if (typeof unsubscribe === 'function') unsubscribe();
-      };
-    }
-  }, [fetchInventory, reloadRevision, user?.id, user?.role]);
-
   useFocusEffect(useCallback(() => {
-    if (usesCoolifyAccounts) return fetchInventory();
+    return fetchInventory();
   }, [fetchInventory]));
 
   const navigateToEdit = (itemId = null) => {
@@ -80,39 +66,19 @@ export default function InventoryWorkspace({ section = 'available' }) {
   const onRefresh = () => {
     setDismissedError('');
     if (refreshInventory) return refreshInventory();
-    setReloadRevision(revision => revision + 1);
+    return fetchInventory();
   };
 
-  const scopedInventory = useMemo(() => {
-    let items = inventory;
-
-    if (user?.role === 'admin' && adminSelectedFarmerId) {
-      items = items.filter((i) => i.farmer_id === adminSelectedFarmerId);
-    }
-
-    if (user?.role === 'admin') {
-      return items.map((item) => {
-        const farmer = adminUsers.find((u) => u.id === item.farmer_id);
-        return {
-          ...item,
-          farmer_name: farmer?.farm_name || farmer?.name || 'Unknown Farmer',
-        };
-      });
-    }
-
-    return items;
-  }, [inventory, user, adminSelectedFarmerId, adminUsers]);
-
-  const listedCount = scopedInventory.filter(item => item.is_listed === true).length;
-  const availableCount = scopedInventory.length - listedCount;
+  const listedCount = inventory.filter(item => item.is_listed === true).length;
+  const availableCount = inventory.length - listedCount;
   const canPublishExistingStock = section === 'listed' && availableCount > 0;
-  const filteredInventory = selectInventorySection(scopedInventory, section, stockFilter, search);
-  const sectionItems = selectInventorySection(scopedInventory, section);
+  const filteredInventory = selectInventorySection(inventory, section, stockFilter, search);
+  const sectionItems = selectInventorySection(inventory, section);
   const inStockCount = sectionItems.filter(item => Number.isFinite(item.quantity) && item.quantity > 0).length;
   const outOfStockCount = sectionItems.filter(item => Number.isFinite(item.quantity) && item.quantity <= 0).length;
   const filtersApplied = Boolean(searchTerm || stockFilter !== (section === 'available' ? 'in-stock' : 'all'));
 
-  if (user?.role !== 'farmer' && (usesCoolifyAccounts || user?.role !== 'admin')) {
+  if (user?.role !== 'farmer') {
     return (
       <View style={styles.restrictedContainer}>
         <View style={styles.restrictedIconCircle}>
@@ -120,8 +86,7 @@ export default function InventoryWorkspace({ section = 'available' }) {
         </View>
         <Text style={styles.emptyTitle}>Access Restricted</Text>
         <Text style={styles.emptySubtitle}>
-          {usesCoolifyAccounts ? 'Sign in as a Farmer to manage inventory and publish harvest batches.'
-            : 'Inventory management and harvest batch publishing are available exclusively for registered farmers and administrators.'}
+          {'Sign in as a Farmer to manage inventory and publish harvest batches.'}
         </Text>
       </View>
     );
@@ -136,7 +101,7 @@ export default function InventoryWorkspace({ section = 'available' }) {
             <CommercePageHeader title="Inventory" subtitle={section === 'listed' ? 'Manage produce published on Marketplace.' : 'Prepare unlisted harvests for Marketplace.'}
               meta={section === 'listed' ? listedCount + ' published batches' : availableCount + ' unlisted batches'}
               actionLabel="Add stock" onAction={() => navigateToEdit()} actionIcon={<Plus size={16} color={themeColors.actionText} />} primary>
-              {user?.role !== 'admin' && canOpenMarketOrders(user?.role) && <PressableScale accessibilityRole="button"
+              {canOpenMarketOrders(user?.role) && <PressableScale accessibilityRole="button"
                 style={styles.ordersShortcut} onPress={() => router.push('/orders')}>
                 <ShoppingBag size={16} color={themeColors.accent} />
                 <Text style={styles.ordersShortcutLabel}>Customer orders</Text>

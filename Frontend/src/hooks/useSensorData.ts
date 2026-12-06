@@ -1,10 +1,7 @@
 /** A shared dashboard stream and independent streams for fixed sensor sets. */
-import { doc, onSnapshot } from 'firebase/firestore';
-import { onAuthStateChanged } from 'firebase/auth';
 import { useEffect, useSyncExternalStore } from 'react';
 import { AppState, Platform } from 'react-native';
-import { auth, db } from '../../firebase';
-import { getCoolifySessionUid, usesCoolifyAccounts } from '../services/coolifyAccount';
+import { getCoolifySessionUid } from '../services/coolifyAccount';
 import { fetchOwnedDeviceLatest } from '../services/ownedDevices';
 import useAppStore from '../store/useAppStore';
 import { parseManagedSetId, useDeviceDirectory } from '../store/deviceDirectory';
@@ -20,7 +17,7 @@ type TelemetryState = { current: Telemetry | null; history: HistoryPoint[]; week
   stale: boolean; source: 'local' | 'cloud' | null; localAvailable: boolean; cloudAvailable: boolean; localError: string | null; cloudError: string | null; trustedHardwareId: string;
   switchingTo: ConnectionMode | null };
 
-const currentDeviceOwner = () => (usesCoolifyAccounts ? getCoolifySessionUid() : auth?.currentUser?.uid) ?? undefined;
+const currentDeviceOwner = () => (getCoolifySessionUid()) ?? undefined;
 const RECOVERY_POLL_MS = 2_000;
 const CLOUD_POLL_MS = 5_000;
 const CLOUD_HISTORY_RETRY_MS = 60_000;
@@ -101,8 +98,8 @@ function createSensorStream(sensorSetId?: string) {
     const switchingTo = pendingSources.size ? mode : null;
     const nextState = {...state,current,history,weekly:history,stale,source:current?.source ?? null,
       localAvailable,cloudAvailable,localError,cloudError,trustedHardwareId,switchingTo,
-      error: !deviceId ? (enrolledId ? 'Check this board in Manage devices.' : 'Assign a Firebase device ID to this sensor set in Settings.') :
-        deviceId.includes('/') ? 'Enter one Firebase device ID in Settings.' :
+      error: !deviceId ? (enrolledId ? 'Check this board in Manage devices.' : 'Pair a board in Manage devices to view its readings.') :
+        deviceId.includes('/') ? 'Choose a valid device in Manage devices.' :
         stale ? [localError,cloudError].filter(Boolean).join(' · ') || (current ? 'The last sensor sample is stale.' : null) : null };
     if (publishedState && Object.keys(nextState).every((key) => nextState[key as keyof TelemetryState] === publishedState![key as keyof TelemetryState])) return;
     state = nextState;
@@ -121,7 +118,6 @@ function createSensorStream(sensorSetId?: string) {
     let generation = 0;
     let localGeneration = 0;
     let foreground = AppState.currentState !== 'background' && AppState.currentState !== 'inactive';
-    let cloudUnsubscribe: (() => void) | null = null;
     let cloudController: AbortController | null = null;
     let cloudRetry: ReturnType<typeof setTimeout> | null = null;
     let cloudFailures = 0;
@@ -151,7 +147,7 @@ function createSensorStream(sensorSetId?: string) {
     let managed = getManagedDevice(sensorSetId);
 
     const needsCloudRecovery = () => state.stale && Boolean(managed && managed.deviceId === useDeviceDirectory.getState().activeDeviceId);
-    const canReadCloud = () => mode !== 'local' && Boolean(identity) && Boolean(enrolledId || !usesCoolifyAccounts);
+    const canReadCloud = () => mode !== 'local' && Boolean(identity) && Boolean(enrolledId);
 
     function pauseLocal() {
       localGeneration++;
@@ -166,8 +162,6 @@ function createSensorStream(sensorSetId?: string) {
       lastArchiveRequest = lastCloudPoll = -Infinity;
       cloudController?.abort();
       cloudController = null;
-      cloudUnsubscribe?.();
-      cloudUnsubscribe = null;
       if (cloudRetry) clearTimeout(cloudRetry);
       cloudRetry = null;
     }
@@ -188,7 +182,7 @@ function createSensorStream(sensorSetId?: string) {
         if (platformError) policyError = platformError;
         else if (!identity) policyError = 'Sign in to connect to the selected device.';
         else if (!address) policyError = 'Enter the device address in connection settings.';
-        else if (!trustedHardwareId) policyError = 'Use Firebase to verify the selected device before connecting over Wi-Fi.';
+        else if (!trustedHardwareId) policyError = 'Connect to Cloud once to verify this device before using Direct Wi-Fi.';
         else {
           try {
             nextUrl = resolveLocalEndpoint(address, Platform.OS, globalThis.location?.protocol).href;
@@ -273,7 +267,7 @@ function createSensorStream(sensorSetId?: string) {
       const request = new AbortController();
       cloudController = request;
       const now = Date.now();
-      const includeRecent = usesCoolifyAccounts && now - lastArchiveRequest >= CLOUD_HISTORY_RETRY_MS &&
+      const includeRecent = now - lastArchiveRequest >= CLOUD_HISTORY_RETRY_MS &&
         (now - lastCloudPoll >= CLOUD_HISTORY_RETRY_MS || Boolean(cloud && freshness(cloud, now).stale));
       lastCloudPoll = now;
       if (includeRecent) lastArchiveRequest = now;
@@ -317,65 +311,7 @@ function createSensorStream(sensorSetId?: string) {
       if (disposed || !canReadCloud()) return;
       const subscriptionGeneration = generation;
       const deviceId = currentDeviceId;
-      if (enrolledId) {
-        void pollBackendTelemetry(subscriptionGeneration, deviceId);
-        return;
-      }
-      cloudUnsubscribe = onSnapshot(doc(db, 'devices', deviceId), { includeMetadataChanges: true }, snapshot => {
-        if (disposed || subscriptionGeneration !== generation || currentDeviceOwner() !== identity) return;
-        if (snapshot.metadata.hasPendingWrites) return;
-        if (snapshot.metadata.fromCache) {
-          if (!cloud) cloudError = 'Connect to the internet to verify cloud device access.';
-          return;
-        }
-        try {
-          if (!snapshot.exists()) {
-            cloud = null;
-            verifiedHardwareId = '';
-            throw new Error('No readings were found for device ' + deviceId + '. Check the Firebase device ID in Settings.');
-          }
-
-          const raw = snapshot.data();
-          const data = normalizeTelemetry(raw, deviceId, 'cloud', Date.now());
-          if (cloud?.bootId !== data.bootId || cloud?.hardwareId !== data.hardwareId) uploadIntervals = [];
-          if (cloud?.bootId === data.bootId && cloud.hardwareId === data.hardwareId) {
-            if (data.sampleSequence < cloud.sampleSequence) throw new Error('Received out-of-order telemetry.');
-            if (cloud.uploadedAt && data.uploadedAt) {
-              const gap = data.uploadedAt - cloud.uploadedAt;
-              if (gap > 0 && gap <= 300_000) uploadIntervals = [...uploadIntervals, gap].slice(-5);
-            }
-          }
-          const sortedIntervals = [...uploadIntervals].sort((first, second) => first - second);
-          data.uploadIntervalMs ??= sortedIntervals[Math.floor((sortedIntervals.length - 1) / 2)];
-          cloud = data;
-          verifiedHardwareId = data.hardwareId;
-          cloudError = null;
-          cloudFailures = 0;
-        } catch (error) {
-          cloudError = 'Cloud telemetry: ' + message(error);
-          pendingSources.delete('cloud');
-        } finally {
-          // A current server response can verify a board, even if its sample is stale.
-          // It cannot speed up an existing poll for an already verified board.
-          const hardwareChanged = verifiedHardwareId !== trustedHardwareId && !!verifiedHardwareId;
-          if (hardwareChanged || !localUrl) syncLocalPolicy();
-          state = { ...state, loading: !!localUrl && !local && !cloud && !localError };
-          publish();
-        }
-      }, error => {
-        if (disposed || subscriptionGeneration !== generation || currentDeviceOwner() !== identity) return;
-        cloudError = 'Cloud telemetry: ' + error.message;
-        pendingSources.delete('cloud');
-        state = { ...state, loading: false };
-        publish();
-        cloudUnsubscribe?.();
-        cloudUnsubscribe = null;
-        const delay = Math.min(30_000, 1_000 * 2 ** Math.min(cloudFailures++, 5));
-        cloudRetry = setTimeout(() => {
-          cloudRetry = null;
-          if (!disposed && subscriptionGeneration === generation) subscribeCloud();
-        }, delay);
-      });
+      void pollBackendTelemetry(subscriptionGeneration, deviceId);
     }
 
     function resume(switching = false) {
@@ -427,9 +363,7 @@ function createSensorStream(sensorSetId?: string) {
         resume();
       }
     }
-    const authUnsubscribe = usesCoolifyAccounts
-      ? useAppStore.subscribe(() => switchIdentity(currentDeviceOwner() ?? null))
-      : onAuthStateChanged(auth, user => switchIdentity(user?.uid ?? null));
+    const authUnsubscribe = useAppStore.subscribe(() => switchIdentity(currentDeviceOwner() ?? null));
 
     const appSubscription = AppState.addEventListener('change', next => {
       const wasForeground = foreground;

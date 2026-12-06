@@ -78,82 +78,17 @@ function harness({ signOutError, resetError, cachedFarmer, coolifyAccounts } = {
   };
 }
 
-test('slow native Firebase restore never publishes guest prematurely', async () => {
-  const session = harness();
-  session.timeout();
-  assert.equal(session.state.authInitialized, false);
-  assert.equal(session.state.logoutCount, 0);
-  session.restoreUser();
-  await session.settle();
-  session.publishProfile();
-  await session.settle();
-  assert.equal(session.state.user.id, session.user.uid);
-  assert.equal(session.hook().isAuthenticated, true);
-  assert.equal(session.signedInHomePath(session.hook().user.role), '/(tabs)/market');
-  assert.equal(session.signedInHomePath('farmer'), '/(tabs)/dashboard');
-  assert.equal(session.signedInHomePath('admin'), '/(tabs)/dashboard');
-});
 
-test('temporary profile failure retains the Firebase user and can restore without signing in again', async () => {
-  const session = harness();
-  session.restoreUser();
-  await session.settle();
-  session.profileOffline();
-  await session.settle();
-  assert.equal(session.auth.currentUser, session.user);
-  assert.equal(session.state.authInitialized, false);
-  assert.equal(session.state.logoutCount, 0);
-  assert.ok(session.hook().authRestoreError);
 
-  session.hook().retryAuthRestore();
-  await session.settle();
-  session.publishProfile();
-  await session.settle();
-  assert.equal(session.hook().isAuthenticated, true);
-  assert.equal(session.state.user.role, 'customer');
-});
 
-test('confirmed Firebase sign-out ends restoration and leaves the screen signed out', () => {
-  const session = harness();
-  session.timeout();
-  session.reportSignedOut();
-  assert.equal(session.state.authInitialized, true);
-  assert.equal(session.state.logoutCount, 1);
-  assert.equal(session.hook().authRestoreError, null);
-  assert.equal(session.hook().isAuthenticated, false);
-});
 
-test('a persisted Google session can restore its matching farmer profile offline without a primary email', async () => {
-  const cachedFarmer = { id: 'buyer', email: 'grower@example.test', role: 'farmer', name: 'Grower' };
-  const session = harness({ cachedFarmer });
-  session.user.email = null;
-  session.user.providerData = [{ providerId: 'google.com', email: cachedFarmer.email }];
-  session.restoreUser();
-  await session.settle();
-  session.profileOffline();
-  await session.settle();
-  assert.equal(session.hook().isAuthenticated, true);
-  assert.equal(session.state.user.email, cachedFarmer.email);
-});
 
-test('failed Firebase sign-out keeps the active account and reports the failure', async () => {
-  const session = harness({ signOutError: new Error('Sign-out failed') });
-  session.restoreUser();
-  await session.settle();
-  session.publishProfile();
-  await session.settle();
-  await assert.rejects(session.hook().logout(), /Sign-out failed/);
-  assert.equal(session.hook().isAuthenticated, true);
-  assert.equal(session.state.logoutCount, 0);
-});
 
-test('password recovery uses the same confirmation for known and unknown email addresses', async () => {
-  for (const resetError of [undefined, { code: 'auth/user-not-found' }]) {
-    const session = harness({ resetError });
-    await session.hook().resetPassword('  grower@example.test  ');
-    assert.deepEqual(session.resetRequests, [{ email: 'grower@example.test', url: 'https://hygrow-virid.vercel.app/login' }]);
-  }
-});
+
+
+
+
+
 
 test('Coolify restores and saves the customer delivery address through its server profile', async () => {
   const profile = { id: 'new-buyer', email: 'buyer@example.test', name: 'Buyer', role: 'customer' };

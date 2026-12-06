@@ -1,7 +1,6 @@
-import { auth } from '../../firebase';
 import { getBackendUrl } from '../utils/apiConfig';
 import { requireBackendUrl } from '../utils/securityPolicy';
-import { getCoolifySessionUid, getCoolifyToken, usesCoolifyAccounts } from './coolifyAccount';
+import { getCoolifySessionUid, getCoolifyToken } from './coolifyAccount';
 import type { ArchivedTelemetry } from '../utils/telemetry';
 import type { TargetRanges } from '../utils/plantThresholds';
 
@@ -91,19 +90,18 @@ export interface SealedDeviceData {
 }
 
 async function request<T>(path: string, method = 'GET', payload?: unknown, signal?: AbortSignal, timeoutMs = 12000): Promise<T> {
-  const session = auth?.currentUser;
-  const currentUid = () => usesCoolifyAccounts ? getCoolifySessionUid() : auth?.currentUser?.uid;
+  const currentUid = () => getCoolifySessionUid();
   const uid = currentUid();
-  if (!uid || session?.isAnonymous) throw new Error('Sign in to manage your devices.');
+  if (!uid) throw new Error('Sign in to manage your devices.');
   const origin = requireBackendUrl(getBackendUrl(), __DEV__).replace(/\/$/, '');
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal?.aborted) abort();
   signal?.addEventListener('abort', abort, { once: true });
   const timeout = setTimeout(abort, timeoutMs);
-  const send = async (forceRefresh = false) => {
+  const send = async () => {
     if (controller.signal.aborted) throw new Error('The device request was cancelled.');
-    const token = usesCoolifyAccounts ? getCoolifyToken() : await session?.getIdToken(forceRefresh);
+    const token = getCoolifyToken();
     if (controller.signal.aborted) throw new Error('The device request was cancelled.');
     if (!token || currentUid() !== uid) throw new Error('Your sign-in session changed.');
     return fetch(origin + '/api/device-setup' + path, {
@@ -116,8 +114,8 @@ async function request<T>(path: string, method = 'GET', payload?: unknown, signa
     });
   };
   try {
-    let response = await send();
-    if (response.status === 401 && method === 'GET' && !usesCoolifyAccounts) response = await send(true);
+    const response = await send();
+
     const data = await response.json().catch(() => null);
     if (currentUid() !== uid) throw new Error('Your sign-in session changed.');
     if (response.status === 401) throw Object.assign(

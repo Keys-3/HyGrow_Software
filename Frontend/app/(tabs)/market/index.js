@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import { View, Text, StyleSheet, FlatList, RefreshControl, Platform, useWindowDimensions } from 'react-native';
 import { Link, useFocusEffect, useRouter } from 'expo-router';
 import { AlertCircle, RefreshCw, PackageOpen, LogIn } from 'lucide-react-native';
@@ -8,14 +8,11 @@ import SkeletonLoader from '../../../src/components/SkeletonLoader';
 import { PressableScale } from '../../../src/components/PressableScale';
 import { MarketCartBar, useMarketCart } from '../../../src/components/MarketCart';
 import useInventory from '../../../src/hooks/useInventory';
-import useAdminUsers from '../../../src/hooks/useAdminUsers';
 import useAppStore from '../../../src/store/useAppStore';
-
 
 import { CommercePageHeader, CommerceToolbar } from '../../../src/components/CommercePage';
 import { useNavigationTransition } from '../../../src/components/transitions/ScreenTransitionProvider';
 import { canOpenMarketInventory, canOpenMarketOrders } from '../../../src/utils/appNavigation';
-import { usesCoolifyAccounts } from '../../../src/services/coolifyAccount';
 
 export default function MarketScreen() {
   const router = useRouter();
@@ -26,16 +23,16 @@ export default function MarketScreen() {
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors, isMobile), [themeColors, isMobile]);
   const { listings, loading, error, subscribeToMarketListings, fetchMarketListings } = useInventory();
-  const { users: adminUsers } = useAdminUsers();
+
   const user = useAppStore((state) => state.user);
   const isAuthenticated = useAppStore((state) => state.isAuthenticated);
-  const canBrowse = isAuthenticated || usesCoolifyAccounts;
+  const canBrowse = true;
   const canPublish = isAuthenticated && canOpenMarketInventory(user?.role);
   const { items } = useMarketCart();
-  const showOrders = isAuthenticated && user?.role !== 'admin' && canOpenMarketOrders(user?.role);
+  const showOrders = isAuthenticated && canOpenMarketOrders(user?.role);
   const [search, setSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState('All');
-  const adminSelectedFarmerId = useAppStore((state) => state.adminSelectedFarmerId);
+
   const [refreshing, setRefreshing] = useState(false);
 
   useFocusEffect(useCallback(() => {
@@ -72,11 +69,9 @@ export default function MarketScreen() {
                           (l.category || '').toLowerCase().includes(searchTerm) ||
                           (l.farmer_name || '').toLowerCase().includes(searchTerm);
     const matchesCategory = activeCategory === 'All' || (l.category || '').toLowerCase() === activeCategory.toLowerCase();
-    const matchesFarmer = user?.role === 'admin' && adminSelectedFarmerId ? l.farmer_id === adminSelectedFarmerId : true;
-    return matchesSearch && matchesCategory && matchesFarmer;
-  });
 
-  const farmersList = adminUsers.filter(u => u.role === 'farmer' || u.role === 'admin');
+    return matchesSearch && matchesCategory;
+  });
 
   const navigateToDetail = (id) => {
     if (!canBrowse) {

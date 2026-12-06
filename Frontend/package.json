@@ -3,7 +3,6 @@
   "main": "expo-router/entry",
   "version": "1.0.0",
   "allowScripts": {
-    "@firebase/util": false,
     "protobufjs@7.6.6": true
   },
   "expo": {
@@ -14,8 +13,6 @@
   "dependencies": {
     "@expo/metro-runtime": "~58.0.17",
     "@react-native-async-storage/async-storage": "2.2.0",
-    "@react-native-google-signin/google-signin": "17.0.0",
-    "axios": "^1.17.0",
     "expo": "~58.1.0",
     "expo-application": "~58.1.2",
     "expo-auth-session": "~58.0.20",
@@ -39,7 +36,6 @@
     "expo-updates": "~58.0.23",
     "expo-web-browser": "~58.1.0",
     "fflate": "^0.8.3",
-    "firebase": "^12.14.0",
     "libphonenumber-js": "^1.13.18",
     "lucide-react-native": "^1.17.0",
     "punycode": "^2.3.1",
@@ -48,7 +44,6 @@
     "react-native": "0.88.1",
     "react-native-gesture-handler": "~3.3.0",
     "react-native-markdown-display": "^7.0.2",
-    "react-native-razorpay": "^3.0.0",
     "react-native-reanimated": "4.7.1",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "~4.30.1",

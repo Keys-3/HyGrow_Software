@@ -112,30 +112,6 @@ test('cloud charts start with archived readings and keep the newest live sample 
   h.close();
 });
 
-test('the retired board ID resolves to the current Firebase document', () => {
-  const deviceUid = 'JjPBqTxqgGdhSRmquUBLUhOWg4E2';
-  const h = harness({ deviceId: 'ESP32S3_001' });
-  assert.deepEqual(h.paths.at(-1), ['devices', deviceUid]);
-  assert.equal(h.resolve({ user: { id: 'owner' }, deviceIdsBySet: { owner: { 'set-two': 'ESP32S3_001' } } }, 'owner', 'set-two'), deviceUid);
-  h.emit({
-    lastUpdated: { toMillis: () => 100000 },
-    device: { hardwareId: 'esp32-aabb' },
-    sample: { bootId: 'boot-a', sequence: 1, sampledUptimeMs: 2000, ageMs: 20, readIntervalMs: 2000 },
-    sensors: { ph: { value: 6.1, enabled: true, state: 'healthy' } },
-  });
-  assert.equal(h.snapshot().current.deviceId, deviceUid);
-  assert.equal(h.snapshot().current.ph, 6.1);
-});
-
-test('hosted web uses Cloud even if a previous installation saved Direct mode', async () => {
-  const h = harness({ platform: 'web', protocol: 'https:', mode: 'local', localUrl: 'http://192.168.0.42/status' });
-  h.emit(sample({ lastUpdated: new Date(100000) }));
-  await flush();
-  assert.equal(h.requests.length, 0);
-  assert.equal(h.snapshot().source, 'cloud');
-  h.close();
-});
-
 test('managed web Direct discovers boards without a saved address and scopes legacy addresses to the matching epoch', async () => {
   const managed = { deviceId: 'grow-01', ownershipEpoch: 3, hardwareId: 'esp32-aabb' };
   const binding = { deviceId: 'grow-01', ownershipEpoch: 3, ip: '192.168.0.42', isReachable: true };
@@ -529,62 +505,11 @@ test('the Android source picker enables Direct for paired devices without a lega
   assert.equal(findDirect(render()).accessibilityState.checked, true);
 });
 
-test('strict local and cloud modes stop the other source and reject late responses',async()=>{
-  const h=harness({localUrl:'http://192.168.0.42/status',mode:'local'});await flush();
-  assert.equal(h.cloudSubscriptions.length,0);
-  assert.equal(h.snapshot().source,'local');
-  const initialRequests=h.requests.length;
-  h.setMode('cloud');
-  assert.equal(h.snapshot().source,null);
-  h.emit(sample({lastUpdated:{toMillis:()=>100000}}));
-  assert.equal(h.snapshot().source,'cloud');
-  await h.advance(6000);assert.equal(h.requests.length,initialRequests);
-  const cloud=h.cloudSubscriptions.at(-1);
-  h.setMode('local');await flush();
-  assert.equal(cloud.closed,true);
-  cloud.success({exists:()=>true,data:()=>sample({sampleSequence:2}),metadata:{hasPendingWrites:false,fromCache:false}});
-  assert.equal(h.snapshot().source,'local');
-  assert.equal(h.snapshot().cloudAvailable,false);
-  h.close();
-});
-
-test('local hardware is accepted only after a trusted board identity is established',async()=>{
-  const h=harness({localUrl:'http://192.168.0.42/status',hardwareId:''});await flush();
-  assert.equal(h.requests.length,0);
-  assert.equal(h.snapshot().current,null);
-  h.emit(sample({lastUpdated:{toMillis:()=>100000}}),{hasPendingWrites:false,fromCache:true});await flush();
-  assert.equal(h.requests.length,0);
-  assert.equal(h.snapshot().current,null);
-  h.emit(sample({lastUpdated:{toMillis:()=>100000}}));await flush();
-  assert.equal(h.requests.length,1);
-  assert.equal(h.snapshot().source,'local');
-  h.close();
-});
-
-test('one shared subscription selects only the configured devices document',()=>{
-  const h=harness();h.mount();
-  assert.equal(h.cloudSubscriptions.length,1);assert.deepEqual(h.paths[0],['devices','grow-01']);
-  h.emit(sample({lastUpdated:{toMillis:()=>100000}}));
-  assert.equal(h.snapshot().current.tds,950);assert.equal(h.snapshot().history.length,1);
-  h.unmount();assert.equal(h.cloudSubscriptions[0].closed,false);h.close();assert.equal(h.cloudSubscriptions[0].closed,false);
-});
-test('missing configuration produces an actionable error and no global query',()=>{
-  const h=harness({deviceId:''});assert.equal(h.paths.length,0);assert.match(h.snapshot().error,/Settings/);assert.equal(h.snapshot().current,null);h.close();
-});
 test('a build-level device ID does not subscribe a fresh account to telemetry', () => {
   const h = harness({ deviceId: 'grow-01', localUrl: 'http://192.168.0.42/status', assigned: false });
   assert.deepEqual(h.paths, []);
   assert.deepEqual(h.requests, []);
   assert.equal(h.snapshot().current, null);
-  h.close();
-});
-test('retired demo assignments never open telemetry listeners', () => {
-  const h = harness({ deviceId: 'esp32-farm-001' });
-  h.configureLegacySets();
-  h.mount('set-main');
-  assert.equal(h.paths.length, 0);
-  assert.equal(h.snapshot().current, null);
-  assert.match(h.snapshot().error, /Assign a Firebase device ID/);
   h.close();
 });
 
@@ -599,71 +524,23 @@ test('a real saved set takes priority over the build default and survives retire
   assert.equal(h.resolve(store, 'owner', 'set-dwc'), '');
   h.close();
 });
-test('cloud history stays empty for missing documents and null stays null',()=>{
-  const h=harness();h.emit(null);assert.equal(h.snapshot().history.length,0);assert.match(h.snapshot().error,/Check the Firebase device ID in Settings/);
-  h.emit(sample({temp_c:null,lastUpdated:{toMillis:()=>100000}}));assert.equal(h.snapshot().current.temperature,null);h.close();
-});
-test('stale timer advances without a new cloud snapshot; duplicate uploads do not invent samples',async()=>{
-  const h=harness();h.emit(sample({lastUpdated:{toMillis:()=>100000}}));
-  h.emit(sample({lastUpdated:{toMillis:()=>100000}}));assert.equal(h.snapshot().history.length,1);
-  await h.advance(31000);assert.equal(h.snapshot().stale,true);await h.advance(80000);assert.equal(h.store.isDeviceOnline,false);h.close();
-});
+
 test('the saved local binding is preferred; lifecycle pauses polling and resumes immediately',async()=>{
   const h=harness({localUrl:'http://192.168.0.42/status'});await flush();
   h.emit(sample({temp_c:29,lastUpdated:{toMillis:()=>100000}}));assert.equal(h.snapshot().source,'local');assert.equal(h.snapshot().current.temperature,24);
   h.app('background');const count=h.requests.length;await h.advance(30000);assert.equal(h.requests.length,count);
   h.app('active');await flush();assert.equal(h.requests.length,count+1);h.close();
 });
-test('HTTP timeout keeps one request in flight and falls back to authenticated cloud',async()=>{
-  const h=harness({localUrl:'http://192.168.0.42/status',fetcher:()=>new Promise(()=>{})});
-  h.emit(sample({lastUpdated:{toMillis:()=>100000}}));await h.advance(1999);assert.equal(h.requests.length,1);
-  await h.advance(1);assert.match(h.snapshot().localError,/timed out/);assert.equal(h.snapshot().source,'cloud');assert.equal(h.requests[0].options.signal.aborted,true);
-  await h.advance(1999);assert.equal(h.requests.length,1);await h.advance(1);assert.equal(h.requests.length,2);h.close();
-});
-test('wrong local identity never replaces selected cloud data; auth change clears session history',async()=>{
-  const h=harness({localUrl:'http://192.168.0.42/status',fetcher:async()=>({ok:true,json:async()=>sample({deviceId:'other'})})});await flush();
-  assert.equal(h.snapshot().current,null);assert.match(h.snapshot().localError,/identity/);
-  h.emit(sample({lastUpdated:{toMillis:()=>100000}}));assert.equal(h.snapshot().source,'cloud');
-  h.auth('new-owner');assert.equal(h.snapshot().history.length,0);assert.equal(h.snapshot().current,null);h.close();
-});
+
 test('foreground resume retries immediately after cancelling an in-flight request',async()=>{
   const h=harness({localUrl:'http://192.168.0.42/status',fetcher:(_url,{signal})=>new Promise((_resolve,reject)=>signal.addEventListener('abort',()=>reject(new Error('aborted'))))});
   h.app('background');h.app('active');await flush();await h.advance(0);
   assert.equal(h.requests.length,2);h.close();
 });
-test('unmounting the final consumer releases its connection after navigation grace period',async()=>{
-  const h=harness();h.emit(sample({lastUpdated:{toMillis:()=>100000}}));assert.equal(h.snapshot().history.length,1);
-  h.close();await h.advance(1000);assert.equal(h.snapshot().current,null);assert.equal(h.snapshot().history.length,0);
-});
-test('late cloud errors from a previous account cannot alter the new account state',()=>{
-  const h=harness();const previous=h.cloudSubscriptions[0];h.auth('new-owner');
-  previous.error(new Error('permission denied for previous owner'));
-  assert.equal(h.snapshot().cloudError,null);h.close();
-});
+
 test('successful HTTP polling respects the configured sensor interval and deduplicates identical samples',async()=>{
   const h=harness({localUrl:'http://192.168.0.42/status',fetcher:async()=>({ok:true,json:async()=>sample({readIntervalMs:5000})})});await flush();
   await h.advance(4999);assert.equal(h.requests.length,1);await h.advance(1);assert.equal(h.requests.length,2);assert.equal(h.snapshot().history.length,1);h.close();
-});
-
- test('changing the selected device clears history and rejects late old-device callbacks',()=>{
- const h=harness();h.emit(sample());const previous=h.cloudSubscriptions.at(-1);
- h.selectDevice('grow-02');assert.deepEqual(h.paths.at(-1),['devices','grow-02']);assert.equal(h.snapshot().current,null);assert.equal(h.snapshot().history.length,0);
- previous.success({exists:()=>true,data:()=>sample(),metadata:{hasPendingWrites:false}});assert.equal(h.snapshot().current,null);
- h.emit(sample({deviceId:'grow-02',hardwareId:'esp32-second'}));assert.equal(h.snapshot().current.deviceId,'grow-02');
- h.selectDevice('someone-elses-device','other-user');assert.deepEqual(h.paths.at(-1),['devices','grow-02']);h.close();
- });
-
-test('the selected Firestore listener retries after a terminal error and resumes readings', async () => {
-  const h = harness();
-  h.cloudSubscriptions[0].error(new Error('Connection interrupted'));
-  assert.equal(h.cloudSubscriptions[0].closed, true);
-  await h.advance(1000);
-  assert.equal(h.cloudSubscriptions.length, 2);
-  assert.deepEqual(h.paths[1], ['devices', 'grow-01']);
-  h.emit(sample({lastUpdated:{toMillis:()=>101000}}));
-  assert.equal(h.snapshot().cloudError, null);
-  assert.equal(h.snapshot().current.temperature, 24);
-  h.close();
 });
 
 test('legacy device assignments resolve by their explicit set IDs', () => {
@@ -679,86 +556,5 @@ test('legacy device assignments resolve by their explicit set IDs', () => {
   assert.equal(h.resolve(store, 'owner', 'set-main'), 'methi-esp');
   assert.equal(h.resolve({ ...store, deviceIdsBySet: {} }, 'owner', 'set-main'), 'legacy-methi');
   assert.equal(h.resolve({ user: { id: 'owner', preferences: { deviceIdsBySet: { 'set-main': 'cloud-methi' } } } }, 'owner', 'set-main'), 'cloud-methi');
-  h.close();
-});
-
-test('scoped log listeners stay on their explicit device assignments', () => {
-  const h = harness();
-  h.configureSets('set-main');
-  h.mount('set-main');
-  const methi = h.cloudSubscriptions.at(-1);
-  h.mount('set-dwc');
-  assert.equal(methi.closed, false);
-  assert.deepEqual(methi.path, ['devices', 'methi-esp']);
-  assert.deepEqual(h.cloudSubscriptions.at(-1).path, ['devices', 'basil-esp']);
-  h.close();
-});
-
-test('background and foreground transitions retain the Firestore listener', () => {
-  const h = harness();
-  h.app('background');
-  h.app('active');
-  assert.equal(h.cloudSubscriptions.length, 1);
-  assert.equal(h.cloudSubscriptions[0].closed, false);
-  h.close();
-});
-
-test('Firestore telemetry stays fresh between regular uploads slower than the sensor read interval', async () => {
-  const h = harness();
-  h.emit(sample({ lastUpdated: { toMillis: () => 100000 } }));
-  await h.advance(20000);
-  h.emit(sample({ sampleSequence: 2, lastUpdated: { toMillis: () => 120000 } }));
-  await h.advance(18000);
-  assert.equal(h.snapshot().stale, false);
-  await h.advance(43000);
-  assert.equal(h.snapshot().stale, true);
-  h.close();
-});
-
-
-test('initial cloud reads tolerate the upload interval and a delayed upload does not permanently inflate freshness', async () => {
- const h = harness();
- h.emit(sample({ lastUpdated: { toMillis: () => 100000 } }));
- await h.advance(12000);
- assert.equal(h.snapshot().stale, false);
- assert.equal(h.snapshot().current.temperature, 24);
- h.emit(sample({ sampleSequence: 2, lastUpdated: { toMillis: () => 112000 } }));
- await h.advance(12000);
- h.emit(sample({ sampleSequence: 3, lastUpdated: { toMillis: () => 124000 } }));
- await h.advance(120000);
- h.emit(sample({ sampleSequence: 4, lastUpdated: { toMillis: () => 244000 } }));
- assert.equal(h.snapshot().current.uploadIntervalMs, 12000);
- await h.advance(37000);
- assert.equal(h.snapshot().stale, true);
- assert.equal(h.snapshot().current.temperature, 24);
- h.close();
-});
-
-
-test('switching sets preserves each device history without mixing readings', () => {
- const h = harness();
- h.emit(sample({ lastUpdated: { toMillis: () => 100000 } }));
- assert.equal(h.snapshot().history.length, 1);
- h.selectDevice('grow-02');
- assert.equal(h.snapshot().history.length, 0);
- h.emit(sample({ deviceId: 'grow-02', hardwareId: 'esp32-bbcc', bootId: 'boot-b', temp_c: 29, lastUpdated: { toMillis: () => 100000 } }));
- assert.equal(h.snapshot().current.temperature, 29);
- h.selectDevice('grow-01');
- assert.equal(h.snapshot().current.temperature, 24);
- assert.equal(h.snapshot().history.length, 1);
- assert.equal(h.snapshot().history[0].deviceId, 'grow-01');
- h.close();
-});
-
-
-test('unchanged freshness ticks keep a stable snapshot instead of rerendering log forms every second', async () => {
-  const h = harness();
-  h.emit(sample({ lastUpdated: { toMillis: () => 100000 } }));
-  const before = h.snapshot();
-  await h.advance(2000);
-  assert.equal(h.snapshot(), before);
-  await h.advance(90000);
-  assert.equal(h.snapshot().stale, true);
-  assert.notEqual(h.snapshot(), before);
   h.close();
 });

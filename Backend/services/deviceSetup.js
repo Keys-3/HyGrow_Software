@@ -1,12 +1,10 @@
 import { createCipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { getAuth } from './firebase.js';
 import { closeCurrentCycle, createCycleService, identifier, readCurrentCycle, registryRef, requiredText } from './deviceCycles.js';
 import { createDeviceTelemetryService } from './deviceTelemetry.js';
 import { deviceMembers, firstDeviceOwner, memberFields, requireDeviceMember, updateDeviceMember } from './deviceAccess.js';
 import { HttpError } from '../utils/errors.js';
 
 const claimTtl = 120_000;
-const authLeaseTtl = 30_000;
 const keyPattern = /^[a-f0-9]{64}$/;
 const claimPattern = /^[a-f0-9]{32}$/;
 const challengePattern = /^[a-f0-9]{32,64}$/;
@@ -62,21 +60,7 @@ function currentClaim(device, claimId) {
   if (!device?.lanKey || device.completedClaimId !== claimId) throw new HttpError(409, 'This setup attempt is no longer current.');
 }
 
-async function createAuthDevice(auth, uid) {
-  try {
-    return await auth.getUser(uid);
-  } catch (error) {
-    if (error.code !== 'auth/user-not-found') throw error;
-    try {
-      return await auth.createUser({ uid, disabled: false });
-    } catch (createError) {
-      if (createError.code !== 'auth/uid-already-exists') throw createError;
-      return await auth.getUser(uid);
-    }
-  }
-}
-
-export function createDeviceSetupService(db, { now = Date.now, authProvider = getAuth, deviceCredentials, lookupAccountNames, readRecentTelemetry } = {}) {
+export function createDeviceSetupService(db, { now = Date.now, deviceCredentials, lookupAccountNames, readRecentTelemetry } = {}) {
   const cycles = createCycleService(db, { now });
   const telemetry = createDeviceTelemetryService(db, { now, verifyBootstrapProof });
   const latestRef = id => db.collection('devices').doc(id);
@@ -123,7 +107,6 @@ export function createDeviceSetupService(db, { now = Date.now, authProvider = ge
       if (!sameRegistration && resetCounter <= previousReset) {
         throw new HttpError(409, 'This board’s pairing record is missing. Reset the board before pairing again.');
       }
-      if (device.authLease?.expiresAt > time) throw new HttpError(409, 'This device is finishing setup. Try again shortly.');
       const pending = device.pendingClaim;
       if (pending?.expiresAt > time && pending.resetCounter >= resetCounter) {
         if ((pending.accountUid ?? pending.ownerUid) === uid && pending.resetCounter === resetCounter && pending.challenge === challenge) {
@@ -221,60 +204,12 @@ export function createDeviceSetupService(db, { now = Date.now, authProvider = ge
           lastUploadIntervalMs: null,
           lastBootId: null,
           lastSampleSequence: null,
-          authLease: null,
           authReadyEpoch: null,
-          requiresRevocation: Boolean(device.firebaseUid),
         }),
       };
       transaction.update(ref, fields);
       return { ...device, ...fields };
     });
-  }
-
-  async function issueCredentials(deviceId, claimId, { firebaseUid, ownershipEpoch }) {
-    const auth = await authProvider();
-    const ref = registryRef(db, deviceId);
-    const leaseId = secret(16);
-    const needsPreparation = await db.runTransaction(async transaction => {
-      const device = (await transaction.get(ref)).data();
-      currentClaim(device, claimId);
-      if (device.ownershipEpoch !== ownershipEpoch) throw new HttpError(409, 'This device ownership changed. Start setup again.');
-      if (device.authReadyEpoch === ownershipEpoch) return null;
-      const time = now();
-      if (device.authLease?.expiresAt > time) throw new HttpError(503, 'Device identity setup is in progress.');
-      transaction.update(ref, { authLease: { id: leaseId, expiresAt: time + authLeaseTtl } });
-      return { requiresRevocation: device.requiresRevocation === true };
-    });
-    const claims = { hygrowDevice: true, deviceId, ownershipEpoch };
-
-    if (needsPreparation) {
-      try {
-        await createAuthDevice(auth, firebaseUid);
-        if (needsPreparation.requiresRevocation) await auth.revokeRefreshTokens(firebaseUid);
-        // Persistent claims also survive Identity Toolkit refresh exchanges.
-        await auth.setCustomUserClaims(firebaseUid, claims);
-        await db.runTransaction(async transaction => {
-          const device = (await transaction.get(ref)).data();
-          currentClaim(device, claimId);
-          if (device.ownershipEpoch !== ownershipEpoch || device.authLease?.id !== leaseId) {
-            throw new HttpError(409, 'This device ownership changed. Start setup again.');
-          }
-          transaction.update(ref, { authReadyEpoch: ownershipEpoch, requiresRevocation: false, authLease: null });
-        });
-      } catch (error) {
-        await db.runTransaction(async transaction => {
-          const device = (await transaction.get(ref)).data();
-          if (device?.authLease?.id === leaseId) transaction.update(ref, { authLease: null });
-        });
-        throw error;
-      }
-    }
-    const device = (await ref.get()).data();
-    currentClaim(device, claimId);
-    if (device.ownershipEpoch !== ownershipEpoch || device.authReadyEpoch !== ownershipEpoch) {
-      throw new HttpError(409, 'This device ownership changed. Start setup again.');
-    }
-    return { deviceId, ownershipEpoch, firebaseUid, customToken: await auth.createCustomToken(firebaseUid, claims) };
   }
 
   function releaseMember(uid, id, removedUid = uid) {
@@ -308,19 +243,17 @@ export function createDeviceSetupService(db, { now = Date.now, authProvider = ge
       const { claimId, proof } = input;
       if (typeof claimId !== 'string' || !claimPattern.test(claimId)) throw new HttpError(400, 'Invalid setup attempt.');
       const device = await finalize(deviceId, claimId, proof);
-      if (!deviceCredentials) return issueCredentials(deviceId, claimId, device);
       const { firebaseUid, ownershipEpoch } = device;
       await db.runTransaction(async transaction => {
         const ref = registryRef(db, deviceId);
         const current = (await transaction.get(ref)).data();
         currentClaim(current, claimId);
         if (current.ownershipEpoch !== ownershipEpoch) throw new HttpError(409, 'Device ownership changed.');
-        transaction.update(ref, { authReadyEpoch: ownershipEpoch, requiresRevocation: false, authLease: null });
+        transaction.update(ref, { authReadyEpoch: ownershipEpoch });
       });
       return { deviceId, ownershipEpoch, firebaseUid, ...deviceCredentials.issue(deviceId, ownershipEpoch, firebaseUid) };
     },
     async renew(input) {
-      if (!deviceCredentials) throw new HttpError(404, 'Device credential endpoint unavailable.');
       const deviceId = identifier(input?.deviceId);
       const { ownershipEpoch, timestamp, proof } = input;
       if (!Number.isSafeInteger(ownershipEpoch) || ownershipEpoch < 1 || !Number.isSafeInteger(timestamp)

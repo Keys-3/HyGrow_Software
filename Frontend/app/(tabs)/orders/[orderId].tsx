@@ -3,9 +3,7 @@ import { useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator, KeyboardAvoidingView, Modal, TextInput, Platform } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import useOrders from '../../../src/hooks/useOrders';
 import useCoolifyOrders, { coolifyOrderActions, type CoolifyOrder } from '../../../src/hooks/useCoolifyOrders';
-import { usesCoolifyAccounts } from '../../../src/services/coolifyAccount';
 import useAppStore from '../../../src/store/useAppStore';
 import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment } from '../../../src/theme/theme';
 import { formatDate, formatTime } from '../../../src/utils/helpers';
@@ -33,18 +31,12 @@ type DetailOrders = {
   fetchOrders: () => unknown;
   cancelOrder: (id: string) => Promise<unknown>;
   updateOrderStatus: (id: string, status: OrderStatus, notes?: string, location?: string) => Promise<unknown>;
-  deleteOrder?: (id: string) => Promise<unknown>;
 };
 
 export default function OrderDetailRoute() {
   const { orderId } = useLocalSearchParams();
   const id = typeof orderId === 'string' && orderId ? orderId : null;
-  return usesCoolifyAccounts ? <CoolifyOrderDetail key={id} orderId={id} /> : <LegacyOrderDetail orderId={id} />;
-}
-
-function LegacyOrderDetail({ orderId }: { orderId: string | null }) {
-  const ordersState = useOrders();
-  return <OrderDetailScreen orderId={orderId} ordersState={ordersState} />;
+  return <CoolifyOrderDetail key={id} orderId={id} />;
 }
 
 function CoolifyOrderDetail({ orderId }: { orderId: string | null }) {
@@ -58,11 +50,11 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
   const goBack = () => router.canGoBack() ? router.back() : router.replace('/orders');
   const themeColors = useThemeColors();
   const styles = createStyles(themeColors);
-  const { orders, loading: ordersLoading, error: orderError, fetchOrders, cancelOrder, updateOrderStatus, deleteOrder } = ordersState;
+  const { orders, loading: ordersLoading, error: orderError, fetchOrders, cancelOrder, updateOrderStatus } = ordersState;
   const user = useAppStore((state) => state.user);
   const [updating, setUpdating] = useState(false);
   const [customAlert, setCustomAlert] = useState({ visible: false, title: '', message: '', buttons: [] as any });
-  
+
   // Tracking Modal State
   const [trackingModalVisible, setTrackingModalVisible] = useState(false);
   const [trackingLocation, setTrackingLocation] = useState('');
@@ -86,7 +78,7 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
           <Text style={styles.errorEmoji}>😕</Text>
           <Text accessibilityRole="alert" style={styles.errorTitle}>{orderError || 'Order not found'}</Text>
           {!orderError && <Text style={styles.errorSubtitle}>This order may have been removed or does not exist</Text>}
-          {usesCoolifyAccounts && Boolean(orderId) && (
+          {Boolean(orderId) && (
             <Pressable accessibilityRole="button" style={styles.errorBackBtn} onPress={() => void fetchOrders()}>
               <Text style={styles.errorBackBtnText}>Try again</Text>
             </Pressable>
@@ -101,15 +93,10 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
 
   const statusConfig = getStatusConfig(themeColors)[order.status as OrderStatus] || getStatusConfig(themeColors).pending;
   const currentStepIndex = STATUS_FLOW.indexOf(order.status as OrderStatus);
-  const isCustomer = user?.role === 'customer';
-  const isSeller = order.items?.some((item: any) => item.seller_id === user?.id);
-  const isAdmin = user?.role === 'admin';
-  const openOrder = order.status !== 'delivered' && order.status !== 'cancelled' && order.status !== 'returned';
-  const actions = usesCoolifyAccounts ? coolifyOrderActions(order, user) : null;
-  const canCancel = actions ? actions.canCancel : (isCustomer || isSeller || isAdmin) && openOrder;
-  const canUpdateStatus = actions ? Boolean(actions.nextStatus) : (isSeller || isAdmin) && openOrder;
-  const canReturn = !usesCoolifyAccounts && (isCustomer || isSeller || isAdmin) && order.status === 'delivered';
-  const canDelete = !usesCoolifyAccounts && deleteOrder && !openOrder && (isCustomer || isSeller || isAdmin);
+  const actions = coolifyOrderActions(order, user);
+  const canCancel = actions.canCancel;
+  const canUpdateStatus = Boolean(actions.nextStatus);
+
   const trackingStatuses = actions?.nextStatus ? [actions.nextStatus] : STATUS_FLOW;
 
   const handleCancel = () => {
@@ -149,42 +136,6 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
     });
   };
 
-  const handleReturn = () => {
-    setCustomAlert({
-      visible: true,
-      title: 'Return Item',
-      message: 'Are you sure you want to return this item?',
-      buttons: [
-        { text: 'No, Keep Item', style: 'cancel', onPress: () => setCustomAlert((prev: any) => ({ ...prev, visible: false })) },
-        {
-          text: 'Yes, Return',
-          style: 'destructive',
-          onPress: async () => {
-            setCustomAlert((prev: any) => ({ ...prev, visible: false }));
-            try {
-              setUpdating(true);
-              await updateOrderStatus(order.id, 'returned', 'Item returned by user');
-              setCustomAlert({
-                visible: true,
-                title: 'Success',
-                message: 'Item has been returned',
-                buttons: [{ text: 'OK', onPress: () => setCustomAlert((prev: any) => ({ ...prev, visible: false })) }]
-              });
-            } catch (err: any) {
-              setCustomAlert({
-                visible: true,
-                title: 'Error',
-                message: err.message,
-                buttons: [{ text: 'OK', onPress: () => setCustomAlert((prev: any) => ({ ...prev, visible: false })) }]
-              });
-            } finally {
-              setUpdating(false);
-            }
-          }
-        }
-      ]
-    });
-  };
 
   const openUpdateModal = () => {
     const nextStatus = actions?.nextStatus || STATUS_FLOW[currentStepIndex + 1] || STATUS_FLOW[STATUS_FLOW.length - 1];
@@ -217,37 +168,6 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
     }
   };
 
-  const handleDelete = () => {
-    setCustomAlert({
-      visible: true,
-      title: 'Delete Order History',
-      message: 'Are you sure you want to permanently delete this order history? This action cannot be undone.',
-      buttons: [
-        { text: 'No, Keep Order', style: 'cancel', onPress: () => setCustomAlert((prev: any) => ({ ...prev, visible: false })) },
-        {
-          text: 'Yes, Delete',
-          style: 'destructive',
-          onPress: async () => {
-            setCustomAlert((prev: any) => ({ ...prev, visible: false }));
-            try {
-              setUpdating(true);
-              await deleteOrder?.(order.id);
-              goBack();
-            } catch (err: any) {
-              setCustomAlert({
-                visible: true,
-                title: 'Error',
-                message: err.message,
-                buttons: [{ text: 'OK', onPress: () => setCustomAlert((prev: any) => ({ ...prev, visible: false })) }]
-              });
-            } finally {
-              setUpdating(false);
-            }
-          }
-        }
-      ]
-    });
-  };
 
   return (
     <View style={styles.container}>
@@ -320,7 +240,7 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
           <View style={styles.paymentRow}>
             <Text style={styles.paymentLabel}>Payment Method</Text>
             <Text style={styles.paymentMethod}>
-              {order.payment_method === 'ONLINE' ? `💳 Razorpay (${order.transaction_id || 'Captured'})` : order.payment_method === 'UPI' ? `📱 UPI UTR: ${order.transaction_id || 'Pending'}` : '💵 Cash on Delivery'}
+              {'Cash on delivery'}
             </Text>
           </View>
         </View>
@@ -366,26 +286,10 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
           </Pressable>
         )}
 
-        {canReturn && (
-          <Pressable style={[styles.actionBtn, styles.returnBtn]} onPress={handleReturn} disabled={updating}>
-            {updating ? <ActivityIndicator color={themeColors.warning} /> : (
-              <Text style={styles.returnBtnText}>Return Item</Text>
-            )}
-          </Pressable>
-        )}
-
         {canUpdateStatus && (
           <Pressable style={[styles.actionBtn, styles.updateBtn]} onPress={openUpdateModal} disabled={updating}>
             {updating ? <ActivityIndicator color={themeColors.background} /> : (
               <Text style={styles.updateBtnText}>Update Tracking</Text>
-            )}
-          </Pressable>
-        )}
-
-        {canDelete && (
-          <Pressable style={[styles.actionBtn, styles.deleteBtn]} onPress={handleDelete} disabled={updating}>
-            {updating ? <ActivityIndicator color={themeColors.danger} /> : (
-              <Text style={styles.deleteBtnText}>Delete Order History</Text>
             )}
           </Pressable>
         )}
@@ -414,7 +318,7 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
             accessibilityViewIsModal
           >
             <Text style={styles.modalTitle}>Update Order Tracking</Text>
-            
+
             <Text style={styles.inputLabel}>Status</Text>
             <View style={styles.statusChips}>
               {trackingStatuses.map(status => (
@@ -436,18 +340,6 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
               ))}
             </View>
 
-            {!usesCoolifyAccounts && <>
-              <Text style={styles.inputLabel}>Current Location (Optional)</Text>
-              <TextInput
-                accessibilityLabel="Current location"
-                style={styles.textInput}
-                placeholder="e.g. Warehouse A"
-                placeholderTextColor={themeColors.textSecondary}
-                value={trackingLocation}
-                onChangeText={setTrackingLocation}
-              />
-            </>}
-
             <Text style={styles.inputLabel}>Notes (Optional)</Text>
             <TextInput
               accessibilityLabel="Tracking notes"
@@ -456,7 +348,7 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
               placeholderTextColor={themeColors.textSecondary}
               value={trackingNotes}
               onChangeText={setTrackingNotes}
-              maxLength={usesCoolifyAccounts ? 2000 : undefined}
+              maxLength={2000}
               multiline
               numberOfLines={3}
             />

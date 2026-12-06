@@ -48,7 +48,7 @@ function mount({ params = {}, isDetail = false, devices = [inactiveDevice, activ
     './PlantEvidenceWorkspace': { __esModule: true, default: 'PlantEvidenceWorkspace' },
   };
   vm.runInNewContext(outputText, { exports, require: key => modules[key] ?? {} });
-  const output = exports.DeviceCropWorkspace({ isDetail, renderLegacy: props => props });
+  const output = exports.DeviceCropWorkspace({ isDetail, renderCatalog: props => props });
   return { output, navigations, updates };
 }
 
@@ -147,18 +147,14 @@ test('a disabled board sensor is excluded from live charts while its historical 
   assert.equal(hasTemperature(live), false);
 });
 
-test('Coolify opens the existing log editor on an active cycle instead of the Firebase photo route', () => {
+test('Coolify opens the existing log editor on an active cycle to add an observation', () => {
   const options = { isDetail: true, params: { mode: 'paired', deviceId: 'board-b' } };
-  const coolify = mount({ ...options, coolify: true });
-  const legacy = mount(options);
-  for (const result of [coolify, legacy]) {
-    const workspace = find(result.output, element => element.type === 'PlantEvidenceWorkspace');
-    assert.ok(workspace.props.canAdd);
-    workspace.props.onAdd();
-  }
-  assert.deepEqual(coolify.navigations, []);
-  assert.equal(coolify.updates.at(-1), 'log');
-  assert.equal(legacy.navigations.at(-1).pathname, '/plant-photo');
+  const result = mount(options);
+  const workspace = find(result.output, element => element.type === 'PlantEvidenceWorkspace');
+  assert.ok(workspace.props.canAdd);
+  workspace.props.onAdd();
+  assert.deepEqual(result.navigations, []);
+  assert.equal(result.updates.at(-1), 'log');
 });
 
 test('the active crop exposes harvest in the workspace toolbar and opens confirmation', () => {

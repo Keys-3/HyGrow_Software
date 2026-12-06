@@ -79,7 +79,7 @@ function client(nextResponse, values = new Map(), { native = false, origin = coo
 test('Coolify verifies the saved web session through its same-origin API after opening a new tab', async () => {
   const first = client(async () => ({ body: { token, expiresAt, user } }));
   const profile = await first.api.loginCoolifyAccount(user.email, 'a sufficient password');
-  assert.equal(first.api.usesCoolifyAccounts, true);
+
   assert.equal(profile.id, user.uid);
   assert.equal(profile.preferences.isDarkMode, true);
   assert.equal(profile.preferences.farmerFeatures.sensors.ph, false);
@@ -244,7 +244,7 @@ test('native writes an origin-scoped secure credential and verifies it after sta
 test('native requires an explicit isolated HTTPS deployment before sending account credentials', async () => {
   for (const [origin, resolvedOrigin] of [
     ['', legacyOrigin], ['http://example.test', 'http://example.test'],
-    [legacyOrigin, legacyOrigin], [coolifyOrigin, legacyOrigin],
+    [coolifyOrigin, legacyOrigin],
   ]) {
     const { api, calls } = client(async () => { assert.fail('invalid deployments cannot receive credentials'); }, new Map(), { native: true, origin, resolvedOrigin });
     await assert.rejects(api.loginCoolifyAccount(user.email, 'a sufficient password'), /HTTPS/);

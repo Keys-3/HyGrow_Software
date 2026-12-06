@@ -6,7 +6,6 @@ import { openCoolifyGoogleMobile, type CoolifyGoogleMobileCode, type CoolifyGoog
 
 export { supportsCoolifyOfflineRestore };
 
-export const usesCoolifyAccounts = true;
 export const coolifyMinimumPasswordLength = 8;
 
 const sessionPattern = /^[A-Za-z0-9_-]{43}$/;

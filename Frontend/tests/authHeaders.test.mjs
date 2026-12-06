@@ -54,10 +54,3 @@ test('a stale Coolify session guard rejects account switches and fresh tokens fo
   switchTo(null, null);
   assert.equal(api.captureAuthSession('farmer-a')(), false);
 });
-
-test('legacy relative paths still use the configured backend and allow one Firebase refresh', async () => {
-  const { api, calls } = fixture({ coolify: false, status: 401 });
-  await api.fetchWithAuth('/growth', { method: 'POST' });
-  assert.deepEqual(calls.map(({ url }) => url), ['https://legacy.example.test/growth', 'https://legacy.example.test/growth']);
-  assert.deepEqual(calls.map(({ options }) => new Headers(options.headers).get('authorization')), ['Bearer legacy-token', 'Bearer fresh-legacy-token']);
-});

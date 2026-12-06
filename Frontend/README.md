@@ -1,7 +1,8 @@
 # HyGrow app
 
-Use Node 22 LTS (22.13+) and `npm ci` in this directory. Copy `.env.example` to
-`.env`, then run `npm start` or `npm run web`. The sample environment points to the Oracle Coolify deployment. Use the [Coolify guide](../docs/COOLIFY.md) to run against a separate local database.
+Use Node 22.13 or newer and run `./dev.ps1 Setup` from the software root. Run
+`./dev.ps1 Hosted` to open the frontend against Coolify, or follow the
+[isolated API setup](../README.md#run-against-isolated-development-databases) to run it with local databases.
 For complete setup, device/network caveats and mobile release instructions, see
 [the software guide](../README.md). Security rules and provisioning are described
 in [SECURITY.md](SECURITY.md).
@@ -18,9 +19,11 @@ matcher by default.
 
 Farmers manage enrolled boards under **Settings → Manage devices**. Use the Android or iOS app, or a supported HTTPS browser with Web Bluetooth, to pair. Multiple accounts can pair through the board. The first owner can remove another owner's cloud access. Renaming a board preserves its hardware-derived Device ID. The API authorizes every device and crop operation. See [SECURITY.md](SECURITY.md).
 
-After changing `.env`, restart Expo; web exports must be rebuilt because Expo
-embeds public environment values at build time. Encrypted `.env.age` files are
-backups, not runtime configuration, and need decrypting before a build.
+After changing the public `.env` values, restart Expo and rebuild any web exports.
+Expo embeds those values at build time. `dev.ps1 Hosted` and `dev.ps1 Local`
+provide the API URL for their respective development sessions. Production and CI
+set public values in the build environment. Restore the encrypted `.env.age`
+backup when a manual build needs the saved configuration.
 
 ## Frontend structure
 
@@ -53,11 +56,11 @@ An enrolled ESP32 on the same Wi-Fi can send Direct readings to the iOS or
 Android app after first sign-in, pairing and key sync. A current desktop Chrome
 or Edge browser can also use Direct after the user grants Local Network Access.
 Browsers without Direct support use Cloud. See the
-[telemetry guide](../docs/TELEMETRY.md) for device setup, optional known-address LAN configuration, and physical-device checks.
+[telemetry guide](../docs/TELEMETRY.md) for pairing, account-verified Direct discovery, and physical-device checks.
 
 ## Sensor visibility
 
-Open **Settings → Feature Customization → Sensor Dashboard** to switch off individual readings or hide all of them. The preference applies to Dashboard, Analytics, Plant Logs, newly generated exports, and alerts. The device keeps collecting measurements. Readings become visible again when you turn their channels on. Yield Prediction requires air temperature, humidity, pH, and TDS to be enabled.
+Open **Settings → Sensor customization** to choose which readings to show. The preference applies to Dashboard, Analytics, Plant Logs, newly generated exports, and alerts. The device keeps collecting measurements. Readings become visible again when you turn their channels on. Yield Prediction uses valid air temperature, humidity, pH, and TDS values from the device, configured targets, crop references, or manual entries.
 
 HyGrow measures TDS in ppm. Older records can still contain a retired EC field. The app omits that field and uses measured TDS where available.
 
@@ -68,3 +71,10 @@ The default web build uses the Google sign-in configuration served by Coolify. T
 For an existing account, sign in with your current method and choose **Settings → Sign-in and security → Link Google** before using Google on the sign-in page. Set a password before unlinking Google if Google is your only sign-in method.
 
 The iPhone build uses `com.hygrow.app`. Android and iOS support email and password and open HyGrow’s website in the system browser for Google sign-in. The browser returns an authorization code to the app through `hygrow-auth://google-mobile`.
+
+## Welcome and account routes
+
+- The website opens **Home** at `/` on desktop, tablet, and phone browsers. The old `/home` address redirects there.
+- The installed iOS and Android app opens **Welcome** at `/welcome` after confirming there is no active session. Returning users go straight to their account home.
+- **Sign in** is `/login`, **Create account** is `/signup`, and **Forgot password** is `/forgot-password`. Old `/login?mode=signup` links continue to work. The `/recover-account` route handles the verification and password reset links sent by email.
+- Mobile over-the-air updates use the Expo `production` channel. GitHub APKs and IPAs built without the channel header need a new installation to receive updates for their app runtime.

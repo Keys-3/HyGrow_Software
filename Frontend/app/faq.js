@@ -1,23 +1,9 @@
 import { publicPages } from '../src/utils/publicSeo.mjs';
-import React, { useState, useMemo } from 'react';
-import { View, Text, StyleSheet, ScrollView, TextInput, Platform, useWindowDimensions } from 'react-native';
+import { useState, useMemo } from 'react';
+import { View, Text, StyleSheet, ScrollView, TextInput, useWindowDimensions } from 'react-native';
 import { Stack } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
-import {
-  HelpCircle,
-  Search,
-  ChevronDown,
-  ChevronUp,
-  Cpu,
-  FlaskConical,
-  Bot,
-  ShoppingBag,
-  ShieldCheck,
-  Send,
-  ArrowRight,
-  X,
-  Sparkles,
-} from 'lucide-react-native';
+import { HelpCircle, Search, ChevronDown, ChevronUp, Send, ArrowRight, X } from 'lucide-react-native';
 import { PublicHeader } from '../src/components/public/PublicHeader';
 import { PublicControlGroup } from '../src/components/public/PublicControlGroup';
 import { PublicFooter } from '../src/components/public/PublicFooter';
@@ -30,7 +16,7 @@ const FAQ_DATA = [
     id: 'hw-1',
     category: 'Hardware & IoT',
     question: 'How do I connect a station?',
-    answer: 'On a new station, join its HyGrow-Setup network and configure your 2.4 GHz Wi-Fi in Device Doctor. Once connected, the station can upload sensor readings to Firebase.',
+    answer: 'In Manage devices, choose Add device and follow the Bluetooth pairing steps. Select a 2.4 GHz Wi-Fi network so the board can send readings to HyGrow.',
   },
   {
     id: 'hw-2',

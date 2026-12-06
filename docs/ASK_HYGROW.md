@@ -1,13 +1,13 @@
 # Ask HyGrow
 
-Ask HyGrow retrieves information from the signed-in Farmer account before answering. It uses the existing Gemini integration for questions that need interpretation and for turning an explicit edit request into a structured proposal. The application handles reads and confirmed writes with its own account and ownership checks.
+In the production Coolify app, Ask HyGrow retrieves information from the signed-in Farmer account before answering. It uses the existing Gemini integration for questions that need interpretation and for turning an explicit edit request into a structured proposal. The application handles reads and confirmed writes with its own account and ownership checks.
 
 ## What it can use
 
 | Domain | Evidence |
 | --- | --- |
-| Devices | Latest measured readings, freshness, firmware version, active crop, sensor limits and recent trends across the account’s paired devices. Name a board to focus a comparison. |
-| Plant Logs | Keyword-ranked current and earlier crop cycles, daily averages with dates and sample counts, and grower observations. Logs remain account-scoped after a board is removed. |
+| Devices | Latest measured readings, freshness, firmware version, active crop, sensor limits, and recent trends when the question calls for them. Ask HyGrow can compare the account’s paired devices. Name one board to focus the answer. |
+| Plant Logs | Relevant questions can retrieve keyword-ranked current and earlier crop cycles, dated daily averages with sample counts, and grower observations. Logs remain account-scoped after a board is removed. |
 | Seasonal planning | City and state or a locality from Farm location, the current month in the locality’s time zone, NASA POWER monthly temperature, fresh air temperature from the account’s devices, and recent saved averages where available. |
 | Inventory and marketplace | The farmer’s inventory quantities, prices, listing state, and order status summaries. |
 | Settings | Sensor visibility and appearance preferences. |
@@ -34,7 +34,7 @@ The allowed writes are sensor target ranges, visibility, appearance, editable in
 
 ## Data handling and evaluation
 
-Crop log text and account data sent to Gemini are evidence. The application excludes account contact details, street addresses, payment data, pairing keys, and Wi-Fi secrets from retrieval. The seasonal lookup sends a locality to Open-Meteo and coordinates to NASA POWER. Use city and state values for a dependable match. The assistant does not need a new paid vector store.
+When an answer uses Gemini, relevant account data and excerpts from crop notes may be included as evidence. The application leaves out structured contact details, street addresses, payment data, pairing keys, and Wi-Fi secrets. Keep sensitive details out of free-text notes. The seasonal lookup sends a locality to Open-Meteo and coordinates to NASA POWER. Use city and state values for a dependable match.
 
 Verify retrieval and writes with the seeded fixtures. Key cases are an unpaired account with saved crops, multiple devices with conflicting conditions, an old note matching today’s question, an exact date request, missing or ambiguous location, a stale reading, a mismatched confirmation account, a reused code, and a crop or inventory change between preview and confirmation. A useful recommendation names the evidence behind it and says when the data is insufficient.
 

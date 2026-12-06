@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useId, useMemo } from 'react';
+import { useState, useEffect, useId, useMemo } from 'react';
 import { nativeApplicationVersion } from 'expo-application';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
@@ -32,7 +32,6 @@ import {
 import { useThemeColors, spacing, borderRadius, buttonLabelAlignment, typography } from '../../src/theme/theme';
 import { COOLIFY_BACKEND_URL } from '../../src/utils/apiConfig';
 import useAuth from '../../src/hooks/useAuth';
-import { googleAccountError, useGoogleAccount } from '../../src/hooks/useGoogleAccount';
 import { useDeviceDirectory } from '../../src/store/deviceDirectory';
 import CustomAlert from '../../src/components/CustomAlert';
 import permissionManager from '../../src/services/permissionManager';
@@ -45,7 +44,7 @@ import SensorCustomization from '../../src/components/SensorCustomization';
 import CoolifyGoogleButton from '../../src/components/CoolifyGoogleButton';
 import { GoogleMark } from '../../src/components/GoogleMark';
 import { AccountContactSettings } from '../../src/components/AccountContactSettings';
-import { coolifyMinimumPasswordLength, saveCoolifyPassword, saveCoolifyPasswordWithMobileGoogle, updateCoolifyGoogle, usesCoolifyAccounts } from '../../src/services/coolifyAccount';
+import { coolifyMinimumPasswordLength, saveCoolifyPassword, saveCoolifyPasswordWithMobileGoogle, updateCoolifyGoogle } from '../../src/services/coolifyAccount';
 import { coolifyGoogleMobileAvailable } from '../../src/services/coolifyGoogleMobile';
 import useAppStore from '../../src/store/useAppStore';
 import { useNavigationTransition } from '../../src/components/transitions/ScreenTransitionProvider';
@@ -58,7 +57,7 @@ export default function SettingsScreen() {
   const { section: requestedSection } = useLocalSearchParams();
   const navigateWithTransition = useNavigationTransition();
   const { user, logout, updateProfile } = useAuth();
-  const google = useGoogleAccount();
+
   const themeColors = useThemeColors();
   const pairedDeviceCount = useDeviceDirectory(state => state.uid === user?.id ? state.devices.length : 0);
   const devicesLoading = useDeviceDirectory(state => state.uid === user?.id && state.loading);
@@ -107,11 +106,11 @@ export default function SettingsScreen() {
   const [showCoolifyGoogleLink, setShowCoolifyGoogleLink] = useState(false);
   const [confirmUnlinkGoogle, setConfirmUnlinkGoogle] = useState(false);
   const [isChangingPassword, setIsChangingPassword] = useState(false);
-  const hasPassword = usesCoolifyAccounts ? user?.hasPassword === true : google.hasPassword;
-  const googleLinked = usesCoolifyAccounts ? user?.googleLinked === true : google.linked;
-  const canVerifyGoogle = usesCoolifyAccounts ? Platform.OS === 'web' : google.configured;
-  const minimumPasswordLength = usesCoolifyAccounts ? coolifyMinimumPasswordLength : 6;
-  const verifyGoogleForPassword = usesCoolifyAccounts && !hasPassword && googleLinked;
+  const hasPassword = user?.hasPassword === true;
+  const googleLinked = user?.googleLinked === true;
+  const canVerifyGoogle = Platform.OS === 'web';
+  const minimumPasswordLength = coolifyMinimumPasswordLength;
+  const verifyGoogleForPassword = !hasPassword && googleLinked;
   const verifyPasswordOnMobile = verifyGoogleForPassword && coolifyGoogleMobileAvailable;
   const canOpenPassword = hasPassword || canVerifyGoogle || verifyPasswordOnMobile;
   const passwordConfirmDisabled = isChangingPassword || (verifyPasswordOnMobile && newPassword.length < minimumPasswordLength);
@@ -208,7 +207,7 @@ export default function SettingsScreen() {
     setIsSavingProfile(true);
     try {
       const details = Object.fromEntries(Object.entries(editForm)
-        .filter(([field, value]) => (!usesCoolifyAccounts || field !== 'phone') && value.trim() !== (user[field] || ''))
+        .filter(([field, value]) => (field !== 'phone') && value.trim() !== (user[field] || ''))
         .map(([field, value]) => [field, value.trim()]));
       if (Object.keys(details).length) await updateProfile(details);
       setIsEditingProfile(false);
@@ -257,19 +256,15 @@ export default function SettingsScreen() {
     setPasswordError('');
     setIsChangingPassword(true);
     try {
-      if (usesCoolifyAccounts) {
-        const account = verifyPasswordOnMobile
-          ? await saveCoolifyPasswordWithMobileGoogle(newPassword)
-          : await saveCoolifyPassword(newPassword, proof ?? { currentPassword });
-        if (!account) return;
-        useAppStore.getState().updateUser(account);
-      } else {
-        await google.changePassword(currentPassword, newPassword);
-      }
+      const account = verifyPasswordOnMobile
+        ? await saveCoolifyPasswordWithMobileGoogle(newPassword)
+        : await saveCoolifyPassword(newPassword, proof ?? { currentPassword });
+      if (!account) return;
+      useAppStore.getState().updateUser(account);
       closePassword();
       setAccountFeedback({ text: hasPassword ? 'Password updated.' : 'Password added. You can now sign in with your email and password.' });
     } catch (error) {
-      setPasswordError(usesCoolifyAccounts ? error.message : googleAccountError(error, 'The password could not be saved. Try again.'));
+      setPasswordError(error.message);
     } finally {
       setIsChangingPassword(false);
     }
@@ -281,15 +276,12 @@ export default function SettingsScreen() {
     setGoogleBusy(true);
     setAccountFeedback(null);
     try {
-      if (usesCoolifyAccounts) {
-        const account = await updateCoolifyGoogle(proof?.credential, proof?.nonce);
-        useAppStore.getState().updateUser(account);
-        setShowCoolifyGoogleLink(false);
-      } else if (unlink) await google.unlink();
-      else if (!(await google.link())) return;
+      const account = await updateCoolifyGoogle(proof?.credential, proof?.nonce);
+      useAppStore.getState().updateUser(account);
+      setShowCoolifyGoogleLink(false);
       setAccountFeedback({ text: unlink ? 'Google account unlinked.' : 'Google account linked.' });
     } catch (error) {
-      const text = usesCoolifyAccounts ? error.message : googleAccountError(error, 'Google linking could not be changed. Try again.');
+      const text = error.message;
       if (text) setAccountFeedback({ text, error: true });
     } finally {
       setGoogleBusy(false);
@@ -298,15 +290,8 @@ export default function SettingsScreen() {
 
   const openPassword = () => {
     setAccountFeedback(null);
-    if (usesCoolifyAccounts || Platform.OS !== 'web' || hasPassword) {
-      setShowPasswordModal(true);
-      return;
-    }
-    try {
-      google.openPasswordSetup();
-    } catch (error) {
-      setAccountFeedback({ text: googleAccountError(error, 'Could not start Google verification.'), error: true });
-    }
+    setShowPasswordModal(true);
+    return;
   };
 
   const isCustomer = user?.role === 'customer';
@@ -460,14 +445,13 @@ export default function SettingsScreen() {
     <SettingsRow first title="Full name" style={styles.accountRow} stacked={isEditingProfile} description={isEditingProfile ? undefined : user?.name || 'Not set'}>
       {isEditingProfile && profileInput('name', 'Full name', { autoComplete: 'name', maxLength: 100 })}
     </SettingsRow>
-    <SettingsRow title="Phone" style={styles.accountRow} stacked={isEditingProfile && !usesCoolifyAccounts}
-      onPress={usesCoolifyAccounts && !isEditingProfile ? () => router.replace('/settings?section=security') : undefined}
-      description={isEditingProfile && !usesCoolifyAccounts ? undefined : user?.phone || 'Not set'}>
-      {isEditingProfile && !usesCoolifyAccounts && profileInput('phone', 'Phone', { keyboardType: 'phone-pad', autoComplete: 'tel', maxLength: 30 })}
+    <SettingsRow title="Phone" style={styles.accountRow} stacked={false}
+      onPress={!isEditingProfile ? () => router.replace('/settings?section=security') : undefined}
+      description={user?.phone || 'Not set'}>
     </SettingsRow>
   </>;
   const locationDetails = [
-    ...(isFarmer && usesCoolifyAccounts ? [
+    ...(isFarmer ? [
       { key: 'farm_name', title: 'Farm name', maxLength: 100 },
       { key: 'farm_location', title: 'Farm location', maxLength: 200 },
     ] : []),
@@ -489,18 +473,7 @@ export default function SettingsScreen() {
       <Text selectable style={styles.accountId}>{user?.id || 'Unavailable'}</Text>
     </SettingsRow>
   </>;
-  const farmFields = isEditingProfile && isFarmer && !usesCoolifyAccounts && <>
-    <SettingsRow title={showFarmFields ? 'Hide farm details' : 'Edit farm details'}
-      onPress={() => setShowFarmFields(visible => !visible)} />
-    {showFarmFields && [
-      ['farm_name', 'Farm name'], ['farm_location', 'Farm location'], ['farm_size', 'Size (acres)', 'numeric'],
-      ['experience', 'Experience (years)', 'numeric'], ['crops', 'Crops'],
-    ].map(([field, label, keyboardType]) => (
-      <SettingsRow key={field} title={label} stacked>
-        {profileInput(field, label, { keyboardType })}
-      </SettingsRow>
-    ))}
-  </>;
+
   const profileFeedback = profileError
     ? <Text accessibilityRole="alert" style={styles.profileError}>{profileError}</Text>
     : null;
@@ -522,7 +495,6 @@ export default function SettingsScreen() {
             <SettingsGroup title="Account information">{accountInformation}</SettingsGroup>
             <SettingsGroup title={isCustomer ? 'Delivery details' : 'Address and location'}>
               {locationDetails}
-              {farmFields}
             </SettingsGroup>
           </View>
         </View>
@@ -538,8 +510,7 @@ export default function SettingsScreen() {
                   disabled={googleBusy || (googleLinked ? !hasPassword : !canVerifyGoogle)}
                   onPress={() => {
                     if (googleLinked) setConfirmUnlinkGoogle(true);
-                    else if (usesCoolifyAccounts) setShowCoolifyGoogleLink(value => !value);
-                    else void updateGoogleLink(false);
+                    else setShowCoolifyGoogleLink(value => !value);
                   }}>
                   <Text style={styles.grantBtnText}>{googleBusy ? 'Please wait…' : googleLinked ? 'Unlink Google' : showCoolifyGoogleLink ? 'Cancel' : 'Link Google'}</Text>
                 </PressableScale>
@@ -552,7 +523,7 @@ export default function SettingsScreen() {
                 description={verifyGoogleForPassword ? (canOpenPassword ? 'Confirm your Google account to continue' : 'Set your password on the HyGrow website') : undefined}
                 onPress={googleBusy || !canOpenPassword ? undefined : openPassword} />
             </SettingsGroup>
-            {usesCoolifyAccounts && user && <AccountContactSettings key={user.id} user={user}
+            {user && <AccountContactSettings key={user.id} user={user}
               onProfile={profile => {
                 if (useAppStore.getState().user?.id !== profile.id) return;
                 useAppStore.getState().updateUser({ ...profile, phoneRegion: profile.phoneRegion,
@@ -687,7 +658,7 @@ export default function SettingsScreen() {
               autoComplete="new-password"
               placeholder="New password"
               placeholderTextColor={themeColors.textMuted}
-              maxLength={usesCoolifyAccounts ? 128 : undefined}
+              maxLength={128}
               editable={!isChangingPassword}
             />
             {passwordError ? <Text accessibilityRole="alert" style={{ color: themeColors.danger }}>{passwordError}</Text> : null}

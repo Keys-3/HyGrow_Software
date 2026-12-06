@@ -19,7 +19,6 @@ import { useMultiSensorSets } from '../../src/hooks/useMultiSensorSets';
 import { useThemeColors, borderRadius } from '../../src/theme/theme';
 import useAppStore from '../../src/store/useAppStore';
 import { DeviceDirectoryBootstrap } from '../../src/store/deviceDirectory';
-import { usesCoolifyAccounts } from '../../src/services/coolifyAccount';
 import { useDetailScreenTransition, useOpenDeviceScreen } from '../../src/components/transitions/ScreenTransitionProvider';
 import { isPrimarySectionRoot } from '../../src/utils/appNavigation';
 import { playSelectionHaptic } from '../../src/utils/touchFeedback';
@@ -80,8 +79,8 @@ export default function TabLayout() {
       : <SessionRestoreNotice error={authRestoreError} retry={retryAuthRestore} />;
   }
 
-  const canManageFarm = isAuthenticated && (user?.role === 'farmer' || (!usesCoolifyAccounts && user?.role === 'admin'));
-  if (usesCoolifyAccounts && route === 'plant-photo') {
+  const canManageFarm = isAuthenticated && (user?.role === 'farmer');
+  if (route === 'plant-photo') {
     return <Redirect href={isAuthenticated ? (canManageFarm ? '/dashboard' : '/settings') : '/login'} />;
   }
   const farmerRoute = ['dashboard', 'plants', 'plant-log', 'plant-start', 'plant-photo', 'ai', 'inventory', 'analytics', 'manage-devices', 'device-thresholds'].includes(route);

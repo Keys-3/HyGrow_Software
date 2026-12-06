@@ -2,14 +2,12 @@ import { useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
-import { auth } from '../../firebase';
-import { getCoolifySessionUid, usesCoolifyAccounts } from '../services/coolifyAccount';
+import { getCoolifySessionUid } from '../services/coolifyAccount';
 import { fetchOwnedDevices, updateDeviceCycleTargets, type OwnedDevice } from '../services/ownedDevices';
 import { clearWebDeviceKeys, storeDeviceKey } from '../services/deviceTransport';
-import { flushCycleDrafts } from '../services/deviceCycleDrafts';
 import useAppStore from './useAppStore';
 
-const currentDeviceOwner = () => usesCoolifyAccounts ? getCoolifySessionUid() : auth?.currentUser?.uid;
+const currentDeviceOwner = () => getCoolifySessionUid();
 
 const key = (uid: string) => 'hygrow-owned-devices:' + uid;
 const NO_DEVICES: OwnedDevice[] = [];
@@ -74,20 +72,16 @@ export function DeviceDirectoryBootstrap() {
       });
     }).catch(() => {});
     void refreshOwnedDevices(uid);
-    const syncDrafts = () => { if (!usesCoolifyAccounts && (AppState.currentState === 'active' || !AppState.currentState)) void flushCycleDrafts(uid).catch(() => {}); };
-    syncDrafts();
-    const timer = setInterval(syncDrafts, 30_000);
     const accessTimer = setInterval(() => {
       if (AppState.currentState === 'active' && useDeviceDirectory.getState().devices.length) void refreshOwnedDevices(uid);
     }, 60_000);
     const resume = AppState.addEventListener('change', state => {
-      if (state === 'active') { void refreshOwnedDevices(uid); syncDrafts(); }
+      if (state === 'active') { void refreshOwnedDevices(uid); }
     });
     return () => {
       active = false;
       clearWebDeviceKeys(uid);
       resume.remove();
-      clearInterval(timer);
       clearInterval(accessTimer);
       if (useDeviceDirectory.getState().uid === uid) useDeviceDirectory.setState(empty);
     };
