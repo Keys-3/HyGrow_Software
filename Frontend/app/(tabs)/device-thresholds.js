@@ -5,11 +5,13 @@ import { Check, Moon, SlidersHorizontal, Sun } from 'lucide-react-native';
 import { PressableScale } from '../../src/components/PressableScale';
 import SensorRangeSlider from '../../src/components/SensorRangeSlider';
 import { deviceCropTargetsAt, getPlantTargets, LIGHT_SENSOR_MAX } from '../../src/utils/plantThresholds';
+import useSensorData from '../../src/hooks/useSensorData';
 import { SettingsCard, SettingsPage } from '../../src/components/SettingsLayout';
 import { useOpenDeviceScreen } from '../../src/components/transitions/ScreenTransitionProvider';
-import { refreshOwnedDevices, saveOwnedDeviceTargets, useDeviceDirectory } from '../../src/store/deviceDirectory';
+import { managedSetId, refreshOwnedDevices, saveOwnedDeviceTargets, useDeviceDirectory } from '../../src/store/deviceDirectory';
 import { borderRadius, buttonLabelAlignment, spacing, typography, useThemeColors } from '../../src/theme/theme';
 import { SENSOR_CONFIG } from '../../src/utils/constants';
+import { readSensorHardware } from '../../src/utils/sensorHardware';
 import { SENSOR_CHANNELS } from '../../src/utils/sensorPreferences';
 
 const channels = Object.keys(SENSOR_CHANNELS);
@@ -46,7 +48,8 @@ function makeFields(targets, period) {
 }
 
 function initialRanges(device) {
-  const { day, night } = deviceCropTargetsAt({ targets: device.activeTargets, nightTargets: device.activeNightTargets });
+  const { day, night } = deviceCropTargetsAt({ crop: device.activeCrop, timeZone: device.timeZone,
+    targets: device.activeTargets, nightTargets: device.activeNightTargets });
   return { day: makeFields(day, 'day'), night: makeFields(night, 'night') };
 }
 
@@ -87,6 +90,10 @@ export default function DeviceThresholdsScreen() {
         <Text style={styles.deviceName}>{device.name}</Text>
         <Text style={styles.secondary}>{device.activeCrop ?? 'No active crop'}</Text>
       </View>
+      <PressableScale accessibilityRole="button" style={styles.manageBoard}
+        onPress={() => router.push({ pathname: '/manage-devices/[deviceId]', params: { deviceId: device.deviceId, view: 'hardware', returnTo: 'thresholds' } })}>
+        <Text style={styles.manageBoardText}>Manage sensors</Text>
+      </PressableScale>
     </SettingsCard>}
     {device?.activeCycleId ? <ThresholdForm key={`${uid}:${device.deviceId}:${device.ownershipEpoch}:${device.activeCycleId}`} device={device} /> : (
       <SettingsCard style={styles.notice}>
@@ -110,9 +117,11 @@ function ThresholdForm({ device }) {
   const theme = useThemeColors();
   const styles = createStyles(theme);
   const { width } = useWindowDimensions();
+  const { current, stale } = useSensorData(managedSetId(device.deviceId));
+  const reading = current?.deviceId === device.deviceId ? current : null;
   const compactControls = width < 600;
   const preset = getPlantTargets({ crop: device.activeCrop });
-  const saved = useMemo(() => initialRanges(device), [device.activeTargets, device.activeNightTargets]);
+  const saved = useMemo(() => initialRanges(device), [device.activeCrop, device.timeZone, device.activeTargets, device.activeNightTargets]);
   const [draft, setDraft] = useState(null);
   const [period, setPeriod] = useState('day');
   const [presetRevision, setPresetRevision] = useState(0);
@@ -122,8 +131,11 @@ function ThresholdForm({ device }) {
   const sending = useRef(false);
   const fields = draft ?? saved;
   const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved);
+  const hardware = Object.fromEntries(channels.map(key => [key, readSensorHardware(reading, key, stale)]));
+  const deviceSensorOff = key => hardware[key].state === 'off' && !hardware[key].lastReported;
 
   function change(key, value) {
+    if (deviceSensorOff(key)) return;
     setDraft(current => ({ ...(current ?? saved), [period]: { ...(current ?? saved)[period], [key]: value } }));
     setErrors(current => ({ ...current, [period + key]: undefined }));
     setStatus(null);
@@ -175,13 +187,24 @@ function ThresholdForm({ device }) {
           </PressableScale>)}
       </View>
       <PressableScale accessibilityRole="button" style={[styles.periodButton, compactControls && styles.presetButton]} disabled={saving} onPress={() => {
-        setDraft({ day: makeFields(preset.day, 'day'), night: makeFields(preset.night, 'night') });
+        const next = { day: makeFields(preset.day, 'day'), night: makeFields(preset.night, 'night') };
+        for (const key of channels.filter(deviceSensorOff)) {
+          next.day[key] = fields.day[key];
+          next.night[key] = fields.night[key];
+        }
+        setDraft(next);
         setPresetRevision(value => value + 1);
         setErrors({});
         setStatus({ text: 'Crop presets loaded. Save to apply.' });
       }}><Text style={styles.fieldTitle}>Use crop presets</Text></PressableScale>
     </View>
-    <Text style={styles.secondary}>{device.timeZone || 'Asia/Kolkata'} · Drag a boundary or enter its value.</Text>
+    <View style={styles.help}>
+      <Text style={styles.secondary}>{device.timeZone || 'Asia/Kolkata'} · Drag a boundary or enter its value.</Text>
+      <Text style={styles.secondary}>Board status comes from sensor readings. Range alerts apply to this time period.</Text>
+    </View>
+    {period === 'night' && device.activeNightTargets == null && <Text style={styles.secondary}>
+      This crop cycle uses preset night limits for enabled air and light sensors.
+    </Text>}
     <View style={styles.legendRow}>
       {[['Optimal', optimalColor], ['Warning', warningColor], ['Critical', theme.danger]].map(([label, color]) =>
         <View key={label} style={styles.legend}><View style={[styles.legendDot, { backgroundColor: color }]} /><Text style={styles.secondary}>{label}</Text></View>)}
@@ -191,6 +214,8 @@ function ThresholdForm({ device }) {
         const label = SENSOR_CHANNELS[key];
         const unit = SENSOR_CONFIG[key].unit;
         const input = fields[period][key];
+        const boardStatus = hardware[key];
+        const boardOff = deviceSensorOff(key);
         const allowed = editableLimits(key, period);
         const fallback = toValues(preset[period][key], key, period);
         const parsed = parseValues(input);
@@ -198,18 +223,29 @@ function ThresholdForm({ device }) {
         const bounds = [Math.min(scale[key][0], values[0]), Math.max(scale[key][1], values[3])];
         return <SettingsCard key={key} style={[styles.range, width >= 900 && styles.rangeWide]}>
           <View style={styles.sensorHeader}>
-            <Text accessibilityRole="header" style={styles.fieldTitle}>{label}{unit ? ' (' + unit + ')' : ''}</Text>
-            <Switch accessibilityLabel={label + ' alerts'} value={input.enabled} disabled={saving}
+            <Text accessibilityRole="header" style={[styles.fieldTitle, styles.sensorName]}>{label}{unit ? ' (' + unit + ')' : ''}</Text>
+            <View style={styles.boardBadge}>
+              <Text testID={'threshold-hardware-' + key} style={[
+                styles.boardBadgeText,
+                { color: boardStatus.state === 'on' ? theme.successDark : boardStatus.state === 'off' ? theme.warningDark : theme.textSecondary },
+              ]}>{boardStatus.state === 'unknown' ? 'Board unknown'
+                : boardStatus.lastReported ? 'Last reported: ' + boardStatus.label : 'Board ' + boardStatus.label}</Text>
+            </View>
+          </View>
+          <View style={styles.rangeAlerts}>
+            <Text style={styles.secondary}>Range alerts</Text>
+            <Switch accessibilityLabel={label + ' range alerts'} value={input.enabled} disabled={saving || boardOff}
               trackColor={{ false: theme.borderStrong, true: theme.adapt(theme.borderStrong, '#9ABEB6') }}
               thumbColor={input.enabled ? theme.accent : theme.textMuted}
               onValueChange={enabled => change(key, { enabled, values: enabled && !input.values.length ? fallback.map(String) : input.values })} />
           </View>
+          {boardOff && <Text style={styles.secondary}>Saved limits stay in place while the board sensor is off.</Text>}
           {key === 'waterLevel' && <Text style={styles.secondary}>Low reservoir level only</Text>}
           {key === 'lightIntensity' && <Text style={styles.secondary}>{period === 'day' ? 'Low light' : 'Excess light'} · 0–3,500 lux</Text>}
           {input.enabled && <>
             <SensorRangeSlider motionKey={period + ':' + presetRevision} name={label} values={values} bounds={bounds} editable={allowed} step={scale[key][2]}
               colors={trackColors}
-              disabled={saving} onChange={(index, raw, step) => {
+              disabled={saving || boardOff} onChange={(index, raw, step) => {
                 const lower = values[index - 1] ?? bounds[0];
                 const upper = values[index + 1] ?? bounds[1];
                 const next = [...values];
@@ -225,7 +261,7 @@ function ThresholdForm({ device }) {
                   value={input.values[index]} onChangeText={value => {
                     const next = [...input.values]; next[index] = value;
                     change(key, { enabled: true, values: next });
-                  }} editable={!saving} style={[styles.input, errors[period + key] && styles.invalid]} />
+                  }} editable={!saving && !boardOff} style={[styles.input, errors[period + key] && styles.invalid]} />
               </View>)}
             </View>
           </>}
@@ -248,10 +284,14 @@ const createStyles = theme => StyleSheet.create({
   context: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md, marginBottom: spacing.lg },
   contextIcon: { width: 42, height: 42, borderRadius: borderRadius.md, backgroundColor: theme.activeTint, alignItems: 'center', justifyContent: 'center' },
   contextCopy: { flex: 1, minWidth: 0, gap: spacing.xs },
+  manageBoard: { minHeight: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: theme.borderStrong,
+    borderRadius: borderRadius.md, paddingHorizontal: spacing.sm },
+  manageBoardText: { ...typography.bodySmall, ...buttonLabelAlignment, color: theme.accent, fontWeight: '700' },
   deviceName: { ...typography.h3, color: theme.text },
   secondary: { ...typography.bodySmall, color: theme.textSecondary },
   notice: { gap: spacing.sm, padding: spacing.md },
   form: { gap: spacing.md },
+  help: { gap: spacing.xs },
   toolbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   stackedToolbar: { flexDirection: 'column', alignItems: 'stretch' },
   periods: { flexDirection: 'row', gap: spacing.sm },
@@ -266,6 +306,10 @@ const createStyles = theme => StyleSheet.create({
   legend: { flexDirection: 'row', alignItems: 'center', gap: 5, marginRight: spacing.sm },
   legendDot: { width: 8, height: 8, borderRadius: 4 },
   sensorHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  sensorName: { flex: 1, minWidth: 0 },
+  boardBadge: { backgroundColor: theme.surfaceLight, borderRadius: borderRadius.sm, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, maxWidth: '54%' },
+  boardBadgeText: { ...typography.caption, fontWeight: '700', textAlign: 'center' },
+  rangeAlerts: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   ranges: { gap: spacing.sm },
   rangesWide: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
   range: { gap: spacing.sm, padding: spacing.md, minWidth: 0 },

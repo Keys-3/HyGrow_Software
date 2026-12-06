@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cropPresetOptions, getCropPresetKey, getPlantTargets, getFarmDateString, validateThresholdPolicy } from '../src/utils/plantThresholds.ts';
+import { cropPresetOptions, deviceCropTargetsAt, getCropPresetKey, getPlantTargets, getFarmDateString, validateThresholdPolicy } from '../src/utils/plantThresholds.ts';
+import { deviceTargetsAt } from '../../Backend/utils/cropTargets.js';
 
 test('crop choices use the same keys as target presets and accept established crop aliases', () => {
   for (const { key, name } of cropPresetOptions) assert.equal(getCropPresetKey(name), key);
@@ -28,6 +29,33 @@ import { buildPlantLogCsv } from '../src/utils/plantLogCsv.ts';
 import { createEmptyDailyAccumulator, addReadingToDailyAccumulator, computeDailyAveragesFromAccumulator, buildDailyLogFirestorePayload } from '../src/utils/dailySensorAveraging.ts';
 const day = new Date('2026-11-25T06:30:00Z');
 const night = new Date('2026-11-25T17:30:00Z');
+test('legacy paired schedules use crop night ranges for active sensors and retain shared measurements', () => {
+  const targets = {
+    temperature: { min: 24, max: 29 },
+    lightIntensity: { min: 1200, max: 8000 },
+    ph: { min: 5.3, max: 6.9 },
+    waterLevel: { min: 50, max: 80, warningMin: 35, warningMax: 95 },
+  };
+  for (const crop of ['Methi', 'Tomatoes', 'Custom amaranth']) {
+    const legacy = { crop, timeZone: 'Asia/Kolkata', targets };
+    const client = deviceCropTargetsAt(legacy, night);
+    const { night: preset } = getPlantTargets({ crop }, night);
+    assert.deepEqual(client.thresholds, {
+      temperature: preset.temperature, lightIntensity: preset.lightIntensity, ph: targets.ph,
+      waterLevel: { min: 50, max: 100, warningMin: 35, warningMax: 100 },
+    });
+    assert.equal(client.day.lightIntensity.max, 3500);
+    assert.deepEqual(client.day.temperature, targets.temperature);
+    for (const nightTargets of [undefined, {}, { temperature: targets.temperature, ph: { min: 5.9, max: 6 } }]) {
+      const board = { activeCrop: crop, timeZone: legacy.timeZone, activeTargets: targets, activeNightTargets: nightTargets };
+      assert.deepEqual(deviceTargetsAt(board, day.getTime()), deviceCropTargetsAt({ ...legacy, nightTargets }, day).thresholds);
+      const resolved = deviceCropTargetsAt({ ...legacy, nightTargets }, night).thresholds;
+      assert.deepEqual(deviceTargetsAt(board, night.getTime()), resolved);
+      if (nightTargets) assert.deepEqual(resolved, nightTargets);
+    }
+  }
+});
+
 test('crop identity wins over old set labels and category, with distinct day and night targets', () => {
   const methi = getPlantTargets({ name: 'Fenugreek', category: 'Fruiting vegetables' }, day);
   assert.equal(methi.cropKey, 'fenugreek'); assert.equal(methi.period, 'day');

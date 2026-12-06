@@ -49,6 +49,8 @@ Choose a catalog crop or enter a custom crop when starting a cycle. The catalog 
 
 [Crop data, sensor limits, and photo credits](docs/CROP_PROFILES.md)
 
+In a crop log, use **Export** to choose the dates and download CSV, JSON, or a ZIP with CSV and available photos. **Download day** exports the expanded entry. Files follow the sensor visibility settings for the crop workspace.
+
 ### Welcome and account pages
 
 - The website opens **Home** at `/` on desktop, tablet, and phone browsers. The old `/home` address redirects there.
@@ -106,7 +108,21 @@ The API checks the account session and device membership before serving device o
 
 ## Run locally
 
-From this repository, open PowerShell 5.1+ with Node.js 22.13+ installed. Install `age` if you need the encrypted environment backups. Run `.\dev.ps1` and choose a number.
+Use PowerShell 5.1+ and Node.js 22.13+ from this repository. Install `age` to restore the team’s encrypted environment backups. Run these commands from a fresh checkout.
+
+```powershell
+.\dev.ps1 Setup
+.\dev.ps1 Decrypt
+.\dev.ps1 Hosted
+```
+
+`Setup` installs the frontend and backend packages from their lockfiles. `Decrypt` prompts for the `AGE-SECRET-KEY-1…` line and masks it as you paste. It checks all three backups before restoring `.env` in the software root, `Frontend`, and `Backend`. You can also pass `-IdentityFile` with the path to an existing age identity file. Without the team key, skip `Decrypt` and use `Hosted` to run the web app against the public HyGrow API.
+
+`Hosted` starts the frontend and proxies API requests to Coolify over HTTPS. Coolify continues to run the backend and its databases. Expo prints the local web address. Use **Ctrl+C** to stop.
+
+`Encrypt`, `Decrypt`, and `CheckEnv` accept `-Scope Root`, `-Scope Frontend`, or `-Scope Backend` to select one file. `Decrypt` keeps existing files when their contents differ unless you explicitly use `-Force`. Commit encrypted `.env.age` backups and their matching `.env.example` templates. Keep plaintext `.env` files and the private key out of Git. The root `.env` is optional and holds access details for pgAdmin, a database administration tool.
+
+Use `Local` only for isolated API development with your own PostgreSQL and Redis services and a development device-token signing key. MongoDB is optional for testing raw sensor archiving.
 
 | Number | Option |
 | --- | --- |
@@ -114,11 +130,12 @@ From this repository, open PowerShell 5.1+ with Node.js 22.13+ installed. Instal
 | **2** | Decrypt environment backups |
 | **3** | Encrypt environment backups |
 | **4** | Check environment files against templates |
-| **5** | Run the frontend and backend locally |
-| **6** | Run the frontend with the hosted backend |
+| **5** | Run the frontend with the Coolify backend |
+| **6** | Run with separately configured development databases |
+| **7** | Open HyGrow pgAdmin |
 | **0** | Exit |
 
-For a fresh clone, choose **1**, then **2** if you have the team age identity. Otherwise copy both `.env.example` templates to `.env`. Run **4** to check the keys. Choose **5** after configuring local database connections, or **6** to use the hosted API. Expo prints the web address. Use **Ctrl+C** to stop.
+Run `.\dev.ps1` without arguments to open the menu.
 
 ## Where to work
 

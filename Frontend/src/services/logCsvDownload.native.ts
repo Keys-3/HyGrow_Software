@@ -1,11 +1,19 @@
 import * as FileSystem from 'expo-file-system/legacy';
-export async function downloadLogCsv(filename: string, contents: string) {
+async function shareText(filename: string, contents: string, mimeType: string, UTI: string) {
   const Sharing = await import('expo-sharing');
   if (!FileSystem.cacheDirectory) throw new Error('File export is unavailable on this device.');
   if (!await Sharing.isAvailableAsync()) throw new Error('File sharing is unavailable on this device.');
   const uri = FileSystem.cacheDirectory + filename.replace(/[^A-Za-z0-9_.-]/g, '_');
   await FileSystem.writeAsStringAsync(uri, contents, { encoding: FileSystem.EncodingType.UTF8 });
-  await Sharing.shareAsync(uri, { mimeType: 'text/csv', UTI: 'public.comma-separated-values-text', dialogTitle: 'Save plant readings and photos' });
+  await Sharing.shareAsync(uri, { mimeType, UTI, dialogTitle: 'Save plant records' });
+}
+
+export async function downloadLogCsv(filename: string, contents: string) {
+  await shareText(filename, contents, 'text/csv', 'public.comma-separated-values-text');
+}
+
+export async function downloadLogJson(filename: string, contents: string) {
+  await shareText(filename, contents, 'application/json', 'public.json');
 }
 
 export async function downloadLogArchive(filename: string, contents: Uint8Array) {

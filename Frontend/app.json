@@ -33,7 +33,6 @@
         "recordAudioAndroid": false,
         "barcodeScannerEnabled": false
       }],
-      "./native/plugins/withLocalTelemetry",
       "./native/plugins/withAndroidMemory"
     ],
     "ios": {

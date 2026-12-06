@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { Client } from '@gradio/client';
 import express from 'express';
 import { normalizeResult } from '../utils/formatter.js';
 import { growthPrediction } from '../controllers/growthController.js';
@@ -18,6 +20,29 @@ test('growth rejects invalid sensor values before contacting a model', async () 
   const app = express(); app.post('/', growthPrediction); app.use(errorHandler);
   for (const body of [{}, { temperature: 20, humidity: 101, tds: 800, ph: 6 }, { temperature: '20', humidity: 60, tds: 800, ph: 6 }]) {
     assert.equal((await request(app, '/', body)).status, 400);
+  }
+});
+
+test('plant models use the configured Spaces or fall back to the project Spaces', async t => {
+  const keys = ['HYGROW_DISEASE_DETECTION_SPACE', 'HYGROW_GROWTH_PREDICTION_SPACE'];
+  const previous = keys.map(key => process.env[key]);
+  t.after(() => keys.forEach((key, index) => {
+    if (previous[index] === undefined) delete process.env[key];
+    else process.env[key] = previous[index];
+  }));
+
+  const connect = t.mock.method(Client, 'connect', async () => ({ predict: async () => ({ data: [] }) }));
+  const scenarios = [
+    ['configured', ['test/leaf', 'test/growth'], ['test/leaf', 'test/growth']],
+    ['default', ['', ''], ['sam120904/hydro-disease-detector', 'sam120904/hydrogrow-ai-growth-prediction']],
+  ];
+  for (const [scenario, values, expected] of scenarios) {
+    keys.forEach((key, index) => { process.env[key] = values[index]; });
+    const { detectDisease } = await import(`../services/gradioService.js?${scenario}`);
+    const { predictGrowth } = await import(`../services/growthPrediction.js?${scenario}`);
+    await detectDisease(fileURLToPath(import.meta.url));
+    await predictGrowth({ temperature: 20, humidity: 60, tds: 800, ph: 6 });
+    assert.deepEqual(connect.mock.calls.slice(-2).map(call => call.arguments[0]), expected);
   }
 });
 

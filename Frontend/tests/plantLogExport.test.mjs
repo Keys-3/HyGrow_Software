@@ -10,7 +10,7 @@ const fflate = require('fflate');
 const source = fs.readFileSync(new URL('../src/utils/plantLogExport.ts', import.meta.url), 'utf8');
 const exports = {};
 vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { exports, require: name => name === 'fflate' ? fflate : { buildPlantLogCsv }, Uint8Array, atob });
-const { buildPlantLogExport } = exports;
+const { buildPlantLogExport, buildPlantLogJson, selectPlantLogRange } = exports;
 const uri = 'hygrow-photo:farmer/one';
 const data = 'data:image/png;base64,iVBORw0KGgo=';
 const plant = { id: 'methi', name: '<Methi & herbs>' };
@@ -44,4 +44,26 @@ test('archive CSV and preview omit disabled sensor values while preserving the o
  assert.ok(csv.includes('AirTemp_C'));
  assert.ok(!csv.includes('6.37') && !csv.includes('EC_mS') && !csv.includes('4.38'));
  assert.equal(stored.readings.ph, 6.37);
+});
+
+test('the export range includes both dates and preserves the order of the original log list', () => {
+  const source = ['2026-12-07', '2026-12-05', '2026-12-04', '2026-12-06'].map(dateString => ({ dateString }));
+  const selected = selectPlantLogRange(source, '2026-12-05', '2026-12-06');
+  assert.deepEqual(Array.from(selected, day => day.dateString), ['2026-12-05', '2026-12-06']);
+  assert.equal(source[0].dateString, '2026-12-07');
+  assert.equal(selectPlantLogRange(source, '2026-12-09', '2026-12-09').length, 0);
+});
+
+test('JSON preserves dated stages and visible readings without private photo references', () => {
+  const json = buildPlantLogJson(plant, [{ ...record, stage: 'Seedling', stageSource: 'estimated', stageDay: 6,
+    sampleCount: 16, readings: { temperature: 24, ph: 6.37 }, minReadings: null }], ['temperature']);
+  const [day] = JSON.parse(json).records;
+  assert.equal(day.date, record.dateString);
+  assert.equal(day.stage, 'Seedling');
+  assert.equal(day.day, 6);
+  assert.equal(day.sampleCount, 16);
+  assert.deepEqual(day.readings, { temperature: 24 });
+  assert.equal(day.photos[0].id, record.photos[0].id);
+  assert.ok(!json.includes(uri) && !json.includes('6.37'));
+  assert.ok(!buildPlantLogCsv(plant, [record], {}, ['temperature'], false).includes('photos.html'));
 });

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, AppState, Image, Keyboard, Linking, Platform, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import { openBrowserAsync } from 'expo-web-browser';
-import { ArrowRight, Bluetooth, ChevronRight, CircleAlert, CircleCheck, Cpu, Download, Droplets, ExternalLink, Eye, EyeOff, Info, KeyRound, NotebookPen, Pencil, Plus, RefreshCw, RotateCcw, SlidersHorizontal, Sprout, Trash2, Users, Wifi } from 'lucide-react-native';
+import { ArrowRight, Bluetooth, ChevronRight, CircleAlert, CircleCheck, Clock, CloudUpload, Cpu, Download, Droplets, ExternalLink, Eye, EyeOff, FlaskConical, Info, KeyRound, NotebookPen, Pencil, Plus, RefreshCw, RotateCcw, SlidersHorizontal, Sprout, Sun, Thermometer, Trash2, Users, Waves, Wifi, Zap } from 'lucide-react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { BrandIcon } from './BrandIcon';
 import { FloatingNotice } from './FloatingNotice';
@@ -26,6 +26,7 @@ import { useOwnedDevicePresence } from '../hooks/useOwnedDevicePresence';
 import { getCropImage } from '../utils/cropImages';
 import { captureAuthSession } from '../services/authHeaders';
 import { boardOrigin, browserLanError, defaultBoardAddress, discoverOwnedLanStatus } from '../services/ownedLocalWeb';
+import { readSensorHardware } from '../utils/sensorHardware';
 
 const calibrationSensors = {
   tds: { label: 'Total dissolved solids (TDS)', anchor: 'tds-calibration' },
@@ -33,6 +34,16 @@ const calibrationSensors = {
   ph: { label: 'pH sensor', anchor: 'ph-calibration' },
 } as const;
 type CalibrationSensor = keyof typeof calibrationSensors;
+const hardwareSensors = [
+  { metric: 'temperature', label: 'Air temperature and humidity', detail: 'Shared DHT sensor · VPD is calculated', Icon: Thermometer },
+  { metric: 'lightIntensity', label: 'Light intensity', Icon: Sun },
+  { metric: 'waterLevel', label: 'Water level', Icon: Waves },
+  { metric: 'waterTemp', label: 'Water temperature', Icon: Thermometer },
+  { metric: 'ph', label: 'pH sensor', Icon: FlaskConical },
+  { metric: 'tds', label: 'TDS sensor', Icon: Zap },
+] as const;
+const hardwareQualityLabel = { fault: 'Sensor fault', simulated: 'Simulated', waiting: 'Waiting for readings' } as const;
+const hardwareSettingsAnchor = 'sensor-settings';
 const defaultDoctorPassword = 'hygrowadmin';
 const browserPairingSteps = [
   ['Prepare your board', 'With the board on, hold BOOT for 3 seconds, then release.'],
@@ -44,17 +55,18 @@ type TargetedSetup = { device: DeviceTarget; action: 'wifi' | 'password' };
 type ConnectionTask = TargetedSetup['action'] | 'reveal';
 const connectionTaskTitles = { wifi: 'Change Wi-Fi network', password: 'Change device access password', reveal: 'Show Wi-Fi password' };
 type SetupDialog = 'network' | 'manual' | 'saved' | 'doctor';
-type DeviceActionsView = 'actions' | 'rename' | 'connection' | 'calibration' | 'firmware' | 'owners' | 'info' | 'remove';
+type DeviceActionsView = 'actions' | 'rename' | 'connection' | 'calibration' | 'hardware' | 'firmware' | 'owners' | 'info' | 'remove';
 type PairingScan = { controller: AbortController; target: TargetedSetup | null; selected?: PairingDevice };
 
 const actionTitles: Record<Exclude<DeviceActionsView, 'actions'>, string> = {
   rename: 'Edit name', connection: 'Connection settings', calibration: 'Calibrate sensor',
-  firmware: 'Firmware update', owners: 'Device owners', info: 'Device information', remove: 'Remove from my devices?',
+  hardware: 'Sensor hardware', firmware: 'Firmware update', owners: 'Device owners', info: 'Device information', remove: 'Remove from my devices?',
 };
 
-export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack, onOpenDevice, onOpenCrop, onAssignCrop, onOpenThresholds, onStartSetup, onRemoved }: {
+export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initialBackLabel, onBack, onOpenDevice, onOpenCrop, onAssignCrop, onOpenThresholds, onStartSetup, onRemoved }: {
   deviceId?: string;
-  initialView?: 'actions' | 'calibration';
+  initialView?: 'actions' | 'calibration' | 'hardware';
+  initialBackLabel?: string;
   onBack?: () => void;
   onOpenDevice?: (id: string) => void;
   onOpenCrop?: (deviceId: string) => void;
@@ -466,7 +478,8 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
     Keyboard.dismiss();
     if (pairingActive) stopPairing();
     if (deviceId && pairingActive) return;
-    if (deviceId && actionsView !== 'actions') showActionsView('actions');
+    if (actionsView === 'hardware' && initialView === 'hardware') onBack?.();
+    else if (deviceId && actionsView !== 'actions') showActionsView('actions');
     else onBack?.();
   }
 
@@ -682,11 +695,11 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
   return <View testID="device-detail-content" style={[
     styles.noticeHost,
     actionsView === 'firmware' && styles.firmwareWorkspace,
-    actionsView === 'connection' && styles.connectionWorkspace,
+    (actionsView === 'connection' || actionsView === 'hardware') && styles.connectionWorkspace,
   ]}>
     <SettingsHeading title={actionsView === 'actions' ? actionDevice.name : actionTitles[actionsView]}
       description={actionsView === 'actions' ? undefined : actionDevice.name}
-      onBack={goBack} backLabel={actionsView === 'actions' ? 'Manage devices' : actionDevice.name} />
+      onBack={goBack} backLabel={actionsView === 'actions' ? 'Manage devices' : initialBackLabel && actionsView === initialView ? initialBackLabel : actionDevice.name} />
     {pairingActive ? newDevices : <View style={[styles.section, wide && actionsView === 'actions' && styles.wideWorkspace]}>
       {actionsView === 'actions' && <View style={[styles.card, wide && styles.wideDetailSummary]}>
         <View style={[styles.cropDetail, wide && styles.wideCropDetail]}>
@@ -711,6 +724,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
             onPress={() => onOpenCrop(actionDevice.deviceId)} />}
           {onOpenThresholds && <DeviceAction icon={SlidersHorizontal} label="Adjust thresholds" theme={theme} styles={styles}
             onPress={() => onOpenThresholds(actionDevice.deviceId)} />}
+          <DeviceAction icon={Cpu} label="Sensor hardware" theme={theme} styles={styles} onPress={() => showActionsView('hardware')} />
           <DeviceAction icon={Droplets} label="Calibrate sensor" theme={theme} styles={styles}
             onPress={() => showActionsView('calibration')} />
           {(canPair || canOpenWebDoctor) && <DeviceAction icon={Wifi} label="Connection settings" theme={theme} styles={styles}
@@ -807,6 +821,8 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
           </View>
           <DeviceAction icon={Trash2} label="Remove from my devices" theme={theme} styles={styles} danger onPress={() => showActionsView('remove')} />
         </>}
+        {actionsView === 'hardware' && focused && <SensorHardwarePanel device={actionDevice} theme={theme} styles={styles} busy={busy}
+          onOpenSettings={canOpenWebDoctor ? () => doctorUrl ? void Linking.openURL(doctorUrl) : openWebDoctor(actionDevice, hardwareSettingsAnchor, true) : undefined} />}
         {actionsView === 'owners' && <DeviceOwners key={uid + ':' + actionDevice.deviceId + ':' + actionDevice.ownershipEpoch}
           deviceId={actionDevice.deviceId} ownershipEpoch={actionDevice.ownershipEpoch} onFeedback={setFeedback}
           theme={theme} styles={styles} />}
@@ -1326,6 +1342,70 @@ function PairedDeviceStatus({ deviceId, direct, cloudStatus, styles, theme }: {
   return <DeviceStatus status={status} styles={styles} theme={theme} />;
 }
 
+function SensorHardwarePanel({ device, styles, theme, busy, onOpenSettings }: {
+  device: OwnedDevice; styles: ThemedStyles; theme: DeviceTheme; busy: boolean; onOpenSettings?: () => void;
+}) {
+  const { current, stale, loading } = useSensorData(managedSetId(device.deviceId));
+  const report = current?.deviceId === device.deviceId && (!device.hardwareId || current.hardwareId === device.hardwareId) ? current : null;
+  const sampledAt = report?.lastSensorTimestamp ? new Date(report.lastSensorTimestamp) : null;
+  const lastSample = sampledAt && Number.isFinite(sampledAt.getTime())
+    ? sampledAt.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : null;
+  const reportLabel = !report ? loading ? 'Waiting for a report from this board…' : 'This board hasn’t reported its sensor switches.'
+    : stale ? (lastSample ? `Last reported ${lastSample}` : 'Showing the last report from this board.')
+      : report.source === 'local' ? 'Reported by your board over Direct' : 'Reported by your board over Cloud';
+  const intervals = [
+    { label: 'Sensor read interval', value: report?.readIntervalMs, Icon: Clock },
+    { label: 'Cloud upload interval', value: report?.uploadIntervalMs, Icon: CloudUpload },
+  ];
+
+  return <View testID="device-sensor-hardware" style={styles.hardwareLayout}>
+    <View style={styles.hardwareSensors}>
+      <Text role="heading" aria-level={2} style={styles.title}>Hardware switches</Text>
+      <Text accessibilityLiveRegion="polite" style={styles.secondary}>{reportLabel}</Text>
+      <View style={styles.optionList}>
+        {hardwareSensors.map(input => {
+          const { Icon, metric, label } = input;
+          const status = readSensorHardware(report, metric, stale);
+          const detail = 'detail' in input ? input.detail : null;
+          const flag = status.quality && hardwareQualityLabel[status.quality];
+          const color = status.quality === 'fault' ? theme.danger : status.state === 'on' ? theme.accent : theme.textSecondary;
+          return <View key={metric} testID={`device-hardware-${metric}`} style={styles.hardwareSensorRow}>
+            <Icon size={19} color={theme.accent} aria-hidden />
+            <View style={styles.itemCopy}>
+              <Text style={styles.itemTitle}>{label}</Text>
+              {detail && <Text style={styles.secondary}>{detail}</Text>}
+            </View>
+            <View style={styles.hardwareState}>
+              <Text style={[styles.hardwareStateLabel, { color }]}>{status.label}</Text>
+              {!!flag && <Text style={styles.hardwareStateDetail}>{flag}</Text>}
+            </View>
+          </View>;
+        })}
+      </View>
+    </View>
+    <View style={styles.hardwareTiming}>
+      <Text role="heading" aria-level={2} style={styles.title}>Board timing</Text>
+      <View style={styles.optionList}>
+        {intervals.map(({ label, value, Icon }) => <View key={label} style={styles.hardwareSensorRow}>
+          <Icon size={19} color={theme.info} aria-hidden />
+          <View style={styles.itemCopy}>
+            <Text style={styles.secondary}>{label}</Text>
+            <Text style={styles.itemTitle}>{boardIntervalLabel(value)}</Text>
+          </View>
+        </View>)}
+      </View>
+      <Text style={styles.secondary}>Connect to the board’s Wi-Fi network and open System Settings in Web Doctor to change hardware or timing.</Text>
+      {onOpenSettings && <Button label={busy ? 'Opening Web Doctor…' : 'Edit in Web Doctor'} icon={ExternalLink} onPress={onOpenSettings}
+        centered disabled={busy} theme={theme} styles={styles} />}
+    </View>
+  </View>;
+}
+
+function boardIntervalLabel(interval?: number) {
+  if (!Number.isFinite(interval) || interval === undefined || interval <= 0) return 'Not reported';
+  return interval < 1000 ? `${interval} ms` : `${interval / 1000} s`;
+}
+
 function DeviceStatus({ status, styles, theme }: { status: 'checking' | 'online' | 'offline'; styles: ThemedStyles; theme: DeviceTheme }) {
   if (status === 'checking') return null;
   const color = status === 'online' ? theme.success : theme.danger;
@@ -1474,6 +1554,14 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean, c
   ownerCopy: { flexGrow: 1, flexShrink: 1, minWidth: 0, gap: spacing.xs },
   firmwareProgress: { gap: spacing.sm },
   connectionWorkspace: { width: '100%', maxWidth: 820, alignSelf: 'center' },
+  hardwareLayout: { flexDirection: stackActions ? 'column' : 'row', gap: spacing.lg },
+  hardwareSensors: { flex: stackActions ? undefined : 1.35, minWidth: 0, gap: spacing.sm },
+  hardwareTiming: { flex: stackActions ? undefined : 1, minWidth: 0, gap: spacing.sm },
+  hardwareSensorRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
+    padding: spacing.sm, backgroundColor: theme.surfaceLight, borderRadius: borderRadius.md },
+  hardwareState: { flexShrink: 1, minWidth: 0, maxWidth: '42%', alignItems: 'flex-end', gap: 2 },
+  hardwareStateLabel: { ...typography.bodySmall, fontWeight: '700', textAlign: 'right' },
+  hardwareStateDetail: { ...typography.caption, color: theme.textSecondary, textAlign: 'right' },
   networkSummary: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
     padding: spacing.md, borderRadius: borderRadius.lg, backgroundColor: theme.surfaceLight },
   networkIdentity: { flex: 1, minWidth: 0, flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },

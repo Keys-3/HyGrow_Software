@@ -10,7 +10,7 @@ import useAppStore from '../store/useAppStore';
 import { parseManagedSetId, useDeviceDirectory } from '../store/deviceDirectory';
 import { loadDeviceKey, readOwnedStatus } from '../services/deviceTransport';
 import { browserLanError, discoverOwnedLanStatus } from '../services/ownedLocalWeb';
-import { effectiveConnectionMode, fetchLocalStatus, getConfiguredHardwareId, getConfiguredLocalAddress, getLocalTransportError, resolveLocalEndpoint } from '../services/localIotService';
+import { effectiveConnectionMode, fetchLocalStatus, getLocalTransportError, resolveLocalEndpoint } from '../services/localIotService';
 import { resolveSensorDeviceId } from '../utils/deviceAssignment';
 import type { ConnectionMode } from '../store/slices/sensorSlice';
 import { appendHistory, freshness, mergeArchivedTelemetry, normalizeTelemetry, resolveMigratedDeviceId, selectTelemetry, telemetryIsEarlier, type ArchivedTelemetry } from '../utils/telemetry';
@@ -176,9 +176,9 @@ function createSensorStream(sensorSetId?: string) {
       const binding = localBinding && resolveMigratedDeviceId(localBinding.deviceId) === currentDeviceId ? localBinding : null;
       const previousHardwareId = trustedHardwareId;
       trustedHardwareId = identity
-        ? managed?.hardwareId || verifiedHardwareId || binding?.hardwareId || getConfiguredHardwareId(currentDeviceId)
+        ? managed?.hardwareId || verifiedHardwareId || binding?.hardwareId || ''
         : '';
-      const address = binding?.hardwareId ? binding.ip : getConfiguredLocalAddress(currentDeviceId);
+      const address = binding?.ip;
       const platformError = getLocalTransportError(Platform.OS, globalThis.location?.protocol);
       let nextUrl: string | null = null;
       let policyError: string | null = null;

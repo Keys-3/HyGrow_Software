@@ -31,7 +31,7 @@ const runtime = createCoolifyRuntime();
 let pruneSamples, notificationTimer, telemetryArchive, telemetryFlushTimer;
 async function startCoolify() {
   try {
-    const credentials = createDeviceCredentials(process.env.HYGROW_DEVICE_TOKEN_KEY);
+    const credentials = createDeviceCredentials(process.env.HYGROW_DEVICE_TOKEN_SIGNING_KEY);
     telemetryArchive = createSensorTelemetryArchive(runtime.pool, process.env.MONGODB_URI);
     const database = createPostgresDeviceStore(runtime.pool, { archiveTelemetry: Boolean(telemetryArchive) });
     await runtime.pool.query(postgresAccountsSchema);
@@ -56,12 +56,12 @@ async function startCoolify() {
     const onRegistered = sendEmail ? account => {
       // A delivery failure must never undo registration or delay the sign-in response.
       void Promise.resolve().then(() => {
-        const { subject, text, html } = welcomeEmail(account, process.env.HYGROW_PUBLIC_ORIGIN);
+        const { subject, text, html } = welcomeEmail(account, process.env.HYGROW_ACCOUNT_EMAIL_WEB_ORIGIN);
         return sendEmail(account.email, subject, text, html);
       }).catch(() => console.warn('Could not deliver the HyGrow welcome email.'));
     } : undefined;
     const accounts = createPostgresAccounts(runtime.pool, { onRegistered });
-    const recovery = createAccountRecovery({ pool: runtime.pool, sendEmail, publicOrigin: process.env.HYGROW_PUBLIC_ORIGIN });
+    const recovery = createAccountRecovery({ pool: runtime.pool, sendEmail, publicOrigin: process.env.HYGROW_ACCOUNT_EMAIL_WEB_ORIGIN });
     const recoveryLimit = (scope, max, key) => createRedisRateLimit(runtime.getRedis, {
       scope, max, key, windowMs: 20 * 60_000,
     });

@@ -77,7 +77,11 @@ export function deviceCropTargetsAt(plant: { crop?: string; timeZone?: string | 
     return other;
   };
   const day = normalize(plant.targets);
-  const night = plant.nightTargets == null ? day : normalize(plant.nightTargets);
+  const night = plant.nightTargets == null
+    ? Object.fromEntries(Object.entries(day).map(([key, range]) => [
+      key, key === 'temperature' || key === 'humidity' || key === 'vpd' || key === 'lightIntensity' ? context.night[key] : range,
+    ]))
+    : normalize(plant.nightTargets);
   return { ...context, day, night, thresholds: context.period === 'day' ? day : night };
 }
 

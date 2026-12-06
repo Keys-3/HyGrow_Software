@@ -116,21 +116,9 @@ readings. The account keeps its saved crop history, including completed cycles.
 To revoke a previously issued LAN key, reset ownership with BOOT and pair the
 board again.
 
-## Known-address LAN configuration
+## Direct Wi-Fi discovery
 
-The native app accepts a configured LAN endpoint for a matching device where platform policy permits it.
-Set the URL before starting Expo or building the native app:
-
-```dotenv
-EXPO_PUBLIC_DEVICE_ID=grow-01
-EXPO_PUBLIC_LOCAL_STATUS_URL=http://192.168.0.42/status
-EXPO_PUBLIC_HARDWARE_ID=esp32-aabbccddeeff
-```
-
-The app validates device identity before accepting a LAN response. Android
-HTTP is limited to the configured host. Supported browsers use automatic LAN
-discovery without this native configuration. Expo public variables are
-embedded in client builds and must only contain public configuration.
+Pair a board in Manage Devices and select it. The app discovers the board on the local network and verifies its identity and ownership before accepting a LAN response. Supported browsers use local network access when granted. A legacy board can still use an account-verified local binding on supported transports, including an iOS `.local` hostname. On Android, pair the board to use Direct Wi-Fi, or use its cloud readings. All users install the same app build.
 
 ## Verification
 

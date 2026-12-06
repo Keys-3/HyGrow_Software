@@ -1,17 +1,5 @@
-import { normalizeTelemetry, resolveMigratedDeviceId } from '../utils/telemetry';
+import { normalizeTelemetry } from '../utils/telemetry';
 import type { ConnectionMode } from '../store/slices/sensorSlice';
-
-export const configuredLocalAddress = process.env.EXPO_PUBLIC_LOCAL_STATUS_URL?.trim() || '';
-const configuredDeviceId = resolveMigratedDeviceId(process.env.EXPO_PUBLIC_DEVICE_ID?.trim() || '');
-const configuredHardwareId = process.env.EXPO_PUBLIC_HARDWARE_ID?.trim() || '';
-
-export function getConfiguredHardwareId(deviceId: string) {
-  return deviceId && deviceId === configuredDeviceId ? configuredHardwareId : '';
-}
-
-export function getConfiguredLocalAddress(deviceId: string) {
-  return deviceId && deviceId === configuredDeviceId ? configuredLocalAddress : '';
-}
 
 export function parseLocalStatusUrl(address: string): URL {
   const input = address.trim();
@@ -34,8 +22,8 @@ export function parseLocalStatusUrl(address: string): URL {
 }
 
 export function getLocalTransportError(platform: string, protocol?: string) {
-  if (platform === 'android' && !configuredLocalAddress) {
-    return 'Direct Wi-Fi requires an Android build configured for the device address.';
+  if (platform === 'android') {
+    return 'Pair the board in Manage Devices to use Direct Wi-Fi on Android.';
   }
   if (platform === 'web' && protocol !== 'http:') {
     return 'Use the native app for direct Wi-Fi. This site uses Firebase.';
@@ -52,12 +40,8 @@ export function resolveLocalEndpoint(address: string, platform: string, protocol
   const unsupported = getLocalTransportError(platform, protocol);
   if (unsupported) throw new Error(unsupported);
   const endpoint = parseLocalStatusUrl(address);
-  if (platform === 'android' && endpoint.href !== parseLocalStatusUrl(configuredLocalAddress).href) {
-    throw new Error('This Android build allows direct Wi-Fi only to its configured device address.');
-  }
-  if (platform === 'ios' && !endpoint.hostname.endsWith('.local') &&
-      (!configuredLocalAddress || endpoint.hostname !== parseLocalStatusUrl(configuredLocalAddress).hostname)) {
-    throw new Error('Use a .local hostname or an iOS build configured for this IP address.');
+  if (platform === 'ios' && !endpoint.hostname.endsWith('.local')) {
+    throw new Error('Use the board’s .local hostname, or pair it in Manage Devices.');
   }
   return endpoint;
 }

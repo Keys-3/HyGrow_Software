@@ -2,6 +2,30 @@ import { zipSync, strToU8 } from 'fflate';
 import { buildPlantLogCsv } from './plantLogCsv';
 const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]!));
 const safeName = (value: unknown) => String(value || 'photo').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 70);
+
+export function selectPlantLogRange<T extends { dateString: string }>(records: readonly T[], from: string, to: string) {
+  return records.filter(record => record.dateString >= from && record.dateString <= to)
+    .sort((left, right) => left.dateString.localeCompare(right.dateString));
+}
+
+export function buildPlantLogJson(plant: any, records: any[], visibleSensorKeys: readonly string[]) {
+  const selectReadings = (values?: Record<string, unknown> | null) => Object.fromEntries(
+    visibleSensorKeys.filter(key => Number.isFinite(values?.[key])).map(key => [key, values?.[key]]),
+  );
+  return JSON.stringify({
+    schemaVersion: 1,
+    crop: { id: plant.id, name: plant.name, category: plant.category, plantingDate: plant.plantingDate, timeZone: plant.timeZone },
+    records: records.map(record => ({
+      date: record.dateString, timestamp: record.timestamp, day: record.stageDay ?? record.dayNumber,
+      stage: record.stage, stageSource: record.stageSource, source: record.source, notes: record.notes,
+      sampleCount: record.sampleCount, readings: selectReadings(record.readings),
+      minReadings: selectReadings(record.minReadings), maxReadings: selectReadings(record.maxReadings),
+      photos: (record.photos ?? []).filter((photo: any) => photo.imageUrl).map((photo: any) => ({
+        id: photo.id, timestamp: photo.timestamp, notes: photo.notes,
+      })),
+    })),
+  }, null, 2);
+}
 /** Portable archive: readable CSV references, real image files, and an offline gallery. */
 export function buildPlantLogExport(plant: any, records: any[], photoData: Record<string, string>, visibleSensorKeys?: readonly string[]) {
   const files: Record<string, Uint8Array> = {};

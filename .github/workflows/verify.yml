@@ -35,7 +35,6 @@ jobs:
       - run: npm --prefix Frontend run build:web
         env:
           EXPO_PUBLIC_BACKEND_URL: https://example.invalid
-          EXPO_PUBLIC_DEVICE_ID: ci-device
   database-integration:
     runs-on: ubuntu-latest
     services:
@@ -74,3 +73,17 @@ jobs:
         working-directory: Backend
       - run: npm test
         working-directory: Backend
+
+  deploy-web:
+    needs: [verify, database-integration]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Keys-3/HyGrow_Software'
+    uses: ./.github/workflows/deploy-coolify.yml
+    secrets:
+      HYGROW_COOLIFY_WEBHOOK_SECRET: ${{ secrets.HYGROW_COOLIFY_WEBHOOK_SECRET }}
+
+  publish-ota:
+    needs: [verify, database-integration]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Keys-3/HyGrow_Software'
+    uses: ./.github/workflows/eas-update.yml
+    secrets:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}

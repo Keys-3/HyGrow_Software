@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
+import { getVisibleSensorKeys } from '../src/utils/telemetry.ts';
 
 const source = readFileSync(new URL('../src/components/DeviceCropWorkspace.js', import.meta.url), 'utf8');
 const { outputText } = ts.transpileModule(source, { compilerOptions: {
@@ -41,7 +42,7 @@ function mount({ params = {}, isDetail = false, devices = [inactiveDevice, activ
     '../utils/plantThresholds': { getFarmDateString: () => '2026-11-30' },
     '../utils/cropStages': { estimateCropStage: () => ({ stage: 'Vegetative' }) },
     '../utils/sensorPreferences': { SENSOR_CHANNELS: {} },
-    '../utils/telemetry': { getVisibleSensorKeys: () => [] },
+    '../utils/telemetry': { getVisibleSensorKeys },
     '../hooks/useSensorData': { __esModule: true, default: () => telemetry },
     '../theme/theme': { useThemeColors: () => ({}), spacing: {}, borderRadius: {}, typography: {} },
     './PlantEvidenceWorkspace': { __esModule: true, default: 'PlantEvidenceWorkspace' },
@@ -133,6 +134,17 @@ test('opening an owned board with an active crop shows that cycle without offeri
   assert.equal(workspace.props.plant.name, 'Kale');
   assert.equal(workspace.props.canAdd, true);
   assert.equal(find(output, element => element.props?.label === 'Choose a crop'), undefined);
+});
+
+test('a disabled board sensor is excluded from live charts while its historical metric remains available', () => {
+  const params = { mode: 'paired', deviceId: 'board-b' };
+  const telemetry = { current: { deviceId: 'board-b', sensorStatus: { dht: { enabled: false, state: 'disabled' } } } };
+  const historical = mount({ isDetail: true, params, telemetry });
+  const live = mount({ isDetail: true, params: { ...params, view: 'trends' }, telemetry });
+  const hasTemperature = result => find(result.output, element => element.type === 'PlantEvidenceWorkspace')
+    .props.metrics.some(metric => metric.key === 'temperature');
+  assert.equal(hasTemperature(historical), true);
+  assert.equal(hasTemperature(live), false);
 });
 
 test('Coolify opens the existing log editor on an active cycle instead of the Firebase photo route', () => {

@@ -43,14 +43,3 @@ export const getBackendUrl = () => {
 };
 
 export const BACKEND_URL = getBackendUrl();
-
-/** Explicit contact-service override for testing the local backend independently. */
-export const getContactBackendUrl = () => {
-  const override = process.env.EXPO_PUBLIC_CONTACT_BACKEND_URL?.trim();
-  if (__DEV__ && Platform.OS === 'web') return getBackendUrl();
-  // A dedicated HTTPS contact service is valid on every platform.
-  if (override) {
-    try { const url = new URL(override); if (url.protocol === 'https:' && !url.username && !url.password && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) return override.replace(/\/$/, ''); } catch {}
-  }
-  return getBackendUrl();
-};

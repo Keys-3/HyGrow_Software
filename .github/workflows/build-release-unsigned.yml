@@ -33,7 +33,6 @@ env:
   APP_NAME: HyGrow
   FRONTEND_DIR: Frontend
   EXPO_PUBLIC_BACKEND_URL: https://hygrow-india.duckdns.org
-  EXPO_PUBLIC_CONTACT_BACKEND_URL: https://hygrow-india.duckdns.org
 
 jobs:
   prepare:

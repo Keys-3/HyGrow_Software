@@ -1,11 +1,15 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, PanResponder, StyleSheet, View } from 'react-native';
+import { Animated, Easing, PanResponder, Platform, StyleSheet, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
+import { useThemeColors } from '../theme/theme';
 
-const inset = 10;
+const inset = 12;
+const gripWidth = 18, gripHeight = 24;
+const boundaryLabels = ['Warning starts', 'Optimal starts', 'Optimal ends', 'Warning ends'];
 const asPercent = value => value.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] });
 
 export default function SensorRangeSlider({ name, values, bounds, editable, step, colors, onChange, disabled, motionKey }) {
+  const theme = useThemeColors();
   const [width, setWidth] = useState(0);
   const [activeIndex, setActiveIndex] = useState(editable[0]);
   const drag = useRef(null);
@@ -46,25 +50,50 @@ export default function SensorRangeSlider({ name, values, bounds, editable, step
       const { values, bounds, editable, width } = current.current;
       const x = event.nativeEvent.locationX - inset;
       const trackWidth = Math.max(1, width - 2 * inset);
-      const value = bounds[0] + x / trackWidth * (bounds[1] - bounds[0]);
-      const index = editable.reduce((closest, candidate) => Math.abs(values[candidate] - value) < Math.abs(values[closest] - value) ? candidate : closest);
-      drag.current = { index, value, trackWidth, span: bounds[1] - bounds[0] };
+      const span = bounds[1] - bounds[0];
+      const value = bounds[0] + x / trackWidth * span;
+      const closest = editable.reduce((selected, candidate) => Math.abs(values[candidate] - value) < Math.abs(values[selected] - value) ? candidate : selected);
+      const coincident = editable.filter(index => values[index] === values[closest]);
+      const index = value > values[closest] ? coincident.at(-1) : coincident[0];
+      const onGrip = Math.abs(value - values[index]) * trackWidth / span <= gripWidth / 2;
+      drag.current = { index, value: onGrip ? values[index] : value, trackWidth, span, coincident: onGrip ? coincident : [] };
       setActiveIndex(index);
-      current.current.onChange(index, value, current.current.step);
+      if (!onGrip) current.current.onChange(index, value, current.current.step);
     },
     onPanResponderMove: (_event, gesture) => {
       if (!drag.current) return;
-      const { index, value, trackWidth, span } = drag.current;
-      current.current.onChange(index, value + gesture.dx / trackWidth * span, current.current.step);
+      const { value, trackWidth, span, coincident } = drag.current;
+      if (coincident.length > 1 && gesture.dx !== 0) {
+        drag.current.index = gesture.dx > 0 ? coincident.at(-1) : coincident[0];
+        drag.current.coincident = [];
+        setActiveIndex(drag.current.index);
+      }
+      current.current.onChange(drag.current.index, value + gesture.dx / trackWidth * span, current.current.step);
     },
     onPanResponderTerminationRequest: () => false,
     onPanResponderRelease: () => { drag.current = null; },
     onPanResponderTerminate: () => { drag.current = null; },
   }), []);
 
-  return <View {...responder.panHandlers} testID="sensor-range-slider" accessible
-    accessibilityRole="adjustable" accessibilityLabel={name + ' range. Use the limits below to select a boundary precisely.'}
-    accessibilityValue={{ min: bounds[0], max: bounds[1], now: values[selectedIndex] }}
+  const webControls = Platform.OS === 'web' ? {
+    tabIndex: disabled ? -1 : 0,
+    onKeyDown: event => {
+      if (disabled) return;
+      const delta = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[event.key];
+      if (delta) onChange(selectedIndex, values[selectedIndex] + delta * step, step);
+      else if (event.key === 'PageUp' || event.key === 'PageDown') {
+        const position = editable.indexOf(selectedIndex) + (event.key === 'PageUp' ? 1 : -1);
+        setActiveIndex(editable[Math.min(editable.length - 1, Math.max(0, position))]);
+      } else return;
+      event.preventDefault();
+    },
+  } : {};
+  const instructions = Platform.OS === 'web' ? ' Use the arrows to adjust, and Page Up or Page Down to select a boundary.' : '';
+
+  return <View {...responder.panHandlers} {...webControls} testID="sensor-range-slider" accessible
+    accessibilityRole="adjustable" accessibilityLabel={name + ' range.' + instructions}
+    accessibilityState={{ disabled }}
+    accessibilityValue={{ min: bounds[0], max: bounds[1], now: values[selectedIndex], text: boundaryLabels[selectedIndex] + ': ' + values[selectedIndex] }}
     accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
     onAccessibilityAction={event => {
       const direction = event.nativeEvent.actionName === 'increment' ? 1 : -1;
@@ -77,8 +106,16 @@ export default function SensorRangeSlider({ name, values, bounds, editable, step
           backgroundColor: color, width: percentValues[index],
         }} />)}
       </View>
-      {width > 2 * inset && editable.map((_index, offset) => <Animated.View key={offset}
-        style={[styles.thumb, { left: percentValues[colors.length + offset] }]} />)}
+      {width > 2 * inset && editable.map((index, offset) => {
+        const active = index === selectedIndex;
+        const color = active ? theme.accent : theme.textSecondary;
+        return <Animated.View key={index} testID={'sensor-range-grip-' + index}
+          style={[styles.thumb, { left: percentValues[colors.length + offset], borderColor: color,
+            backgroundColor: theme.surface, zIndex: active ? 1 : 0 }]}>
+          <View style={[styles.gripLine, { backgroundColor: color }]} />
+          <View style={[styles.gripLine, { backgroundColor: color }]} />
+        </Animated.View>;
+      })}
     </View>
   </View>;
 }
@@ -86,7 +123,9 @@ export default function SensorRangeSlider({ name, values, bounds, editable, step
 const styles = StyleSheet.create({
   touch: { height: 44, paddingHorizontal: inset, touchAction: 'none' },
   scale: { flex: 1, justifyContent: 'center' },
-  track: { flexDirection: 'row', height: 10, borderRadius: 5, overflow: 'hidden', marginTop: 12 },
-  thumb: { position: 'absolute', top: 9, marginLeft: -7, width: 14, height: 14, borderRadius: 7, borderWidth: 2,
-    backgroundColor: '#FFFFFF', borderColor: '#164D3B' },
+  track: { flexDirection: 'row', height: 10, borderRadius: 5, overflow: 'hidden' },
+  thumb: { position: 'absolute', top: '50%', marginTop: -gripHeight / 2, marginLeft: -gripWidth / 2,
+    width: gripWidth, height: gripHeight, borderRadius: 5, borderWidth: 2,
+    flexDirection: 'row', gap: 2, alignItems: 'center', justifyContent: 'center' },
+  gripLine: { width: 1, height: 8, borderRadius: 1 },
 });

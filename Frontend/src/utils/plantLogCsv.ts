@@ -14,6 +14,7 @@ export function buildPlantLogCsv(
   records: any[],
   photoLinks: Record<string, string> = {},
   visibleSensorKeys: readonly string[] = SENSOR_KEYS,
+  includePhotoGallery = true,
 ) {
   const sensorKeys = SENSOR_KEYS.filter(key => visibleSensorKeys.includes(key));
   const hasSensors = sensorKeys.length > 0;
@@ -39,7 +40,7 @@ export function buildPlantLogCsv(
         link: photoLinks[photo.imageUrl] || (/^https:\/\//i.test(photo.imageUrl) ? photo.imageUrl : ''),
       }));
     return [
-      plant.id, plant.name, plant.category, record.dayNumber, record.dateString, record.timestamp, record.stage,
+      plant.id, plant.name, plant.category, record.dayNumber ?? record.stageDay, record.dateString, record.timestamp, record.stage,
       record.sensorSetId || plant.sensorSetId, record.deviceId, record.source,
       ...sensorKeys.map(key => readings[key]),
       ...(showCompliance ? [typeof record.isOptimal === 'boolean' ? record.isOptimal ? 'Optimal' : 'Sub-Optimal' : ''] : []),
@@ -50,7 +51,7 @@ export function buildPlantLogCsv(
       ] : []),
       ...(showCompliance ? [record.compliancePercent] : []),
       photos.length, photos.map(photo => photo.name).join(' | '), photos.map(photo => photo.link).join(' | '),
-      photos.length ? 'photos.html' : '', photos.map(photo => photo.timestamp).join(' | '),
+      photos.length && includePhotoGallery ? 'photos.html' : '', photos.map(photo => photo.timestamp).join(' | '),
       photos.map(photo => photo.notes).join(' | '), record.notes,
     ];
   });

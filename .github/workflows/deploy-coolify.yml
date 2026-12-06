@@ -1,8 +1,10 @@
 name: Deploy HyGrow to Coolify
 
 on:
-  push:
-    branches: [main]
+  workflow_call:
+    secrets:
+      HYGROW_COOLIFY_WEBHOOK_SECRET:
+        required: true
 
 permissions:
   contents: read

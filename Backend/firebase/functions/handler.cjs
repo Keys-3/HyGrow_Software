@@ -56,7 +56,10 @@ async function verifyToken(token) {
 let connection;
 async function predict(image) {
   const { Client, handle_file } = await import('@gradio/client');
-  if (!connection) connection = Client.connect(process.env.HF_SPACE || 'sam120904/hydro-disease-detector').catch(error => { connection = null; throw error; });
+  if (!connection) {
+    const space = process.env.HYGROW_DISEASE_DETECTION_SPACE || 'sam120904/hydro-disease-detector';
+    connection = Client.connect(space).catch(error => { connection = null; throw error; });
+  }
   const client = await connection;
   return client.predict('/predict', { image: handle_file(new Blob([image], { type: imageType(image) })) });
 }

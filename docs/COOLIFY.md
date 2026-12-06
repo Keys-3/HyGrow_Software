@@ -10,7 +10,7 @@ Open `http://localhost:8081/readyz` to check the proxy. It should return JSON wi
 
 ## Deploy from GitHub
 
-The **Deploy HyGrow to Coolify** workflow forwards pushes to `main` to the HyGrow Backend and Frontend in Coolify. Both apps track `Keys-3/HyGrow_Software` on `main` with **Deploy on push (webhooks)** selected. The workflow signs the GitHub push payload using the `HYGROW_COOLIFY_WEBHOOK_SECRET` repository secret. Keep its value in sync with the GitHub manual webhook secret in both Coolify apps.
+GitHub Actions triggers deployment after verification passes on `main`. The reusable **Deploy HyGrow to Coolify** workflow signs the push payload and sends it to the existing Coolify manual GitHub endpoint for the HyGrow Backend and Frontend. Keep the repository’s `HYGROW_COOLIFY_WEBHOOK_SECRET` in sync with both Coolify apps. A GitHub repository webhook registration is unnecessary.
 
 Check GitHub Actions for delivery and Coolify Deployment Logs for the matching commit and build result.
 

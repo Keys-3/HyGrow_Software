@@ -11,13 +11,19 @@ export default function ManageDeviceScreen() {
   const openDeviceScreen = useOpenDeviceScreen();
   const scrollRef = useRef(null);
   if (typeof deviceId !== 'string' || !deviceId) return <Redirect href="/manage-devices" />;
+  const hardwareView = view === 'hardware';
+  const fromThresholds = hardwareView && returnTo === 'thresholds';
   const back = () => {
-    if ((returnTo === 'devices' || returnTo === 'dashboard') && router.canGoBack()) router.back();
+    if ((fromThresholds || returnTo === 'devices' || returnTo === 'dashboard') && router.canGoBack()) router.back();
+    else if (fromThresholds) router.replace({ pathname: '/device-thresholds', params: { deviceId } });
+    else if (hardwareView) router.replace({ pathname: '/manage-devices/[deviceId]', params: { deviceId } });
     else router.navigate('/manage-devices');
   };
 
   return <PageScrollView ref={scrollRef} testID="manage-device-page" automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}>
-    <ManagedDevicesPanel key={`${deviceId}:${view ?? ''}`} deviceId={deviceId} initialView={view === 'calibration' ? 'calibration' : 'actions'}
+    <ManagedDevicesPanel key={`${deviceId}:${view ?? ''}`} deviceId={deviceId}
+      initialView={hardwareView ? 'hardware' : view === 'calibration' ? 'calibration' : 'actions'}
+      initialBackLabel={fromThresholds ? 'Adjust thresholds' : undefined}
       onBack={back} onRemoved={() => router.replace('/manage-devices')}
       onStartSetup={() => scrollRef.current?.scrollTo({ y: 0, animated: true })}
       onOpenCrop={id => openDeviceScreen('/plant-log', id)}

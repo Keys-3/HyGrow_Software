@@ -1,13 +1,17 @@
 name: Publish EAS Update OTA
 
 on:
-  push:
-    branches:
-      - main
-  workflow_dispatch:
+  workflow_call:
+    secrets:
+      EXPO_TOKEN:
+        required: true
 
 permissions:
   contents: read
+
+concurrency:
+  group: hygrow-eas-production
+  cancel-in-progress: true
 
 jobs:
   update:
@@ -36,13 +40,18 @@ jobs:
 
       - name: Publish Update
         run: |
-          if [ -z "$EXPO_TOKEN" ]; then
-            echo '::notice title=EXPO_TOKEN Missing::Add EXPO_TOKEN to repository Secrets in GitHub settings to enable automated EAS OTA updates on push.'
+          main_revision=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [ "$main_revision" != "$GITHUB_SHA" ]; then
+            echo '::notice::A newer main commit superseded this update.'
             exit 0
           fi
-          eas update --branch production --non-interactive --message "Automated OTA update from GitHub Actions"
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo '::error::Configure the EXPO_TOKEN repository secret to publish the update.'
+            exit 1
+          fi
+          eas update --branch production --non-interactive --message "Verified main commit $GITHUB_SHA"
         working-directory: ./Frontend
         env:
+          GH_TOKEN: ${{ github.token }}
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           EXPO_PUBLIC_BACKEND_URL: https://hygrow-india.duckdns.org
-          EXPO_PUBLIC_CONTACT_BACKEND_URL: https://hygrow-india.duckdns.org

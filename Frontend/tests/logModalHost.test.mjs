@@ -14,6 +14,7 @@ test('log forms and alerts share exactly one native modal to avoid stacked prese
   const alert = elements.find((element) => element.name?.name === 'CustomAlert');
   assert.ok(alert.attributes.some((attribute) => attribute.name?.name === 'embedded'));
   const scrolls = elements.filter((element) => element.name?.name === 'ScrollView' && element.attributes.some((attribute) => attribute.name?.name === 'style' && source.slice(attribute.value.start, attribute.value.end).includes('styles.modalBody')));
-  assert.equal(scrolls.length, 5);
+  assert.equal(scrolls.length, 4);
   assert.ok(scrolls.every((element) => element.attributes.some((attribute) => attribute.name?.name === 'keyboardShouldPersistTaps')));
+  assert.match(source, /if \(!visible && exportKey && exportScope === exportKey\) return <PlantLogExportDialog/);
 });

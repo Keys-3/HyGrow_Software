@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { HttpError } from '../utils/errors.js';
-import { LIGHT_SENSOR_MAX } from '../utils/cropTargets.js';
+import { deviceTargetsForPeriod, LIGHT_SENSOR_MAX, usesNightPreset } from '../utils/cropTargets.js';
 import { sensorBounds } from './deviceCycles.js';
 
 export const actionCommand = /^(confirm|cancel)\s+([a-f\d]{8})[.!]?$/i;
@@ -79,8 +79,11 @@ function thresholdPreview(device, plan) {
     throw new HttpError(400, 'Name the sensor, suitable limits, and whether they apply during the day, night, or both.');
   }
   if (!device.activeCycleId) throw new HttpError(400, 'Assign a crop to this device before setting thresholds.');
-  const shared = device.activeNightTargets == null && period === 'both' && sensor !== 'lightIntensity';
-  const scheduled = { day: rangesFrom(device.activeTargets, 'day'), night: rangesFrom(device.activeNightTargets ?? device.activeTargets, 'night') };
+  const shared = device.activeNightTargets == null && period === 'both' && !usesNightPreset(sensor);
+  const scheduled = {
+    day: rangesFrom(deviceTargetsForPeriod(device, 'day'), 'day'),
+    night: rangesFrom(deviceTargetsForPeriod(device, 'night'), 'night'),
+  };
   const selected = period === 'both' ? ['day', 'night'] : [period];
   const descriptions = selected.map(phase => {
     const fixed = fixedEdges(sensor, phase);
@@ -100,8 +103,8 @@ function thresholdPreview(device, plan) {
     return '- ' + phase + ': ' + before + ' → optimal ' + next.min + '–' + next.max +
       ', warning boundaries ' + next.warningMin + ' and ' + next.warningMax;
   });
-  const conversion = device.activeNightTargets == null && !shared && device.activeTargets?.lightIntensity?.max > LIGHT_SENSOR_MAX
-    ? '\n\nThis also replaces the old all-hours schedule and clears existing light thresholds above 3,500 lux.' : '';
+  const conversion = device.activeNightTargets == null && !shared
+    ? '\n\nThis also saves the current crop-based night schedule.' : '';
   return { params: { deviceId: device.deviceId, cycleId: device.activeCycleId, ownershipEpoch: device.ownershipEpoch,
     targetRevision: device.activeTargetRevision ?? 0, ...(shared ? {
       targets: { ...device.activeTargets, [sensor]: scheduled.day[sensor] },

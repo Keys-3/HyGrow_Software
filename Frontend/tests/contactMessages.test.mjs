@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const source = fs.readFileSync(new URL('../src/services/contactMessages.js', import.meta.url), 'utf8').replace(/^import .*;$/gm, '').replace('export async function', 'async function');
 function harness(fetch) {
  let timer; let cleared = 0;
- const send = vm.runInNewContext(source + ';sendContactMessage', { getContactBackendUrl: () => 'https://contact.example.com', requireBackendUrl: url => url, __DEV__: false, fetch, AbortController, TypeError, setTimeout: callback => { timer = callback; return 1; }, clearTimeout: () => { cleared++; } });
+ const send = vm.runInNewContext(source + ';sendContactMessage', { getBackendUrl: () => 'https://contact.example.com', requireBackendUrl: url => url, __DEV__: false, fetch, AbortController, TypeError, setTimeout: callback => { timer = callback; return 1; }, clearTimeout: () => { cleared++; } });
  return { send, abort: () => timer(), cleared: () => cleared };
 }
 test('mobile submissions send one JSON request without a Firebase token', async () => {

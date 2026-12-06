@@ -22,7 +22,7 @@ function harness({deviceId='grow-01',localUrl='',hardwareId=localUrl ? 'esp32-aa
   let now=100000,id=0,snapshot,appListener,authListener;
   const timers=new Map(),effects=[],paths=[],cloudSubscriptions=[],requests=[];
   const backendRequests = [], ownedRequests = [], webRequests = [];
-  let store={sensorData:null,isDeviceOnline:false,user:{id:'owner'},connectionMode:mode,cloudFallback:false,localDevice:binding,deviceIds:assigned ? { owner: deviceId } : {}};
+  let store={sensorData:null,isDeviceOnline:false,user:{id:'owner'},connectionMode:mode,cloudFallback:false,localDevice:binding ?? (localUrl ? { deviceId, hardwareId, ip: platform === 'ios' ? localUrl.replace('192.168.0.42', 'grow-01.local') : localUrl } : null),deviceIds:assigned ? { owner: deviceId } : {}};
   const settingsListeners = new Set();
   const settingsListener = () => settingsListeners.forEach(fn => fn());
   const storeApi={subscribe:fn=>{settingsListeners.add(fn);return()=>settingsListeners.delete(fn);},getState:()=>({...store,
@@ -59,7 +59,7 @@ function harness({deviceId='grow-01',localUrl='',hardwareId=localUrl ? 'esp32-aa
   const setTimer=(fn,delay,repeat=false)=>{const key=++id;timers.set(key,{fn,at:now+delay,delay,repeat});return key;};
   function run(script) {
     const module={exports:{}};
-    vm.runInNewContext(script,{module,exports:module.exports,require:name=>{if(!(name in modules))throw new Error(`Unexpected import ${name}`);return modules[name];},Date:Clock,URL,AbortController,location:{protocol},process:{env:{EXPO_PUBLIC_DEVICE_ID:deviceId,EXPO_PUBLIC_LOCAL_STATUS_URL:localUrl,EXPO_PUBLIC_HARDWARE_ID:hardwareId}},fetch:(url,options)=>{requests.push({url,options});return fetcher(url,options);},setTimeout:(fn,delay)=>setTimer(fn,delay),clearTimeout:key=>timers.delete(key),setInterval:(fn,delay)=>setTimer(fn,delay,true),clearInterval:key=>timers.delete(key),console});
+    vm.runInNewContext(script,{module,exports:module.exports,require:name=>{if(!(name in modules))throw new Error(`Unexpected import ${name}`);return modules[name];},Date:Clock,URL,AbortController,location:{protocol},fetch:(url,options)=>{requests.push({url,options});return fetcher(url,options);},setTimeout:(fn,delay)=>setTimer(fn,delay),clearTimeout:key=>timers.delete(key),setInterval:(fn,delay)=>setTimer(fn,delay,true),clearInterval:key=>timers.delete(key),console});
     return module.exports;
   }
   const service=modules['../services/localIotService']=run(serviceCode);
@@ -608,7 +608,7 @@ test('stale timer advances without a new cloud snapshot; duplicate uploads do no
   h.emit(sample({lastUpdated:{toMillis:()=>100000}}));assert.equal(h.snapshot().history.length,1);
   await h.advance(31000);assert.equal(h.snapshot().stale,true);await h.advance(80000);assert.equal(h.store.isDeviceOnline,false);h.close();
 });
-test('configured HTTP is preferred; lifecycle pauses polling and resumes immediately',async()=>{
+test('the saved local binding is preferred; lifecycle pauses polling and resumes immediately',async()=>{
   const h=harness({localUrl:'http://192.168.0.42/status'});await flush();
   h.emit(sample({temp_c:29,lastUpdated:{toMillis:()=>100000}}));assert.equal(h.snapshot().source,'local');assert.equal(h.snapshot().current.temperature,24);
   h.app('background');const count=h.requests.length;await h.advance(30000);assert.equal(h.requests.length,count);

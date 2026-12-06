@@ -39,6 +39,31 @@ test('chat previews are private to one account and chat, and a confirmation can 
   assert.equal(settings.length, 1);
 });
 
+test('chat previews use crop-based legacy night defaults and honor explicit edits for both periods', async () => {
+  const drafts = new Map();
+  const saved = [];
+  const board = { deviceId: 'garden', name: 'Garden', activeCrop: 'Methi', activeCycleId: 'cycle', ownershipEpoch: 1,
+    activeTargets: { temperature: { min: 24, max: 29 }, ph: { min: 5.3, max: 6.9 } } };
+  const service = createChatActions({
+    getRedis: async () => ({ withAbortSignal: () => ({ set: async (key, value) => { drafts.set(key, value); return 'OK'; },
+      getDel: async key => drafts.get(key) }) }),
+    devices: { devices: async () => [board], updateCycleTargets: async (...args) => saved.push(args.at(-1)) },
+  });
+  const user = { uid: 'farmer-a' };
+  const apply = async plan => {
+    const preview = await service.propose(user, 'chat-a', { action: 'threshold', period: 'both', ...plan });
+    await service.settle(user, 'chat-a', 'confirm', preview.match(/Confirm ([\da-f]{8})/)[1]);
+    return preview;
+  };
+  assert.match(await apply({ sensor: 'temperature', min: 19, max: 26 }), /night: 16–22/);
+  assert.deepEqual(saved[0].targets.temperature, saved[0].nightTargets.temperature);
+  assert.equal(saved[0].nightTargets.ph.min, 5.3);
+  assert.doesNotMatch(JSON.stringify(saved[0]), /humidity/);
+  await apply({ sensor: 'ph', min: 5.6, max: 6.6 });
+  assert.equal(saved[1].nightTargets, undefined);
+  assert.deepEqual(saved[1].targets.temperature, board.activeTargets.temperature);
+});
+
 test('RAG compares owned boards and retrieves relevant archived observations without shipping IDs or secrets', async () => {
   const date = '2026-12-06T07:30:00Z';
   const reference = Date.parse(date);

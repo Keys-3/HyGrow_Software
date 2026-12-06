@@ -12,10 +12,8 @@ import { managedSetId, refreshOwnedDevices, selectManagedDevice, useDeviceDirect
 import { createDeviceCycleObservation, harvestDeviceCycle, listAllDeviceCycles, listDeviceCycleLogs, listDeviceCycleObservations } from '../services/ownedDevices';
 import { flushCycleDrafts, listCycleDrafts, onCycleDraftsUpdated } from '../services/deviceCycleDrafts';
 import { updateLogPhoto } from '../services/updateLogPhoto';
-import { exportLogPhotoDataUri } from '../services/plantLogPhotos';
 import { readPhotoBase64 } from '../services/logPhotoFiles';
-import { CROP_PHOTO_PREFIX, isStoredLogPhoto } from '../utils/logPhotoData';
-import { downloadLogArchive } from '../services/logCsvDownload';
+import { PlantLogExportDialog } from './PlantLogExportDialog';
 import { plantLogsInWindow } from '../utils/plantLogWindow';
 import { getFarmDateString } from '../utils/plantThresholds';
 import { estimateCropStage, getCropStageNames } from '../utils/cropStages';
@@ -61,6 +59,7 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
   const [pending, setPending] = useState({ scope: null, items: [] });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [exportScope, setExportScope] = useState(null);
   const [notesRevision, refreshNotes] = useState(0);
   const [now, setNow] = useState(() => Date.now());
 
@@ -113,8 +112,8 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
   });
   const { current, loading: telemetryLoading, stale } = useSensorData(device ? managedSetId(device.deviceId) : null);
   const hardware = device && current?.deviceId === device.deviceId ? current : null;
-  const visibleKeys = getVisibleSensorKeys(hardware, visibility);
-  const visibleMetrics = metrics.filter(metric => visibleKeys.includes(metric.key));
+  const savedKeys = getVisibleSensorKeys(null, visibility);
+  const liveKeys = getVisibleSensorKeys(hardware, visibility);
 
   const refreshCycles = useCallback(async () => {
     if (!uid) return;
@@ -296,26 +295,15 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
     });
   }
 
-  function exportDays(days) {
-    return work(async () => {
-      const photos = {};
-      const expired = new Set();
-      for (const day of days) for (const item of day.photos) {
-        if (!isStoredLogPhoto(item.imageUrl) || photos[item.imageUrl] || expired.has(item.imageUrl)) continue;
-        try { photos[item.imageUrl] = await exportLogPhotoDataUri(item.imageUrl); }
-        catch (error) {
-          if (error?.status !== 404 || !item.imageUrl.startsWith(CROP_PHOTO_PREFIX)) throw error;
-          expired.add(item.imageUrl);
-        }
-      }
-      const { buildPlantLogExport } = await import('../utils/plantLogExport');
-      const included = expired.size ? days.map(day => ({ ...day, photos: day.photos.filter(item => !expired.has(item.imageUrl)) })) : days;
-      const result = buildPlantLogExport({ id: cycle.id, name: cycle.crop }, included, photos, visibleMetrics.map(metric => metric.key));
-      await downloadLogArchive(cycle.id + '_plant_logs.zip', result.archive);
-    });
+  async function exportRecords(recordsToExport, selection) {
+    const { downloadPlantLog } = await import('../services/downloadPlantLog');
+    await downloadPlantLog(uid, { id: cycle.id, name: cycle.crop, plantingDate: cycle.plantingDate, timeZone },
+      recordsToExport, savedKeys, selection);
   }
 
   const actualPeriod = period === 'live' && !isCurrent ? '7d' : period;
+  const chartKeys = actualPeriod === 'live' ? liveKeys : savedKeys;
+  const visibleMetrics = metrics.filter(metric => chartKeys.includes(metric.key));
   const filtered = plantLogsInWindow(allLogs, actualPeriod, getFarmDateString(reference, timeZone));
   const input = (label, value, onChangeText, options = {}) => <TextInput accessibilityLabel={label} placeholder={label}
     placeholderTextColor={theme.textMuted} value={value} onChangeText={onChangeText} style={styles.input} {...options} />;
@@ -483,14 +471,17 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
       deviceOffline={Boolean(device && !telemetryLoading && stale)}
       onAdd={usesCoolifyAccounts ? () => openLog(null) : () => router.push({ pathname: '/plant-photo', params: { deviceId: cycle.deviceId, cycleId: cycle.id } })}
       onMarkHarvested={isCurrent ? () => changePanel('harvest') : undefined} harvestDisabled={busy}
-      onExport={() => exportDays(filtered)}
-      onInspectPhoto={openLog} onDownload={day => exportDays([day])} exporting={busy}
+      onExport={() => setExportScope(recordScope)}
+      onInspectPhoto={openLog} onDownload={day => work(() => exportRecords([day], { format: 'zip', from: day.dateString, to: day.dateString }))} exporting={busy}
       controls={controls} onBack={() => router.canGoBack() ? router.back() : backToCatalog()}
       emptyMessage={cycle ? undefined : device?.activeCycleId
         ? (catalogLoading ? 'Loading the active crop…' : 'The active crop is unavailable. Reconnect to load it.')
         : 'Choose a crop to start tracking readings for this device.'}
     />
     {cycle && earlierRecords}
+    {cycle && recordScope && exportScope === recordScope && <PlantLogExportDialog cropName={cycle.crop}
+      dates={allLogs.map(day => day.dateString)} currentDates={actualPeriod === 'live' ? [] : filtered.map(day => day.dateString)}
+      onClose={() => setExportScope(null)} onExport={selection => exportRecords(allLogs, selection)} />}
   </ScrollView>;
 }
 

@@ -1,5 +1,8 @@
 # HyGrow Software guide
 
+- HyGrow is a final-year college project built for real growers and customers. Keep onboarding, pairing, and account features usable with the same build for every user.
+- Resolve user, device, network, and crop settings at runtime through their normal setup and account flows. Keep sample IDs, addresses, and credentials in fixtures or local configuration.
+
 ## Find the owning code
 
 - Work in `Frontend/` for the app or `Backend/` for the API. Check the software repository diff with `git status --short` from this directory before editing.

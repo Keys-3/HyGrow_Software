@@ -1,8 +1,9 @@
 import { getCropStageNames } from '../../src/utils/cropStages';
 import { SENSOR_CONFIG } from '../../src/utils/constants';
-import { downloadLogCsv, downloadLogArchive } from '../../src/services/logCsvDownload';
+import { downloadLogArchive } from '../../src/services/logCsvDownload';
 import { getCropPresetKey, getPlantTargets, validateThresholdPolicy, getFarmDateString } from '../../src/utils/plantThresholds';
 import { resolveSensorDeviceId } from '../../src/utils/deviceAssignment';
+import { PlantLogExportDialog } from '../../src/components/PlantLogExportDialog';
 import { exportLogPhotoDataUri } from '../../src/services/plantLogPhotos';
 import CustomAlert from '../../src/components/CustomAlert';
 import SafeImage from '../../src/components/SafeImage';
@@ -156,7 +157,6 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
   const [formTimeZone, setFormTimeZone] = useState('Asia/Kolkata');
   const [formNightTargets, setFormNightTargets] = useState({});
   const [formDayExtras, setFormDayExtras] = useState({});
-  const [exportingCsv, setExportingCsv] = useState(false);
   // Edit Plant Modal State
   const [editPlantModalVisible, setEditPlantModalVisible] = useState(false);
   const [editingPlantId, setEditingPlantId] = useState(null);
@@ -198,20 +198,8 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
   const [selectedSetToAssign, setSelectedSetToAssign] = useState('');
   const [isAssigningSet, setIsAssigningSet] = useState(false);
 
-  // CSV Export Modal
-  const [csvSensorScope, setCsvSensorScope] = useState(null);
-  const sensorScope = visibleSensorKeys.join(',');
-  const csvModalVisible = csvSensorScope === sensorScope;
-  const [csvTextContent, setCsvTextContent] = useState('');
-  const [csvArchive, setCsvArchive] = useState(null);
-  function closeCsvModal() {
-    setCsvSensorScope(null);
-    setCsvTextContent('');
-    setCsvArchive(null);
-  }
-  useEffect(() => {
-    if (csvSensorScope !== null && csvSensorScope !== sensorScope) closeCsvModal();
-  }, [csvSensorScope, sensorScope]);
+  const [exportScope, setExportScope] = useState(null);
+  const exportKey = openedPlant && JSON.stringify([assignmentState.user?.id, openedPlant.id, visibleSensorKeys]);
 
   // Action busy states
   const [isFetchingSinglePlant, setIsFetchingSinglePlant] = useState(false);
@@ -669,26 +657,10 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
     }
   };
 
-  // 6. Export all daily records to CSV
-  const handleOpenExportCsv = async (records) => {
-    if (!openedPlant || exportingCsv || !records.length) return;
-    setExportingCsv(true);
-    try {
-      const references = [...new Set(records.flatMap((record) => (record.photos || []).map((photo) => photo.imageUrl).filter(Boolean)))];
-      const photos = {};
-      // Sequential reads bound memory usage on phones when several photos are attached.
-      for (const reference of references) {
-        if (reference.startsWith('hygrow-photo:') || reference.startsWith('data:image/')) photos[reference] = await exportLogPhotoDataUri(reference);
-      }
-      const { buildPlantLogExport } = await loadPlantLogExport();
-      const exportKeys = getExportKeys();
-      const exported = buildPlantLogExport(openedPlant, records, photos, exportKeys);
-      setCsvTextContent(exported.csv);
-      setCsvArchive(exported.archive);
-      setCsvSensorScope(exportKeys.join(','));
-    } catch (error) { showAlert('Export Failed', error?.message || 'Reconnect to load the saved photos before exporting.'); }
-    finally { setExportingCsv(false); }
-  };
+  async function exportRecords(selection) {
+    const { downloadPlantLog } = await import('../../src/services/downloadPlantLog');
+    await downloadPlantLog(assignmentState.user?.id, openedPlant, plantDailyLogs, getExportKeys(), selection);
+  }
 
   const activeEvidencePeriod = evidencePeriod === 'live' && (!trendsEnabled || !canReadLive) ? '7d' : evidencePeriod;
   const evidenceLastDay = getFarmDateString(new Date(), openedPlant?.thresholdPolicy?.timeZone);
@@ -733,7 +705,7 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
           <PlantEvidenceWorkspace key={openedPlant.id}
             plant={openedPlant} sensorSet={evidenceSensorSet} logs={evidenceLogs} allLogs={plantDailyLogs}
             metrics={visibleMetrics} period={activeEvidencePeriod} onPeriod={setEvidencePeriod} savedDate={savedEvidenceDate}
-            trendsEnabled={trendsEnabled} liveEnabled={canReadLive} exporting={exportingCsv}
+            trendsEnabled={trendsEnabled} liveEnabled={canReadLive} exporting={Boolean(downloadingDay)}
             onBack={backToCatalog}
             deviceOffline={canReadLive && !plantTelemetry.loading && plantTelemetry.stale}
             logOptions={profiles.map(profile => {
@@ -743,7 +715,7 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
                 onPress: () => handleOpenPlantRecord(profile.id) };
             })}
             onAdd={() => router.push({ pathname: '/plant-photo', params: { plantId: openedPlant.id } })}
-            onExport={() => handleOpenExportCsv(evidenceLogs)}
+            onExport={() => setExportScope(exportKey)}
             onInspectPhoto={(photo, log) => setInspectItem({ type: 'photo', title: openedPlant.name + ' · ' + log.formattedDate, data: photo })}
             onDownload={handleDownloadDay} renderDayActions={renderLegacyDayActions}
           />
@@ -857,17 +829,21 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
   // MODAL RENDERERS
   // =========================================================================
   function renderModalHost() {
-    const visible = appAlert.visible || modalVisible || !!inspectItem || reassignModalVisible || csvModalVisible || editPlantModalVisible;
+    const visible = appAlert.visible || modalVisible || !!inspectItem || reassignModalVisible || editPlantModalVisible;
+    if (!visible && exportKey && exportScope === exportKey) return <PlantLogExportDialog cropName={openedPlant.name}
+      dates={plantDailyLogs.map(day => day.dateString)}
+      currentDates={activeEvidencePeriod === 'live' ? [] : evidenceLogs.map(day => day.dateString)}
+      onClose={() => setExportScope(null)} onExport={exportRecords} />;
     const close = () => {
       if (appAlert.visible) return dismissAlert();
-      setModalVisible(false); setInspectItem(null); setReassignModalVisible(false); closeCsvModal(); setEditPlantModalVisible(false);
+      setModalVisible(false); setInspectItem(null); setReassignModalVisible(false); setEditPlantModalVisible(false);
     };
     return (
       <Modal visible={visible} transparent animationType="fade" presentationStyle="overFullScreen" onRequestClose={close}>
         <KeyboardAvoidingView style={{ flex: 1, paddingTop: insets.top, paddingBottom: insets.bottom }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           {appAlert.visible ? <CustomAlert {...appAlert} embedded onDismiss={dismissAlert} /> :
             modalVisible ? renderUploadModal() : inspectItem ? renderInspectModal() :
-            reassignModalVisible ? renderReassignDeviceModal() : csvModalVisible ? renderCsvExportModal() : editPlantModalVisible ? renderEditPlantModal() : null}
+            reassignModalVisible ? renderReassignDeviceModal() : editPlantModalVisible ? renderEditPlantModal() : null}
         </KeyboardAvoidingView>
       </Modal>
     );
@@ -1234,66 +1210,6 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
                     <Text style={styles.submitBtnText}>Save device</Text>
                   </>
                 )}
-              </PressableScale>
-            </View>
-          </View>
-        </View>
-      </React.Fragment>
-    );
-  }
-
-  function renderCsvExportModal() {
-    if (!csvModalVisible || !openedPlant) return null;
-
-    return (
-      <React.Fragment>
-        <View style={styles.modalBackdrop}>
-          <View style={[styles.modalCard, { maxWidth: 680, maxHeight: '85%' }]}>
-            <View style={styles.modalHeader}>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={styles.modalTitle}>Export Recorded Environmental CSV</Text>
-                <Text style={styles.modalSubtitle}>
-                  Historical telemetry & canopy records for {openedPlant.name}
-                </Text>
-              </View>
-              <Pressable onPress={() => closeCsvModal()} style={styles.closeBtn}>
-                <X size={20} color={themeColors.text} />
-              </Pressable>
-            </View>
-
-            <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" nestedScrollEnabled style={styles.modalBody} contentContainerStyle={styles.modalBodyContent}>
-              <Text style={styles.csvPreviewDesc}>
-                Exported records include photo filenames and links. Download CSV + Photos, extract the ZIP, then open photos.html to browse the images. Keep the photos folder beside the CSV.
-              </Text>
-              <View style={styles.csvCodeBox}>
-                <TextInput
-                  style={styles.csvCodeText}
-                  value={csvTextContent.length > 12000 ? csvTextContent.slice(0, 12000) + '\n… Preview shortened; the download includes all exported rows and photo links.' : csvTextContent}
-                  multiline={true}
-                  editable={false}
-                  selectTextOnFocus={true}
-                />
-              </View>
-            </ScrollView>
-
-            <View style={styles.modalFooter}>
-              <Pressable
-                style={styles.cancelBtn}
-                onPress={() => closeCsvModal()}
-              >
-                <Text style={styles.cancelBtnText}>Close</Text>
-              </Pressable>
-
-              <PressableScale
-                style={styles.submitBtn}
-                onPress={async () => { try { await downloadLogCsv(openedPlant.id + '_recorded_logs.csv', csvTextContent); } catch (error) { showAlert('Export Failed', error?.message || 'Could not save the CSV file.'); } }}
-              >
-                <Download size={15} color="#FFFFFF" strokeWidth={2.2} />
-                <Text style={styles.submitBtnText}>CSV only</Text>
-              </PressableScale>
-              <PressableScale style={styles.submitBtn} onPress={async () => { try { if (csvArchive) await downloadLogArchive(openedPlant.id + '_logs_and_photos.zip', csvArchive); } catch (error) { showAlert('Export Failed', error?.message || 'Could not save photos.'); } }}>
-                <Download size={15} color="#FFFFFF" />
-                <Text style={styles.submitBtnText}>CSV + Photos</Text>
               </PressableScale>
             </View>
           </View>
@@ -2893,34 +2809,6 @@ const createStyles = (colors, windowWidth) =>
       fontSize: 11,
       color: colors.textMuted,
       flex: 1,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    csvPreviewDesc: {
-      fontSize: 13,
-      color: colors.textSecondary,
-      lineHeight: 18,
-      marginBottom: 10,
-
-      flexShrink: 1,
-      minWidth: 0,
-      maxWidth: '100%'
-    },
-    csvCodeBox: {
-      maxHeight: 260,
-      backgroundColor: colors.surfaceLight,
-      borderRadius: borderRadius.md,
-      borderWidth: 1,
-      borderColor: colors.border,
-      padding: 10,
-    },
-    csvCodeText: {
-      fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-      fontSize: 11,
-      color: colors.text,
-      lineHeight: 16,
 
       flexShrink: 1,
       minWidth: 0,

@@ -1,9 +1,9 @@
-import { getContactBackendUrl } from '../utils/apiConfig';
+import { getBackendUrl } from '../utils/apiConfig';
 import { requireBackendUrl } from '../utils/securityPolicy';
 
 /** One request per submission; never retry automatically after an uncertain delivery. */
 export async function sendContactMessage(payload) {
-  const base = requireBackendUrl(getContactBackendUrl(), typeof __DEV__ !== 'undefined' && __DEV__);
+  const base = requireBackendUrl(getBackendUrl(), typeof __DEV__ !== 'undefined' && __DEV__);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 90000);
   try {

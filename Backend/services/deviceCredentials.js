@@ -5,7 +5,7 @@ const tokenLifetime = 15 * 60;
 
 export function createDeviceCredentials(key, now = Date.now) {
   if (typeof key !== 'string' || !/^[a-f0-9]{64}$/.test(key)) {
-    throw new Error('HYGROW_DEVICE_TOKEN_KEY must contain 32 random bytes in lowercase hex.');
+    throw new Error('HYGROW_DEVICE_TOKEN_SIGNING_KEY must contain 32 random bytes in lowercase hex.');
   }
   const secret = Buffer.from(key, 'hex');
   const sign = payload => createHmac('sha256', secret).update('hygrow-device-token-v1\n' + payload).digest();

@@ -1,4 +1,14 @@
+import catalog from './cropProfiles.json' with { type: 'json' };
+
 export const LIGHT_SENSOR_MAX = 3500;
+const nightPresetSensors = new Set(['temperature', 'humidity', 'vpd', 'lightIntensity']);
+const cropProfiles = Object.values(catalog.crops).map(profile => ({
+  ...profile, match: new RegExp('\\b(?:' + profile.aliases + ')\\b', 'i'),
+}));
+
+export function usesNightPreset(sensor) {
+  return nightPresetSensors.has(sensor);
+}
 
 export function targetPeriod(time, timeZone = 'Asia/Kolkata') {
   if (!Number.isFinite(time)) return null;
@@ -8,17 +18,26 @@ export function targetPeriod(time, timeZone = 'Asia/Kolkata') {
   return hour >= 6 && hour < 18 ? 'day' : 'night';
 }
 
-export function deviceTargetsAt(device, time) {
-  const period = targetPeriod(time, device.timeZone);
-  const ranges = period === 'night' && device.activeNightTargets != null ? device.activeNightTargets : device.activeTargets;
-  if (!ranges) return {};
-  const { lightIntensity, waterLevel, ...other } = ranges;
+function normalize(ranges) {
+  const { lightIntensity, waterLevel, ...other } = ranges ?? {};
   if (waterLevel) other.waterLevel = { ...waterLevel, max: 100, warningMax: 100 };
   if (lightIntensity?.min <= LIGHT_SENSOR_MAX) other.lightIntensity = {
     ...lightIntensity, max: Math.min(lightIntensity.max, LIGHT_SENSOR_MAX),
     ...(lightIntensity.warningMax !== undefined && { warningMax: Math.min(lightIntensity.warningMax, LIGHT_SENSOR_MAX) }),
   };
   return other;
+}
+
+export function deviceTargetsForPeriod(device, period) {
+  if (period === 'night' && device.activeNightTargets != null) return normalize(device.activeNightTargets);
+  const day = normalize(device.activeTargets);
+  if (period !== 'night') return day;
+  const preset = cropProfiles.find(profile => profile.match.test(device.activeCrop ?? '')) ?? catalog.crops.lettuce;
+  return Object.fromEntries(Object.entries(day).map(([key, range]) => [key, usesNightPreset(key) ? preset.sensorTargets[key].night : range]));
+}
+
+export function deviceTargetsAt(device, time) {
+  return deviceTargetsForPeriod(device, targetPeriod(time, device.timeZone));
 }
 
 export function rangeSeverity(value, range) {

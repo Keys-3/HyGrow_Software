@@ -6,7 +6,9 @@ See [Ask HyGrow](ASK_HYGROW.md) for retrieval sources, supported actions, and co
 
 ## Run and verify
 
-Use Node 22.13 or newer. Run `npm ci`, copy `.env.example` to `.env`, and configure `DATABASE_URL`, `REDIS_URL`, and `HYGROW_DEVICE_TOKEN_KEY`. Set `MONGODB_URI` to enable raw telemetry archiving and include the database name in the URI. Use isolated databases for local development. Run `npm start` or `npm run dev` from this directory, or `./dev.ps1 Local` from the software root.
+Use Node 22.13 or newer. Run `npm ci`, copy `.env.example` to `.env`, and configure `DATABASE_URL`, `REDIS_URL`, and `HYGROW_DEVICE_TOKEN_SIGNING_KEY`. Set `MONGODB_URI` to enable raw telemetry archiving and include the database name in the URI. Use isolated databases for local development. Run `npm start` or `npm run dev` from this directory, or `./dev.ps1 Local` from the software root.
+
+The signing key stays on the server and signs the short-lived credentials used by paired boards for cloud uploads. The app's Direct connection uses a separate credential for the paired board.
 
 Firmware updates use the latest stable release published by HyGrow IoT. The board downloads through the API over the internet. The API tracks transfer progress, and the board reports the final boot result. The app or browser can be on a different network. A device's first owner can restore an older published stable release from 3.2.8 onward when the board runs firmware that reports restore support. The device uses the same verified transfer and boot checks for updates and restores.
 
@@ -22,13 +24,17 @@ Run `npm test`. CI starts PostgreSQL and MongoDB for the integration tests. For 
 | `/api/disease-detect`, `/growth`, `/api/chat` | Signed-in Farmer requests go through the configured model services and Redis rate limits. |
 | `/api/contact` | Public support form with a fixed server-side recipient and a Redis rate limit of five submissions per hour per network key. |
 
+### Plant models
+
+`HYGROW_DISEASE_DETECTION_SPACE` selects the Hugging Face Space for leaf photo diagnosis. `HYGROW_GROWTH_PREDICTION_SPACE` selects the Space for growth predictions from sensor readings. Both settings accept an `owner/name` value and default to the project's Spaces. If a self-hosted installation overrides either model, update the setting names in its environment and redeploy to keep using those Spaces.
+
 ### Marketplace checkout
 
 `POST /api/marketplace/orders` accepts a listing ID, quantity, shipping address, city, state, postal code, optional notes, and an idempotency key. Current clients also send `expected_unit_price`, which the API checks against the listing price before creating a new order. A changed price returns HTTP 409 and leaves stock intact. A retry with the same order request returns the existing order. The marketplace records cash on delivery.
 
 ### Account email and contact
 
-With SMTP configured, the API sends a welcome email after password or Google signup. Use port 465 for implicit TLS. Other ports require STARTTLS, including the default port 587. Set `HYGROW_PUBLIC_ORIGIN` to the public HTTPS web origin to include a link to the app. Notification verification and sensor alerts use the same email transport.
+With SMTP configured, the API sends a welcome email after password or Google signup. Use port 465 for implicit TLS. Other ports require STARTTLS, including the default port 587. Set `HYGROW_ACCOUNT_EMAIL_WEB_ORIGIN` to the public HTTPS web origin to include a link to the app. Notification verification and sensor alerts use the same email transport.
 
 Account recovery uses the same SMTP configuration. Existing users can verify their sign-in email under **Settings → Sign-in and security**. A verified password account can request a one-time reset link valid for 20 minutes. Changing the sign-in email requires approval from both inboxes. Users choose their mobile calling code from a country list, and PostgreSQL stores the calling code and national number separately as contact information.
 
