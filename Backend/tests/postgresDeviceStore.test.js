@@ -153,6 +153,7 @@ test('PostgreSQL preserves concurrent writes, dedupe expiry, and the enrolled de
     const bootstrapKey = 'a1'.repeat(32);
     const sign = message => createHmac('sha256', Buffer.from(bootstrapKey, 'hex')).update(message).digest('hex');
     await registry.doc(deviceId).create({ deviceId, hardwareId, bootstrapKey, ownerUid: null, ownershipEpoch: 0, resetCounter: -1 });
+    let clock = now.getTime();
     const service = createDeviceSetupService(db, { now: () => clock, deviceCredentials: createDeviceCredentials('a1'.repeat(32), () => clock) });
     const challenge = 'b1'.repeat(16);
     const { claimId } = await service.claim(owner, { deviceId, resetCounter: 0, challenge, proof: sign(`pair-v1\n${deviceId}\n0\n${challenge}`) });
