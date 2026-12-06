@@ -136,7 +136,7 @@ export default function DashboardScreen() {
     onPress={() => sensorSets.length ? setShowDeviceChooser(true) : manageDevices()}
     style={styles.deviceSwitch} testID="dashboard-device-control">
     <Text style={styles.deviceSwitchText}>{sensorSets.length ? 'Switch device' : 'Manage devices'}</Text>
-    {sensorSets.length > 0 && <ChevronDown size={16} color={theme.primary} />}
+    {sensorSets.length > 0 && <ChevronDown size={16} color={theme.accent} />}
   </PressableScale>;
 
   return (
@@ -203,7 +203,7 @@ export default function DashboardScreen() {
               {(targetSummary || (offline && isLastKnown) || canAdjust) && <View style={styles.deviceFooter} testID="dashboard-device-footer">
                 {offline && isLastKnown ? <Text style={styles.secondary} testID="dashboard-device-offline">Saved readings</Text>
                   : targetSummary && <View style={styles.targetSummary}>
-                  <CircleCheck size={16} color={theme.primary} />
+                  <CircleCheck size={16} color={theme.accent} />
                   <Text style={styles.summaryText}>{targetSummary}</Text>
                 </View>}
                 {canAdjust && <PressableScale accessibilityRole="button" onPress={adjust}
@@ -231,17 +231,17 @@ export default function DashboardScreen() {
 
             {showQuickActions && <View style={[styles.quickActions, !wideOverview && styles.inlineActions]}>
               <PressableScale accessibilityRole="button" onPress={() => navigateWithTransition('/plants?view=trends', 'Plant logs', 'tab')} style={[styles.actionCard, !wideOverview && styles.inlineAction]} testID="dashboard-trends">
-                <Activity size={21} color={theme.primary} />
+                <Activity size={21} color={theme.accent} />
                 <Text style={styles.actionLabel}>Sensor trends</Text>
                 <ArrowRight size={17} color={theme.textSecondary} />
               </PressableScale>
               <PressableScale accessibilityRole="button" onPress={() => navigateWithTransition('/plants', 'Plant logs', 'tab')} style={[styles.actionCard, !wideOverview && styles.inlineAction]} testID="dashboard-plant-logs">
-                <ClipboardList size={21} color={theme.primary} />
+                <ClipboardList size={21} color={theme.accent} />
                 <Text style={styles.actionLabel}>Plant logs</Text>
                 <ArrowRight size={17} color={theme.textSecondary} />
               </PressableScale>
               <PressableScale accessibilityRole="button" onPress={manageDevices} style={[styles.actionCard, !wideOverview && styles.inlineAction]} testID="dashboard-device-settings">
-                <Settings2 size={21} color={theme.primary} />
+                <Settings2 size={21} color={theme.accent} />
                 <Text style={styles.actionLabel}>Device settings</Text>
                 <ArrowRight size={17} color={theme.textSecondary} />
               </PressableScale>
@@ -326,7 +326,7 @@ export default function DashboardScreen() {
                     <Text style={styles.buttonText}>{set.name}</Text>
                     <Text style={styles.secondary}>{set.crop}</Text>
                   </View>
-                  {selected && <CircleCheck size={18} color={theme.primary} />}
+                  {selected && <CircleCheck size={18} color={theme.accent} />}
                 </PressableScale>;
               })}
             </ScrollView>
@@ -375,7 +375,7 @@ function createStyles(theme, desktop, inset, cardGap, safeBottom) {
     summaryText: { color: theme.text, fontWeight: '700', fontSize: 15, flexShrink: 1 },
     deviceSwitch: { minHeight: 44, justifyContent: 'center', flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     thresholdButton: { marginLeft: 'auto', maxWidth: '100%' },
-    deviceSwitchText: { ...buttonLabelAlignment, color: theme.primary, fontSize: 14, fontWeight: '700', flexShrink: 1 },
+    deviceSwitchText: { ...buttonLabelAlignment, color: theme.accent, fontSize: 14, fontWeight: '700', flexShrink: 1 },
     chooserOverlay: { flex: 1, justifyContent: desktop ? 'center' : 'flex-end', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.44)', paddingHorizontal: desktop ? inset : 0 },
     chooser: { ...surface, width: '100%', maxWidth: desktop ? 430 : undefined, maxHeight: '78%', paddingHorizontal: spacing.md, paddingTop: spacing.sm, paddingBottom: desktop ? spacing.md : Math.max(spacing.md, safeBottom), borderBottomLeftRadius: desktop ? borderRadius.xl : 0, borderBottomRightRadius: desktop ? borderRadius.xl : 0 },
     chooserHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, marginBottom: spacing.xs },

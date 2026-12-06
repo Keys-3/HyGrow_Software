@@ -146,9 +146,9 @@ export function MobileNavDrawer({ width, progress, closeButtonRef, onClose }: Mo
                       size={20}
                       color={
                         isActive
-                          ? '#FFFFFF'
+                          ? themeColors.adapt(themeColors.accent, '#FFFFFF')
                           : isHovered
-                          ? themeColors.primary
+                          ? themeColors.accent
                           : themeColors.textSecondary
                       }
                       strokeWidth={isActive ? 2.4 : 1.8}
@@ -201,9 +201,9 @@ export function MobileNavDrawer({ width, progress, closeButtonRef, onClose }: Mo
           >
             <View style={styles.themeIconCircle}>
               {isDarkMode ? (
-                <Sun size={16} color={themeColors.primary} />
+                <Sun size={16} color={themeColors.accent} />
               ) : (
-                <Moon size={16} color={themeColors.primary} />
+                <Moon size={16} color={themeColors.accent} />
               )}
             </View>
             <Text style={styles.themeBtnText}>
@@ -296,7 +296,7 @@ const createStyles = (colors: ReturnType<typeof useThemeColors>, drawerWidth: nu
       flexShrink: 1,
       fontSize: 12,
       fontWeight: '700',
-      color: colors.primary,
+      color: colors.accent,
       letterSpacing: 0.6,
     },
     closeBtn: {
@@ -356,7 +356,7 @@ const createStyles = (colors: ReturnType<typeof useThemeColors>, drawerWidth: nu
       backgroundColor: colors.isDarkMode ? 'rgba(255, 255, 255, 0.04)' : 'rgba(14, 79, 59, 0.05)',
     },
     iconWrapActive: {
-      backgroundColor: colors.isDarkMode ? colors.primary : '#0B3E2F',
+      backgroundColor: colors.isDarkMode ? colors.surfaceMuted : '#0B3E2F',
     },
     iconWrapHovered: {
       backgroundColor: colors.isDarkMode ? colors.surfaceLight : 'rgba(14, 79, 59, 0.15)',
@@ -369,7 +369,7 @@ const createStyles = (colors: ReturnType<typeof useThemeColors>, drawerWidth: nu
       flex: 1,
     },
     navTextActive: {
-      color: colors.isDarkMode ? colors.primary : '#FFFFFF',
+      color: colors.isDarkMode ? colors.accent : '#FFFFFF',
       fontWeight: '700',
     },
     navTextHovered: {
@@ -440,7 +440,7 @@ const createStyles = (colors: ReturnType<typeof useThemeColors>, drawerWidth: nu
       position: 'relative',
     },
     avatarText: {
-      color: '#FFFFFF',
+      color: colors.adapt('#151515', '#FFFFFF'),
       fontWeight: '800',
       fontSize: 15,
     },

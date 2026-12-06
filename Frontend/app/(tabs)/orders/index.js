@@ -45,7 +45,7 @@ function OrderCard({ order, onPress, styles: propStyles }) {
   return <PressableScale accessibilityRole="button" accessibilityLabel={'View order ' + order.id} style={styles.cardWrap} onPress={onPress}>
     <View style={styles.compactCard}>
       <View style={styles.compactTop}>
-        <View style={styles.orderIdentity}><View style={styles.orderMark}><ClipboardList size={20} color={themeColors.primary} /></View><View style={styles.compactHeading}><Text style={styles.compactOrderId}>Order #{order.id?.slice(0, 8).toUpperCase()}</Text><Text style={styles.compactMeta}>{formatDate(order.created_at)}</Text></View></View>
+        <View style={styles.orderIdentity}><View style={styles.orderMark}><ClipboardList size={20} color={themeColors.accent} /></View><View style={styles.compactHeading}><Text style={styles.compactOrderId}>Order #{order.id?.slice(0, 8).toUpperCase()}</Text><Text style={styles.compactMeta}>{formatDate(order.created_at)}</Text></View></View>
         <StatusBadge label={(order.status || 'pending').replace(/_/g, ' ')} status={getStatusBadgeType(order.status)} size="sm" />
       </View>
       <View style={styles.compactItems}>
@@ -58,7 +58,7 @@ function OrderCard({ order, onPress, styles: propStyles }) {
       {(order.buyer_name || order.seller_name) && <Text style={styles.compactMeta} numberOfLines={2}>{[order.buyer_name && 'Buyer: ' + order.buyer_name, order.seller_name && 'Grower: ' + order.seller_name].filter(Boolean).join(' · ')}</Text>}
       <View style={styles.compactBottom}>
         <View style={styles.compactHeading}><Text style={styles.compactMeta}>Order total</Text><Text style={styles.compactTotal}>{Number.isFinite(order.total_amount) ? '₹' + order.total_amount.toFixed(2) : 'Total unavailable'}</Text></View>
-        <View style={styles.compactLink}><Text style={styles.compactLinkText}>View order</Text><ChevronRight size={16} color={themeColors.primary} /></View>
+        <View style={styles.compactLink}><Text style={styles.compactLinkText}>View order</Text><ChevronRight size={16} color={themeColors.accent} /></View>
       </View>
     </View>
   </PressableScale>;
@@ -190,7 +190,7 @@ function OrdersScreen({ ordersState, adminUsers = noAdminUsers }) {
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
           <>
-            <CommercePageHeader title="Orders" subtitle={user.role === 'admin' ? 'Review orders and manage fulfillment.' : isSeller ? 'Manage incoming orders for your produce.' : 'Track your purchases and delivery.'} actionLabel="Refresh" onAction={refreshOrders} busy={loading} actionIcon={<RefreshCw size={16} color={themeColors.primary} />} />
+            <CommercePageHeader title="Orders" subtitle={user.role === 'admin' ? 'Review orders and manage fulfillment.' : isSeller ? 'Manage incoming orders for your produce.' : 'Track your purchases and delivery.'} actionLabel="Refresh" onAction={refreshOrders} busy={loading} actionIcon={<RefreshCw size={16} color={themeColors.accent} />} />
             <CommerceToolbar search={search} onSearch={setSearch} searchLabel="Search orders, produce or people" filters={STATUS_TABS} selected={selectedStatus} onSelect={setSelectedStatus} resultLabel={loading && !orders.length ? 'Loading orders…' : filteredOrders.length + ' orders'} />
 
             {/* Error Message */}
@@ -207,7 +207,7 @@ function OrdersScreen({ ordersState, adminUsers = noAdminUsers }) {
             {/* Loading Indicator */}
             {loading && orders.length === 0 ? (
               <View style={styles.loadingContainer}>
-                <ActivityIndicator size="small" color={themeColors.primary} />
+                <ActivityIndicator size="small" color={themeColors.accent} />
                 <Text style={styles.loadingText}>Loading orders...</Text>
               </View>
             ) : null}
@@ -270,7 +270,7 @@ const createStyles = (theme, isMobile = false) =>
     compactBottom: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, minWidth: 0, paddingTop: 12, borderTopWidth: 1, borderTopColor: theme.border },
     compactTotal: { fontSize: 18, fontWeight: '700', color: theme.text, flexShrink: 1 },
     compactLink: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, paddingHorizontal: 12, borderRadius: borderRadius.md, backgroundColor: theme.surfaceLight },
-    compactLinkText: { fontSize: 13, fontWeight: '600', color: theme.primary },
+    compactLinkText: { fontSize: 13, fontWeight: '600', color: theme.accent },
     container: {
       flex: 1,
       backgroundColor: theme.background,
@@ -547,12 +547,12 @@ const createStyles = (theme, isMobile = false) =>
     },
     itemPrice: {
       ...typography.bodySmall,
-      color: theme.primary,
+      color: theme.accent,
       fontWeight: '700',
     },
     moreItems: {
       ...typography.caption,
-      color: theme.primary,
+      color: theme.accent,
       fontWeight: '600',
       marginTop: 4,
     },
@@ -601,7 +601,7 @@ const createStyles = (theme, isMobile = false) =>
     totalAmount: {
       fontSize: 18,
       fontWeight: '800',
-      color: theme.primary,
+      color: theme.accent,
       letterSpacing: -0.5,
     },
     errorContainer: {

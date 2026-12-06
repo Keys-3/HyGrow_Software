@@ -104,7 +104,7 @@ export function NotificationSettings({ uid }: { uid: string }) {
   }
 
   if (usesCoolifyAccounts && !contacts) return <SettingsCard style={styles.feedbackCard}>
-    {pending ? <ActivityIndicator color={theme.primary} accessibilityLabel="Loading notification settings" /> : <>
+    {pending ? <ActivityIndicator color={theme.accent} accessibilityLabel="Loading notification settings" /> : <>
       <Text accessibilityRole="alert" style={styles.error}>{error}</Text>
       <Action label="Retry" styles={styles} onPress={() => setRetry(value => value + 1)} />
     </>}
@@ -170,9 +170,9 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>) => StyleSheet.cr
   switchTarget: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   input: { minHeight: 44, width: '100%', borderWidth: 1, borderColor: theme.border,
     borderRadius: borderRadius.md, color: theme.text, paddingHorizontal: spacing.sm, ...typography.body },
-  action: { minHeight: 44, alignSelf: 'flex-start', justifyContent: 'center', paddingHorizontal: spacing.md,
+  action: { minHeight: 44, alignSelf: 'center', justifyContent: 'center', paddingHorizontal: spacing.md,
     borderWidth: 1, borderRadius: borderRadius.md, borderColor: theme.borderStrong },
-  actionLabel: { ...typography.bodySmall, color: theme.primary, fontWeight: '700' },
+  actionLabel: { ...typography.bodySmall, color: theme.accent, fontWeight: '700' },
   disabled: { opacity: 0.55 },
   error: { ...typography.bodySmall, color: theme.dangerDark },
   status: { ...typography.bodySmall, color: theme.textSecondary },

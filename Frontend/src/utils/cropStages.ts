@@ -1,25 +1,14 @@
-import { getCropPresetKey } from './plantThresholds.ts';
-
-type Stage = 'Seedling' | 'Vegetative' | 'Flowering' | 'Fruiting' | 'Harvest Ready';
-type PresetKey = NonNullable<ReturnType<typeof getCropPresetKey>>;
-
-// Use planting-to-first-harvest estimates. Grower-entered cycle duration and
-// observed stages take precedence.
-// https://www.pubs.ext.vt.edu/content/pubs_ext_vt_edu/en/SPES/spes-466/spes-466.html
-// https://agritech.tnau.ac.in/horticulture/horti_spice%20crops_fenugreek.html
-const schedules: Record<PresetKey, { days: number; fruiting: boolean }> = {
-  fenugreek: { days: 25, fruiting: false },
-  lettuce: { days: 42, fruiting: false },
-  basil: { days: 35, fruiting: false },
-  spinach: { days: 32, fruiting: false },
-  tomato: { days: 85, fruiting: true },
-  pepper: { days: 90, fruiting: true },
-  strawberry: { days: 70, fruiting: true },
-};
+import { findCropPreset } from './plantThresholds.ts';
+import catalog from './cropProfiles.json' with { type: 'json' };
 
 export function getExpectedCropDays(crop: string) {
-  const key = getCropPresetKey(crop);
-  return key ? schedules[key].days : undefined;
+  return findCropPreset(crop)?.expectedDays;
+}
+
+export function getCropStageNames(crop: string, previousStage?: string) {
+  const profile = findCropPreset(crop);
+  const names = (profile?.stages ?? catalog.customStages).map(stage => stage.name);
+  return previousStage && !names.includes(previousStage) ? [...names, previousStage] : names;
 }
 
 interface StageEstimateInput {
@@ -29,32 +18,23 @@ interface StageEstimateInput {
   expectedDays?: number;
 }
 
-function civilDateTimestamp(value: string | null | undefined) {
+function civilDate(value: string | null | undefined) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return NaN;
-  const timestamp = Date.parse(value + 'T00:00:00Z');
-  return Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === value ? timestamp : NaN;
+  const time = Date.parse(value + 'T00:00:00Z');
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value ? time : NaN;
 }
 
-/**
- * Both dates must be civil dates in the same farm time zone. Callers keep a
- * grower's recorded stage when available, and confirm harvest separately.
- */
-export function estimateCropStage({ crop, plantingDate, date, expectedDays }: StageEstimateInput): { stage: Stage; day: number } | null {
+/** Dates are the farm’s civil dates. The stage estimates the crop’s progress. */
+export function estimateCropStage({ crop, plantingDate, date, expectedDays }: StageEstimateInput) {
   if (typeof crop !== 'string' || !crop.trim()) return null;
-  const planted = civilDateTimestamp(plantingDate);
-  const observed = civilDateTimestamp(date);
-  const day = (observed - planted) / 86_400_000 + 1;
-  if (!Number.isFinite(day) || day < 1) return null;
+  const day = (civilDate(date) - civilDate(plantingDate)) / 86_400_000 + 1;
+  if (!Number.isSafeInteger(day) || day < 1) return null;
 
-  const key = getCropPresetKey(crop);
-  const preset = key ? schedules[key] : undefined;
-  const days = typeof expectedDays === 'number' && Number.isSafeInteger(expectedDays) && expectedDays > 0
-    ? expectedDays : preset?.days;
-  if (!days) return null;
-
-  if (day >= days) return { stage: 'Harvest Ready', day };
-  if (day <= Math.ceil(days * 0.2)) return { stage: 'Seedling', day };
-  if (preset?.fruiting && day >= Math.ceil(days * 0.65)) return { stage: 'Fruiting', day };
-  if (preset?.fruiting && day >= Math.ceil(days * 0.45)) return { stage: 'Flowering', day };
-  return { stage: 'Vegetative', day };
+  const profile = findCropPreset(crop);
+  const duration = typeof expectedDays === 'number' && Number.isSafeInteger(expectedDays) && expectedDays > 0 ? expectedDays : profile?.expectedDays;
+  if (!duration) return null;
+  const reference = profile?.expectedDays ?? 100;
+  const stages = profile?.stages ?? catalog.customStages;
+  const stage = stages.findLast(item => 1 + Math.round((item.firstDay - 1) * (duration - 1) / (reference - 1)) <= day);
+  return stage ? { stage: stage.name, day } : null;
 }

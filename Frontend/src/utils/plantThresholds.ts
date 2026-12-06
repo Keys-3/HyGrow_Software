@@ -1,3 +1,5 @@
+import catalog from './cropProfiles.json' with { type: 'json' };
+
 export type TargetRange = { min: number; max: number; warningMin?: number; warningMax?: number };
 export type TargetRanges = Record<string, TargetRange>;
 export const LIGHT_SENSOR_MAX = 3500;
@@ -7,19 +9,14 @@ export interface ThresholdPolicy {
 }
 // Nutrient presets: OKState HLA-6722. Fenugreek solution: Agriculture 13(10), 2009 (2023).
 // Air, humidity, water and light bands are editable operating presets, not universal crop optima.
-const presets = [
-  { key: 'fenugreek', label: 'Fenugreek (Methi)', match: /\b(?:methi|fenugreek|trigonella)\b/i, ph: [5.8,6.4], tds: [900,1000], day: [20,26], night: [16,22] },
-  { key: 'lettuce', label: 'Lettuce', match: /\b(?:lettuces?|romaine)\b/i, ph: [5.6,6.2], tds: [600,900], day: [22,25], night: [17,20] },
-  { key: 'basil', label: 'Basil', match: /\bbasil\b/i, ph: [5.5,6], tds: [500,800], day: [22,28], night: [18,23] },
-  { key: 'spinach', label: 'Spinach', match: /\b(?:spinach|palak)\b/i, ph: [6,7], tds: [900,1150], day: [18,24], night: [14,20] },
-  { key: 'tomato', label: 'Tomato', match: /\btomato(?:es)?\b/i, ph: [6,6.5], tds: [1000,2000], day: [22,27], night: [16,19] },
-  { key: 'pepper', label: 'Pepper', match: /\b(?:peppers?|capsicums?|chill?(?:is?|ies))\b/i, ph: [5.5,6], tds: [400,900], day: [22,28], night: [17,21] },
-  { key: 'strawberry', label: 'Strawberry', match: /\bstrawberr(?:y|ies)\b/i, ph: [5.8,6.2], tds: [900,1100], day: [18,25], night: [12,18] },
-] as const;
+export type CropProfileKey = keyof typeof catalog.crops;
+const presets = Object.entries(catalog.crops).map(([key, profile]) => ({
+  ...profile, key: key as CropProfileKey, match: new RegExp('\\b(?:' + profile.aliases + ')\\b', 'i'),
+}));
 
-export const cropPresetOptions = presets.map(({ key, label }) => ({ key, name: label }));
+export const cropPresetOptions = presets.map(({ key, label, category }) => ({ key, name: label, category }));
 
-function findCropPreset(name: string) {
+export function findCropPreset(name: string) {
   return presets.find(preset => preset.match.test(name));
 }
 
@@ -27,9 +24,7 @@ export function getCropPresetKey(name: string) {
   return findCropPreset(name)?.key;
 }
 
-const range = (values: readonly number[]) => ({ min: values[0], max: values[1] });
 const zone = (min: number, max: number, warningMin: number, warningMax: number) => ({ min, max, warningMin, warningMax });
-const air = ([min, max]: readonly number[]) => zone(min, max, min - 4, max + 4);
 const withoutRetiredTargets = (ranges?: TargetRanges): TargetRanges => Object.fromEntries(Object.entries(ranges ?? {}).filter(([key]) => key !== 'ec'));
 export function validateThresholdPolicy(policy: ThresholdPolicy) {
   if (![policy.dayStartHour, policy.nightStartHour].every((hour) => Number.isInteger(hour) && hour >= 0 && hour < 24) || policy.dayStartHour === policy.nightStartHour) throw new Error('Day and night must start at different hours between 0 and 23.');
@@ -47,22 +42,21 @@ export function getPlantTargets(plant: any, date = new Date()) {
   const primaryName = String(plant?.crop || plant?.name || '');
   const category = String(plant?.category || plant?.plantCategory || '').toLowerCase();
   const known = findCropPreset(primaryName) || findCropPreset(String(plant?.variety || ''));
-  const fallback = /fruit|vegetable/.test(category) && !/leaf/.test(category) ? presets[4] : /herb/.test(category) ? presets[2] : presets[1];
+  const fallbackKey = /fruit|vegetable/.test(category) && !/leaf/.test(category) ? 'tomato' : /herb/.test(category) ? 'basil' : 'lettuce';
+  const fallback = { ...catalog.crops[fallbackKey], key: fallbackKey };
   const preset = known || fallback;
   const tdsFactor = (policy?.tdsScale || 500) / 500;
-  const ph = range(!known && preset.key === 'lettuce' ? [6, 7] : preset.ph);
-  const tds = range(preset.tds.map(ppm => ppm * tdsFactor));
-  // Warning limits are HyGrow operating margins. Lux is a light/dark check, not a crop-light measurement.
+  const { temperature, humidity, vpd, lightIntensity, ph, tds, ...reservoir } = preset.sensorTargets;
   const shared: TargetRanges = {
-    ph: zone(ph.min, ph.max, Number((ph.min - 0.5).toFixed(2)), Number((ph.max + 0.5).toFixed(2))),
-    tds: zone(tds.min, tds.max, Math.round(tds.min * 0.75), Math.round(tds.max * 1.25)),
-    waterTemp: zone(18, 24, 14, 28),
-    waterLevel: zone(40, 100, 20, 100),
+    ...reservoir,
+    ph: !known && preset.key === 'lettuce' ? zone(6, 7, 5.5, 7.5) : ph,
+    tds: zone(tds.min * tdsFactor, tds.max * tdsFactor,
+      Math.round(tds.warningMin * tdsFactor), Math.round(tds.warningMax * tdsFactor)),
   };
-  const automaticDay: TargetRanges = { ...shared, temperature: air(preset.day), humidity: zone(50, 75, 40, 85),
-    vpd: zone(0.6, 1.4, 0.35, 1.8), lightIntensity: zone(1500, LIGHT_SENSOR_MAX, 500, LIGHT_SENSOR_MAX) };
-  const automaticNight: TargetRanges = { ...shared, temperature: air(preset.night), humidity: zone(55, 80, 45, 90),
-    vpd: zone(0.3, 1.1, 0.15, 1.5), lightIntensity: zone(0, 100, 0, 300) };
+  const automaticDay: TargetRanges = { ...shared, temperature: temperature.day, humidity: humidity.day,
+    vpd: vpd.day, lightIntensity: lightIntensity.day };
+  const automaticNight: TargetRanges = { ...shared, temperature: temperature.night, humidity: humidity.night,
+    vpd: vpd.night, lightIntensity: lightIntensity.night };
   const manual = policy?.mode === 'manual';
   const day = manual ? { ...automaticDay, ...withoutRetiredTargets(policy.day || plant?.optimalThresholds || plant?.thresholds) } : automaticDay;
   const night = manual ? { ...automaticNight, ...withoutRetiredTargets(policy.night) } : automaticNight;

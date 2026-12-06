@@ -1,3 +1,4 @@
+import { publicPages } from '../src/utils/publicSeo.mjs';
 import React, { useCallback, useEffect, useLayoutEffect, useState, useRef, useMemo } from 'react';
 import { Animated,
   AppState,
@@ -14,7 +15,7 @@ import { Animated,
   Platform,
   useWindowDimensions,
 } from 'react-native';
-import { Stack, useIsFocused } from 'expo-router';
+import { Link, Redirect, Stack, useIsFocused } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useReducedMotion } from 'react-native-reanimated';
 import {
@@ -33,10 +34,9 @@ import { sendContactMessage } from '../src/services/contactMessages';
 import { PressableScale } from '../src/components/PressableScale';
 import { HeroBotanicalVisual } from '../src/components/HeroBotanicalVisual';
 import { useThemeColors, buttonLabelAlignment } from '../src/theme/theme';
-import useAuth from '../src/hooks/useAuth';
+import { usePublicAccountDestination } from '../src/components/public/PublicPageNavigation';
 import { PublicHeader } from '../src/components/public/PublicHeader';
 import { PublicFooter } from '../src/components/public/PublicFooter';
-import { useNavigationTransition } from '../src/components/transitions/ScreenTransitionProvider';
 
 const productFeatures = {
   telemetry: { title: 'Sensor readings and crop logs', description: 'Check pH, temperature, and other readings from your station. Open Plant Logs to follow changes over time.' },
@@ -186,9 +186,12 @@ function HydroponicsGallery({ loadImages, inView, styles, themeColors }) {
   );
 }
 
-export default function HomeScreen() {
-  const navigateWithTransition = useNavigationTransition();
-  const { user, isAuthenticated } = useAuth();
+export default function HomeRoute() {
+  return Platform.OS === 'web' ? <HomeScreen /> : <Redirect href="/" />;
+}
+
+function HomeScreen() {
+  const account = usePublicAccountDestination();
   const carouselLayout = useRef(null);
   const pageScrollTop = useRef(0);
   const themeColors = useThemeColors();
@@ -267,7 +270,7 @@ export default function HomeScreen() {
 
   return (
     <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Stack.Screen options={{ headerShown: false, title: 'HyGrow | Hydroponic Monitoring and Market' }} />
+      <Stack.Screen options={{ headerShown: false, title: publicPages['/'].title }} />
       <PublicHeader activeRoute="home" />
 
       <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
@@ -310,37 +313,18 @@ export default function HomeScreen() {
 
                 {/* Primary Action Buttons */}
                 <View style={styles.heroActions}>
-                  <PressableScale
-                    style={styles.primaryBtn}
-                    onPress={() => navigateWithTransition('/(tabs)/market', 'Marketplace', 'section')}
-                    activeScale={0.96}
-                    accessibilityRole="button"
-                  >
-                    <ShoppingBag size={17} color={themeColors.actionText} />
-                    <Text style={styles.primaryBtnText}>Explore Marketplace</Text>
-                  </PressableScale>
-
-                  <PressableScale
-                    style={styles.secondaryBtn}
-                    accessibilityRole="button"
-                    onPress={() => {
-                      if (isAuthenticated) {
-                        navigateWithTransition(
-                          user?.role === 'customer' ? '/(tabs)/market' : '/(tabs)/dashboard',
-                          user?.role === 'customer' ? 'Marketplace' : 'Dashboard',
-                          'section',
-                        );
-                      } else {
-                        navigateWithTransition('/login', 'Sign in', 'section');
-                      }
-                    }}
-                    activeScale={0.96}
-                  >
-                    <Text style={styles.secondaryBtnText}>
-                      {isAuthenticated ? (user?.role === 'customer' ? 'My market' : 'Open dashboard') : 'Sign in'}
-                    </Text>
-                    <ArrowRight size={16} color={themeColors.text} />
-                  </PressableScale>
+                  <Link href="/market" asChild>
+                    <PressableScale style={styles.primaryBtn} activeScale={0.96} accessibilityRole="link">
+                      <ShoppingBag size={17} color={themeColors.actionText} />
+                      <Text style={styles.primaryBtnText}>Explore Marketplace</Text>
+                    </PressableScale>
+                  </Link>
+                  {account.role !== 'customer' && <Link href={account.href} asChild>
+                    <PressableScale style={styles.secondaryBtn} activeScale={0.96} accessibilityRole="link">
+                      <Text style={styles.secondaryBtnText}>{account.label}</Text>
+                      <ArrowRight size={16} color={themeColors.text} />
+                    </PressableScale>
+                  </Link>}
                 </View>
 
               </View>
@@ -490,7 +474,7 @@ export default function HomeScreen() {
             <View style={styles.feedbackCard}>
               <View style={styles.feedbackHeader}>
                 <View style={styles.feedbackBadge}>
-                  <Send size={12} color={themeColors.primary} />
+                  <Send size={12} color={themeColors.accent} />
                   <Text style={styles.feedbackBadgeText}>CONTACT</Text>
                 </View>
                 <Text style={styles.feedbackTitle}>Contact HyGrow</Text>
@@ -501,7 +485,7 @@ export default function HomeScreen() {
 
               {Boolean(successMessage) && (
                 <View style={styles.successContainer}>
-                  <CheckCircle2 size={16} color={themeColors.primary} />
+                  <CheckCircle2 size={16} color={themeColors.accent} />
                   <Text style={styles.successText} accessibilityLiveRegion="polite">{successMessage}</Text>
                 </View>
               )}
@@ -678,7 +662,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     letterSpacing: 0.6,
-    color: themeColors.primary,
+    color: themeColors.accent,
   },
   navActions: {
     flexDirection: 'row',
@@ -906,7 +890,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
     letterSpacing: 0.8,
-    color: themeColors.primary,
+    color: themeColors.accent,
   },
   sectionTitle: {
     fontSize: 28,
@@ -956,7 +940,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     color: themeColors.textSecondary,
   },
   productTabTextActive: {
-    color: themeColors.primary,
+    color: themeColors.accent,
     fontWeight: '700',
   },
 
@@ -1014,7 +998,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   viewportLiveText: {
     fontSize: 12,
     fontWeight: '800',
-    color: themeColors.primary,
+    color: themeColors.accent,
   },
   viewportBody: {
     padding: screenWidth < 480 ? 14 : 24,
@@ -1147,7 +1131,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   },
   demoAiAdviceText: {
     fontSize: 12,
-    color: themeColors.primary,
+    color: themeColors.accent,
     fontWeight: '600',
   },
   demoMarketCard: {
@@ -1173,7 +1157,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   marketPillText: {
     fontSize: 12,
     fontWeight: '800',
-    color: themeColors.primary,
+    color: themeColors.accent,
   },
   demoMarketTitle: {
     fontSize: 18,
@@ -1195,7 +1179,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   demoMarketPrice: {
     fontSize: 24,
     fontWeight: '800',
-    color: themeColors.primary,
+    color: themeColors.accent,
   },
   demoMarketUnit: {
     fontSize: 12,
@@ -1374,7 +1358,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
     letterSpacing: 0.8,
-    color: themeColors.primary,
+    color: themeColors.accent,
   },
   feedbackTitle: {
     fontSize: 22,
@@ -1400,7 +1384,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   },
   successText: {
     fontSize: 13,
-    color: themeColors.primary,
+    color: themeColors.accent,
     fontWeight: '600',
   },
   formGroup: {
@@ -1520,6 +1504,6 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   liveSystemPillText: {
     fontSize: 12,
     fontWeight: '700',
-    color: themeColors.primary,
+    color: themeColors.accent,
   },
 });

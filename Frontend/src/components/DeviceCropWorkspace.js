@@ -18,7 +18,7 @@ import { CROP_PHOTO_PREFIX, isStoredLogPhoto } from '../utils/logPhotoData';
 import { downloadLogArchive } from '../services/logCsvDownload';
 import { plantLogsInWindow } from '../utils/plantLogWindow';
 import { getFarmDateString } from '../utils/plantThresholds';
-import { estimateCropStage } from '../utils/cropStages';
+import { estimateCropStage, getCropStageNames } from '../utils/cropStages';
 import { SENSOR_CHANNELS } from '../utils/sensorPreferences';
 import { getVisibleSensorKeys } from '../utils/telemetry';
 import useSensorData from '../hooks/useSensorData';
@@ -32,13 +32,13 @@ const metrics = [
   ['ph', '', 2], ['temperature', '°C', 1], ['tds', 'ppm', 0], ['humidity', '%', 1],
   ['vpd', 'kPa', 2], ['waterLevel', '%', 1], ['lightIntensity', 'lux', 0], ['waterTemp', '°C', 1],
 ].map(([key, unit, decimals]) => ({ key, unit, decimals, short: key === 'ph' ? 'pH' : key === 'temperature' ? 'Temperature' : SENSOR_CHANNELS[key] }));
-const stages = ['Seedling', 'Vegetative', 'Flowering', 'Fruiting', 'Harvest Ready'];
 const currentDeviceOwner = () => usesCoolifyAccounts ? getCoolifySessionUid() : auth?.currentUser?.uid;
 export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
   const { view, mode, plantId, deviceId: requestedDeviceId, cycleId: requestedCycleId } = useLocalSearchParams();
   const router = useRouter();
   const focused = useIsFocused();
   const uid = useAppStore(state => state.user?.id);
+  const role = useAppStore(state => state.user?.role);
   const visibility = useAppStore(state => state.farmerFeatures.sensors);
   const trendsEnabled = useAppStore(state => state.user?.role === 'admin' || state.farmerFeatures.analytics.enabled);
   const directory = useDeviceDirectory();
@@ -219,7 +219,11 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
       };
       if (observation.notes) day.notes = usesCoolifyAccounts && day.notes
         ? day.notes + '\n\n' + observation.notes : observation.notes;
-      if (observation.stage) day.stage = observation.stage;
+      if (observation.stage && (observation.stageSource !== 'estimated' || !day.stage)) {
+        day.stage = observation.stage;
+        day.stageSource = observation.stageSource;
+        day.stageDay = observation.stageDay;
+      }
       if (observation.imageUrl && (!observation.photoExpiresAt || Date.parse(observation.photoExpiresAt) > Date.now())) {
         day.photos.unshift(observation);
       }
@@ -268,8 +272,7 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
       if (usesCoolifyAccounts) {
         if (!isCurrent || currentDeviceOwner() !== uid) throw new Error('Open your active crop to add a log.');
         const text = notes.trim();
-        const selectedStage = stage || autoStage?.stage || '';
-        const key = JSON.stringify([recordScope, text, selectedStage]);
+        const key = JSON.stringify([recordScope, text, stage]);
         if (observationAttempt.current?.key !== key || observationAttempt.current?.photo !== photo) {
           observationAttempt.current = { key, photo, id: randomUUID() };
         }
@@ -277,7 +280,7 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
         const imageBase64 = photo ? photo.base64 || await readPhotoBase64(photo.uri) : undefined;
         if (currentDeviceOwner() !== uid || observationAttempt.current !== attempt) return;
         await createDeviceCycleObservation(cycle.deviceId, cycle.id, {
-          id: attempt.id, notes: text, stage: selectedStage, ...(photo && { imageBase64 }),
+          id: attempt.id, notes: text, stage, ...(photo && { imageBase64 }),
         });
         observationAttempt.current = null;
         refreshNotes(revision => revision + 1);
@@ -314,9 +317,9 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
   const filtered = plantLogsInWindow(allLogs, actualPeriod, getFarmDateString(reference, timeZone));
   const input = (label, value, onChangeText, options = {}) => <TextInput accessibilityLabel={label} placeholder={label}
     placeholderTextColor={theme.textMuted} value={value} onChangeText={onChangeText} style={styles.input} {...options} />;
-  const Button = ({ label, onPress, disabled = false, selected }) => <PressableScale accessibilityRole="button"
+  const Button = ({ label, onPress, disabled = false, selected, centered }) => <PressableScale accessibilityRole="button"
     accessibilityState={selected === undefined ? undefined : { selected }} onPress={onPress} disabled={disabled}
-    style={[styles.button, selected && styles.selectedButton, disabled && { opacity: 0.55 }]}><Text style={styles.buttonText}>{label}</Text></PressableScale>;
+    style={[styles.button, selected && styles.selectedButton, centered && styles.centeredButton, disabled && { opacity: 0.55 }]}><Text style={styles.buttonText}>{label}</Text></PressableScale>;
   const backToCatalog = () => router.navigate('/plants');
   const openLegacyCatalog = () => router.push({ pathname: '/plants', params: { mode: 'legacy' } });
   const cropHref = (item, keepView = false) => ({ pathname: '/plant-log', params: {
@@ -407,13 +410,23 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
       {device && !device.activeCycleId && <Button label="Choose a crop" onPress={() => manageCrop(device)} disabled={busy} />}
       {earlierRecords}
     </View>}
+    {usesCoolifyAccounts && role === 'farmer' && cycle?.status === 'harvested' && <View style={styles.card}>
+      <Text accessibilityRole="header" style={styles.heading}>Harvest recorded</Text>
+      <Button label="Add harvest to inventory" centered onPress={() => router.push({
+        pathname: '/inventory/edit', params: { harvestCrop: cycle.crop },
+      })} />
+    </View>}
     {action === 'harvest' && <View style={styles.card}>
       <Text style={styles.secondary}>{usesCoolifyAccounts ? 'End this crop cycle and keep its readings and notes in the archive.'
         : 'End this crop cycle and keep its readings, photos and notes in the archive.'}</Text>
       <Button label="Confirm harvest" disabled={busy} onPress={() => work(async () => {
-        await harvestDeviceCycle(selected.deviceId, cycle.id);
-        await Promise.all([refreshCycles(), refreshOwnedDevices()]);
+        const { cycle: harvested } = await harvestDeviceCycle(selected.deviceId, cycle.id);
+        if (currentDeviceOwner() !== uid) return;
+        setCatalog(previous => previous.uid === uid
+          ? { ...previous, items: previous.items.map(item => item.id === harvested.id ? harvested : item) } : previous);
         setAction(null);
+        router.replace(cropHref(harvested, true));
+        void Promise.allSettled([refreshCycles(), refreshOwnedDevices()]);
       })} />
     </View>}
     {action === 'log' && <View style={styles.card}>
@@ -422,15 +435,15 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
       <Text style={styles.secondary}>{autoStage ? 'Day ' + autoStage.day + ' · Estimated ' + autoStage.stage : 'Set the stage for this observation.'}</Text>
       <View style={styles.actions}>
         <Button label="Automatic" selected={!stage} onPress={() => setStage('')} />
-        {stages.map(value => <Button key={value} label={value} selected={value === stage} onPress={() => setStage(value)} />)}
+        {getCropStageNames(cycle?.crop ?? '', stage).map(value => <Button key={value} label={value} selected={value === stage} onPress={() => setStage(value)} />)}
       </View>
       {(photo?.uri || editing?.imageUrl) && <SafeImage useFallback={false} source={{ uri: photo?.uri || editing.imageUrl }} style={styles.photo} resizeMode="cover" />}
       <View style={styles.actions}>
         <Button label="Choose photo" onPress={() => choosePhoto(false)} disabled={busy} />
         {Platform.OS !== 'web' && <Button label="Take photo" onPress={() => choosePhoto(true)} disabled={busy} />}
-        <Button label="Save log" onPress={saveLog} disabled={busy || (!notes.trim() && !photo && !editing)} />
       </View>
       {usesCoolifyAccounts && photo && <Text style={styles.secondary}>Photos are kept for three months.</Text>}
+      <Button label="Save log" onPress={saveLog} disabled={busy || (!notes.trim() && !photo && !editing)} centered />
     </View>}
     {action === 'photo' && editing?.imageUrl && <View style={styles.card}>
       <Text accessibilityRole="header" style={styles.heading}>Saved photo</Text>
@@ -439,7 +452,7 @@ export function DeviceCropWorkspace({ renderLegacy, isDetail = false }) {
       {editing.photoExpiresAt && <Text style={styles.secondary}>Available until {new Date(editing.photoExpiresAt).toLocaleDateString()}.</Text>}
     </View>}
     {action && <Button label="Close" onPress={() => { setAction(null); setPhoto(null); }} disabled={busy} />}
-    {busy && <ActivityIndicator color={theme.primary} />}
+    {busy && <ActivityIndicator color={theme.accent} />}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     {pending.scope === recordScope && pending.items.length > 0 && <View style={styles.card}>
       <Text style={styles.secondary}>Crop logs saved on this device are waiting to sync.</Text>
@@ -479,8 +492,9 @@ function createStyles(theme) {
     error: { ...typography.bodySmall, color: theme.danger },
     actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
     button: { minHeight: 44, maxWidth: '100%', alignSelf: 'flex-start', alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.sm, backgroundColor: theme.surface, borderRadius: borderRadius.md, borderWidth: 1, borderColor: theme.border },
+    centeredButton: { alignSelf: 'center', paddingHorizontal: spacing.lg },
     selectedButton: { backgroundColor: theme.activeTint, borderColor: theme.primary },
-    buttonText: { ...typography.bodySmall, ...buttonLabelAlignment, color: theme.primary, fontWeight: '700' },
+    buttonText: { ...typography.bodySmall, ...buttonLabelAlignment, color: theme.accent, fontWeight: '700' },
     input: { minHeight: 44, paddingHorizontal: spacing.sm, borderRadius: borderRadius.md, borderWidth: 1, borderColor: theme.border, color: theme.text },
     photo: { width: '100%', height: 180, borderRadius: borderRadius.md, backgroundColor: theme.surfaceLight },
   });

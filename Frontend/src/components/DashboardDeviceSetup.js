@@ -39,7 +39,7 @@ export function DashboardDeviceSetup({ wide, compact, windowHeight, onAddDevice 
             <Text style={[styles.addLabel, { color: buttonText }]}>Add a device</Text>
           </PressableScale>
           {needsMobileApp && <View style={styles.pairingNote}>
-            <Smartphone size={16} color={theme.primary} />
+            <Smartphone size={16} color={theme.accent} />
             <Text style={styles.noteText}>You’ll finish pairing in the mobile app.</Text>
           </View>}
         </View>
@@ -53,7 +53,7 @@ export function DashboardDeviceSetup({ wide, compact, windowHeight, onAddDevice 
                 inputRange: [0, 0.22, 0.48, 0.72, 1], outputRange: ['0deg', '-8deg', '6deg', '-3deg', '0deg'],
               }) }],
             }}>
-              <Sprout size={26} color={theme.primary} />
+              <Sprout size={26} color={theme.accent} />
             </Animated.View>
             <View style={styles.plusBadge}><Plus size={13} color={buttonText} /></View>
           </View>
@@ -103,7 +103,7 @@ const createStyles = (theme, wide, compact, imageHeight) => StyleSheet.create({
     padding: spacing.md, borderRadius: borderRadius.md, backgroundColor: theme.adapt(theme.surfaceLight, '#F0F5EF') },
   stepNumber: { width: 30, height: 30, flexShrink: 0, alignItems: 'center', justifyContent: 'center',
     borderRadius: borderRadius.full, backgroundColor: theme.activeTint },
-  stepNumberText: { ...typography.bodySmall, color: theme.primary, fontWeight: '700' },
+  stepNumberText: { ...typography.bodySmall, color: theme.accent, fontWeight: '700' },
   stepCopy: { flex: 1, minWidth: 0, gap: spacing.xs },
   stepTitle: { ...typography.bodySmall, color: theme.text, fontWeight: '700' },
   stepDetail: { ...typography.bodySmall, color: theme.textSecondary },

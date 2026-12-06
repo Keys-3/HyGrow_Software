@@ -1,0 +1,309 @@
+{
+  "crops": {
+    "fenugreek": {
+      "label": "Fenugreek (Methi)",
+      "aliases": "methi|fenugreek|trigonella",
+      "category": "Vegetables",
+      "scientificName": "Trigonella foenum-graecum",
+      "expectedDays": 25,
+      "sensorTargets": {
+        "temperature": {"day": {"min": 20, "max": 26, "warningMin": 16, "warningMax": 30}, "night": {"min": 16, "max": 22, "warningMin": 12, "warningMax": 26}},
+        "humidity": {"day": {"min": 50, "max": 70, "warningMin": 40, "warningMax": 82}, "night": {"min": 55, "max": 75, "warningMin": 45, "warningMax": 88}},
+        "vpd": {"day": {"min": 0.6, "max": 1.4, "warningMin": 0.35, "warningMax": 1.8}, "night": {"min": 0.3, "max": 1.1, "warningMin": 0.15, "warningMax": 1.5}},
+        "lightIntensity": {"day": {"min": 1500, "max": 3500, "warningMin": 500, "warningMax": 3500}, "night": {"min": 0, "max": 100, "warningMin": 0, "warningMax": 300}},
+        "waterLevel": {"min": 40, "max": 100, "warningMin": 20, "warningMax": 100},
+        "waterTemp": {"min": 18, "max": 24, "warningMin": 14, "warningMax": 28},
+        "ph": {"min": 5.8, "max": 6.4, "warningMin": 5.3, "warningMax": 6.9},
+        "tds": {"min": 900, "max": 1000, "warningMin": 675, "warningMax": 1250}
+      },
+      "stages": [
+        {"firstDay": 1, "name": "Germination"},
+        {"firstDay": 6, "name": "Seedling"},
+        {"firstDay": 10, "name": "Leaf development"},
+        {"firstDay": 15, "name": "Leaf expansion"},
+        {"firstDay": 21, "name": "First cut window"}
+      ]
+    },
+    "lettuce": {
+      "label": "Lettuce (Salad Patta)",
+      "aliases": "lettuces?|romaine|salad patta",
+      "category": "Vegetables",
+      "scientificName": "Lactuca sativa",
+      "expectedDays": 42,
+      "sensorTargets": {
+        "temperature": {"day": {"min": 22, "max": 25, "warningMin": 18, "warningMax": 29}, "night": {"min": 17, "max": 20, "warningMin": 13, "warningMax": 24}},
+        "humidity": {"day": {"min": 50, "max": 75, "warningMin": 40, "warningMax": 85}, "night": {"min": 55, "max": 80, "warningMin": 45, "warningMax": 90}},
+        "vpd": {"day": {"min": 0.6, "max": 1.25, "warningMin": 0.35, "warningMax": 1.65}, "night": {"min": 0.3, "max": 1, "warningMin": 0.15, "warningMax": 1.4}},
+        "lightIntensity": {"day": {"min": 1500, "max": 3500, "warningMin": 500, "warningMax": 3500}, "night": {"min": 0, "max": 100, "warningMin": 0, "warningMax": 300}},
+        "waterLevel": {"min": 40, "max": 100, "warningMin": 20, "warningMax": 100},
+        "waterTemp": {"min": 18, "max": 23, "warningMin": 14, "warningMax": 27},
+        "ph": {"min": 5.6, "max": 6.2, "warningMin": 5.1, "warningMax": 6.7},
+        "tds": {"min": 600, "max": 900, "warningMin": 450, "warningMax": 1125}
+      },
+      "stages": [
+        {"firstDay": 1, "name": "Germination"},
+        {"firstDay": 6, "name": "Seedling"},
+        {"firstDay": 12, "name": "Leaf development"},
+        {"firstDay": 21, "name": "Rosette growth"},
+        {"firstDay": 42, "name": "Harvest window"}
+      ]
+    },
+    "basil": {
+      "label": "Sweet Basil (Babui Tulsi)",
+      "aliases": "basil|babui tulsi|sabza|ocimum basilicum",
+      "category": "Herbs",
+      "scientificName": "Ocimum basilicum",
+      "expectedDays": 35,
+      "sensorTargets": {
+        "temperature": {"day": {"min": 22, "max": 28, "warningMin": 18, "warningMax": 32}, "night": {"min": 18, "max": 23, "warningMin": 14, "warningMax": 27}},
+        "humidity": {"day": {"min": 50, "max": 70, "warningMin": 40, "warningMax": 82}, "night": {"min": 55, "max": 75, "warningMin": 45, "warningMax": 88}},
+        "vpd": {"day": {"min": 0.6, "max": 1.4, "warningMin": 0.35, "warningMax": 1.8}, "night": {"min": 0.3, "max": 1.1, "warningMin": 0.15, "warningMax": 1.5}},
+        "lightIntensity": {"day": {"min": 1500, "max": 3500, "warningMin": 500, "warningMax": 3500}, "night": {"min": 0, "max": 100, "warningMin": 0, "warningMax": 300}},
+        "waterLevel": {"min": 40, "max": 100, "warningMin": 20, "warningMax": 100},
+        "waterTemp": {"min": 18, "max": 24, "warningMin": 14, "warningMax": 28},
+        "ph": {"min": 5.5, "max": 6, "warningMin": 5, "warningMax": 6.5},
+        "tds": {"min": 500, "max": 800, "warningMin": 375, "warningMax": 1000}
+      },
+      "stages": [
+        {"firstDay": 1, "name": "Germination"},
+        {"firstDay": 7, "name": "Seedling"},
+        {"firstDay": 13, "name": "Leaf development"},
+        {"firstDay": 21, "name": "Branching"},
+        {"firstDay": 35, "name": "First cut window"}
+      ]
+    },
+    "spinach": {
+      "label": "Spinach (Palak)",
+      "aliases": "spinach|palak",
+      "category": "Vegetables",
+      "scientificName": "Spinacia oleracea",
+      "expectedDays": 32,
+      "sensorTargets": {
+        "temperature": {"day": {"min": 18, "max": 24, "warningMin": 14, "warningMax": 28}, "night": {"min": 14, "max": 20, "warningMin": 10, "warningMax": 24}},
+        "humidity": {"day": {"min": 50, "max": 75, "warningMin": 40, "warningMax": 85}, "night": {"min": 55, "max": 80, "warningMin": 45, "warningMax": 90}},
+        "vpd": {"day": {"min": 0.6, "max": 1.25, "warningMin": 0.35, "warningMax": 1.65}, "night": {"min": 0.3, "max": 1, "warningMin": 0.15, "warningMax": 1.4}},
+        "lightIntensity": {"day": {"min": 1500, "max": 3500, "warningMin": 500, "warningMax": 3500}, "night": {"min": 0, "max": 100, "warningMin": 0, "warningMax": 300}},
+        "waterLevel": {"min": 40, "max": 100, "warningMin": 20, "warningMax": 100},
+        "waterTemp": {"min": 18, "max": 23, "warningMin": 14, "warningMax": 27},
+        "ph": {"min": 6, "max": 7, "warningMin": 5.5, "warningMax": 7.5},
+        "tds": {"min": 900, "max": 1150, "warningMin": 675, "warningMax": 1438}
+      },
+      "stages": [
+        {"firstDay": 1, "name": "Germination"},
+        {"firstDay": 8, "name": "Seedling"},
+        {"firstDay": 15, "name": "Leaf development"},
+        {"firstDay": 22, "name": "Leaf expansion"},
+        {"firstDay": 32, "name": "Baby-leaf harvest window"}
+      ]
+    },
+    "tomato": {
+      "label": "Tomato (Tamatar)",
+      "aliases": "tomato(?:es)?|tamatar",
+      "category": "Vegetables",
+      "scientificName": "Solanum lycopersicum",
+      "expectedDays": 85,
+      "sensorTargets": {
+        "temperature": {"day": {"min": 22, "max": 27, "warningMin": 18, "warningMax": 31}, "night": {"min": 16, "max": 19, "warningMin": 12, "warningMax": 23}},
+        "humidity": {"day": {"min": 55, "max": 75, "warningMin": 45, "warningMax": 85}, "night": {"min": 55, "max": 78, "warningMin": 45, "warningMax": 88}},
+        "vpd": {"day": {"min": 0.65, "max": 1.45, "warningMin": 0.4, "warningMax": 1.85}, "night": {"min": 0.35, "max": 1.1, "warningMin": 0.2, "warningMax": 1.5}},
+        "lightIntensity": {"day": {"min": 1500, "max": 3500, "warningMin": 500, "warningMax": 3500}, "night": {"min": 0, "max": 100, "warningMin": 0, "warningMax": 300}},
+        "waterLevel": {"min": 40, "max": 100, "warningMin": 20, "warningMax": 100},
+        "waterTemp": {"min": 18, "max": 24, "warningMin": 14, "warningMax": 28},
+        "ph": {"min": 6, "max": 6.5, "warningMin": 5.5, "warningMax": 7},
+        "tds": {"min": 1000, "max": 2000, "warningMin": 750, "warningMax": 2500}
+      },
+      "stages": [
+        {"firstDay": 1, "name": "Germination"},
+        {"firstDay": 11, "name": "Seedling"},
+        {"firstDay": 16, "name": "Vegetative growth"},
+        {"firstDay": 38, "name": "Flowering"},
+        {"firstDay": 46, "name": "Fruit set"},
+        {"firstDay": 54, "name": "Fruit development"},
+        {"firstDay": 72, "name": "Ripening"},
+        {"firstDay": 85, "name": "Harvest window"}
+      ]
+    },
+    "pepper": {
+      "label": "Pepper (Shimla Mirch)",
+      "aliases": "peppers?|capsicums?|chill?(?:is?|ies)|shimla mirch|hari mirch",
+      "category": "Vegetables",
+      "scientificName": "Capsicum annuum",
+      "expectedDays": 90,
+      "sensorTargets": {
+        "temperature": {"day": {"min": 22, "max": 28, "warningMin": 18, "warningMax": 32}, "night": {"min": 16, "max": 21, "warningMin": 12, "warningMax": 25}},
+        "humidity": {"day": {"min": 55, "max": 75, "warningMin": 45, "warningMax": 85}, "night": {"min": 55, "max": 78, "warningMin": 45, "warningMax": 88}},
+        "vpd": {"day": {"min": 0.65, "max": 1.45, "warningMin": 0.4, "warningMax": 1.85}, "night": {"min": 0.35, "max": 1.1, "warningMin": 0.2, "warningMax": 1.5}},
+        "lightIntensity": {"day": {"min": 1500, "max": 3500, "warningMin": 500, "warningMax": 3500}, "night": {"min": 0, "max": 100, "warningMin": 0, "warningMax": 300}},
+        "waterLevel": {"min": 40, "max": 100, "warningMin": 20, "warningMax": 100},
+        "waterTemp": {"min": 18, "max": 24, "warningMin": 14, "warningMax": 28},
+        "ph": {"min": 5.5, "max": 6, "warningMin": 5, "warningMax": 6.5},
+        "tds": {"min": 400, "max": 900, "warningMin": 300, "warningMax": 1125}
+      },
+      "stages": [
+        {"firstDay": 1, "name": "Germination"},
+        {"firstDay": 10, "name": "Seedling"},
+        {"firstDay": 16, "name": "Vegetative growth"},
+        {"firstDay": 42, "name": "Flowering"},
+        {"firstDay": 52, "name": "Fruit set"},
+        {"firstDay": 60, "name": "Fruit development"},
+        {"firstDay": 77, "name": "Fruit sizing"},
+        {"firstDay": 90, "name": "Harvest window"}
+      ]
+    },
+    "strawberry": {
+      "label": "Strawberry (Strawberi)",
+      "aliases": "strawberr(?:y|ies)|strawberi",
+      "category": "Fruits",
+      "scientificName": "Fragaria × ananassa",
+      "expectedDays": 70,
+      "sensorTargets": {
+        "temperature": {"day": {"min": 18, "max": 25, "warningMin": 14, "warningMax": 29}, "night": {"min": 12, "max": 18, "warningMin": 8, "warningMax": 22}},
+        "humidity": {"day": {"min": 55, "max": 75, "warningMin": 45, "warningMax": 85}, "night": {"min": 55, "max": 78, "warningMin": 45, "warningMax": 88}},
+        "vpd": {"day": {"min": 0.5, "max": 1.2, "warningMin": 0.3, "warningMax": 1.6}, "night": {"min": 0.3, "max": 0.95, "warningMin": 0.15, "warningMax": 1.35}},
+        "lightIntensity": {"day": {"min": 1500, "max": 3500, "warningMin": 500, "warningMax": 3500}, "night": {"min": 0, "max": 100, "warningMin": 0, "warningMax": 300}},
+        "waterLevel": {"min": 40, "max": 100, "warningMin": 20, "warningMax": 100},
+        "waterTemp": {"min": 17, "max": 23, "warningMin": 13, "warningMax": 27},
+        "ph": {"min": 5.8, "max": 6.2, "warningMin": 5.3, "warningMax": 6.7},
+        "tds": {"min": 900, "max": 1100, "warningMin": 675, "warningMax": 1375}
+      },
+      "stages": [
+        {"firstDay": 1, "name": "Transplant establishment"},
+        {"firstDay": 9, "name": "Leaf development"},
+        {"firstDay": 21, "name": "Crown growth"},
+        {"firstDay": 31, "name": "Flowering"},
+        {"firstDay": 39, "name": "Fruit set"},
+        {"firstDay": 47, "name": "Berry development"},
+        {"firstDay": 59, "name": "Ripening"},
+        {"firstDay": 70, "name": "Harvest window"}
+      ]
+    },
+    "cucumber": {
+      "label": "Cucumber (Kheera)",
+      "aliases": "cucumbers?|kheera|khira",
+      "category": "Vegetables",
+      "scientificName": "Cucumis sativus",
+      "expectedDays": 58,
+      "sensorTargets": {
+        "temperature": {"day": {"min": 22, "max": 28, "warningMin": 18, "warningMax": 32}, "night": {"min": 18, "max": 22, "warningMin": 14, "warningMax": 26}},
+        "humidity": {"day": {"min": 60, "max": 80, "warningMin": 50, "warningMax": 88}, "night": {"min": 60, "max": 80, "warningMin": 50, "warningMax": 90}},
+        "vpd": {"day": {"min": 0.55, "max": 1.25, "warningMin": 0.3, "warningMax": 1.65}, "night": {"min": 0.4, "max": 0.95, "warningMin": 0.2, "warningMax": 1.35}},
+        "lightIntensity": {"day": {"min": 1500, "max": 3500, "warningMin": 500, "warningMax": 3500}, "night": {"min": 0, "max": 100, "warningMin": 0, "warningMax": 300}},
+        "waterLevel": {"min": 40, "max": 100, "warningMin": 20, "warningMax": 100},
+        "waterTemp": {"min": 19, "max": 24, "warningMin": 15, "warningMax": 28},
+        "ph": {"min": 5, "max": 5.5, "warningMin": 4.5, "warningMax": 6},
+        "tds": {"min": 850, "max": 1000, "warningMin": 638, "warningMax": 1250}
+      },
+      "stages": [
+        {"firstDay": 1, "name": "Germination"},
+        {"firstDay": 7, "name": "Seedling"},
+        {"firstDay": 14, "name": "Vine growth"},
+        {"firstDay": 27, "name": "Flowering"},
+        {"firstDay": 34, "name": "Fruit set"},
+        {"firstDay": 43, "name": "Fruit development"},
+        {"firstDay": 58, "name": "Harvest window"}
+      ]
+    },
+    "bokChoy": {
+      "label": "Bok Choy (Pak Choi)",
+      "aliases": "bok[- ]?cho[yi]|pa[ck][- ]?cho[yi]|chinese mustard cabbage",
+      "category": "Vegetables",
+      "scientificName": "Brassica rapa subsp. chinensis",
+      "expectedDays": 42,
+      "sensorTargets": {
+        "temperature": {"day": {"min": 18, "max": 24, "warningMin": 14, "warningMax": 28}, "night": {"min": 14, "max": 19, "warningMin": 10, "warningMax": 23}},
+        "humidity": {"day": {"min": 50, "max": 75, "warningMin": 40, "warningMax": 85}, "night": {"min": 55, "max": 80, "warningMin": 45, "warningMax": 90}},
+        "vpd": {"day": {"min": 0.6, "max": 1.25, "warningMin": 0.35, "warningMax": 1.65}, "night": {"min": 0.3, "max": 1, "warningMin": 0.15, "warningMax": 1.4}},
+        "lightIntensity": {"day": {"min": 1500, "max": 3500, "warningMin": 500, "warningMax": 3500}, "night": {"min": 0, "max": 100, "warningMin": 0, "warningMax": 300}},
+        "waterLevel": {"min": 40, "max": 100, "warningMin": 20, "warningMax": 100},
+        "waterTemp": {"min": 18, "max": 23, "warningMin": 14, "warningMax": 27},
+        "ph": {"min": 6.5, "max": 7, "warningMin": 6, "warningMax": 7.5},
+        "tds": {"min": 750, "max": 1000, "warningMin": 563, "warningMax": 1250}
+      },
+      "stages": [
+        {"firstDay": 1, "name": "Germination"},
+        {"firstDay": 6, "name": "Seedling"},
+        {"firstDay": 12, "name": "Leaf development"},
+        {"firstDay": 22, "name": "Rosette growth"},
+        {"firstDay": 42, "name": "Harvest window"}
+      ]
+    },
+    "kale": {
+      "label": "Kale (Kale Saag)",
+      "aliases": "kale",
+      "category": "Vegetables",
+      "scientificName": "Brassica oleracea var. acephala",
+      "expectedDays": 45,
+      "sensorTargets": {
+        "temperature": {"day": {"min": 18, "max": 24, "warningMin": 14, "warningMax": 28}, "night": {"min": 14, "max": 19, "warningMin": 10, "warningMax": 23}},
+        "humidity": {"day": {"min": 50, "max": 75, "warningMin": 40, "warningMax": 85}, "night": {"min": 55, "max": 80, "warningMin": 45, "warningMax": 90}},
+        "vpd": {"day": {"min": 0.6, "max": 1.25, "warningMin": 0.35, "warningMax": 1.65}, "night": {"min": 0.3, "max": 1, "warningMin": 0.15, "warningMax": 1.4}},
+        "lightIntensity": {"day": {"min": 1500, "max": 3500, "warningMin": 500, "warningMax": 3500}, "night": {"min": 0, "max": 100, "warningMin": 0, "warningMax": 300}},
+        "waterLevel": {"min": 40, "max": 100, "warningMin": 20, "warningMax": 100},
+        "waterTemp": {"min": 18, "max": 23, "warningMin": 14, "warningMax": 27},
+        "ph": {"min": 5.8, "max": 6.5, "warningMin": 5.3, "warningMax": 7},
+        "tds": {"min": 850, "max": 1150, "warningMin": 638, "warningMax": 1438}
+      },
+      "stages": [
+        {"firstDay": 1, "name": "Germination"},
+        {"firstDay": 7, "name": "Seedling"},
+        {"firstDay": 14, "name": "True leaf development"},
+        {"firstDay": 23, "name": "Leaf expansion"},
+        {"firstDay": 45, "name": "First cut window"}
+      ]
+    },
+    "arugula": {
+      "label": "Arugula (Taramira)",
+      "aliases": "arugula|garden rocket|salad rocket|taramira|rocket",
+      "category": "Vegetables",
+      "scientificName": "Eruca vesicaria subsp. sativa",
+      "expectedDays": 30,
+      "sensorTargets": {
+        "temperature": {"day": {"min": 17, "max": 23, "warningMin": 13, "warningMax": 27}, "night": {"min": 13, "max": 18, "warningMin": 9, "warningMax": 22}},
+        "humidity": {"day": {"min": 50, "max": 75, "warningMin": 40, "warningMax": 85}, "night": {"min": 55, "max": 80, "warningMin": 45, "warningMax": 90}},
+        "vpd": {"day": {"min": 0.6, "max": 1.25, "warningMin": 0.35, "warningMax": 1.65}, "night": {"min": 0.3, "max": 1, "warningMin": 0.15, "warningMax": 1.4}},
+        "lightIntensity": {"day": {"min": 1500, "max": 3500, "warningMin": 500, "warningMax": 3500}, "night": {"min": 0, "max": 100, "warningMin": 0, "warningMax": 300}},
+        "waterLevel": {"min": 40, "max": 100, "warningMin": 20, "warningMax": 100},
+        "waterTemp": {"min": 18, "max": 23, "warningMin": 14, "warningMax": 27},
+        "ph": {"min": 5.8, "max": 6.5, "warningMin": 5.3, "warningMax": 7},
+        "tds": {"min": 750, "max": 900, "warningMin": 563, "warningMax": 1125}
+      },
+      "stages": [
+        {"firstDay": 1, "name": "Germination"},
+        {"firstDay": 5, "name": "Seedling"},
+        {"firstDay": 10, "name": "True leaf development"},
+        {"firstDay": 17, "name": "Leaf expansion"},
+        {"firstDay": 30, "name": "Baby-leaf harvest window"}
+      ]
+    },
+    "cilantro": {
+      "label": "Cilantro (Hara Dhania)",
+      "aliases": "cilantro|coriander|(?:hara )?dhani[ay]a?|dhaniya",
+      "category": "Herbs",
+      "scientificName": "Coriandrum sativum",
+      "expectedDays": 40,
+      "sensorTargets": {
+        "temperature": {"day": {"min": 17, "max": 24, "warningMin": 13, "warningMax": 28}, "night": {"min": 13, "max": 18, "warningMin": 9, "warningMax": 22}},
+        "humidity": {"day": {"min": 50, "max": 75, "warningMin": 40, "warningMax": 85}, "night": {"min": 55, "max": 80, "warningMin": 45, "warningMax": 90}},
+        "vpd": {"day": {"min": 0.6, "max": 1.25, "warningMin": 0.35, "warningMax": 1.65}, "night": {"min": 0.3, "max": 1, "warningMin": 0.15, "warningMax": 1.4}},
+        "lightIntensity": {"day": {"min": 1500, "max": 3500, "warningMin": 500, "warningMax": 3500}, "night": {"min": 0, "max": 100, "warningMin": 0, "warningMax": 300}},
+        "waterLevel": {"min": 40, "max": 100, "warningMin": 20, "warningMax": 100},
+        "waterTemp": {"min": 18, "max": 23, "warningMin": 14, "warningMax": 27},
+        "ph": {"min": 5.8, "max": 6.5, "warningMin": 5.3, "warningMax": 7},
+        "tds": {"min": 750, "max": 925, "warningMin": 563, "warningMax": 1156}
+      },
+      "stages": [
+        {"firstDay": 1, "name": "Germination"},
+        {"firstDay": 10, "name": "Seedling"},
+        {"firstDay": 17, "name": "Leaf development"},
+        {"firstDay": 25, "name": "Leaf expansion"},
+        {"firstDay": 40, "name": "First cut window"}
+      ]
+    }
+  },
+  "customStages": [
+    {"firstDay": 1, "name": "Establishment"},
+    {"firstDay": 18, "name": "Early growth"},
+    {"firstDay": 35, "name": "Vegetative growth"},
+    {"firstDay": 100, "name": "Harvest window"}
+  ]
+}

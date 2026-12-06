@@ -166,7 +166,7 @@ function CropStartScreen({ devices, initialDevice, fixedDeviceId, loading = fals
 
   return <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" testID="plant-start-screen">
     <PressableScale accessibilityRole="button" onPress={onBack ?? (() => router.navigate('/plants'))} disabled={busy} style={styles.back}>
-      <ArrowLeft size={18} color={theme.primary} />
+      <ArrowLeft size={18} color={theme.accent} />
       <Text style={styles.backText}>{fromDevice ? 'Device details' : 'Plant Logs'}</Text>
     </PressableScale>
     <Text accessibilityRole="header" style={styles.title}>{pageTitle}</Text>
@@ -181,9 +181,9 @@ function CropStartScreen({ devices, initialDevice, fixedDeviceId, loading = fals
         <PressableScale accessibilityRole="button" accessibilityLabel={'Device, ' + deviceName}
           accessibilityState={{ expanded: devicePickerOpen }} disabled={Boolean(fixedDeviceId) || busy || loading || !devices.length}
           onPress={() => setDevicePickerOpen(value => !value)} style={[styles.control, styles.deviceControl]}>
-          <Cpu size={18} color={theme.primary} />
+          <Cpu size={18} color={theme.accent} />
           <Text style={styles.deviceName} numberOfLines={1}>{deviceName}</Text>
-          {loading ? <ActivityIndicator size="small" color={theme.primary} />
+          {loading ? <ActivityIndicator size="small" color={theme.accent} />
             : !fixedDeviceId && <ChevronDown size={17} color={theme.textSecondary} />}
         </PressableScale>
         {!fixedDeviceId && devicePickerOpen && <View style={styles.options}>
@@ -192,7 +192,7 @@ function CropStartScreen({ devices, initialDevice, fixedDeviceId, loading = fals
             onPress={() => { selectDevice(item.id); setDevicePickerOpen(false); }}
             style={[styles.option, item.id === device?.id && styles.selected, item.occupied && styles.disabled]}>
             <Text style={styles.deviceName}>{item.name}{item.occupied ? ' · Crop already growing' : ''}</Text>
-            {item.id === device?.id && <Check size={17} color={theme.primary} />}
+            {item.id === device?.id && <Check size={17} color={theme.accent} />}
           </PressableScale>)}
         </View>}
         {!loading && !devices.length && <PressableScale accessibilityRole="button" onPress={() => router.navigate('/settings')} style={styles.back}>
@@ -233,7 +233,7 @@ function createStyles(theme: ReturnType<typeof useThemeColors>) {
     screen: { flex: 1 },
     content: { width: '100%', maxWidth: 620, alignSelf: 'center', padding: spacing.md, paddingBottom: spacing.xl, gap: spacing.sm },
     back: { minHeight: 44, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-    backText: { ...typography.bodySmall, color: theme.primary, fontWeight: '700' },
+    backText: { ...typography.bodySmall, color: theme.accent, fontWeight: '700' },
     title: { ...typography.h1, fontFamily: Platform.select({ web: 'Fraunces, Georgia, serif', ios: 'Georgia', android: 'serif' }), color: theme.text },
     form: { gap: spacing.md, borderRadius: borderRadius.xl, padding: spacing.md, borderWidth: 1, borderColor: theme.border, backgroundColor: theme.surface },
     field: { gap: spacing.xs },

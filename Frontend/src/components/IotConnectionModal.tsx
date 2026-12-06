@@ -120,7 +120,7 @@ export default function IotConnectionModal({ activeSource, switchingTo, connecti
       <View style={styles.modalContent} accessibilityViewIsModal testID="reading-source-dialog">
         <View style={styles.modalHeader}>
           <View style={styles.headerTitleWrap}>
-            <View style={styles.headerIconWrap}><Radio color={theme.primary} size={22} /></View>
+            <View style={styles.headerIconWrap}><Radio color={theme.accent} size={22} /></View>
             <Text accessibilityRole="header" style={styles.modalTitle}>Reading source</Text>
           </View>
           <TouchableOpacity onPress={onClose} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel="Close device connection">
@@ -130,7 +130,7 @@ export default function IotConnectionModal({ activeSource, switchingTo, connecti
         <ScrollView contentContainerStyle={styles.scrollBody}>
           <View style={styles.statusCard}>
             <View style={styles.statusIndicatorRow}>
-              {switching || connecting ? <ActivityIndicator size="small" color={theme.primary} />
+              {switching || connecting ? <ActivityIndicator size="small" color={theme.accent} />
                 : <View style={[styles.statusDot, { backgroundColor: activeSource ? theme.primary : theme.textMuted }]} />}
               <Text accessibilityLiveRegion="polite" style={styles.statusTitle}>{status}</Text>
             </View>
@@ -152,7 +152,7 @@ export default function IotConnectionModal({ activeSource, switchingTo, connecti
                 </View>
                 {switching === value ? <Text style={[styles.modeStatus, styles.modeOptionTitleSelected]}>Connecting…</Text>
                   : active ? <Text style={[styles.modeStatus, styles.modeOptionTitleSelected]}>Connected</Text>
-                    : checked && <Check color={theme.primary} size={18} />}
+                    : checked && <Check color={theme.accent} size={18} />}
               </TouchableOpacity>;
             })}
           </View>
@@ -224,7 +224,7 @@ function createStyles(theme: ReturnType<typeof useThemeColors>) {
     modeIconWrap: { width: 26, alignItems: 'center' },
     modeCopy: { flex: 1, minWidth: 0 },
     modeOptionTitle: { ...typography.bodySmall, color: theme.text, fontWeight: '600' },
-    modeOptionTitleSelected: { color: theme.primary },
+    modeOptionTitleSelected: { color: theme.accent },
     modeOptionDesc: { ...typography.caption, color: theme.textSecondary, marginTop: 3 },
     modeStatus: { ...typography.caption, fontWeight: '600' },
     manualInputCard: { gap: spacing.sm },

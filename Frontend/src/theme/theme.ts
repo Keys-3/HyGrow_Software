@@ -20,6 +20,8 @@ export const darkColors = {
   activeTint: '#2D2D2D',
   purple: '#A855F7',
   purpleTint: '#2A1B3B',
+  // Accent is for foreground icons, links and data marks. Surface fills use neutral tokens.
+  accent: '#6EE7B7',
   primary: '#D2D2D2',
   primaryDark: '#8E8E8E',
   primaryLight: '#E4E4E4',
@@ -66,11 +68,12 @@ export const darkColors = {
   sensor: {
     temperature: '#F97316',
     humidity: '#06B6D4',
-    ph: '#A855F7',
+    ph: '#C084FC',
+    tds: '#A3E635',
     waterLevel: '#10B981',
     lightIntensity: '#F59E0B',
     vpd: '#EC4899',
-    waterTemp: '#0284C7',
+    waterTemp: '#38BDF8',
     co2: '#14B8A6',
   },
   
@@ -110,6 +113,7 @@ export const lightColors = {
   purple: '#A855F7',
   purpleTint: '#F1E4FD',
   // Brand accents: Deep Forest Green
+  accent: '#0E4F3B',
   primary: '#0E4F3B', // Deep forest green from the AI Tools reference
   primaryDark: '#0A3E2F',
   primaryLight: '#2F9E6B',
@@ -158,6 +162,7 @@ export const lightColors = {
     temperature: '#EA580C',
     humidity: '#0284C7',
     ph: '#7C3AED',
+    tds: '#4D7C0F',
     waterLevel: '#0A4D3C',
     lightIntensity: '#D97706',
     vpd: '#DB2777',

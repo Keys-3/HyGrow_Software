@@ -44,7 +44,7 @@ export default function LogoutScreen() {
         </>
       ) : (
         <>
-          <ActivityIndicator color={theme.primary} />
+          <ActivityIndicator color={theme.accent} />
           <Text accessibilityLiveRegion="polite" style={{ color: theme.text }}>Signing out…</Text>
         </>
       )}

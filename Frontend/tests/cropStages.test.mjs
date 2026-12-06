@@ -1,36 +1,67 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { estimateStageFields } from '../../Backend/utils/cropStages.js';
 import { estimateCropStage } from '../src/utils/cropStages.ts';
-import { cropPresetOptions, getFarmDateString } from '../src/utils/plantThresholds.ts';
+import { cropPresetOptions, getFarmDateString, getPlantTargets } from '../src/utils/plantThresholds.ts';
 
 const plantingDate = '2026-01-01';
 const dateAt = day => new Date(Date.UTC(2026, 0, day)).toISOString().slice(0, 10);
 const estimate = (crop, day, expectedDays) => estimateCropStage({ crop, plantingDate, date: dateAt(day), expectedDays });
 
-test('leaf crops progress from seedling through vegetative to a harvest estimate', () => {
-  assert.deepEqual(estimate('Methi', 1), { stage: 'Seedling', day: 1 });
-  assert.deepEqual(estimate('Fenugreek', 7), { stage: 'Vegetative', day: 7 });
-  assert.deepEqual(estimate('Methi', 30), { stage: 'Harvest Ready', day: 30 });
-  assert.deepEqual(estimate('Butterhead Lettuce', 41), { stage: 'Vegetative', day: 41 });
-  assert.deepEqual(estimate('Butterhead Lettuce', 42), { stage: 'Harvest Ready', day: 42 });
-  assert.deepEqual(estimate('Palak', 32), { stage: 'Harvest Ready', day: 32 });
-  for (const { name } of cropPresetOptions) assert.equal(estimate(name, 1).stage, 'Seedling');
+test('leaf crops have crop-specific stages and a cut or harvest window', () => {
+  assert.deepEqual([1, 6, 10, 15, 21, 60].map(day => estimate('Methi', day).stage),
+    ['Germination', 'Seedling', 'Leaf development', 'Leaf expansion', 'First cut window', 'First cut window']);
+  assert.equal(estimate('Butterhead Lettuce', 21).stage, 'Rosette growth');
+  assert.equal(estimate('Palak', 32).stage, 'Baby-leaf harvest window');
+  assert.equal(estimate('Babui Tulsi', 23).stage, 'Branching');
+  assert.equal(estimate('Strawberry', 1).stage, 'Transplant establishment');
+  assert.equal(estimate('Hara Dhania', 40).stage, 'First cut window');
 });
 
-test('fruiting crops include flower and fruit estimates and keep counting days after the harvest estimate', () => {
-  assert.deepEqual(estimate('Tomato', 38), { stage: 'Vegetative', day: 38 });
-  assert.deepEqual(estimate('Tomatoes', 39), { stage: 'Flowering', day: 39 });
-  assert.deepEqual(estimate('Tomato', 56), { stage: 'Fruiting', day: 56 });
-  assert.deepEqual(estimate('Tomato', 86), { stage: 'Harvest Ready', day: 86 });
+test('fruit crops distinguish flowering, fruit set, development and ripening', () => {
+  assert.equal(estimate('Tamatar', 37).stage, 'Vegetative growth');
+  assert.equal(estimate('Tomatoes', 38).stage, 'Flowering');
+  assert.equal(estimate('Tomato', 46).stage, 'Fruit set');
+  assert.equal(estimate('Tomato', 60).stage, 'Fruit development');
+  assert.equal(estimate('Tomato', 72).stage, 'Ripening');
+  assert.equal(estimate('Tomato', 86).stage, 'Harvest window');
+  assert.equal(estimate('Kheera', 15).stage, 'Vine growth');
 });
 
-test('a valid grower duration overrides the preset and only estimates custom crops with a duration', () => {
-  assert.deepEqual(estimate('Lettuce', 28, 28), { stage: 'Harvest Ready', day: 28 });
-  assert.deepEqual(estimate('Custom crop', 15, 70), { stage: 'Vegetative', day: 15 });
+test('a valid grower duration overrides the preset and custom crops require a duration', () => {
+  assert.equal(estimate('Lettuce', 28, 28).stage, 'Harvest window');
+  assert.equal(estimate('Custom crop', 15, 70).stage, 'Early growth');
   assert.equal(estimate('Custom crop', 15), null);
   assert.equal(estimate('Custom crop', 15, 3.5), null);
   assert.equal(estimate('', 15, 30), null);
-  assert.equal(estimate('Lettuce', 1, -3).stage, 'Seedling');
+  assert.equal(estimate('Lettuce', 1, -3).stage, 'Germination');
+});
+
+test('the deployed front and back catalogs agree, and every crop has a photo choice, stages, and eight complete sensor ranges', () => {
+  assert.equal(readFileSync(new URL('../src/utils/cropProfiles.json', import.meta.url), 'utf8'),
+    readFileSync(new URL('../../Backend/utils/cropProfiles.json', import.meta.url), 'utf8'));
+  assert.equal(cropPresetOptions.length, 12);
+  for (const { name } of cropPresetOptions) {
+    assert.match(name, /\([^()]+\)$/);
+    for (const day of [1, 6, 12, 20, 33, 55, 100]) {
+      const app = estimate(name, day);
+      const server = estimateStageFields({ crop: name, plantingDate }, dateAt(day));
+      assert.deepEqual(server, { stage: app.stage, stageDay: app.day, stageSource: 'estimated' });
+    }
+    const targets = getPlantTargets({ crop: name });
+    const fields = ['humidity', 'lightIntensity', 'ph', 'tds', 'temperature', 'vpd', 'waterLevel', 'waterTemp'];
+    for (const period of [targets.day, targets.night]) {
+      assert.deepEqual(Object.keys(period).sort(), fields);
+      for (const { min, max, warningMin, warningMax } of Object.values(period)) {
+        assert.ok(warningMin <= min && min <= max && max <= warningMax);
+      }
+      assert.equal(period.waterLevel.warningMax, 100);
+      assert.equal(period.waterLevel.max, 100);
+    }
+    assert.equal(targets.day.lightIntensity.warningMax, 3500);
+    assert.equal(targets.night.lightIntensity.warningMin, 0);
+  }
 });
 
 test('uses civil calendar dates across leap days, farm midnight and DST and rejects invalid or pre-planting dates', () => {

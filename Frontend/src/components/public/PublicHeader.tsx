@@ -1,14 +1,13 @@
 import { useMemo } from 'react';
+import { Link } from 'expo-router';
 import { View, Text, StyleSheet, Platform, useWindowDimensions, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ShoppingBag, ArrowRight, Sun, Moon } from 'lucide-react-native';
 import { BrandIcon } from '../BrandIcon';
 import { PressableScale } from '../PressableScale';
-import useAuth from '../../hooks/useAuth';
 import { useThemeColors } from '../../theme/theme';
 import useAppStore from '../../store/useAppStore';
-import { useNavigationTransition } from '../transitions/ScreenTransitionProvider';
-import { usePublicPageNavigation } from './PublicPageNavigation';
+import { usePublicAccountDestination, usePublicPageNavigation } from './PublicPageNavigation';
 
 interface PublicHeaderProps {
   activeRoute?: 'home' | 'products' | 'blogs' | 'faq' | 'contact';
@@ -19,9 +18,8 @@ const currentPage = (selected: boolean) => Platform.OS === 'web'
   : { accessibilityState: { selected } };
 
 export function PublicHeader({ activeRoute = 'home' }: PublicHeaderProps) {
-  const navigateWithTransition = useNavigationTransition();
-  const { warm, open, routeName, focused } = usePublicPageNavigation();
-  const { user, isAuthenticated } = useAuth();
+  const { warm, link, routeName, focused } = usePublicPageNavigation();
+  const account = usePublicAccountDestination();
   const themeColors = useThemeColors();
   const { top } = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -30,56 +28,52 @@ export function PublicHeader({ activeRoute = 'home' }: PublicHeaderProps) {
   const styles = useMemo(() => createStyles(themeColors, isMobile, isSmallMobile), [themeColors, isMobile, isSmallMobile]);
   const { isDarkMode } = themeColors;
   const toggleTheme = useAppStore((state) => state.toggleTheme);
-  const openPage = (path: string, label: string) => open(path, () => navigateWithTransition(path, label, 'section'));
+  const showMarketplaceLink = account.role !== 'customer';
 
   const navLinks = [
-    { key: 'home', label: 'Home', path: '/home' },
+    { key: 'home', label: 'Home', path: '/' },
     { key: 'products', label: 'Technology', path: '/products' },
     { key: 'blogs', label: 'Research', path: '/blogs' },
     { key: 'faq', label: 'FAQ', path: '/faq' },
     { key: 'contact', label: 'Contact', path: '/contact' },
-    { key: 'market', label: 'Marketplace', path: '/(tabs)/market' },
-  ];
+  ] as const;
 
   return (
-    <View testID={`public-header-${routeName}`}
+    <View role="banner" testID={`public-header-${routeName}`}
       {...(Platform.OS === 'web' && { dataSet: { publicPageFocused: String(focused) } })}
       style={[styles.headerContainer, Platform.OS !== 'web' && { paddingTop: top + (isMobile ? 12 : 16) }]}>
       <View style={styles.mainRow}>
         {/* Brand / Logo */}
-        <PressableScale
-          style={styles.brandRow}
-          onPress={() => openPage('/home', 'Home')}
-          onHoverIn={() => warm('/home')}
-          onFocus={() => warm('/home')}
-          accessibilityRole="button"
-          accessibilityLabel="HyGrow home"
-          activeScale={0.97}
-        >
-          <BrandIcon size={32} />
-          <Text style={styles.brandTitle}>HYGROW</Text>
-        </PressableScale>
+        <Link {...link('/')}>
+          <PressableScale
+            style={styles.brandRow}
+            onHoverIn={() => warm('/')}
+            onFocus={() => warm('/')}
+            accessibilityLabel="HyGrow home"
+            activeScale={0.97}
+          >
+            <BrandIcon size={32} />
+            <Text style={styles.brandTitle}>HYGROW</Text>
+          </PressableScale>
+        </Link>
 
         {/* Desktop Navigation Links */}
         {!isMobile && (
-          <View style={styles.desktopNav}>
-            {navLinks.slice(0, 5).map((link) => {
-              const isActive = activeRoute === link.key;
+          <View role="navigation" accessibilityLabel="Main navigation" style={styles.desktopNav}>
+            {navLinks.map((item) => {
+              const isActive = activeRoute === item.key;
               return (
-                <PressableScale
-                  key={link.key}
-                  onPress={() => openPage(link.path, link.label)}
-                  onHoverIn={() => warm(link.path)}
-                  onFocus={() => warm(link.path)}
-                  accessibilityRole="button"
-                  {...currentPage(isActive)}
-                  style={[styles.navItem, isActive && styles.navItemActive]}
-                  activeScale={0.96}
-                >
-                  <Text style={[styles.navItemText, isActive && styles.navItemTextActive]}>
-                    {link.label}
-                  </Text>
-                </PressableScale>
+                <Link key={item.key} {...link(item.path)}>
+                  <PressableScale
+                    onHoverIn={() => warm(item.path)}
+                    onFocus={() => warm(item.path)}
+                    {...currentPage(isActive)}
+                    style={StyleSheet.flatten([styles.navItem, isActive && styles.navItemActive])}
+                    activeScale={0.96}
+                  >
+                    <Text style={[styles.navItemText, isActive && styles.navItemTextActive]}>{item.label}</Text>
+                  </PressableScale>
+                </Link>
               );
             })}
           </View>
@@ -101,68 +95,48 @@ export function PublicHeader({ activeRoute = 'home' }: PublicHeaderProps) {
             )}
           </PressableScale>
 
-          {!isMobile && (
-            <PressableScale
-              onPress={() => openPage('/(tabs)/market', 'Marketplace')}
-              style={styles.navLinkMarket}
-              activeScale={0.96}
-            >
-              <ShoppingBag size={14} color={themeColors.textSecondary} />
-              <Text style={styles.navLinkMarketText}>Marketplace</Text>
-            </PressableScale>
+          {!isMobile && showMarketplaceLink && (
+            <Link {...link('/market')}>
+              <PressableScale style={styles.navLinkMarket} activeScale={0.96}>
+                <ShoppingBag size={14} color={themeColors.textSecondary} />
+                <Text style={styles.navLinkMarketText}>Marketplace</Text>
+              </PressableScale>
+            </Link>
           )}
 
-          <PressableScale
-            onPress={() => {
-              if (isAuthenticated) {
-                openPage(
-                  user?.role === 'customer' ? '/(tabs)/market' : '/(tabs)/dashboard',
-                  user?.role === 'customer' ? 'Marketplace' : 'Dashboard',
-                );
-              } else {
-                openPage('/login', 'Sign in');
-              }
-            }}
-            style={styles.navSignInBtn}
-            activeScale={0.96}
-          >
-            <Text style={styles.navSignInText}>
-              {isAuthenticated
-                ? user?.role === 'customer' ? 'Market' : 'Dashboard'
-                : 'Sign in'}
-            </Text>
-            <ArrowRight size={13} color={themeColors.actionText} />
-          </PressableScale>
+          <Link {...link(account.href)}>
+            <PressableScale style={styles.navSignInBtn} activeScale={0.96}>
+              <Text style={styles.navSignInText}>{account.label}</Text>
+              <ArrowRight size={13} color={themeColors.actionText} />
+            </PressableScale>
+          </Link>
         </View>
       </View>
 
       {isMobile && (
         <View style={styles.mobileNavWrapper}>
-          <View style={styles.mobileNavContent}>
-            {navLinks.map((link) => {
-              const isActive = activeRoute === link.key;
+          <View role="navigation" accessibilityLabel="Main navigation" style={styles.mobileNavContent}>
+            {navLinks.map((item) => {
+              const isActive = activeRoute === item.key;
               return (
-                <PressableScale
-                  key={link.key}
-                  onPress={() => openPage(link.path, link.label)}
-                  onHoverIn={() => warm(link.path)}
-                  onFocus={() => warm(link.path)}
-                  accessibilityRole="button"
-                  {...currentPage(isActive)}
-                  style={[styles.mobilePill, isActive && styles.mobilePillActive]}
-                  activeScale={0.95}
-                >
-                  <Text
-                    style={[
-                      styles.mobilePillText,
-                      isActive && styles.mobilePillTextActive,
-                    ]}
+                <Link key={item.key} {...link(item.path)}>
+                  <PressableScale
+                    onHoverIn={() => warm(item.path)}
+                    onFocus={() => warm(item.path)}
+                    {...currentPage(isActive)}
+                    style={StyleSheet.flatten([styles.mobilePill, isActive && styles.mobilePillActive])}
+                    activeScale={0.95}
                   >
-                    {link.label}
-                  </Text>
-                </PressableScale>
+                    <Text style={[styles.mobilePillText, isActive && styles.mobilePillTextActive]}>{item.label}</Text>
+                  </PressableScale>
+                </Link>
               );
             })}
+            {showMarketplaceLink && <Link {...link('/market')}>
+              <PressableScale style={styles.mobilePill} activeScale={0.95}>
+                <Text style={styles.mobilePillText}>Marketplace</Text>
+              </PressableScale>
+            </Link>}
           </View>
         </View>
       )}

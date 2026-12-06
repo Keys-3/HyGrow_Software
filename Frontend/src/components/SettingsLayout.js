@@ -18,8 +18,8 @@ export function SettingsHeading({ title, description, onBack, backLabel = 'Setti
     <View style={styles.heading}>
       {onBack && <PressableScale accessibilityRole="button" accessibilityLabel={backLabel === 'Back' ? 'Go back' : 'Back to ' + backLabel}
         onPress={onBack} style={styles.back}>
-        <ArrowLeft size={17} color={theme.primary} />
-        <Text style={[styles.backLabel, { color: theme.primary }]}>{backLabel}</Text>
+        <ArrowLeft size={17} color={theme.accent} />
+        <Text style={[styles.backLabel, { color: theme.accent }]}>{backLabel}</Text>
       </PressableScale>}
       <View style={styles.titleRow}>
         <Text role="heading" aria-level={1} style={[styles.title, { color: theme.text }]}>{title}</Text>
@@ -57,8 +57,8 @@ export function SettingsGroup({ title, children }) {
   );
 }
 
-/** @param {{ title: string, description?: string, icon?: import('react').ElementType, onPress?: () => void, first?: boolean, stacked?: boolean, children?: import('react').ReactNode, testID?: string, style?: import('react-native').StyleProp<import('react-native').ViewStyle> }} props */
-export function SettingsRow({ title, description, icon: Icon, onPress, first = false, stacked = false, children, testID, style }) {
+/** @param {{ title: string, description?: string, icon?: import('react').ElementType, iconColor?: string, onPress?: () => void, first?: boolean, stacked?: boolean, children?: import('react').ReactNode, testID?: string, style?: import('react-native').StyleProp<import('react-native').ViewStyle> }} props */
+export function SettingsRow({ title, description, icon: Icon, iconColor, onPress, first = false, stacked = false, children, testID, style }) {
   const theme = useThemeColors();
   const Row = onPress ? PressableScale : View;
   return (
@@ -66,7 +66,7 @@ export function SettingsRow({ title, description, icon: Icon, onPress, first = f
       activeScale={onPress ? 0.995 : undefined}
       style={[styles.row, stacked && styles.stackedRow, !first && { borderTopWidth: 1, borderTopColor: theme.border }, style]}>
       {Icon ? <View style={[styles.iconTile, { backgroundColor: theme.activeTint }]}>
-        <Icon size={19} color={theme.primary} strokeWidth={1.8} />
+        <Icon size={19} color={iconColor ?? theme.accent} strokeWidth={1.8} aria-hidden />
       </View> : null}
       <View style={[styles.copy, stacked && styles.stackedCopy]}>
         <Text style={[styles.rowTitle, { color: theme.text }]}>{title}</Text>

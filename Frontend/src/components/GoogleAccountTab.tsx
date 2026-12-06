@@ -58,10 +58,10 @@ export default function GoogleAccountTab() {
   return (
     <View style={[styles.page, { backgroundColor: theme.background }]}>
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-        {setPasswordMode ? <KeyRound size={24} color={theme.primary} /> : <ShieldCheck size={24} color={theme.primary} />}
+        {setPasswordMode ? <KeyRound size={24} color={theme.accent} /> : <ShieldCheck size={24} color={theme.accent} />}
         <Text accessibilityRole="header" style={[typography.h2, { color: theme.text }]}>{title}</Text>
         <Text accessibilityLiveRegion="polite" accessibilityRole={error && !setPasswordMode ? 'alert' : undefined} style={[typography.body, { color: error && !setPasswordMode ? theme.danger : theme.textSecondary }]}>{description}</Text>
-        {progress && <ActivityIndicator color={theme.primary} />}
+        {progress && <ActivityIndicator color={theme.accent} />}
         {setPasswordMode && <>
           <TextInput
             accessibilityLabel="New password"
@@ -80,12 +80,12 @@ export default function GoogleAccountTab() {
           </PressableScale>
         </>}
         {canCreateAccount && (
-          <PressableScale accessibilityRole="button" onPress={() => router.replace('/login?mode=signup')} style={[styles.action, { backgroundColor: theme.action }]}>
+          <PressableScale accessibilityRole="button" onPress={() => router.replace('/signup')} style={[styles.action, { backgroundColor: theme.action }]}>
             <Text style={[styles.actionLabel, { color: theme.actionText }]}>Create an account</Text>
           </PressableScale>
         )}
         {!progress && <PressableScale accessibilityRole="button" onPress={returnToApp} style={styles.action}>
-          <Text style={[styles.actionLabel, { color: theme.primary }]}>{setPasswordMode ? 'Cancel' : 'Return to HyGrow'}</Text>
+          <Text style={[styles.actionLabel, { color: theme.accent }]}>{setPasswordMode ? 'Cancel' : 'Return to HyGrow'}</Text>
         </PressableScale>}
       </View>
     </View>

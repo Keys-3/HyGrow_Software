@@ -263,12 +263,12 @@ export default function AskAIScreen() {
       {items.map(({ label, question }) => <TouchableOpacity key={question} accessibilityRole="button"
         style={[styles.prompt, starter && styles.starterAction]} onPress={() => { setInputText(question); inputRef.current?.focus(); }}>
         <Text style={styles.promptText}>{label}</Text>
-        <ArrowUpRight size={16} color={themeColors.primary} />
+        <ArrowUpRight size={16} color={themeColors.accent} />
       </TouchableOpacity>)}
       {canLogObservation && <TouchableOpacity accessibilityRole="button" disabled={chat.isBusy}
         style={[styles.prompt, styles.starterAction]} onPress={() => draftObservation()}>
         <Text style={styles.promptText}>Log an observation</Text>
-        <ClipboardList size={16} color={themeColors.primary} />
+        <ClipboardList size={16} color={themeColors.accent} />
       </TouchableOpacity>}
     </View>;
   };
@@ -283,12 +283,12 @@ export default function AskAIScreen() {
         <Text role="heading" aria-level={2} style={styles.historyTitle}>Conversations</Text>
         <TouchableOpacity accessibilityRole="button" accessibilityLabel="New chat"
           style={styles.historyNew} onPress={newChat} disabled={chat.isBusy}>
-          <Plus color={themeColors.primary} size={20} />
+          <Plus color={themeColors.accent} size={20} />
           {showSidebar && <Text style={styles.promptText}>New chat</Text>}
         </TouchableOpacity>
         {!showSidebar && <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close conversations"
           style={styles.iconButton} onPress={() => setHistoryOpen(false)}>
-          <X color={themeColors.primary} size={20} />
+          <X color={themeColors.accent} size={20} />
         </TouchableOpacity>}
       </View>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.historyList} testID="ask-hygrow-history">
@@ -302,7 +302,7 @@ export default function AskAIScreen() {
                 requestDelete(item);
               } })}
               style={styles.historyCardLabel}>
-              <MessageSquare size={16} color={themeColors.primary} />
+              <MessageSquare size={16} color={themeColors.accent} />
               <Text numberOfLines={2} style={styles.historyLabel}>{item.title}</Text>
             </Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${item.title}`}
@@ -334,7 +334,7 @@ export default function AskAIScreen() {
 
     return (
       <View style={[styles.messageBubble, styles.aiBubble]}>
-        <View style={styles.assistantIcon} accessible={false}><Sparkles size={16} color={themeColors.primary} /></View>
+        <View style={styles.assistantIcon} accessible={false}><Sparkles size={16} color={themeColors.accent} /></View>
         <View style={[styles.messageContent, styles.aiMessageContent, /(?:^|\n)\s*(?:\||```mermaid\b)/i.test(item.text) && styles.richMessage]}>
           <Text style={styles.assistantLabel}>HyGrow</Text>
           <Markdown
@@ -425,13 +425,13 @@ export default function AskAIScreen() {
                 : chat.thread?.error ? <TouchableOpacity style={styles.prompt} onPress={() => chat.open(chat.thread.id)} accessibilityRole="button">
                   <Text style={styles.promptText}>Retry loading conversation</Text>
                 </TouchableOpacity> : <View style={styles.starter}>
-                <View style={styles.starterIcon}><Sparkles color={themeColors.primary} size={20} /></View>
+                <View style={styles.starterIcon}><Sparkles color={themeColors.accent} size={20} /></View>
                 <Text style={styles.starterTitle}>What would you like to check?</Text>
                 <Text style={styles.starterCopy}>Compare your devices, search crop logs, plan what to grow, or ask for a settings or inventory change.</Text>
                 {uid && !inputText.trim() && suggestions(chat.suggestions, true)}
               </View>}
               ListFooterComponent={chat.sending ? <View style={styles.typingIndicatorContainer}>
-                <TypingDots color={themeColors.primary} styles={styles} />
+                <TypingDots color={themeColors.accent} styles={styles} />
               </View> : <View style={styles.chatFollowUps}>
                 {chat.thread?.notice && <Text role="status" style={styles.notice}>{chat.thread.notice}</Text>}
                 {agentStatus && <View style={styles.agentStatus}>
@@ -440,13 +440,13 @@ export default function AskAIScreen() {
                     onPress={() => router.push({ pathname: '/plant-log', params: { mode: 'paired',
                       deviceId: agentStatus.target.deviceId, cycleId: agentStatus.target.cycleId } })}>
                     <Text style={styles.promptText}>View Plant Logs</Text>
-                    <ArrowUpRight size={16} color={themeColors.primary} />
+                    <ArrowUpRight size={16} color={themeColors.accent} />
                   </TouchableOpacity>}
                 </View>}
                 {chat.thread?.unfinished && !chat.isBusy && !inputText.trim() && <TouchableOpacity style={[styles.prompt, styles.retryPrompt]}
                   accessibilityRole="button" onPress={() => { void submitQuestion(chat.thread.unfinished); }}>
                   <Text style={styles.promptText}>Retry last question</Text>
-                  <ArrowUpRight size={16} color={themeColors.primary} />
+                  <ArrowUpRight size={16} color={themeColors.accent} />
                 </TouchableOpacity>}
                 {latestQuestion && !chat.isBusy && !inputText.trim() ? suggestions(followUps) : null}
               </View>}
@@ -573,7 +573,7 @@ const markdownStyles = (theme) => ({
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
-    color: theme.primary,
+    color: theme.accent,
   },
   code_block: markdownCodeBlock(theme),
   fence: markdownCodeBlock(theme),
@@ -592,14 +592,14 @@ const markdownStyles = (theme) => ({
     marginRight: 8,
     marginTop: 4,
     fontSize: 18,
-    color: theme.primary,
+    color: theme.accent,
   },
   ordered_list_icon: {
     marginRight: 8,
     marginTop: 0,
     fontSize: 18,
     fontWeight: '600',
-    color: theme.primary,
+    color: theme.accent,
   }
 });
 
@@ -722,7 +722,7 @@ const createStyles = (theme, compact, showSidebar) => StyleSheet.create({
     borderColor: theme.borderStrong,
     borderRadius: borderRadius.full,
   },
-  promptText: { ...typography.bodySmall, color: theme.primary, fontWeight: '700', flexShrink: 1 },
+  promptText: { ...typography.bodySmall, color: theme.accent, fontWeight: '700', flexShrink: 1 },
   messageBubble: {
     flexDirection: 'row',
     marginBottom: spacing.md,
@@ -739,7 +739,7 @@ const createStyles = (theme, compact, showSidebar) => StyleSheet.create({
   },
   assistantIcon: { width: 32, height: 32, borderRadius: borderRadius.md, backgroundColor: theme.activeTint,
     alignItems: 'center', justifyContent: 'center' },
-  assistantLabel: { ...typography.bodySmall, color: theme.primary, fontWeight: '700', marginBottom: spacing.xs },
+  assistantLabel: { ...typography.bodySmall, color: theme.accent, fontWeight: '700', marginBottom: spacing.xs },
   messageContent: {
     maxWidth: '86%',
     flexShrink: 1,

@@ -8,7 +8,7 @@
 html, body { min-height:100%; margin:0; background:var(--hg-bg); color:var(--hg-ink); font-family:Manrope,"Segoe UI",system-ui,sans-serif; transition:background-color .15s,color .15s; }
 * { box-sizing:border-box; }
 
-:root[data-theme="dark"] { --hg-rail-icon-active:#10241b; }
+:root[data-theme="dark"] { --hg-rail-icon-active:#6ee7b7; --hg-rail-marker:#6ee7b7; }
 
 /* Animate the icon layer while the link keeps a steady hit area. */
 [data-hygrow-rail-item] { text-decoration:none; }
@@ -29,7 +29,7 @@ html, body { min-height:100%; margin:0; background:var(--hg-bg); color:var(--hg-
   width:3px;
   height:18px;
   border-radius:3px;
-  background:var(--green);
+  background:var(--hg-rail-marker,var(--green));
   transition:transform .22s cubic-bezier(.2,.75,.3,1);
 }
 [data-hygrow-rail-label] { transition:opacity .14s ease,transform .16s cubic-bezier(.2,.75,.3,1); }

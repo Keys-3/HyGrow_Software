@@ -1,3 +1,4 @@
+import { publicPages } from '../src/utils/publicSeo.mjs';
 import React, { useState, useMemo } from 'react';
 import { KeyboardAvoidingView,
   View,
@@ -87,7 +88,7 @@ export default function ContactScreen() {
 
   return (
     <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Stack.Screen options={{ headerShown: false, title: 'Contact Agronomy & Engineering | HyGrow' }} />
+      <Stack.Screen options={{ headerShown: false, title: publicPages['/contact'].title }} />
       <PublicHeader activeRoute="contact" />
 
       <ScrollView testID="public-page-content" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
@@ -95,10 +96,10 @@ export default function ContactScreen() {
         <View style={styles.heroSection}>
           <LinearGradient colors={themeColors.globalBackground} style={styles.heroGradient}>
             <View style={styles.heroBadge}>
-              <Mail size={12} color={themeColors.primary} />
+              <Mail size={12} color={themeColors.accent} />
               <Text style={styles.heroBadgeText}>DIRECT AGRONOMY & PILOT CONSULTATION</Text>
             </View>
-            <Text style={styles.heroTitle}>
+            <Text style={styles.heroTitle} accessibilityRole="header" aria-level={1}>
               Connect with <Text style={styles.heroTitleAccent}>HyGrow Engineers</Text>
             </Text>
             <Text style={styles.heroSub}>
@@ -114,7 +115,7 @@ export default function ContactScreen() {
             <View style={styles.detailCard}>
               <View style={styles.cardHeaderRow}>
                 <View style={styles.iconCircle}>
-                  <Headphones size={20} color={themeColors.primary} />
+                  <Headphones size={20} color={themeColors.accent} />
                 </View>
                 <View>
                   <Text style={styles.cardHeading}>Global Agronomy Support</Text>
@@ -171,7 +172,7 @@ export default function ContactScreen() {
               {Boolean(formError) && <Text accessibilityRole="alert" style={[styles.successText, { color: themeColors.danger }]}>{formError}</Text>}
               {Boolean(successMessage) && (
                 <View style={styles.successContainer}>
-                  <CheckCircle2 size={16} color={themeColors.primary} />
+                  <CheckCircle2 size={16} color={themeColors.accent} />
                   <Text style={styles.successText} accessibilityLiveRegion="polite">{successMessage}</Text>
                 </View>
               )}

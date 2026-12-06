@@ -43,6 +43,19 @@ Compare devices, find dated Plant Logs, check inventory, summarize orders, and g
 | **Inventory and Market** | Manages stock, listings, and orders, with server-validated checkout. |
 | **Plant tools** | Runs enabled disease, growth, and chat services through the API. |
 
+## Growing and harvesting
+
+Choose a catalog crop or enter a custom crop when starting a cycle. The catalog uses English names with Hinglish alternatives and provides a photo, a growth timeline, and starting sensor limits. Farmers can adjust device and crop thresholds. After recording a harvest, open the archived cycle to prefill an inventory batch with its crop name and category. Enter the measured stock and price before saving or publishing.
+
+[Crop data, sensor limits, and photo credits](docs/CROP_PROFILES.md)
+
+### Welcome and account pages
+
+- The website opens **Home** at `/` on desktop, tablet, and phone browsers. The old `/home` address redirects there.
+- The installed iOS and Android app opens **Welcome** at `/welcome` after confirming there is no active session. Returning users go straight to their account home.
+- **Sign in** is `/login`, **Create account** is `/signup`, and **Forgot password** is `/forgot-password`. Old `/login?mode=signup` links continue to work. The `/recover-account` route handles the verification and password reset links sent by email.
+- Mobile over-the-air updates use the Expo `production` channel. GitHub APKs and IPAs built without the channel header need a new installation to receive updates for their app runtime.
+
 ## Pair a borrowed board
 
 Hold **BOOT** for three seconds and release it. In **Manage Devices → Add device**, select the board. Choose **Keep saved Wi-Fi** if the board can still reach its saved network, or **Connect to a new Wi-Fi network** to enter the new location’s 2.4 GHz Wi-Fi details. Enter the **Device access password** the owner gave you to finish. Keeping saved Wi-Fi during pairing requires firmware 3.2.11 or later. The original account stays first owner. The borrower is added as a shared owner once the board confirms pairing online.

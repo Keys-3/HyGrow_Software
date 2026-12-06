@@ -34,7 +34,7 @@ export function TelemetrySourceIcon({ source, localError, offline, switchingTo, 
         accessibilityHint="Open connection mode options" accessibilityState={{ expanded: open, busy: Boolean(switchingTo || source === 'loading') }}
         onPress={() => setOpen(true)} testID="dashboard-reading-source"
         style={[styles.badge, { borderColor: theme.border, backgroundColor: theme.surface }]}>
-        {switchingTo || source === 'loading' ? <ActivityIndicator size="small" color={theme.primary} />
+        {switchingTo || source === 'loading' ? <ActivityIndicator size="small" color={theme.accent} />
           : <Icon size={18} color={offline ? theme.danger : live ? theme.primary : theme.textSecondary} />}
       </PressableScale>
       {open && <IotConnectionModal activeSource={source === 'cloud' || source === 'local' ? source : null}

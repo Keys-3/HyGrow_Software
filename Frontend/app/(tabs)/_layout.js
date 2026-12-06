@@ -122,10 +122,10 @@ export default function TabLayout() {
           <View style={[styles.mobileTopBar, { paddingTop: Math.max(insets.top, 8) }]}>
             <PressableScale
               style={styles.mobileMenuBtn}
-              onPress={() => isAuthenticated ? openDrawer() : router.push('/home')}
+              onPress={() => isAuthenticated ? openDrawer() : router.push('/')}
               activeScale={0.92}
               accessibilityRole="button"
-              accessibilityLabel={isAuthenticated ? 'Open navigation menu' : 'Home'}
+              accessibilityLabel={isAuthenticated ? 'Open navigation menu' : isWeb ? 'HyGrow website home' : 'Back to welcome'}
               accessibilityState={isAuthenticated ? { expanded: drawerExpanded } : undefined}
             >
               {isAuthenticated ? <Menu size={22} color={themeColors.text} /> : <House size={20} color={themeColors.text} />}
@@ -145,7 +145,7 @@ export default function TabLayout() {
                 accessibilityRole="button"
                 accessibilityLabel="Toggle appearance theme"
               >
-                {themeColors.isDarkMode ? <Sun size={18} color={themeColors.primary} /> : <Moon size={18} color={themeColors.primary} />}
+                {themeColors.isDarkMode ? <Sun size={18} color={themeColors.accent} /> : <Moon size={18} color={themeColors.accent} />}
               </PressableScale>}
             </View>
           </View>

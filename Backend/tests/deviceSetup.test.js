@@ -833,6 +833,53 @@ function upload(epoch, capturedAt, status, backfill) {
   return { deviceId: boardId, payload, proof: proof('telemetry-v1\n' + payload) };
 }
 
+test('sensor days persist the stage at capture time and backfill historical gaps without replacing observations', async () => {
+  const { db, service, advance } = fixture();
+  const owner = 'grower';
+  const principal = deviceUser(await pair(service, owner));
+  const cycle = await service.startCycle(owner, boardId, cycleInput);
+  const prefix = 'users/' + owner + '/deviceCycles/' + cycle.id + '/days/';
+  const first = prefix + '2026-11-29';
+  await service.telemetry(principal, upload(1, advance(1000), sensorStatus(1, 22)));
+  assert.equal(db.data.get(first).stage, 'Germination');
+  assert.equal(db.data.get(first).stageDay, 1);
+  assert.equal(db.data.get(first).stageSource, 'estimated');
+
+  const observed = prefix + '2026-12-02';
+  db.data.set(observed, { dateString: '2026-12-02', stage: 'Flowering', notes: 'Seen in person', sampleCount: 2 });
+  await service.telemetry(principal, upload(1, advance(6 * 86_400_000), sensorStatus(2, 24)));
+  assert.equal(db.data.get(prefix + '2026-12-05').stage, 'Seedling');
+  delete db.data.get(first).stage;
+  delete db.data.get(first).stageDay;
+  delete db.data.get(first).stageSource;
+  await service.harvestCycle(owner, boardId, cycle.id);
+  const days = await service.logs(owner, boardId, cycle.id);
+  assert.deepEqual(days.map(day => day.stage), ['Seedling', 'Flowering', 'Germination']);
+  assert.equal(db.data.get(first).stage, 'Germination');
+  assert.equal(db.data.get(first).readings.temperature, 22);
+  assert.equal(db.data.get(observed).notes, 'Seen in person');
+  await assert.rejects(service.logs('another-grower', boardId, cycle.id), rejected(404));
+});
+
+test('automatic observation stages are dated, survive a retry, and fill blank saved notes', async () => {
+  const { db, service, advance } = fixture();
+  const uid = 'grower';
+  await pair(service, uid);
+  const cycle = await service.startCycle(uid, boardId, cycleInput);
+  const input = { id: '0a3136bf-bea7-4d9d-b34b-c6074d0bf218', notes: 'New leaves', stage: '' };
+  const first = await service.createObservation(uid, boardId, cycle.id, input);
+  assert.equal(first.stage, 'Germination');
+  assert.equal(first.stageSource, 'estimated');
+  assert.equal(first.stageDay, 1);
+  advance(8 * 86_400_000);
+  assert.deepEqual(await service.createObservation(uid, boardId, cycle.id, input), first);
+  const path = 'users/' + uid + '/deviceCycles/' + cycle.id + '/observations/' + input.id;
+  db.data.set(path, { ...first, stage: '', stageDay: undefined, stageSource: undefined });
+  assert.deepEqual(await service.listObservations(uid, boardId, cycle.id), [first]);
+  assert.deepEqual(db.data.get(path), first);
+  assert.deepEqual(await service.createObservation(uid, boardId, cycle.id, input), first);
+});
+
 test('signed telemetry preserves an explicit boolean OTA capability and omits older snapshots or non-booleans', async () => {
   const { service, advance } = fixture();
   const principal = deviceUser(await pair(service, 'owner'));

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { cycleCollection, dateTimeInZone, identifier, registryRef, sensorBounds } from './deviceCycles.js';
 import { HttpError } from '../utils/errors.js';
+import { estimateStageFields } from '../utils/cropStages.js';
 import { deviceMembers, firstDeviceOwner } from './deviceAccess.js';
 
 const retentionMs = 7 * 24 * 60 * 60 * 1000;
@@ -145,8 +146,11 @@ function appendReading(day, sample, cycle, id, dateString) {
     minReadings[key] = value.min;
     maxReadings[key] = value.max;
   }
+  const { stage, stageDay, stageSource } = day ?? {};
+  const stages = stage ? { stage, ...(stageDay != null && { stageDay }), ...(stageSource && { stageSource }) }
+    : estimateStageFields(cycle, dateString);
   return {
-    dateString, deviceId: id, cycleId: cycle.id,
+    dateString, deviceId: id, cycleId: cycle.id, ...stages,
     ownershipEpoch: cycle.ownershipEpoch, sampleCount: (day?.sampleCount || 0) + 1,
     readings, minReadings, maxReadings, totals,
     trendBuckets: addTrendSample(day, sample),

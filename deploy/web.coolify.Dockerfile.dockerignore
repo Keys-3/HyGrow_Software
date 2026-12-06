@@ -8,6 +8,7 @@
 !Frontend/native/plugins/**
 !Frontend/types/**
 !Frontend/*.js
+!Frontend/build-web-seo.mjs
 !Frontend/*.json
 !Frontend/*.ts
 !deploy/

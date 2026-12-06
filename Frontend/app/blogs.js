@@ -1,3 +1,4 @@
+import { publicPages } from '../src/utils/publicSeo.mjs';
 import SafeImage from '../src/components/SafeImage';
 import React, { useState, useMemo } from 'react';
 import {
@@ -136,7 +137,7 @@ export default function BlogsScreen() {
 
   return (
     <View style={styles.container}>
-      <Stack.Screen options={{ headerShown: false, title: 'Agronomy & Technology Blog | HyGrow' }} />
+      <Stack.Screen options={{ headerShown: false, title: publicPages['/blogs'].title }} />
       <PublicHeader activeRoute="blogs" />
 
       <ScrollView testID="public-page-content" showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
@@ -144,10 +145,10 @@ export default function BlogsScreen() {
         <View style={styles.heroSection}>
           <LinearGradient colors={themeColors.globalBackground} style={styles.heroGradient}>
             <View style={styles.heroBadge}>
-              <BookOpen size={12} color={themeColors.primary} />
+              <BookOpen size={12} color={themeColors.accent} />
               <Text style={styles.heroBadgeText}>AGRONOMY & NATURE-TECH RESEARCH</Text>
             </View>
-            <Text style={styles.heroTitle}>
+            <Text style={styles.heroTitle} accessibilityRole="header" aria-level={1}>
               HyGrow <Text style={styles.heroTitleAccent}>Research & Knowledge</Text>
             </Text>
             <Text style={styles.heroSub}>
@@ -229,14 +230,14 @@ export default function BlogsScreen() {
 
                 <View style={styles.authorRow}>
                   <View style={styles.authorAvatar}>
-                    <User size={13} color={themeColors.primary} />
+                    <User size={13} color={themeColors.accent} />
                   </View>
                   <View>
                     <Text style={styles.authorName}>{article.author}</Text>
                     <Text style={styles.authorRole}>{article.authorRole}</Text>
                   </View>
                   <View style={styles.readMoreArrow}>
-                    <ArrowRight size={14} color={themeColors.primary} />
+                    <ArrowRight size={14} color={themeColors.accent} />
                   </View>
                 </View>
               </View>
@@ -259,7 +260,7 @@ export default function BlogsScreen() {
             <View style={styles.modalCard}>
               <View style={styles.modalHeader}>
                 <View style={styles.modalBadge}>
-                  <Tag size={12} color={themeColors.primary} />
+                  <Tag size={12} color={themeColors.accent} />
                   <Text style={styles.modalBadgeText}>{activeArticle.category}</Text>
                 </View>
                 <PressableScale
@@ -282,7 +283,7 @@ export default function BlogsScreen() {
 
                 <View style={styles.modalAuthorRow}>
                   <View style={styles.authorAvatarLarge}>
-                    <User size={16} color={themeColors.primary} />
+                    <User size={16} color={themeColors.accent} />
                   </View>
                   <View>
                     <Text style={styles.modalAuthorName}>{activeArticle.author}</Text>

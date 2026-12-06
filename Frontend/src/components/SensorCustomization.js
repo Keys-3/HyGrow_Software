@@ -35,11 +35,12 @@ export default function SensorCustomization() {
       {sensorGroups.map(({ title, channels }) => (
         <SettingsGroup key={title} title={title}>
           {Object.entries(channels).map(([channel, icon], index) => (
-            <SettingsRow first={index === 0} key={channel} title={SENSOR_CHANNELS[channel]} icon={icon}>
+            <SettingsRow first={index === 0} key={channel} title={SENSOR_CHANNELS[channel]} icon={icon}
+              iconColor={theme.isDarkMode ? theme.sensor[channel] : undefined}>
               <Switch accessibilityLabel={SENSOR_CHANNELS[channel]} value={sensors[channel]}
                 onValueChange={() => toggleChannel('sensors', channel)}
                 trackColor={{ false: theme.borderStrong, true: theme.primary + '60' }}
-                thumbColor={sensors[channel] ? theme.primary : theme.textMuted} />
+                thumbColor={sensors[channel] ? theme.accent : theme.textMuted} />
             </SettingsRow>
           ))}
         </SettingsGroup>
@@ -61,7 +62,7 @@ export default function SensorCustomization() {
                     close();
                     router.push({ pathname: '/device-thresholds', params: { deviceId: device.deviceId, returnTo: 'settings' } });
                   }} />)}
-                {!devices.length && directory.loading ? <ActivityIndicator style={styles.pickerHeader} color={theme.primary} />
+                {!devices.length && directory.loading ? <ActivityIndicator style={styles.pickerHeader} color={theme.accent} />
                   : !devices.length && <SettingsRow first title={directory.error ? 'Retry device list' : 'Add device'} icon={Cpu}
                     onPress={directory.error ? () => void refreshOwnedDevices() : () => {
                       close();

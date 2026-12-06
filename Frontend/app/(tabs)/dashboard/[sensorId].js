@@ -203,10 +203,10 @@ function SensorDetail({ sensorId }) {
 
           <View style={styles.statCard}>
             <View style={styles.statIconRow}>
-              <Activity size={14} color={themeColors.primary} />
+              <Activity size={14} color={themeColors.accent} />
               <Text style={styles.statLabel}>Average</Text>
             </View>
-            <Text style={[styles.statValue, { color: themeColors.primary }]}>
+            <Text style={[styles.statValue, { color: themeColors.accent }]}>
               {display(stats.avg)} {config.unit}
             </Text>
           </View>

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, AppState, Image, Keyboard, Linking, Platform, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import { openBrowserAsync } from 'expo-web-browser';
-import { ArrowRight, Bluetooth, ChevronRight, Cpu, Download, Droplets, ExternalLink, Eye, EyeOff, Info, KeyRound, NotebookPen, Pencil, Plus, RotateCcw, SlidersHorizontal, Sprout, Trash2, Users, Wifi } from 'lucide-react-native';
+import { ArrowRight, Bluetooth, ChevronRight, CircleAlert, CircleCheck, Cpu, Download, Droplets, ExternalLink, Eye, EyeOff, Info, KeyRound, NotebookPen, Pencil, Plus, RefreshCw, RotateCcw, SlidersHorizontal, Sprout, Trash2, Users, Wifi } from 'lucide-react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { BrandIcon } from './BrandIcon';
 import { PressableScale } from './PressableScale';
@@ -40,9 +40,11 @@ const browserPairingSteps = [
 ];
 type DeviceTarget = Pick<OwnedDevice, 'deviceId' | 'name'>;
 type TargetedSetup = { device: DeviceTarget; action: 'wifi' | 'password' };
+type ConnectionTask = TargetedSetup['action'] | 'reveal';
+const connectionTaskTitles = { wifi: 'Change Wi-Fi network', password: 'Change device access password', reveal: 'Show Wi-Fi password' };
 type SetupDialog = 'network' | 'manual' | 'saved' | 'doctor';
 type DeviceActionsView = 'actions' | 'rename' | 'connection' | 'calibration' | 'firmware' | 'owners' | 'info' | 'remove';
-type PairingScan = { controller: AbortController; selected?: PairingDevice };
+type PairingScan = { controller: AbortController; target: TargetedSetup | null; selected?: PairingDevice };
 
 const actionTitles: Record<Exclude<DeviceActionsView, 'actions'>, string> = {
   rename: 'Edit name', connection: 'Connection settings', calibration: 'Calibrate sensor',
@@ -88,7 +90,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
   const [name, setName] = useState('');
   const [doctorUrl, setDoctorUrl] = useState('');
   const [wifiInfo, setWifiInfo] = useState<{ deviceId: string; epoch: number; ssid: string } | null>(null);
-  const [wifiRevealOpen, setWifiRevealOpen] = useState(false);
+  const [connectionTask, setConnectionTask] = useState<ConnectionTask | null>(null);
   const [wifiAccessPassword, setWifiAccessPassword] = useState('');
   const [revealedWifi, setRevealedWifi] = useState<string | null>(null);
   const [calibrationSensor, setCalibrationSensor] = useState<CalibrationSensor | null>(null);
@@ -129,7 +131,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
   }, []);
 
   useEffect(() => {
-    setWifiRevealOpen(false);
+    setConnectionTask(null);
     setWifiAccessPassword('');
     setRevealedWifi(null);
   }, [focused, actionsView, uid, actionDevice?.deviceId, actionDevice?.ownershipEpoch]);
@@ -213,7 +215,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
 
   async function scan(target: TargetedSetup | null = null, refresh = false) {
     if (working.current) return;
-    const attempt: PairingScan = { controller: new AbortController() };
+    const attempt: PairingScan = { controller: new AbortController(), target };
     await work(async () => {
       if (!refresh) {
         stopPairing();
@@ -247,10 +249,10 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
         activeScan.current = null;
       }
     });
-    if (alive.current && attempt.selected) return choose(attempt.selected);
+    if (alive.current && attempt.selected) return choose(attempt.selected, attempt.target);
   }
 
-  function choose(device: PairingDevice) {
+  function choose(device: PairingDevice, target = setup) {
     const scan = activeScan.current;
     if (scan) {
       if (scan.controller.signal.aborted) return;
@@ -261,8 +263,8 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
     return work(async () => {
       try {
         const proof = await readPairingInfo(device.id);
-        if (setup && proof.deviceId !== setup.device.deviceId) {
-          throw new Error('Select the Bluetooth entry for ' + setup.device.name + '.');
+        if (target && proof.deviceId !== target.device.deviceId) {
+          throw new Error('Select the Bluetooth entry for ' + target.device.name + '.');
         }
         if (alive.current) {
           const enrolled = proof.ownershipEpoch > 0;
@@ -278,10 +280,11 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
         if (webPairing) cancelPairing();
         return;
       }
+      if (target?.action === 'wifi') setShowNetworks(true);
       setPairing(device);
       await identifyPairingDevice(device.id).catch(() => {});
       if (!alive.current) return;
-      if (changeFor) {
+      if (target?.action === 'password') {
         setDialog('doctor');
         return;
       }
@@ -290,7 +293,6 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
       if (!alive.current) return;
       setNetworks(available);
       setConnectedSsid(connected);
-      if (setup?.action === 'wifi') setShowNetworks(true);
     });
   }
 
@@ -345,6 +347,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
       if (!changeFor && !useSavedWifi) setWifiInfo({ deviceId: proof.deviceId,
         epoch: owned?.ownershipEpoch ?? proof.ownershipEpoch, ssid });
       stopPairing();
+      setConnectionTask(null);
       if (usedDefaultPassword) setPasswordPrompt({ deviceId: proof.deviceId, name: pairing.name, ownerUid: uid });
       if (changeFor) setPasswordPrompt(prompt => prompt?.deviceId === changeFor.deviceId ? null : prompt);
       if (!changeFor) {
@@ -382,6 +385,15 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
     return result;
   }
 
+  function openConnectionTask(task: ConnectionTask | null) {
+    Keyboard.dismiss();
+    setError('');
+    setFeedback('');
+    setWifiAccessPassword('');
+    setRevealedWifi(null);
+    setConnectionTask(task);
+  }
+
   function checkSavedWifi(device: OwnedDevice) {
     return work(async () => {
       const { key, current } = await deviceKey(device);
@@ -401,7 +413,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
         const password = await revealSavedWifiPassword(device.deviceId, device.ownershipEpoch, key, wifiAccessPassword, address);
         if (!current()) return;
         setRevealedWifi(password);
-        setWifiRevealOpen(false);
+        setConnectionTask(null);
       } finally {
         if (alive.current) setWifiAccessPassword('');
       }
@@ -482,7 +494,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     <View style={styles.actionButtons}>
       <Button label="Cancel" onPress={dismissDialog} theme={theme} styles={styles} disabled={busy} />
-      <Button primary label={busy ? 'Connecting…' : changeFor ? 'Save password' : setup ? 'Update Wi-Fi' : 'Pair device'}
+      <Button primary label={busy ? (changeFor ? 'Saving…' : 'Connecting…') : changeFor ? 'Save password' : setup ? 'Update Wi-Fi' : 'Pair device'}
         onPress={pair} theme={theme} styles={styles} disabled={busy || !readyToSubmit} />
     </View>
   </View>;
@@ -491,9 +503,10 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
     <View key="pairing" style={[styles.card, styles.pairingCard,
       wide && !deviceId && (pairingFirst ? styles.mainPairingCard : styles.widePairingCard)]} testID="new-devices-card">
       <View style={styles.pairingHeader}>
-        <View style={styles.iconTile}><Bluetooth size={22} color={theme.primary} /></View>
+        <View style={styles.iconTile}><Bluetooth size={22} color={theme.accent} /></View>
         <View style={styles.itemCopy}>
-          <Text role="heading" aria-level={2} style={styles.overviewTitle}>{setup?.device.name ?? pairing?.name ?? 'Add a new device'}</Text>
+          <Text role="heading" aria-level={2} style={styles.overviewTitle}>{setup ? connectionTaskTitles[setup.action] : pairing?.name ?? 'Add a new device'}</Text>
+        {setup && <Text style={styles.secondary}>{setup.device.name}</Text>}
         </View>
       </View>
 
@@ -550,7 +563,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
 
       {nearby !== null && !pairing && !webPairing && <View style={styles.setupStage}>
         {scanning ? <BluetoothScanStatus found={nearby.length} />
-          : busy ? <View style={styles.statusRow}><ActivityIndicator color={theme.primary} />
+          : busy ? <View style={styles.statusRow}><ActivityIndicator color={theme.accent} />
             <Text style={styles.secondary}>Checking device…</Text></View>
           : !nearby.length && !error && <Text accessibilityLiveRegion="polite" style={styles.secondary}>No devices found.</Text>}
         {nearby.length > 0 && <View style={styles.optionList}>
@@ -572,10 +585,10 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
           <OptionCard title="Connect to a new Wi-Fi network" icon={Plus} description="Choose this when the device moves to a new location."
             onPress={() => setShowNetworks(true)} disabled={busy} styles={styles} theme={theme} />
         </View> : <>
-        <Button label="Back to Wi-Fi options" onPress={() => setShowNetworks(false)} theme={theme} styles={styles} disabled={busy} />
+        {!setup && <Button label="Back to Wi-Fi options" onPress={() => setShowNetworks(false)} theme={theme} styles={styles} disabled={busy} />}
         <Text style={styles.secondary}>Choose a 2.4 GHz Wi-Fi network for {pairing.name}.</Text>
         {busy ? <View style={styles.statusRow}>
-          <ActivityIndicator color={theme.primary} /><Text style={styles.secondary}>Looking for Wi-Fi networks…</Text>
+          <ActivityIndicator color={theme.accent} /><Text style={styles.secondary}>Looking for Wi-Fi networks…</Text>
         </View> : <>
           {wifiOptions.length === 0 && <Text style={styles.secondary}>No networks found. You can enter the network name manually.</Text>}
           <View style={styles.optionList}>
@@ -605,10 +618,10 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
         </View>}
       </View>
       {checkingDevices && <View style={styles.statusRow} accessibilityLiveRegion="polite">
-        <ActivityIndicator color={theme.primary} /><Text style={styles.secondary}>Checking for paired devices…</Text>
+        <ActivityIndicator color={theme.accent} /><Text style={styles.secondary}>Checking for paired devices…</Text>
       </View>}
       {emptyDirectory && <View style={styles.emptyDevices} testID="paired-devices-empty">
-        <View style={styles.emptyDeviceIcon}><Cpu size={22} color={theme.primary} /></View>
+        <View style={styles.emptyDeviceIcon}><Cpu size={22} color={theme.accent} /></View>
         <View style={styles.itemCopy}>
           <Text role="heading" aria-level={3} style={styles.itemTitle}>No paired devices yet</Text>
           <Text style={styles.secondary}>Paired boards appear here with their crop and connection status.</Text>
@@ -617,7 +630,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
       {listError && <View style={styles.card}>
         <Text accessibilityRole="alert" style={styles.error}>{listError}</Text>
         {devices.length > 0 && <Text style={styles.secondary}>Showing your last saved device list.</Text>}
-        <Button label="Retry device list" onPress={() => { void refreshOwnedDevices(); }} theme={theme} styles={styles} disabled={loading} />
+        <Button label="Retry device list" onPress={() => { void refreshOwnedDevices(); }} theme={theme} styles={styles} disabled={loading} centered />
       </View>}
       {devices.length > 0 && <View style={styles.deviceGrid}>
         {devices.map(device => <DeviceCard key={device.deviceId} device={device} wide={wide} disabled={busy && !scanning}
@@ -648,31 +661,35 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
     <View style={styles.card}>
       {listError ? <>
         <Text accessibilityRole="alert" style={styles.error}>{listError}</Text>
-        <Button label="Retry device list" onPress={() => { void refreshOwnedDevices(); }} theme={theme} styles={styles} disabled={loading} />
+        <Button label="Retry device list" onPress={() => { void refreshOwnedDevices(); }} theme={theme} styles={styles} disabled={loading} centered />
       </> : !confirmed || loading ? <View style={styles.statusRow}>
-        <ActivityIndicator color={theme.primary} /><Text style={styles.secondary}>Checking device…</Text>
+        <ActivityIndicator color={theme.accent} /><Text style={styles.secondary}>Checking device…</Text>
       </View> : <Text style={styles.secondary}>This device isn’t paired with your account.</Text>}
     </View>
   </View>;
 
-  return <View testID="device-detail-content">
+  return <View testID="device-detail-content" style={[
+    actionsView === 'firmware' && styles.firmwareWorkspace,
+    actionsView === 'connection' && styles.connectionWorkspace,
+  ]}>
     <SettingsHeading title={actionsView === 'actions' ? actionDevice.name : actionTitles[actionsView]}
       description={actionsView === 'actions' ? undefined : actionDevice.name}
       onBack={goBack} backLabel={actionsView === 'actions' ? 'Manage devices' : actionDevice.name} />
     {pairingActive ? newDevices : <View style={[styles.section, wide && actionsView === 'actions' && styles.wideWorkspace]}>
       {actionsView === 'actions' && <View style={[styles.card, styles.detailSummary, wide && styles.wideDetailSummary]}>
         <CropPhoto crop={actionDevice.activeCrop} styles={styles} theme={theme} large={wide} />
-        <View style={styles.itemCopy}>
-          <Text style={styles.cropLabel}>Current crop</Text>
-          <Text style={styles.itemTitle}>{actionDevice.activeCrop || 'No active crop'}</Text>
-          <PairedDeviceStatus deviceId={actionDevice.deviceId} direct={direct}
-            cloudStatus={reportStatus(actionDevice.deviceId, actionDevice.ownershipEpoch)} styles={styles} theme={theme} />
+        <View style={styles.cropSummary}>
+          <View style={styles.cropSummaryCopy}>
+            <Text style={styles.cropLabel}>Current crop</Text>
+            <Text style={styles.itemTitle}>{actionDevice.activeCrop || 'No active crop'}</Text>
+            <PairedDeviceStatus deviceId={actionDevice.deviceId} direct={direct}
+              cloudStatus={reportStatus(actionDevice.deviceId, actionDevice.ownershipEpoch)} styles={styles} theme={theme} />
+          </View>
           {onAssignCrop && <Button label={actionDevice.activeCycleId ? 'Change crop' : 'Assign crop'}
-            onPress={() => onAssignCrop(actionDevice)} theme={theme} styles={styles} />}
+            onPress={() => onAssignCrop(actionDevice)} icon={Sprout} centered theme={theme} styles={styles} />}
         </View>
       </View>}
-      <View key={actionsView} style={[styles.card, wide && actionsView === 'actions' && styles.detailMenu,
-        actionsView === 'firmware' && styles.firmwareCard]}>
+      <View key={actionsView} style={[actionsView !== 'firmware' && styles.card, wide && actionsView === 'actions' && styles.detailMenu]}>
         {actionsView === 'actions' && <Text role="heading" aria-level={2} style={styles.title}>Device settings</Text>}
         {actionsView === 'actions' && <>
           <DeviceAction icon={Pencil} label="Edit name" theme={theme} styles={styles} onPress={() => { setName(actionDevice.name); showActionsView('rename'); }} />
@@ -682,7 +699,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
             onPress={() => onOpenThresholds(actionDevice.deviceId)} />}
           <DeviceAction icon={Droplets} label="Calibrate sensor" theme={theme} styles={styles}
             onPress={() => showActionsView('calibration')} />
-          {((canPair && !webPairing) || canOpenWebDoctor) && <DeviceAction icon={Wifi} label="Connection settings" theme={theme} styles={styles}
+          {(canPair || canOpenWebDoctor) && <DeviceAction icon={Wifi} label="Connection settings" theme={theme} styles={styles}
             onPress={() => showActionsView('connection')} />}
           {canOpenWebDoctor && <DeviceAction icon={ExternalLink} label={busy ? 'Opening Web Doctor…' : 'Open Web Doctor'} theme={theme} styles={styles}
             disabled={busy} onPress={() => doctorUrl ? void Linking.openURL(doctorUrl) : openWebDoctor(actionDevice)} />}
@@ -716,38 +733,59 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
               label={calibrationSensors[sensor].label} onPress={() => chooseCalibrationSensor(sensor)} disabled={busy} theme={theme} styles={styles} />)}
           </>}
         </>}
-        {actionsView === 'connection' && <>
-          <View style={styles.actionForm}>
-            <Text style={styles.fieldLabel}>Saved Wi-Fi network</Text>
-            <Text style={styles.itemTitle}>{savedSsid === undefined ? 'Network name unavailable' : savedSsid || 'No network saved'}</Text>
-            <View style={styles.actionButtons}>
-              <Button label={savedSsid === undefined ? 'Check saved network' : 'Refresh network'} theme={theme} styles={styles}
-                disabled={busy} onPress={() => checkSavedWifi(actionDevice)} />
-              {canRevealSavedWifiPassword() && revealedWifi === null && !wifiRevealOpen &&
-                <Button label="Show Wi-Fi password" onPress={() => { setError(''); setWifiRevealOpen(true); }} theme={theme} styles={styles} disabled={busy} />}
-            </View>
-            {revealedWifi !== null && <>
-              <Text selectable style={styles.itemTitle}>{revealedWifi || 'Open network · No password'}</Text>
-              <Button label="Hide password" onPress={() => setRevealedWifi(null)} theme={theme} styles={styles} />
-            </>}
-            {wifiRevealOpen && <>
-              <Text style={styles.secondary}>Connect to the same Wi-Fi as the board. Hold BOOT for 3 seconds to open setup mode.</Text>
-              <SetupField label="Device access password" value={wifiAccessPassword} onChange={setWifiAccessPassword} secret maxLength={64}
-                styles={styles} theme={theme} disabled={busy} />
-              <View style={styles.actionButtons}>
-                <Button label="Cancel" disabled={busy} onPress={() => { setWifiRevealOpen(false); setWifiAccessPassword(''); }} theme={theme} styles={styles} />
-                <Button label="Reveal password" primary disabled={busy || !wifiAccessPassword} onPress={() => showWifiPassword(actionDevice)} theme={theme} styles={styles} />
+        {actionsView === 'connection' && <View testID="device-connection-settings" style={styles.actionForm}>
+          <View style={styles.networkSummary}>
+            <View style={styles.networkIdentity}>
+              <View style={styles.iconTile}><Wifi size={19} color={theme.info} aria-hidden /></View>
+              <View style={styles.itemCopy}>
+                <Text style={styles.secondary}>Saved Wi-Fi network</Text>
+                <Text style={styles.itemTitle}>{savedSsid === undefined ? 'Network name unavailable' : savedSsid || 'No network saved'}</Text>
               </View>
-            </>}
+            </View>
+            {connectionTask === null && (!web || !browserLanError()) && <PressableScale
+              accessibilityRole="button" accessibilityLabel={savedSsid === undefined ? 'Find saved Wi-Fi network' : 'Refresh saved Wi-Fi network'}
+              accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={() => checkSavedWifi(actionDevice)}
+              style={styles.networkRefresh}>
+              {busy ? <ActivityIndicator size="small" color={theme.info} /> : <RefreshCw size={19} color={theme.info} aria-hidden />}
+            </PressableScale>}
           </View>
-          {web && !canPair && <Text style={styles.secondary}>Use the HyGrow mobile app or a Bluetooth-compatible browser to change the network.</Text>}
-          {canPair && <>
-            <DeviceAction icon={Wifi} label="Connect to another Wi-Fi network" theme={theme} styles={styles} disabled={busy}
-              onPress={() => scan({ device: actionDevice, action: 'wifi' })} />
-            <DeviceAction icon={KeyRound} label="Change device access password" theme={theme} styles={styles} disabled={busy}
-              onPress={() => scan({ device: actionDevice, action: 'password' })} />
-          </>}
-        </>}
+          {connectionTask === null && !!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+          {revealedWifi !== null && <View style={[styles.actionForm, styles.firmwareNotice]}>
+            <Text style={styles.secondary}>Saved Wi-Fi password</Text>
+            <Text selectable style={styles.itemTitle}>{revealedWifi || 'Open network · No password'}</Text>
+            <Button label="Hide Wi-Fi password" icon={EyeOff} onPress={() => setRevealedWifi(null)} theme={theme} styles={styles} />
+          </View>}
+          {connectionTask ? <View style={[styles.actionForm, styles.firmwareNotice]} testID="device-connection-task">
+            <Text role="heading" aria-level={2} style={styles.itemTitle}>{connectionTaskTitles[connectionTask]}</Text>
+            {connectionTask === 'reveal' ? <>
+              <Text style={styles.secondary}>Connect your phone or computer to the device’s Wi-Fi network. On the device, hold BOOT for 3 seconds, then release.</Text>
+              <SetupField label="Device access password" hint="Use the password you set for your HyGrow device."
+                value={wifiAccessPassword} onChange={setWifiAccessPassword} secret maxLength={64}
+                styles={styles} theme={theme} disabled={busy} />
+            </> : <>
+              <Text style={styles.secondary}>Turn on Bluetooth and stay near the device. Hold BOOT on the device for 3 seconds, then release.</Text>
+              <Text style={styles.secondary}>{connectionTask === 'wifi'
+                ? 'Have the new 2.4 GHz Wi-Fi password and the HyGrow device access password ready.'
+                : 'Have the current HyGrow device access password ready.'}</Text>
+            </>}
+            {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+            <View style={styles.actionButtons}>
+              <Button label="Cancel" disabled={busy} onPress={() => openConnectionTask(null)} theme={theme} styles={styles} />
+              {connectionTask === 'reveal' ? <Button label={busy ? 'Checking…' : 'Show Wi-Fi password'} icon={Eye}
+                primary disabled={busy || !wifiAccessPassword} onPress={() => showWifiPassword(actionDevice)} theme={theme} styles={styles} />
+                : <Button label={busy ? 'Looking for device…' : 'Find device'} icon={Bluetooth} primary disabled={busy}
+                  onPress={() => scan({ device: actionDevice, action: connectionTask })} theme={theme} styles={styles} />}
+            </View>
+          </View> : <View style={styles.optionList}>
+            {canPair && <OptionCard icon={RefreshCw} title={connectionTaskTitles.wifi} accent={theme.info}
+              disabled={busy} onPress={() => openConnectionTask('wifi')} styles={styles} theme={theme} />}
+            {canRevealSavedWifiPassword() && savedSsid !== '' && revealedWifi === null && <OptionCard icon={Eye}
+              title={connectionTaskTitles.reveal} accent={theme.adapt(theme.purple, theme.primary)} disabled={busy} onPress={() => openConnectionTask('reveal')} styles={styles} theme={theme} />}
+            {canPair && <OptionCard icon={KeyRound} title={connectionTaskTitles.password} accent={theme.warningDark}
+              description="Update the password used to manage this device." disabled={busy} onPress={() => openConnectionTask('password')} styles={styles} theme={theme} />}
+            {!canPair && <Text style={styles.secondary}>To change Wi-Fi or the device access password, open this page in the HyGrow app or desktop Chrome or Edge with Bluetooth.</Text>}
+          </View>}
+        </View>}
         {actionsView === 'info' && <>
           <View style={styles.actionForm}>
             <Text style={styles.fieldLabel}>Device UID</Text>
@@ -771,7 +809,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', onBack,
             })} theme={theme} styles={styles} disabled={busy} />
           </View>
         </View>}
-        {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+        {actionsView !== 'connection' && error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
         {feedback ? <Text accessibilityLiveRegion="polite" style={styles.secondary}>{feedback}</Text> : null}
       </View>
     </View>}
@@ -787,7 +825,7 @@ function CropPhoto({ crop, styles, theme, large = false }: {
   const image = crop ? getCropImage(crop) : undefined;
   return <View style={[styles.cropPhoto, large && styles.largeCropPhoto]}>
     {image ? <Image source={image} accessibilityLabel={`${crop} reference photo`} resizeMode="cover" style={styles.cropImage} />
-      : <Sprout size={large ? 56 : 30} color={theme.primary} />}
+      : <Sprout size={large ? 56 : 30} color={theme.accent} />}
   </View>;
 }
 
@@ -797,7 +835,7 @@ function PairingPhone({ styles, theme }: { styles: ThemedStyles; theme: DeviceTh
     pointerEvents="none" style={styles.pairingPhone}>
     <View style={styles.pairingPhoneSpeaker} />
     <BrandIcon size={38} />
-    <View style={styles.pairingPhonePlus}><Plus size={13} color={theme.primary} /></View>
+    <View style={styles.pairingPhonePlus}><Plus size={13} color={theme.accent} /></View>
     <View style={styles.phoneBluetooth}>
       <Animated.View testID="pairing-phone-pulse" style={[styles.phoneBluetoothPulse, {
         opacity: signal.interpolate({ inputRange: [0, 0.18, 0.49, 0.6, 1], outputRange: [0, 0.7, 0, 0.55, 0] }),
@@ -834,18 +872,18 @@ function DeviceCard({ device, wide, status, onPress, disabled, styles, theme }: 
     <PressableScale accessibilityRole="button" accessibilityLabel={`View ${device.name}`} disabled={disabled} onPress={onPress}
       style={[styles.action, styles.viewDeviceAction, disabled && styles.disabled]}>
       <Text style={styles.actionText}>View device</Text>
-      <ArrowRight size={16} color={theme.primary} />
+      <ArrowRight size={16} color={theme.accent} />
     </PressableScale>
   </View>;
 }
 
-function OptionCard({ title, description, icon: Icon, disabled, onPress, styles, theme }: {
-  title: string; description?: string; icon: typeof Cpu; disabled?: boolean;
+function OptionCard({ title, description, icon: Icon, accent, disabled, onPress, styles, theme }: {
+  title: string; description?: string; icon: typeof Cpu; accent?: string; disabled?: boolean;
   onPress: () => void; styles: ThemedStyles; theme: DeviceTheme;
 }) {
   return <PressableScale accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled}
     onPress={onPress} style={[styles.optionCard, disabled && styles.disabled]}>
-    <View style={styles.iconTile}><Icon size={18} color={theme.primary} /></View>
+    <View style={styles.iconTile}><Icon size={18} color={accent ?? theme.primary} aria-hidden /></View>
     <View style={styles.itemCopy}>
       <Text style={styles.itemTitle}>{title}</Text>
       {description && <Text style={styles.secondary}>{description}</Text>}
@@ -901,7 +939,7 @@ function DeviceOwners({ deviceId, ownershipEpoch, theme, styles }: { deviceId: s
   }
 
   return <>
-    {!owners && !error && <ActivityIndicator color={theme.primary} accessibilityLabel="Loading device owners" />}
+    {!owners && !error && <ActivityIndicator color={theme.accent} accessibilityLabel="Loading device owners" />}
     {owners?.map(owner => <View style={styles.actionRow} key={owner.id}>
       <View style={styles.itemCopy}>
         <Text style={styles.itemTitle}>{owner.name}{owner.isYou && owner.name !== 'You' ? ' (you)' : ''}</Text>
@@ -963,7 +1001,7 @@ function FirmwareRestorePicker({ deviceId, foreground, onBack, onSelect, theme, 
     <Button label="Back to firmware update" onPress={onBack} styles={styles} theme={theme} />
     <Text style={styles.title} accessibilityRole="header">Restore firmware</Text>
     {!releases && !error && <View style={styles.statusRow} accessibilityLiveRegion="polite">
-      <ActivityIndicator color={theme.primary} /><Text style={styles.secondary}>Loading firmware versions…</Text>
+      <ActivityIndicator color={theme.accent} /><Text style={styles.secondary}>Loading firmware versions…</Text>
     </View>}
     {!!error && <>
       <Text accessibilityRole="alert" style={styles.error}>{error}</Text>
@@ -1026,9 +1064,14 @@ function FirmwareUpdateProgress({ job, running, theme, styles }: {
   const label = good ? (restoring ? 'Restore complete' : 'Update complete') : bad ? failure :
     restoring ? 'Restoring firmware' : 'Updating firmware';
 
+  const StatusIcon = good ? CircleCheck : bad ? CircleAlert : restoring ? RotateCcw : Download;
+
   return <View style={[styles.firmwareProgress, styles.firmwareNotice]}>
     <View style={styles.firmwareProgressLabel}>
-      <Text style={[styles.itemTitle, bad && styles.error]}>{label}</Text>
+      <View style={styles.firmwareLabel}>
+        <StatusIcon size={19} color={bad ? theme.danger : good ? theme.success : theme.info} aria-hidden />
+        <Text style={[styles.itemTitle, styles.firmwareLabelText, good && { color: theme.success }, bad && styles.error]}>{label}</Text>
+      </View>
       {running && percent !== undefined && <Text style={styles.fieldLabel}>{percent}%</Text>}
     </View>
     <View style={styles.firmwareProgressLabel}>
@@ -1046,7 +1089,7 @@ function FirmwareUpdateProgress({ job, running, theme, styles }: {
     </View>}
     {running && <View style={styles.firmwareSteps}>
       {['Waiting', 'Download', 'Install', 'Restart & verify'].map((step, index) => <View key={step} style={styles.firmwareStep}>
-        <View style={[styles.firmwareStepDot, { backgroundColor: index <= stageIndex ? theme.primary : theme.borderStrong }]} />
+        <View style={[styles.firmwareStepDot, { backgroundColor: index <= stageIndex ? theme.info : theme.borderStrong }]} />
         <Text style={index === stageIndex ? styles.fieldLabel : styles.secondary}>{step}</Text>
       </View>)}
     </View>}
@@ -1143,7 +1186,8 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
   const confirmation = selection && (selection.mode === 'restore' ? canRestore
     : canRequestUpdate && selection.version === availableVersion) ? selection : null;
   const restoring = confirmation?.mode === 'restore';
-  const choosingRestore = restoreOpen && canRestore && !confirmation;
+  const inRestoreFlow = restoreOpen && canRestore;
+  const choosingRestore = inRestoreFlow && !confirmation;
   const canCheckAgain = !running && (!!checkError || !!status?.canUpdate && !usbRequired);
 
   async function install() {
@@ -1173,52 +1217,76 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
     }
   }
 
+  const AvailableIcon = availableVersion ? Download : status?.ready ? CircleCheck : Info;
+  const availabilityColor = availableVersion ? theme.info : status?.ready ? theme.success : theme.warningDark;
+  const confirmationCard = confirmation && <View style={[styles.actionForm, !restoring && styles.firmwareNotice]}>
+    <Text style={styles.itemTitle}>{restoring ? 'Restore' : 'Install'} firmware {confirmation.version} on {name}?</Text>
+    <Text style={styles.secondary}>Keep the device powered and connected while it downloads, restarts, and verifies the firmware.</Text>
+    {restoring && <Text style={styles.secondary}>Your pairing and calibration settings are kept.</Text>}
+    <View style={styles.actionButtons}>
+      <Button label="Cancel" onPress={() => setSelection(null)} disabled={submitting} theme={theme} styles={styles} />
+      <Button label={restoring ? (submitting ? 'Starting restore…' : 'Start restore') : (submitting ? 'Starting update…' : 'Start update')}
+        onPress={install} disabled={checking || submitting} primary theme={theme} styles={styles} />
+    </View>
+  </View>;
+
   return <View style={styles.actionForm} testID="device-firmware-update">
-    {status && <View style={styles.firmwareVersions}>
-      <View style={styles.firmwareVersion}>
-        <Text style={styles.secondary}>Installed version</Text>
-        <Text style={styles.firmwareVersionNumber}>{status.currentVersion ?? 'Unknown'}</Text>
+    <View style={[styles.card, styles.firmwareLayout]}>
+      {status && <View style={styles.firmwareVersions} testID="firmware-version-summary">
+        <View style={styles.firmwareVersion}>
+          <Cpu size={20} color={theme.info} aria-hidden />
+          <Text style={styles.secondary}>Installed version</Text>
+          <Text style={styles.firmwareVersionNumber}>{status.currentVersion ?? 'Unknown'}</Text>
+        </View>
+        <View style={styles.firmwareVersion}>
+          <AvailableIcon size={20} color={availabilityColor} aria-hidden />
+          <Text style={styles.secondary}>Available update</Text>
+          <Text style={[styles.firmwareVersionNumber, { color: availabilityColor }]}>{availableVersion ?? (status.ready ? 'Up to date' : 'Unavailable')}</Text>
+        </View>
+      </View>}
+      <View style={[styles.actionForm, styles.firmwareWorkflow]} testID="firmware-workflow">
+        {job && (!confirmation || restoring) && <FirmwareUpdateProgress job={job} running={running} theme={theme} styles={styles} />}
+        {checking && !status && <View style={styles.statusRow} accessibilityLiveRegion="polite">
+          <ActivityIndicator color={theme.info} /><Text style={styles.secondary}>Checking firmware…</Text>
+        </View>}
+        {checkError && <Text accessibilityRole="alert" style={styles.error}>{checkError}</Text>}
+        {installError && !inRestoreFlow && <Text accessibilityRole="alert" style={styles.error}>{installError}</Text>}
+        {status && !status.ready && !running && <Text style={styles.secondary}>{usbRequired
+          ? 'Install the update-enabled firmware over USB once to enable future wireless updates.'
+          : 'Waiting for the device to report wireless update support. Connect it to the internet, then check again.'}</Text>}
+        {status && !status.canUpdate && <Text style={styles.secondary}>The first paired owner can install firmware updates.</Text>}
+        {confirmation && !restoring ? confirmationCard : !inRestoreFlow && (canCheckAgain || canRequestUpdate && availableVersion) ?
+          <View style={styles.centeredActions}>
+            {canRequestUpdate && availableVersion && <Button label="Update firmware" icon={Download} primary disabled={checking || submitting}
+              onPress={() => { setInstallError(''); setSelection({ version: availableVersion }); }} theme={theme} styles={styles} />}
+            {canCheckAgain && <Button label={checking ? 'Checking…' : 'Check again'} icon={RefreshCw} onPress={() => {
+              setSelection(null);
+              setCheckError('');
+              setInstallError('');
+              setRevision(value => value + 1);
+            }} disabled={checking || submitting} theme={theme} styles={styles} />}
+          </View> : null}
       </View>
-      <View style={styles.firmwareVersion}>
-        <Text style={styles.secondary}>Available update</Text>
-        <Text style={styles.firmwareVersionNumber}>{availableVersion ?? (status.ready ? 'Up to date' : 'Unavailable')}</Text>
-      </View>
+    </View>
+    {canRestore && <View style={styles.card} testID="firmware-recovery">
+      {installError && restoreOpen && <Text accessibilityRole="alert" style={styles.error}>{installError}</Text>}
+      {restoring ? confirmationCard : choosingRestore ? <FirmwareRestorePicker
+        deviceId={deviceId} foreground={foreground} theme={theme} styles={styles}
+        onBack={() => { setRestoreOpen(false); setInstallError(''); }}
+        onSelect={version => { setInstallError(''); setSelection({ version, mode: 'restore' }); }} /> :
+        <View style={styles.recoveryRow}>
+          <View style={styles.recoveryDetails}>
+            <View style={styles.recoveryIcon}><RotateCcw size={22} color={theme.warningDark} aria-hidden /></View>
+            <View style={styles.itemCopy}>
+              <Text role="heading" aria-level={2} style={styles.title}>Firmware recovery</Text>
+              <Text style={styles.secondary}>Choose an earlier version if an update causes problems.</Text>
+              <Text style={styles.secondary}>Your pairing and calibration settings stay saved.</Text>
+            </View>
+          </View>
+          <Button label="Restore firmware" icon={RotateCcw} disabled={checking || submitting || !!confirmation}
+            onPress={() => { setInstallError(''); setRestoreOpen(true); }} theme={theme} styles={styles} />
+        </View>}
     </View>}
-    {job && !confirmation && !choosingRestore && <FirmwareUpdateProgress job={job} running={running} theme={theme} styles={styles} />}
-    {checking && !status && <View style={styles.statusRow} accessibilityLiveRegion="polite">
-      <ActivityIndicator color={theme.primary} /><Text style={styles.secondary}>Checking firmware…</Text>
-    </View>}
-    {checkError && <Text accessibilityRole="alert" style={styles.error}>{checkError}</Text>}
-    {installError && <Text accessibilityRole="alert" style={styles.error}>{installError}</Text>}
-    {status && !status.ready && !running && <Text style={styles.secondary}>{usbRequired
-      ? 'Install the update-enabled firmware over USB once to enable future wireless updates.'
-      : 'Waiting for the device to report wireless update support. Connect it to the internet, then check again.'}</Text>}
-    {status && !status.canUpdate && <Text style={styles.secondary}>The first paired owner can install firmware updates.</Text>}
-    {confirmation ? <View style={[styles.actionForm, styles.firmwareNotice]}>
-      <Text style={styles.itemTitle}>{restoring ? 'Restore' : 'Install'} firmware {confirmation.version} on {name}?</Text>
-      <Text style={styles.secondary}>The board downloads the firmware, restarts, and checks that it can run. Keep it powered and connected until it finishes.</Text>
-      {restoring && <Text style={styles.secondary}>Your pairing and calibration settings are kept.</Text>}
-      <View style={styles.actionButtons}>
-        <Button label="Cancel" onPress={() => setSelection(null)} disabled={submitting} theme={theme} styles={styles} />
-        <Button label={restoring ? (submitting ? 'Starting restore…' : 'Start restore') : (submitting ? 'Starting update…' : 'Start update')}
-          onPress={install} disabled={checking || submitting} primary theme={theme} styles={styles} />
-      </View>
-    </View> : choosingRestore ? <FirmwareRestorePicker deviceId={deviceId} foreground={foreground} theme={theme} styles={styles}
-      onBack={() => { setRestoreOpen(false); setInstallError(''); }}
-      onSelect={version => { setInstallError(''); setSelection({ version, mode: 'restore' }); }} /> : <>
-      <View style={styles.firmwareSteps}>
-        {canRequestUpdate && availableVersion && <Button label="Update firmware" primary disabled={checking || submitting}
-          onPress={() => { setInstallError(''); setSelection({ version: availableVersion }); }} theme={theme} styles={styles} />}
-        {canRestore && <Button label="Restore firmware" disabled={checking || submitting}
-          onPress={() => { setInstallError(''); setRestoreOpen(true); }} theme={theme} styles={styles} />}
-        {canCheckAgain && <Button label={checking ? 'Checking…' : 'Check again'} onPress={() => {
-          setSelection(null);
-          setCheckError('');
-          setInstallError('');
-          setRevision(value => value + 1);
-        }} disabled={checking || submitting} theme={theme} styles={styles} />}
-      </View>
-    </>}
   </View>;
 }
 
@@ -1273,13 +1341,14 @@ function SetupField({ label, hint, value, onChange, maxLength, secret, disabled,
   </View>;
 }
 
-function Button({ label, onPress, styles, theme, disabled, primary, danger, stretch, centered }: {
+function Button({ label, onPress, styles, theme, disabled, primary, danger, stretch, centered, icon: Icon }: {
   label: string; onPress: () => void; styles: ReturnType<typeof createStyles>; theme: ReturnType<typeof useThemeColors>;
-  disabled?: boolean; primary?: boolean; danger?: boolean; stretch?: boolean; centered?: boolean;
+  disabled?: boolean; primary?: boolean; danger?: boolean; stretch?: boolean; centered?: boolean; icon?: typeof Cpu;
 }) {
   return <PressableScale accessibilityRole="button" accessibilityState={{ disabled }} style={[
     styles.action, stretch && styles.fullAction, centered && styles.centeredAction, primary && styles.primaryAction, disabled && styles.disabled,
   ]} onPress={onPress} disabled={disabled}>
+    {Icon && <Icon size={16} color={primary ? theme.adapt('#151515', '#FFFFFF') : theme.primary} aria-hidden />}
     <Text style={[styles.actionText, primary && styles.primaryActionText, danger && { color: theme.danger }]}>{label}</Text>
   </PressableScale>;
 }
@@ -1356,9 +1425,11 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean, c
   stepEmphasis: { fontWeight: '700' },
   stepNumber: { width: 28, height: 28, flexShrink: 0, borderRadius: borderRadius.full, alignItems: 'center', justifyContent: 'center',
     backgroundColor: theme.activeTint },
-  stepText: { ...typography.caption, color: theme.primary, fontWeight: '700' },
+  stepText: { ...typography.caption, color: theme.accent, fontWeight: '700' },
   detailSummary: { flexDirection: 'row', alignItems: 'center' },
   wideDetailSummary: { width: '32%', flexDirection: 'column', alignItems: 'stretch' },
+  cropSummary: { minWidth: 0, flexGrow: 1, flexShrink: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  cropSummaryCopy: { minWidth: 0, flexBasis: 145, flexGrow: 1, flexShrink: 1, gap: spacing.xs },
   detailMenu: { flex: 1, minWidth: 0, gap: spacing.sm },
   setupStage: { gap: spacing.md },
   scanHelp: { ...typography.bodySmall, color: theme.textSecondary, textAlign: 'center' },
@@ -1368,7 +1439,7 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean, c
   action: { minHeight: 44, maxWidth: '100%', alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.md },
   fullAction: { alignSelf: 'stretch' },
   centeredAction: { alignSelf: 'center' },
-  actionText: { ...typography.bodySmall, ...buttonLabelAlignment, flexShrink: 1, color: theme.primary, fontWeight: '700' },
+  actionText: { ...typography.bodySmall, ...buttonLabelAlignment, flexShrink: 1, color: theme.accent, fontWeight: '700' },
   primaryAction: { paddingHorizontal: spacing.md, borderColor: theme.primary, backgroundColor: theme.primary },
   primaryActionText: { color: theme.adapt('#151515', '#FFFFFF') },
   disabled: { opacity: 0.5 },
@@ -1378,10 +1449,24 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean, c
   actionForm: { gap: spacing.md },
   actionButtons: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.sm },
   firmwareProgress: { gap: spacing.sm },
-  firmwareCard: { width: '100%', maxWidth: 840, alignSelf: 'flex-start' },
-  firmwareVersions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
-  firmwareVersion: { minWidth: 145, flexGrow: 1, padding: spacing.md, gap: 5, borderWidth: 1,
-    borderColor: theme.border, borderRadius: borderRadius.md },
+  connectionWorkspace: { width: '100%', maxWidth: 820, alignSelf: 'center' },
+  networkSummary: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
+    padding: spacing.md, borderRadius: borderRadius.lg, backgroundColor: theme.surfaceLight },
+  networkIdentity: { flex: 1, minWidth: 0, flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },
+  networkRefresh: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1,
+    borderColor: theme.borderStrong, borderRadius: borderRadius.md },
+  recoveryRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, alignItems: 'center', justifyContent: 'center' },
+  recoveryDetails: { flexBasis: 360, flexGrow: 1, flexShrink: 1, maxWidth: '100%', flexDirection: 'row', gap: spacing.md, alignItems: 'center' },
+  recoveryIcon: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: theme.surfaceLight, borderRadius: borderRadius.lg },
+  firmwareWorkspace: { width: '100%', maxWidth: 1160, alignSelf: 'center' },
+  firmwareLayout: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: spacing.md },
+  firmwareVersions: { flexBasis: 340, flexShrink: 1, flexGrow: 1, maxWidth: '100%', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  firmwareWorkflow: { flexBasis: 440, flexShrink: 1, flexGrow: 2, maxWidth: '100%' },
+  firmwareVersion: { flexBasis: 130, flexShrink: 1, flexGrow: 1, padding: spacing.md, gap: spacing.xs,
+    backgroundColor: theme.surfaceLight, borderRadius: borderRadius.md },
+  firmwareLabel: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  firmwareLabelText: { flexShrink: 1 },
   firmwareVersionNumber: { ...typography.h3, fontWeight: '700', color: theme.text },
   firmwareNotice: { padding: spacing.md, borderColor: theme.border, borderWidth: 1, borderRadius: borderRadius.md },
   firmwareSteps: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.md },
@@ -1390,7 +1475,7 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean, c
   firmwareProgressLabel: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },
   firmwareProgressText: { flex: 1 },
   firmwareProgressTrack: { height: 8, borderRadius: 4, backgroundColor: theme.border, overflow: 'hidden' },
-  firmwareProgressFill: { height: '100%', borderRadius: 4, backgroundColor: theme.primary },
+  firmwareProgressFill: { height: '100%', borderRadius: 4, backgroundColor: theme.info },
   form: { gap: spacing.md },
   field: { gap: spacing.sm },
   fieldLabel: { ...typography.h4, color: theme.text },

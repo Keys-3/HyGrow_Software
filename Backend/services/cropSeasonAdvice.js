@@ -1,12 +1,14 @@
-const crops = [
-  { name: 'Fenugreek (Methi)', pattern: /\b(?:fenugreek|methi)\b/i, temperatures: [12, 23], group: 'cool' },
-  { name: 'Lettuce', pattern: /\b(?:lettuce|romaine)\b/i, temperatures: [11, 23], group: 'cool' },
-  { name: 'Spinach', pattern: /\b(?:spinach|palak)\b/i, temperatures: [8, 21], group: 'cool' },
-  { name: 'Basil', pattern: /\bbasil\b/i, temperatures: [19, 29], group: 'warm' },
-  { name: 'Tomato', pattern: /\btomato(?:es)?\b/i, temperatures: [17, 27], group: 'warm' },
-  { name: 'Pepper', pattern: /\b(?:peppers?|capsicum|chill?i(?:es|s)?)\b/i, temperatures: [19, 28], group: 'warm' },
-  { name: 'Strawberry', pattern: /\bstrawberr(?:y|ies)\b/i, temperatures: [12, 23], group: 'cool' },
-];
+import catalog from '../utils/cropProfiles.json' with { type: 'json' };
+import { rangeSeverity, targetPeriod } from '../utils/cropTargets.js';
+
+const crops = Object.values(catalog.crops).map(crop => ({
+  name: crop.label, pattern: new RegExp('\\b(?:' + crop.aliases + ')\\b', 'i'), temperature: crop.sensorTargets.temperature,
+}));
+
+function monthlyRange({ day, night }) {
+  const keys = ['min', 'max', 'warningMin', 'warningMax'];
+  return Object.fromEntries(keys.map(key => [key, (day[key] + night[key]) / 2]));
+}
 
 const localityPart = /^[\p{L}\p{M} .'-]{2,65}$/u;
 const cacheLimit = 100;
@@ -79,14 +81,20 @@ export function createCropSeasonAdvice(fetchImpl = fetch, now = Date.now) {
       const month = new Intl.DateTimeFormat('en', { month: 'long', timeZone: place.timezone }).format(now());
       const mean = means[month.slice(0, 3).toUpperCase()];
       if (!Number.isFinite(mean) || mean < -70 || mean > 65) return unknownClimate;
-      const suitable = ({ temperatures: [low, high] }) => mean >= low && mean <= high;
+      const suitable = ({ temperature }) => rangeSeverity(mean, monthlyRange(temperature)) === 'normal';
       const examples = selected.length ? selected : crops.filter(suitable).slice(0, 4);
       const equipment = measuredDevices.flatMap(device => {
         const reading = device.readings.find(item => item.label === 'Air temperature');
         if (device.stale || !device.capturedAt || !reading) return [];
-        const matches = (selected.length ? selected : crops).filter(({ temperatures: [min, max] }) => reading.value >= min && reading.value <= max);
+        const period = targetPeriod(Date.parse(device.capturedAt), device.timeZone ?? place.timezone);
+        if (!period) return [];
+        const matches = (selected.length ? selected : crops).filter(crop => {
+          const assigned = crop.pattern.test(device.crop?.name ?? '');
+          return assigned && reading.severity ? reading.severity === 'normal'
+            : rangeSeverity(reading.value, crop.temperature[period]) === 'normal';
+        });
         return ['- **' + device.name + '** · ' + reading.value + ' °C at ' + device.capturedAt.slice(0, 16).replace('T', ' ') +
-          ' UTC. ' + (matches.length ? 'Temperature is compatible with ' + matches.map(item => item.name).join(', ') + '.'
+          ' UTC (' + period + '). ' + (matches.length ? 'Temperature is compatible with ' + matches.map(item => item.name).join(', ') + '.'
             : 'This reading is outside the planning range for the requested crop options.')];
       });
       const saved = savedLogs.filter(item => Number.isFinite(item.averages?.temperature) && item.date >=
@@ -97,7 +105,9 @@ export function createCropSeasonAdvice(fetchImpl = fetch, now = Date.now) {
         'Typical monthly outdoor air temperature is about **' + Math.round(mean) + ' °C**.',
         examples.length ? examples.map(crop => {
           if (suitable(crop)) return '- **' + crop.name + '** looks seasonally suitable. Check the local forecast before starting.';
-          const colder = mean < crop.temperatures[0];
+          const range = monthlyRange(crop.temperature);
+          if (rangeSeverity(mean, range) === 'warning') return '- **' + crop.name + '** is near the edge of its temperature range. Compare forecast day and night temperatures before planting.';
+          const colder = mean < range.min;
           return '- **' + crop.name + '** is a weaker outdoor choice now. ' +
             (colder ? 'Start under cover with enough warmth or wait for warmer conditions.' : 'Use a cooler protected setup or wait for cooler conditions.');
         }).join('\n') : 'None of the supported crops is a strong outdoor choice at this monthly average. A temperature-controlled setup can extend the season.',

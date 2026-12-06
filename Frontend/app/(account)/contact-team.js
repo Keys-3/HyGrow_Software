@@ -164,7 +164,7 @@ export default function ContactTeamScreen() {
           {textSections(terms, true)}
           <View style={[styles.textSection, styles.separated]}>
             <Pressable accessibilityRole="button" onPress={() => setActiveTab('contact')} style={styles.termsLink}>
-              <Mail size={17} color={theme.primary} />
+              <Mail size={17} color={theme.accent} />
               <Text style={styles.selectedLabel}>Contact us about these terms</Text>
             </Pressable>
           </View>
@@ -182,7 +182,7 @@ const createStyles = (theme, compact) => StyleSheet.create({
     flexDirection: 'row', gap: spacing.sm, borderRadius: borderRadius.md },
   selectedTab: { backgroundColor: theme.activeTint },
   tabLabel: { ...typography.bodySmall, color: theme.textSecondary, fontWeight: '600', textAlign: 'center' },
-  selectedLabel: { ...typography.bodySmall, color: theme.primary, fontWeight: '700' },
+  selectedLabel: { ...typography.bodySmall, color: theme.accent, fontWeight: '700' },
   panel: { marginTop: compact ? spacing.lg : spacing.xl, gap: spacing.md },
   intro: { gap: spacing.xs },
   heading: { ...typography.h2, color: theme.text },
@@ -191,7 +191,7 @@ const createStyles = (theme, compact) => StyleSheet.create({
     gap: spacing.md, padding: compact ? spacing.md : spacing.lg, minHeight: compact ? 82 : 112 },
   avatar: { width: compact ? 48 : 56, height: compact ? 48 : 56, alignItems: 'center', justifyContent: 'center',
     backgroundColor: theme.activeTint, borderRadius: borderRadius.lg },
-  initials: { ...typography.h3, color: theme.primary },
+  initials: { ...typography.h3, color: theme.accent },
   memberCopy: { flex: 1, minWidth: 0, gap: spacing.xs },
   memberName: { ...typography.h3, color: theme.text },
   role: { ...typography.bodySmall, color: theme.textSecondary },
@@ -205,7 +205,7 @@ const createStyles = (theme, compact) => StyleSheet.create({
   textArea: { minHeight: 132, textAlignVertical: 'top', paddingTop: 12 },
   status: { ...typography.bodySmall, color: theme.text },
   error: { color: theme.danger },
-  submit: { alignSelf: compact ? 'stretch' : 'flex-start', flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+  submit: { alignSelf: compact ? 'stretch' : 'center', flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     gap: spacing.sm, minHeight: 48, paddingHorizontal: spacing.lg, backgroundColor: theme.primary, borderRadius: borderRadius.md },
   submitLabel: { ...typography.bodySmall, fontWeight: '700', color: theme.adapt('#151515', '#FFFFFF') },
   pressed: { opacity: 0.72 },

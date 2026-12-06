@@ -14,8 +14,8 @@ export default function MarketCartScreen() {
   return (
     <ScrollView style={{ backgroundColor: colors.background }} contentContainerStyle={styles.content}>
       <PressableScale accessibilityRole="button" accessibilityLabel="Back from cart" style={styles.button} onPress={goBack}>
-        <ArrowLeft size={18} color={colors.primary} />
-        <Text style={{ color: colors.primary }}>Back</Text>
+        <ArrowLeft size={18} color={colors.accent} />
+        <Text style={{ color: colors.accent }}>Back</Text>
       </PressableScale>
       <Text accessibilityRole="header" style={[typography.h2, { color: colors.text }]}>Your cart</Text>
       {items.length === 0 && <>

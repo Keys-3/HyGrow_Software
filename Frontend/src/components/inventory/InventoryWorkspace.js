@@ -33,7 +33,7 @@ function InventoryCard({ item, onPress, themeColors, styles }) {
       </View>
       <View style={styles.stockFooter}>
         <Text style={[styles.stockState, { color: inStock && item.is_listed ? themeColors.primary : themeColors.textSecondary }]}>{state}</Text>
-        <View style={styles.stockManage}><Text style={styles.stockManageText}>{item.is_listed ? 'Manage listing' : 'Prepare listing'}</Text><ChevronRight size={15} color={themeColors.primary} /></View>
+        <View style={styles.stockManage}><Text style={styles.stockManageText}>{item.is_listed ? 'Manage listing' : 'Prepare listing'}</Text><ChevronRight size={15} color={themeColors.accent} /></View>
       </View>
     </View>
   </PressableScale>;
@@ -150,7 +150,7 @@ export default function InventoryWorkspace({ section = 'available' }) {
             {/* Loading Indicator */}
             {loading && filteredInventory.length === 0 ? (
               <View style={styles.loadingContainer}>
-                <ActivityIndicator size="small" color={themeColors.primary} />
+                <ActivityIndicator size="small" color={themeColors.accent} />
                 <Text style={styles.loadingText}>Fetching inventory batches...</Text>
               </View>
             ) : null}
@@ -214,7 +214,7 @@ const createStyles = (theme, isMobile = false) =>
     stockFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, minWidth: 0, flexBasis: isMobile ? 'auto' : 200, borderTopWidth: isMobile ? 1 : 0, borderTopColor: theme.border, paddingTop: isMobile ? 12 : 0 },
     stockState: { fontSize: 12, fontWeight: '600', flexShrink: 1, backgroundColor: theme.surfaceLight, paddingHorizontal: 10, paddingVertical: 6, borderRadius: borderRadius.full, overflow: 'hidden' },
     stockManage: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, paddingHorizontal: 10, borderRadius: borderRadius.md, backgroundColor: theme.surfaceLight },
-    stockManageText: { fontSize: 13, fontWeight: '600', color: theme.primary },
+    stockManageText: { fontSize: 13, fontWeight: '600', color: theme.accent },
     container: {
       flex: 1,
       backgroundColor: theme.background,
@@ -609,7 +609,7 @@ const createStyles = (theme, isMobile = false) =>
     },
     cardEdit: {
       ...typography.caption,
-      color: theme.primary,
+      color: theme.accent,
       fontWeight: '700',
     },
     emptyContainer: {

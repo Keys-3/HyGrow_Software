@@ -148,7 +148,7 @@ export function HeroBotanicalVisual() {
           <Text style={styles.cardBadge}>WATER QUALITY</Text>
         </View>
         <View style={styles.cardValueRow}>
-          <Zap size={13} color={theme.primary} />
+          <Zap size={13} color={theme.accent} />
           <Text style={styles.cardValueText}>Dissolved solids</Text>
         </View>
         <Text style={styles.cardSubText}>TDS sensor</Text>
@@ -170,11 +170,11 @@ export function HeroBotanicalVisual() {
       {/* 3. Bottom Right: Closed-Loop Pump State */}
       <View style={[styles.floatingCard, styles.cardBottomRight]}>
         <View style={styles.cardHeaderRow}>
-          <Activity size={11} color={theme.primary} />
+          <Activity size={11} color={theme.accent} />
           <Text style={styles.cardBadge}>RESERVOIR</Text>
         </View>
         <View style={styles.cardValueRow}>
-          <Activity size={13} color={theme.primary} />
+          <Activity size={13} color={theme.accent} />
           <Text style={styles.cardValueText}>Water temperature</Text>
         </View>
         <Text style={styles.cardSubText}>Temperature probe</Text>

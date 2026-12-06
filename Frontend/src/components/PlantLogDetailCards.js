@@ -21,12 +21,12 @@ export function AssignedDeviceCard({ deviceName, growingSystem, groups }) {
     <View style={styles.card} testID="plant-log-assigned-device">
       <View style={styles.cardHeader}>
         <View style={styles.heading}>
-          <Cpu size={18} color={theme.primary} />
+          <Cpu size={18} color={theme.accent} />
           <Text accessibilityRole="header" style={styles.title}>Assigned device</Text>
         </View>
         <PressableScale accessibilityRole="button" accessibilityState={{ expanded }}
           style={styles.button} onPress={() => setExpanded(open => !open)}>
-          <Sliders size={15} color={theme.primary} />
+          <Sliders size={15} color={theme.accent} />
           <Text style={styles.buttonLabel}>Crop options</Text>
           <Chevron size={15} color={theme.textSecondary} />
         </PressableScale>
@@ -52,7 +52,7 @@ export function AssignedDeviceCard({ deviceName, growingSystem, groups }) {
                 <PressableScale key={label} accessibilityRole="button"
                   style={[styles.button, danger && styles.dangerButton, (busy || disabled) && styles.disabled]}
                   disabled={busy || disabled} onPress={onPress}>
-                  {busy ? <ActivityIndicator size="small" color={theme.primary} />
+                  {busy ? <ActivityIndicator size="small" color={theme.accent} />
                     : <Icon size={15} color={danger ? theme.danger : theme.primary} />}
                   <Text style={[styles.buttonLabel, danger && styles.dangerLabel]}>{busy ? busyLabel : label}</Text>
                 </PressableScale>
@@ -76,7 +76,7 @@ export function DailySensorLoggerCard({ sampleCount, syncing, synced, connection
     <View style={styles.card} testID="plant-log-daily-logger">
       <View style={[styles.cardHeader, compact && styles.stackedHeader]}>
         <View style={styles.heading}>
-          <Activity size={18} color={theme.primary} />
+          <Activity size={18} color={theme.accent} />
           <Text accessibilityRole="header" style={styles.title}>Today’s sensor averages</Text>
         </View>
         <View style={styles.statusRow}>
@@ -159,7 +159,7 @@ function createStyles(theme) {
       ...Platform.select({ default: { flexBasis: 128, flexGrow: 1 }, web: { minWidth: 0 } }),
     },
     metricValue: { ...typography.h4, color: theme.text, fontVariant: ['tabular-nums'] },
-    saveButton: { alignSelf: 'flex-start', backgroundColor: theme.primary, borderColor: theme.primary },
+    saveButton: { alignSelf: 'center', backgroundColor: theme.primary, borderColor: theme.primary },
     saveButtonCompact: { alignSelf: 'stretch', justifyContent: 'center', borderRadius: borderRadius.sm },
   });
 }

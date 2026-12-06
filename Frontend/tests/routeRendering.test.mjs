@@ -66,7 +66,7 @@ test('native startup shows a dashboard skeleton and preserves recovery and home 
     session.authRestoreError = 'Try again.';
     assert.deepEqual(Index(), { type: 'SessionRestoreNotice', error: 'Try again.', retry });
     session.authInitialized = true;
-    assert.deepEqual(Index(), { type: 'HomeScreen' });
+    assert.deepEqual(Index(), { type: 'Redirect', href: '/welcome' });
     session.isAuthenticated = true;
     session.user = { role: 'farmer' };
     assert.deepEqual(Index(), { type: 'Redirect', href: '/(tabs)/dashboard' });
@@ -84,6 +84,31 @@ test('web startup keeps the landing page available before and after session rest
   assert.deepEqual(Index(), { type: 'HomeScreen' });
   Object.assign(session, { authInitialized: true, isAuthenticated: true, user: { role: 'farmer' } });
   assert.deepEqual(Index(), { type: 'HomeScreen' });
+});
+
+test('welcome links stay on the correct platform and return a signed-in user to their account', () => {
+  const platform = { OS: 'web' };
+  const session = { authInitialized: true, isAuthenticated: false, user: null };
+  const Welcome = loadRoute('welcome.js', {
+    'react-native': { Platform: platform },
+    'expo-router': { Redirect: 'Redirect' },
+    '../src/hooks/useAuth': {
+      __esModule: true,
+      default: () => session,
+      signedInHomePath: role => role === 'customer' ? '/market' : '/dashboard',
+    },
+  });
+  assert.deepEqual(Welcome(), { type: 'Redirect', href: '/' });
+  for (const os of ['ios', 'android']) {
+    platform.OS = os;
+    session.authInitialized = false;
+    assert.deepEqual(Welcome(), { type: 'Redirect', href: '/' });
+    session.authInitialized = true;
+    assert.equal(Welcome().type.name, 'WelcomeScreen');
+    Object.assign(session, { isAuthenticated: true, user: { role: 'customer' } });
+    assert.deepEqual(Welcome(), { type: 'Redirect', href: '/market' });
+    Object.assign(session, { isAuthenticated: false, user: null });
+  }
 });
 
 test('Settings opens focused sections and no longer exposes manual device assignments', async () => {
@@ -271,7 +296,7 @@ test('the mobile disease scan fills the page and cycles flash beside capture and
   const Disease = loadRoute('(tabs)/ai/disease.js', {
     react: { useMemo: callback => callback(), useRef: current => ({ current }), useEffect: noop,
       useCallback: callback => callback, useState: value => {
-        if (stateIndex++ === 4) return [true, noop];
+        if (stateIndex++ === 6) return [true, noop];
         if (value === 'loading') return ['ready', noop];
         if (value === 'auto') return [flash, update => { flash = update(flash); }];
         return [value, noop];
@@ -280,7 +305,10 @@ test('the mobile disease scan fills the page and cycles flash beside capture and
       useWindowDimensions: () => ({ width: 390, height: 844 }) },
     'expo-router': { useRouter: () => ({}), useIsFocused: () => true },
     '../../../src/components/ai/DiseaseCamera': { __esModule: true, default: 'DiseaseCamera' },
-    '../../../src/store/useAppStore': { __esModule: true, default: select => select({}) },
+    '../../../src/store/useAppStore': { __esModule: true, default: select => select({ user: { id: 'owner' } }) },
+    '../../../src/store/deviceDirectory': { useDeviceDirectory: () => ({ uid: 'owner', devices: [
+      { deviceId: 'board', name: 'My board', activeCrop: 'Tomato (Tamatar)', activeCycleId: 'cycle' },
+    ] }) },
     '../../../src/theme/theme': { useThemeColors: () => theme, typography: {}, spacing: scale, borderRadius: scale },
   });
   for (const expected of ['auto', 'on', 'off', 'auto']) {

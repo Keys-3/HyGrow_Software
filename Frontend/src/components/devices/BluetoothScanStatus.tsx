@@ -36,7 +36,7 @@ export function BluetoothScanStatus({ found }: { found: number }) {
           }]} />
         )}
         <View style={[styles.badge, { backgroundColor: theme.activeTint }]}>
-          <Bluetooth size={28} color={theme.primary} strokeWidth={1.8} />
+          <Bluetooth size={28} color={theme.accent} strokeWidth={1.8} />
         </View>
       </View>}
       <Text role="status" accessibilityLiveRegion="polite" style={[styles.label, { color: theme.text }]}>

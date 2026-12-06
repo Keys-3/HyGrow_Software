@@ -1,18 +1,20 @@
 import { useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard, Platform, StyleSheet, Switch, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { SlidersHorizontal } from 'lucide-react-native';
+import { Check, Moon, SlidersHorizontal, Sun } from 'lucide-react-native';
 import { PressableScale } from '../../src/components/PressableScale';
 import SensorRangeSlider from '../../src/components/SensorRangeSlider';
 import { deviceCropTargetsAt, getPlantTargets, LIGHT_SENSOR_MAX } from '../../src/utils/plantThresholds';
 import { SettingsCard, SettingsPage } from '../../src/components/SettingsLayout';
 import { useOpenDeviceScreen } from '../../src/components/transitions/ScreenTransitionProvider';
 import { refreshOwnedDevices, saveOwnedDeviceTargets, useDeviceDirectory } from '../../src/store/deviceDirectory';
-import { borderRadius, spacing, typography, useThemeColors } from '../../src/theme/theme';
+import { borderRadius, buttonLabelAlignment, spacing, typography, useThemeColors } from '../../src/theme/theme';
 import { SENSOR_CONFIG } from '../../src/utils/constants';
 import { SENSOR_CHANNELS } from '../../src/utils/sensorPreferences';
 
 const channels = Object.keys(SENSOR_CHANNELS);
+const optimalColor = '#16803C';
+const warningColor = '#FACC15';
 const limits = {
   temperature: [-80, 150], humidity: [0, 100], ph: [0, 14], tds: [0, 1000000],
   waterLevel: [0, 100], lightIntensity: [0, LIGHT_SENSOR_MAX], vpd: [0, 100], waterTemp: [-80, 150],
@@ -24,8 +26,11 @@ const scale = {
 const boundaryLabels = ['Warning starts', 'Optimal starts', 'Optimal ends', 'Warning ends'];
 const fieldNames = ['warningMin', 'min', 'max', 'warningMax'];
 const decimal = /^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)$/;
-const editableLimits = (key, period) => key === 'waterLevel' || (key === 'lightIntensity' && period === 'day') ? [0, 1]
-  : key === 'lightIntensity' ? [2, 3] : [0, 1, 2, 3];
+const lowerLimits = [0, 1];
+const upperLimits = [2, 3];
+const allLimits = [0, 1, 2, 3];
+const editableLimits = (key, period) => key === 'waterLevel' || (key === 'lightIntensity' && period === 'day') ? lowerLimits
+  : key === 'lightIntensity' ? upperLimits : allLimits;
 
 function toValues(range, key, period) {
   const [lo, hi] = limits[key];
@@ -77,7 +82,7 @@ export default function DeviceThresholdsScreen() {
   return <SettingsPage title="Adjust thresholds" onBack={() => router.canGoBack() ? router.back() : router.replace(fallback)}
     backLabel={fromDashboard ? 'Dashboard' : fromSettings ? 'Sensor customization' : 'Manage devices'} testID="device-thresholds-page">
     {device && <SettingsCard style={styles.context}>
-      <View style={styles.contextIcon}><SlidersHorizontal size={20} color={theme.primary} /></View>
+      <View style={styles.contextIcon}><SlidersHorizontal size={20} color={theme.accent} /></View>
       <View style={styles.contextCopy}>
         <Text style={styles.deviceName}>{device.name}</Text>
         <Text style={styles.secondary}>{device.activeCrop ?? 'No active crop'}</Text>
@@ -85,7 +90,7 @@ export default function DeviceThresholdsScreen() {
     </SettingsCard>}
     {device?.activeCycleId ? <ThresholdForm key={`${uid}:${device.deviceId}:${device.ownershipEpoch}:${device.activeCycleId}`} device={device} /> : (
       <SettingsCard style={styles.notice}>
-        {waiting ? <ActivityIndicator color={theme.primary} accessibilityLabel="Loading device" /> : (
+        {waiting ? <ActivityIndicator color={theme.accent} accessibilityLabel="Loading device" /> : (
           <>
             <Text accessibilityRole="header" style={styles.fieldTitle}>{device ? 'Choose a crop first' : error ? 'Could not load the device' : 'Device unavailable'}</Text>
             <Text style={styles.secondary}>{device ? 'Start a crop on this device to set its sensor alert ranges.'
@@ -109,6 +114,7 @@ function ThresholdForm({ device }) {
   const saved = useMemo(() => initialRanges(device), [device.activeTargets, device.activeNightTargets]);
   const [draft, setDraft] = useState(null);
   const [period, setPeriod] = useState('day');
+  const [presetRevision, setPresetRevision] = useState(0);
   const [errors, setErrors] = useState({});
   const [status, setStatus] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -150,24 +156,30 @@ function ThresholdForm({ device }) {
     }
   }
 
+  const trackColors = [theme.danger, warningColor, optimalColor, warningColor, theme.danger];
+  const buttonText = theme.adapt('#151515', '#FFFFFF');
+
   return <View style={styles.form}>
     <View style={styles.toolbar}>
       <View style={styles.toolbar} accessibilityLabel="Target period">
-        {['day', 'night'].map(choice => <PressableScale key={choice} accessibilityRole="button"
-          accessibilityState={{ selected: period === choice }} onPress={() => setPeriod(choice)}
-          style={[styles.periodButton, period === choice && styles.selectedPeriod]}>
-          <Text style={styles.fieldTitle}>{choice === 'day' ? 'Day · 06:00–18:00' : 'Night · 18:00–06:00'}</Text>
-        </PressableScale>)}
+        {[[Sun, 'day', 'Day · 06:00–18:00'], [Moon, 'night', 'Night · 18:00–06:00']].map(([Icon, choice, label]) =>
+          <PressableScale key={choice} accessibilityRole="button" accessibilityLabel={label}
+            accessibilityState={{ selected: period === choice }} onPress={() => setPeriod(choice)}
+            style={[styles.periodButton, period === choice && styles.selectedPeriod]}>
+            <Icon size={16} color={choice === 'day' ? theme.warningDark : theme.info} aria-hidden />
+            <Text style={styles.fieldTitle}>{label}</Text>
+          </PressableScale>)}
       </View>
       <PressableScale accessibilityRole="button" style={styles.periodButton} disabled={saving} onPress={() => {
         setDraft({ day: makeFields(preset.day, 'day'), night: makeFields(preset.night, 'night') });
+        setPresetRevision(value => value + 1);
         setErrors({});
         setStatus({ text: 'Crop presets loaded. Save to apply.' });
       }}><Text style={styles.fieldTitle}>Use crop presets</Text></PressableScale>
     </View>
     <Text style={styles.secondary}>{device.timeZone || 'Asia/Kolkata'} · Drag a boundary or enter its value.</Text>
     <View style={styles.toolbar}>
-      {[['Optimal', theme.successDark], ['Warning', theme.warningDark], ['Critical', theme.danger]].map(([label, color]) =>
+      {[['Optimal', optimalColor], ['Warning', warningColor], ['Critical', theme.danger]].map(([label, color]) =>
         <View key={label} style={styles.legend}><View style={[styles.legendDot, { backgroundColor: color }]} /><Text style={styles.secondary}>{label}</Text></View>)}
     </View>
     <View style={[styles.ranges, width >= 900 && styles.rangesWide]}>
@@ -184,13 +196,15 @@ function ThresholdForm({ device }) {
           <View style={styles.sensorHeader}>
             <Text accessibilityRole="header" style={styles.fieldTitle}>{label}{unit ? ' (' + unit + ')' : ''}</Text>
             <Switch accessibilityLabel={label + ' alerts'} value={input.enabled} disabled={saving}
+              trackColor={{ false: theme.borderStrong, true: theme.adapt(theme.borderStrong, '#9ABEB6') }}
+              thumbColor={input.enabled ? theme.accent : theme.textMuted}
               onValueChange={enabled => change(key, { enabled, values: enabled && !input.values.length ? fallback.map(String) : input.values })} />
           </View>
           {key === 'waterLevel' && <Text style={styles.secondary}>Low reservoir level only</Text>}
           {key === 'lightIntensity' && <Text style={styles.secondary}>{period === 'day' ? 'Low light' : 'Excess light'} · 0–3,500 lux</Text>}
           {input.enabled && <>
-            <SensorRangeSlider key={period + key} name={label} values={values} bounds={bounds} editable={allowed} step={scale[key][2]}
-              colors={[theme.danger, theme.warningDark, theme.successDark, theme.warningDark, theme.danger]}
+            <SensorRangeSlider motionKey={period + ':' + presetRevision} name={label} values={values} bounds={bounds} editable={allowed} step={scale[key][2]}
+              colors={trackColors}
               disabled={saving} onChange={(index, raw, step) => {
                 const lower = values[index - 1] ?? bounds[0];
                 const upper = values[index + 1] ?? bounds[1];
@@ -217,8 +231,10 @@ function ThresholdForm({ device }) {
     </View>
     {status && <Text accessibilityRole={status.error ? 'alert' : undefined} accessibilityLiveRegion="polite"
       style={status.error ? styles.error : styles.secondary}>{status.text}</Text>}
-    <PressableScale accessibilityRole="button" accessibilityState={{ busy: saving }} testID="save-device-thresholds" disabled={saving || !dirty}
-      style={[styles.button, (saving || !dirty) && styles.disabled]} onPress={save}>
+    <PressableScale accessibilityRole="button" accessibilityState={{ busy: saving, disabled: saving || !dirty }}
+      testID="save-device-thresholds" disabled={saving || !dirty}
+      style={[styles.button, styles.saveButton, (saving || !dirty) && styles.disabled]} onPress={save}>
+      {saving ? <ActivityIndicator size="small" color={buttonText} /> : <Check size={18} color={buttonText} aria-hidden />}
       <Text style={styles.buttonText}>{saving ? 'Saving…' : 'Save thresholds'}</Text>
     </PressableScale>
   </View>;
@@ -233,8 +249,9 @@ const createStyles = theme => StyleSheet.create({
   notice: { gap: spacing.sm, padding: spacing.md },
   form: { gap: spacing.md },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
-  periodButton: { minHeight: 44, paddingHorizontal: spacing.sm, justifyContent: 'center', borderRadius: borderRadius.sm, borderColor: theme.border, borderWidth: 1, backgroundColor: theme.surface },
-  selectedPeriod: { borderColor: theme.primary },
+  periodButton: { minHeight: 44, paddingHorizontal: spacing.sm, flexDirection: 'row', alignItems: 'center',
+    justifyContent: 'center', gap: spacing.xs, borderRadius: borderRadius.sm, borderColor: theme.border, borderWidth: 1, backgroundColor: theme.surface },
+  selectedPeriod: { borderColor: theme.accent },
   legend: { flexDirection: 'row', alignItems: 'center', gap: 5, marginRight: spacing.sm },
   legendDot: { width: 8, height: 8, borderRadius: 4 },
   sensorHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
@@ -249,8 +266,10 @@ const createStyles = theme => StyleSheet.create({
     borderWidth: 1, borderColor: theme.borderStrong, backgroundColor: theme.surfaceLight, paddingHorizontal: spacing.sm },
   invalid: { borderColor: theme.danger },
   error: { ...typography.bodySmall, color: theme.danger },
-  button: { paddingHorizontal: spacing.md, minHeight: 44, alignSelf: 'flex-start', alignItems: 'center', justifyContent: 'center',
-    borderRadius: borderRadius.md, backgroundColor: theme.action },
-  buttonText: { ...typography.bodySmall, fontWeight: '700', color: theme.actionText, textAlign: 'center', includeFontPadding: false },
+  button: { minHeight: 44, maxWidth: '100%', alignSelf: 'center', flexDirection: 'row', alignItems: 'center',
+    justifyContent: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm,
+    borderRadius: borderRadius.md, backgroundColor: theme.primary },
+  saveButton: { width: 280, minHeight: 52, paddingHorizontal: spacing.lg },
+  buttonText: { ...typography.body, ...buttonLabelAlignment, fontWeight: '700', color: theme.adapt('#151515', '#FFFFFF'), flexShrink: 1 },
   disabled: { opacity: 0.55 },
 });

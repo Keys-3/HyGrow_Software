@@ -24,6 +24,10 @@ test('public landing and sign-in resolve to separate Expo Router paths', () => {
   assert.deepEqual(matches(''), ['./index.js']);
   assert.deepEqual(matches('home'), ['./home.js']);
   assert.deepEqual(matches('login'), ['./(auth)/login.js']);
+  assert.deepEqual(matches('signup'), ['./(auth)/signup.js']);
+  assert.deepEqual(matches('forgot-password'), ['./(auth)/forgot-password.js']);
+  assert.deepEqual(matches('recover-account'), ['./recover-account.tsx']);
+  assert.deepEqual(matches('welcome'), ['./welcome.js']);
   assert.deepEqual(matches('logout'), ['./logout.js']);
   assert.deepEqual(matches('customization'), ['./(account)/customization.js']);
   assert.deepEqual(matches('contact-team'), ['./(account)/contact-team.js']);

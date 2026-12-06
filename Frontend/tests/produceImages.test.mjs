@@ -32,7 +32,8 @@ test('produce choices and default photos match the Plant Logs crop catalog', () 
   }
   assert.equal(getProduceImageSource('Fresh Methi', 'Vegetables'), 'fenugreek.jpg');
   assert.equal(getProduceImageSource('Baby Palak', 'Vegetables'), 'spinach.jpg');
-  assert.match(getProduceImageSource('English cucumber', 'Vegetables').uri, /^https:\/\//);
+  assert.equal(getProduceImageSource('English cucumber', 'Vegetables'), 'cucumber.jpg');
+  assert.match(getProduceImageSource('Zucchini', 'Vegetables').uri, /^https:\/\//);
 });
 
 test('public seller photos override catalog photos and private references cannot become listing links', () => {

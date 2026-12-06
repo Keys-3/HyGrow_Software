@@ -73,9 +73,9 @@ function GoogleMobileHandoff({ challenge, state, role, purpose }) {
         <PressableScale accessibilityRole="button" onPress={() => openApp(callback)} style={[styles.action, { backgroundColor: theme.action }]}>
           <Text style={[typography.body, { color: theme.actionText }]}>Return to HyGrow</Text>
         </PressableScale>
-      ) : callback ? <ActivityIndicator color={theme.primary} /> : (
+      ) : callback ? <ActivityIndicator color={theme.accent} /> : (
         <>
-          {busy && <ActivityIndicator color={theme.primary} />}
+          {busy && <ActivityIndicator color={theme.accent} />}
           <CoolifyGoogleButton
             mode={role ? 'signup' : 'signin'}
             onCredential={authorize}

@@ -21,7 +21,7 @@ export default function PlantLogsCatalog({
 }) {
   const theme = useThemeColors();
   const { width } = useWindowDimensions();
-  const compact = width < 600;
+  const compact = width < 768;
   const styles = useMemo(() => makeStyles(theme, compact), [theme, compact]);
   const [search, setSearch] = useState('');
   const [gridWidth, setGridWidth] = useState(0);
@@ -32,7 +32,8 @@ export default function PlantLogsCatalog({
     crop.name, crop.cropName, crop.variety, crop.category, crop.growingSystem, crop.deviceName, crop.stage, crop.status,
   ].some(value => typeof value === 'string' && value.toLocaleLowerCase().includes(query))) : crops;
   const columns = Math.max(1, Math.min(3, matchingCrops.length, Math.floor((gridWidth + cardGap) / (minimumColumn + cardGap))));
-  const cardWidth = gridWidth ? Math.min(cardMaximum, (gridWidth - (columns - 1) * cardGap) / columns) : '100%';
+  const measuredCardWidth = gridWidth ? (gridWidth - (columns - 1) * cardGap) / columns : cardMaximum;
+  const cardWidth = compact ? '100%' : Math.min(cardMaximum, measuredCardWidth);
   const nextAction = query ? { label: 'Clear search', onPress: () => setSearch('') } : emptyAction;
 
   return (
@@ -44,7 +45,7 @@ export default function PlantLogsCatalog({
           <Text style={telemetry.live ? styles.liveText : styles.secondary}>{telemetry.label}</Text>
         </View>}
         {addDeviceAction && <PressableScale accessibilityRole="button" onPress={addDeviceAction} style={styles.inlineAction}>
-          <Plus size={16} color={theme.primary} /><Text style={styles.link}>Add device</Text>
+          <Plus size={16} color={theme.accent} /><Text style={styles.link}>Add device</Text>
         </PressableScale>}
       </View>
       {!!summary.length && <Text style={styles.summary}>{summary.map(summaryItem).join('  ·  ')}</Text>}
@@ -62,7 +63,7 @@ export default function PlantLogsCatalog({
       </Text> : null}
 
       <View style={styles.grid} onLayout={event => setGridWidth(Math.floor(event.nativeEvent.layout.width))}>
-        {loading && !crops.length ? <ActivityIndicator accessibilityLabel="Loading plant records" color={theme.primary} />
+        {loading && !crops.length ? <ActivityIndicator accessibilityLabel="Loading plant records" color={theme.accent} />
           : matchingCrops.map(crop => <CropCard key={crop.key} crop={crop} width={cardWidth}
             onOpen={onOpen} onManageCrop={onManageCrop} styles={styles} theme={theme} />)}
         {!loading && !matchingCrops.length && <View style={styles.empty}>
@@ -95,9 +96,9 @@ function CropCard({ crop, width, onOpen, onManageCrop, styles, theme }) {
       </View>}
       <View style={styles.cardBody}>
         <View style={styles.cardTitleRow}>
-          {unassigned && <Cpu size={20} color={theme.primary} />}
+          {unassigned && <Cpu size={20} color={theme.accent} />}
           <Text style={styles.cardTitle} numberOfLines={2}>{crop.name}</Text>
-          <ChevronRight size={19} color={theme.primary} />
+          <ChevronRight size={19} color={theme.accent} />
         </View>
         {crop.cropName || crop.variety || crop.deviceName ? <Text style={styles.secondary} numberOfLines={2}>
           {[crop.cropName, crop.variety, crop.deviceName].filter(Boolean).join(' · ')}
@@ -132,7 +133,7 @@ function makeStyles(theme, compact) {
     liveText: { ...typography.bodySmall, color: theme.successDark, fontWeight: '700' },
     summary: { ...typography.body, color: theme.textSecondary },
     secondary: { ...typography.bodySmall, color: theme.textSecondary },
-    searchBar: { width: '100%', maxWidth: 450, minHeight: 46, flexDirection: 'row', alignItems: 'center',
+    searchBar: { width: '100%', maxWidth: compact ? undefined : 450, minHeight: 46, flexDirection: 'row', alignItems: 'center',
       paddingLeft: 12, borderRadius: borderRadius.full, borderColor: theme.borderStrong, borderWidth: 1 },
     searchInput: { ...typography.bodySmall, color: theme.text, minWidth: 0, flex: 1, minHeight: 44, paddingVertical: 0, paddingHorizontal: 12 },
     clearSearch: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
@@ -142,10 +143,10 @@ function makeStyles(theme, compact) {
     emptyButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.md,
       backgroundColor: theme.action, borderRadius: borderRadius.md },
     emptyButtonText: { ...typography.bodySmall, fontWeight: '700', color: theme.actionText },
-    card: { ...panel, maxWidth: cardMaximum, borderRadius: borderRadius.xl, overflow: 'hidden', flexShrink: 0 },
-    imageFrame: { aspectRatio: 2, backgroundColor: theme.surfaceLight, alignItems: 'center', justifyContent: 'center' },
+    card: { ...panel, borderRadius: borderRadius.xl, overflow: 'hidden', flexShrink: 0 },
+    imageFrame: { width: '100%', aspectRatio: 2, maxHeight: compact ? 208 : undefined, backgroundColor: theme.surfaceLight, alignItems: 'center', justifyContent: 'center' },
     image: { width: '100%', height: '100%' },
-    stage: { ...typography.caption, position: 'absolute', top: 10, left: 10, color: '#FFFFFF',
+    stage: { ...typography.caption, position: 'absolute', top: 10, left: 10, color: theme.adapt(theme.accent, '#FFFFFF'),
       backgroundColor: theme.adapt('#303030', '#005748'), fontWeight: '800', borderRadius: borderRadius.sm, paddingHorizontal: 9, paddingVertical: 5 },
     cardBody: { padding: inset, paddingBottom: 7, gap: 7 },
     cardTitleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
@@ -153,6 +154,6 @@ function makeStyles(theme, compact) {
     cardFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: spacing.xs,
       paddingLeft: inset, paddingRight: inset - 4, paddingBottom: 5, minHeight: 42 },
     inlineAction: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 44, paddingHorizontal: 4 },
-    link: { ...typography.bodySmall, color: theme.primary, fontWeight: '700' },
+    link: { ...typography.bodySmall, color: theme.accent, fontWeight: '700' },
   });
 }

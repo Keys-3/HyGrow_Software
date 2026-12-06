@@ -3,6 +3,7 @@ import { HttpError } from '../utils/errors.js';
 import { decodeImage, imageType } from '../utils/tempFile.js';
 import { emptyCrop, requireDeviceMember, updateDeviceMember } from './deviceAccess.js';
 import { LIGHT_SENSOR_MAX } from '../utils/cropTargets.js';
+import { estimateStageFields } from '../utils/cropStages.js';
 
 const detailedTrendDays = 7;
 const observationIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -127,6 +128,25 @@ export function createCycleService(db, { now = Date.now } = {}) {
     return cycle;
   };
   const cycleRef = (uid, cycleId) => cycleCollection(db, uid).doc(identifier(cycleId, 'Crop cycle ID'));
+  async function recordsWithStages(cycle, query) {
+    const missingStage = record => typeof record.stage === 'string' && record.stage.trim()
+      ? null : estimateStageFields(cycle, record.dateString);
+    const snapshot = await query.get();
+    const existing = snapshot.docs.map(doc => doc.data());
+    if (!existing.some(missingStage)) return existing;
+
+    // Re-read inside the transaction to keep edits made after the initial read.
+    return db.runTransaction(async transaction => {
+      const fresh = await transaction.get(query);
+      return fresh.docs.map(doc => {
+        const record = doc.data();
+        const estimate = missingStage(record);
+        if (estimate) transaction.update(doc.ref, estimate);
+        return estimate ? { ...record, ...estimate } : record;
+      });
+    });
+  }
+
   function publicObservation(uid, note, expiresAt) {
     const { photoHash, ...observation } = note;
     return expiresAt ? {
@@ -243,10 +263,9 @@ export function createCycleService(db, { now = Date.now } = {}) {
     async logs(uid, id, cycleId, limit = 365) {
       const deviceId = identifier(id);
       const ref = cycleRef(uid, cycleId);
-      requireDeviceCycle((await ref.get()).data(), deviceId);
-      const snapshot = await ref.collection('days').orderBy('dateString', 'desc').limit(limit).get();
-      return snapshot.docs.map((doc, index) => {
-        const { totals, trendBuckets, ...log } = doc.data();
+      const cycle = requireDeviceCycle((await ref.get()).data(), deviceId);
+      const logs = await recordsWithStages(cycle, ref.collection('days').orderBy('dateString', 'desc').limit(limit));
+      return logs.map(({ totals, trendBuckets, ...log }, index) => {
         const buckets = index < detailedTrendDays ? Object.values(trendBuckets ?? {}) : [];
         const trend = buckets.map(bucket => ({
           timestamp: bucket.lastTimestamp,
@@ -259,9 +278,8 @@ export function createCycleService(db, { now = Date.now } = {}) {
     async listObservations(uid, id, cycleId) {
       const deviceId = identifier(id);
       const ref = cycleRef(uid, cycleId);
-      requireDeviceCycle((await ref.get()).data(), deviceId);
-      const snapshot = await ref.collection('observations').orderBy('timestamp', 'desc').limit(365).get();
-      const notes = snapshot.docs.map(doc => doc.data());
+      const cycle = requireDeviceCycle((await ref.get()).data(), deviceId);
+      const notes = await recordsWithStages(cycle, ref.collection('observations').orderBy('timestamp', 'desc').limit(365));
       const ids = notes.filter(note => note.photoHash).map(note => note.id);
       const photoDates = ids.length ? await db.cropPhotoDates(uid, deviceId, ref.id, ids, new Date(now())) : new Map();
       return notes.map(note => publicObservation(uid, note, photoDates.get(note.id)));
@@ -291,7 +309,8 @@ export function createCycleService(db, { now = Date.now } = {}) {
       const stage = input.stage === undefined || input.stage === '' ? '' : requiredText(input.stage, 'Stage', 60);
       const noteRef = ref.collection('observations').doc(input.id.toLowerCase());
       const previous = note => {
-        if (!note || note.notes !== notes || note.stage !== stage || note.photoHash !== photoHash) {
+        const submittedStage = note?.stageSource === 'estimated' ? '' : note?.stage ?? '';
+        if (!note || note.notes !== notes || submittedStage !== stage || note.photoHash !== photoHash) {
           throw new HttpError(409, 'A different observation uses this ID.');
         }
         return note;
@@ -307,9 +326,10 @@ export function createCycleService(db, { now = Date.now } = {}) {
             throw new HttpError(409, 'This crop cycle is no longer active.');
           }
           const time = now();
+          const dateString = dateTimeInZone(time, cycle.timeZone).date;
+          const estimated = stage ? null : estimateStageFields(cycle, dateString);
           const observation = { id: noteRef.id, deviceId, cycleId: ref.id, ownershipEpoch: cycle.ownershipEpoch,
-            ...(photoHash && { photoHash }),
-            notes, stage, timestamp: new Date(time).toISOString(), dateString: dateTimeInZone(time, cycle.timeZone).date };
+            ...(photoHash && { photoHash }), notes, stage, ...estimated, timestamp: new Date(time).toISOString(), dateString };
           transaction.create(noteRef, observation);
           if (bytes) transaction.createCropPhoto({
             uid, deviceId, cycleId: ref.id, observationId: observation.id, mimeType: 'image/' + imageType(bytes),

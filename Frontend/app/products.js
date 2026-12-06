@@ -1,3 +1,4 @@
+import { publicPages } from '../src/utils/publicSeo.mjs';
 import SafeImage from '../src/components/SafeImage';
 import React, { useMemo } from 'react';
 import { View, Text, StyleSheet, ScrollView, Platform, useWindowDimensions } from 'react-native';
@@ -66,7 +67,7 @@ export default function ProductsScreen() {
 
   return (
     <View style={styles.container}>
-      <Stack.Screen options={{ headerShown: false, title: 'Products & Technology | HyGrow' }} />
+      <Stack.Screen options={{ headerShown: false, title: publicPages['/products'].title }} />
       <PublicHeader activeRoute="products" />
 
       <ScrollView testID="public-page-content" showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
@@ -79,10 +80,10 @@ export default function ProductsScreen() {
             style={styles.heroGradient}
           >
             <View style={styles.heroBadge}>
-              <Sparkles size={12} color={themeColors.primary} />
+              <Sparkles size={12} color={themeColors.accent} />
               <Text style={styles.heroBadgeText}>HYGROW TECHNOLOGY</Text>
             </View>
-            <Text style={styles.heroTitle}>
+            <Text style={styles.heroTitle} accessibilityRole="header" aria-level={1}>
               Tools for <Text style={styles.heroTitleAccent}>hydroponic growers</Text>
             </Text>
             <Text style={styles.heroSub}>
@@ -122,7 +123,7 @@ export default function ProductsScreen() {
                   <Text style={styles.specsHeading}>TECHNICAL SPECIFICATIONS</Text>
                   {p.specs.map((spec, sIdx) => (
                     <View key={sIdx} style={styles.specItem}>
-                      <CheckCircle2 size={13} color={themeColors.primary} />
+                      <CheckCircle2 size={13} color={themeColors.accent} />
                       <Text style={styles.specText}>{spec}</Text>
                     </View>
                   ))}

@@ -140,7 +140,7 @@ function CameraPreview({ onCapture, captureRef, fillPreview, onStatusChange }: O
     <video ref={videoRef} autoPlay muted playsInline aria-label="Live camera preview" aria-hidden={!ready}
       style={{ display: 'block', width: '100%', height: '100%', opacity: ready ? 1 : 0, objectFit: fillPreview ? 'cover' : 'contain' }} />
     {!ready && <View style={styles.previewStatus} accessibilityLiveRegion="polite">
-      {state.phase === 'loading' && <ActivityIndicator color={theme.primary} />}
+      {state.phase === 'loading' && <ActivityIndicator color={theme.accent} />}
       <Text accessibilityRole={state.phase === 'error' ? 'alert' : undefined} style={styles.status}>{status}</Text>
     </View>}
   </View>;

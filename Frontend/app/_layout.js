@@ -10,6 +10,7 @@ import { AuthBootstrap } from '../src/hooks/useAuth';
 import useAppStore from '../src/store/useAppStore';
 import { useThemeColors } from '../src/theme/theme';
 import { ScreenTransitionProvider } from '../src/components/transitions/ScreenTransitionProvider';
+import { PublicPageSeo } from '../src/components/public/PublicPageSeo';
 import '../src/styles/hygrow-motion.css';
 
 export { ErrorBoundary } from 'expo-router';
@@ -43,6 +44,7 @@ export default function RootLayout() {
       <StatusBar style={isDarkMode ? 'light' : 'dark'} />
       <ThemeProvider value={isDarkMode ? DarkTheme : DefaultTheme}>
         <ScreenTransitionProvider>
+          {Platform.OS === 'web' && <PublicPageSeo />}
           <Stack
             screenOptions={{
               headerShown: false,
@@ -53,6 +55,7 @@ export default function RootLayout() {
           >
             <Stack.Screen name="index" />
             <Stack.Screen name="home" />
+            <Stack.Screen name="welcome" />
             <Stack.Screen name="products" />
             <Stack.Screen name="blogs" />
             <Stack.Screen name="faq" />

@@ -31,9 +31,9 @@ export default function AIToolsScreen() {
       <PressableScale accessibilityRole="button" accessibilityLabel="Ask HyGrow" testID="quick-ask"
         activeScale={0.99} style={styles.quickAsk}
         onPress={() => router.push({ pathname: '/(tabs)/ai/ask', params: { compose: '1' } })}>
-        <Sparkles color={theme.primary} size={20} strokeWidth={1.8} />
+        <Sparkles color={theme.accent} size={20} strokeWidth={1.8} />
         <Text style={styles.question}>Ask a growing question…</Text>
-        <View style={styles.quickArrow}><ArrowUpRight color={theme.primary} size={18} strokeWidth={2} /></View>
+        <View style={styles.quickArrow}><ArrowUpRight color={theme.accent} size={18} strokeWidth={2} /></View>
       </PressableScale>
     </View>
 

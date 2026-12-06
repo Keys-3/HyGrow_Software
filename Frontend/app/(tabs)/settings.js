@@ -9,6 +9,7 @@ import {
   TextInput,
   ActivityIndicator,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   useWindowDimensions,
 } from 'react-native';
@@ -29,6 +30,7 @@ import {
 } from 'lucide-react-native';
 
 import { useThemeColors, spacing, borderRadius, buttonLabelAlignment, typography } from '../../src/theme/theme';
+import { COOLIFY_BACKEND_URL } from '../../src/utils/apiConfig';
 import useAuth from '../../src/hooks/useAuth';
 import { googleAccountError, useGoogleAccount } from '../../src/hooks/useGoogleAccount';
 import { useDeviceDirectory } from '../../src/store/deviceDirectory';
@@ -187,7 +189,7 @@ export default function SettingsScreen() {
     try {
       await logout();
       setShowLogoutModal(false);
-      navigateWithTransition('/home', 'Home', 'section', true);
+      navigateWithTransition('/', 'Home', 'section', true);
     } catch {
       setLogoutError(true);
     } finally {
@@ -404,7 +406,7 @@ export default function SettingsScreen() {
               <Text style={styles.overviewRole}>{roleLabel}</Text>
             </View>
             <Text style={styles.overviewAccountLink}>View account</Text>
-            <ChevronRight size={17} color={themeColors.primary} />
+            <ChevronRight size={17} color={themeColors.accent} />
           </PressableScale>
 
           <View style={styles.overviewGroups}>
@@ -435,7 +437,7 @@ export default function SettingsScreen() {
         </View>
         <Text style={styles.desktopRole}>{roleLabel}</Text>
         <Text style={styles.overviewAction}>View account</Text>
-        <ChevronRight size={18} color={themeColors.primary} />
+        <ChevronRight size={18} color={themeColors.accent} />
       </PressableScale>
       {groups.map(group => (
         <View style={styles.desktopGroup} key={group.title}>
@@ -590,7 +592,10 @@ export default function SettingsScreen() {
           </SettingsGroup>
           <SettingsGroup title="Help and resources">
             <SettingsRow first icon={LifeBuoy} title="Contact support" onPress={() => router.push('/contact-team')} />
-            <SettingsRow icon={ExternalLink} title="HyGrow website" onPress={() => router.push('/home')} />
+            <SettingsRow icon={ExternalLink} title="HyGrow website" onPress={() => {
+              if (Platform.OS === 'web') router.push('/');
+              else void Linking.openURL(COOLIFY_BACKEND_URL).catch(() => {});
+            }} />
           </SettingsGroup>
         </View>
       )}
@@ -687,7 +692,7 @@ export default function SettingsScreen() {
             />
             {passwordError ? <Text accessibilityRole="alert" style={{ color: themeColors.danger }}>{passwordError}</Text> : null}
             {verifyGoogleForPassword && !verifyPasswordOnMobile && (isChangingPassword
-              ? <ActivityIndicator color={themeColors.primary} accessibilityLabel="Saving password" />
+              ? <ActivityIndicator color={themeColors.accent} accessibilityLabel="Saving password" />
               : newPassword.length >= minimumPasswordLength && <CoolifyGoogleButton
                 onError={error => setPasswordError(error.message)}
                 onCredential={(credential, nonce) => handleChangePassword({ credential, nonce })} />)}
@@ -740,10 +745,10 @@ const createStyles = (theme, compact) =>
     desktopProfileAvatar: { width: 54, height: 54 },
     desktopProfileName: { ...typography.h2, color: theme.text },
     desktopRole: {
-      ...typography.bodySmall, fontWeight: '600', color: theme.primary, backgroundColor: theme.activeTint,
+      ...typography.bodySmall, fontWeight: '600', color: theme.accent, backgroundColor: theme.activeTint,
       paddingHorizontal: 12, paddingVertical: 6, borderRadius: borderRadius.full,
     },
-    overviewAction: { ...typography.body, fontWeight: '700', color: theme.primary },
+    overviewAction: { ...typography.body, fontWeight: '700', color: theme.accent },
     desktopGroup: { gap: spacing.sm },
     desktopGroupHeading: { ...typography.h2, color: theme.text },
     desktopGroupCard: { marginLeft: spacing.lg },
@@ -775,11 +780,11 @@ const createStyles = (theme, compact) =>
       width: 48, height: 48, borderRadius: borderRadius.full, backgroundColor: theme.activeTint,
       alignItems: 'center', justifyContent: 'center',
     },
-    overviewAvatarText: { ...typography.h3, color: theme.primary },
+    overviewAvatarText: { ...typography.h3, color: theme.accent },
     overviewIdentity: { flex: 1, minWidth: 0, gap: spacing.xs },
     overviewName: { ...typography.h3, color: theme.text },
     overviewRole: { ...typography.bodySmall, color: theme.textSecondary },
-    overviewAccountLink: { ...typography.bodySmall, color: theme.primary, fontWeight: '600', flexShrink: 1 },
+    overviewAccountLink: { ...typography.bodySmall, color: theme.accent, fontWeight: '600', flexShrink: 1 },
     manageButtonText: { ...typography.bodySmall, ...buttonLabelAlignment, color: theme.adapt('#101914', '#FFFFFF'), fontWeight: '700' },
     profileActions: { width: compact ? '100%' : undefined, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
     profileSaveButton: {

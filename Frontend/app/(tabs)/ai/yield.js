@@ -36,7 +36,7 @@ export default function YieldScreen() {
   return <PageScrollView testID="yield-prediction-page" contentContainerStyle={styles.page}>
     <View style={styles.intro}>
       <PressableScale accessibilityRole="button" accessibilityLabel="Back to AI Tools" onPress={() => router.dismissTo('/ai')} style={styles.back}>
-        <ArrowLeft size={17} color={theme.primary} /><Text style={styles.link}>AI Tools</Text>
+        <ArrowLeft size={17} color={theme.accent} /><Text style={styles.link}>AI Tools</Text>
       </PressableScale>
       <Text role="heading" aria-level={1} style={styles.title}>Yield Prediction</Text>
       <Text style={styles.secondary}>Estimate when your crop may be ready.</Text>
@@ -46,11 +46,11 @@ export default function YieldScreen() {
       {device ? (
         <PressableScale accessibilityRole="button" accessibilityLabel="Select device" accessibilityState={{ expanded: choosing }}
           onPress={() => setChoosing(true)} style={styles.deviceRow}>
-          <View style={styles.icon}><Cpu size={19} color={theme.primary} /></View>
+          <View style={styles.icon}><Cpu size={19} color={theme.accent} /></View>
           <View style={styles.copy}><Text style={styles.bold}>{device.name}</Text><Text style={styles.secondary}>{device.activeCrop || 'No active crop'}</Text></View>
-          <ChevronDown size={17} color={theme.primary} />
+          <ChevronDown size={17} color={theme.accent} />
         </PressableScale>
-      ) : loading ? <ActivityIndicator accessibilityLabel="Loading devices" color={theme.primary} /> : <>
+      ) : loading ? <ActivityIndicator accessibilityLabel="Loading devices" color={theme.accent} /> : <>
         <Text accessibilityRole={directory.error ? 'alert' : undefined} style={styles.secondary}>{directory.error || 'Pair a device to estimate a harvest.'}</Text>
         <Action label={directory.error ? 'Retry device list' : 'Manage devices'} styles={styles}
           onPress={() => directory.error ? refreshOwnedDevices() : router.push('/manage-devices')} />
@@ -84,12 +84,12 @@ export default function YieldScreen() {
               return <PressableScale key={item.deviceId} accessibilityRole="button" accessibilityState={{ selected }}
                 style={[styles.option, selected && styles.optionSelected]}
                 onPress={() => { setSelection({ uid, deviceId: item.deviceId }); dismissPicker(); }}>
-                <View style={styles.icon}><Cpu size={19} color={theme.primary} /></View>
+                <View style={styles.icon}><Cpu size={19} color={theme.accent} /></View>
                 <View style={styles.copy}>
                   <Text style={styles.bold}>{item.name}</Text>
                   <Text style={styles.secondary}>{item.activeCrop || 'No active crop'}</Text>
                 </View>
-                {selected && <Check size={18} color={theme.primary} />}
+                {selected && <Check size={18} color={theme.accent} />}
               </PressableScale>;
             })}
           </ScrollView>
@@ -157,7 +157,7 @@ function YieldEstimate({ device, uid, styles, theme }) {
     </View>
     <View style={[styles.card, styles.estimateCard]}>
       <View style={styles.split}>
-        <View style={styles.icon}><Sprout size={19} color={theme.primary} /></View>
+        <View style={styles.icon}><Sprout size={19} color={theme.accent} /></View>
         <Text role="heading" aria-level={2} style={[styles.heading, styles.copy]}>{result?.local ? 'Local harvest estimate' : 'Harvest estimate'}</Text>
       </View>
       {result ? <>
@@ -183,7 +183,7 @@ const makeStyles = (theme, wide) => StyleSheet.create({
   page: { maxWidth: 1100, paddingTop: spacing.sm, paddingBottom: spacing.xxl, gap: spacing.md },
   intro: { gap: spacing.xs },
   back: { alignSelf: 'flex-start', minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  link: { ...typography.bodySmall, color: theme.primary, fontWeight: '700' },
+  link: { ...typography.bodySmall, color: theme.accent, fontWeight: '700' },
   title: { ...typography.display, color: theme.text },
   heading: { ...typography.h3, color: theme.text },
   secondary: { ...typography.bodySmall, color: theme.textSecondary },
@@ -213,9 +213,9 @@ const makeStyles = (theme, wide) => StyleSheet.create({
   button: { minHeight: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: theme.borderStrong, borderRadius: borderRadius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
   compact: { paddingHorizontal: spacing.sm, flexShrink: 1 },
   primary: { backgroundColor: theme.primary, borderColor: theme.primary },
-  buttonText: { ...typography.bodySmall, ...buttonLabelAlignment, color: theme.primary, fontWeight: '700' },
+  buttonText: { ...typography.bodySmall, ...buttonLabelAlignment, color: theme.accent, fontWeight: '700' },
   primaryText: { color: theme.adapt('#111914', '#FFFFFF') },
   disabled: { opacity: 0.5 },
-  resultValue: { ...typography.h2, color: theme.primary },
+  resultValue: { ...typography.h2, color: theme.accent },
   error: { ...typography.bodySmall, color: theme.danger },
 });

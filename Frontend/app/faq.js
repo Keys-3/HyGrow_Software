@@ -1,3 +1,4 @@
+import { publicPages } from '../src/utils/publicSeo.mjs';
 import React, { useState, useMemo } from 'react';
 import { View, Text, StyleSheet, ScrollView, TextInput, Platform, useWindowDimensions } from 'react-native';
 import { Stack } from 'expo-router';
@@ -90,7 +91,7 @@ export default function FAQScreen() {
 
   return (
     <View style={styles.container}>
-      <Stack.Screen options={{ headerShown: false, title: 'Frequently Asked Questions | HyGrow' }} />
+      <Stack.Screen options={{ headerShown: false, title: publicPages['/faq'].title }} />
       <PublicHeader activeRoute="faq" />
 
       <ScrollView testID="public-page-content" showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
@@ -98,10 +99,10 @@ export default function FAQScreen() {
         <View style={styles.heroSection}>
           <LinearGradient colors={themeColors.globalBackground} style={styles.heroGradient}>
             <View style={styles.heroBadge}>
-              <HelpCircle size={12} color={themeColors.primary} />
+              <HelpCircle size={12} color={themeColors.accent} />
               <Text style={styles.heroBadgeText}>HYGROW HELP</Text>
             </View>
-            <Text style={styles.heroTitle}>
+            <Text style={styles.heroTitle} accessibilityRole="header" aria-level={1}>
               Frequently Asked <Text style={styles.heroTitleAccent}>Questions</Text>
             </Text>
             <Text style={styles.heroSub}>
@@ -169,7 +170,7 @@ export default function FAQScreen() {
                   </View>
                   <View style={[styles.expandIconWrap, isExpanded && styles.expandIconWrapActive]}>
                     {isExpanded ? (
-                      <ChevronUp size={18} color={themeColors.primary} />
+                      <ChevronUp size={18} color={themeColors.accent} />
                     ) : (
                       <ChevronDown size={18} color={themeColors.textSecondary} />
                     )}
@@ -191,7 +192,7 @@ export default function FAQScreen() {
         <View style={styles.stillQuestionsSection}>
           <View style={styles.stillQuestionsCard}>
             <View style={styles.stillIconWrap}>
-              <Send size={24} color={themeColors.primary} />
+              <Send size={24} color={themeColors.accent} />
             </View>
             <View style={styles.stillTextBlock}>
               <Text style={styles.stillTitle}>Need more help?</Text>

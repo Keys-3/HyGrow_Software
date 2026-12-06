@@ -1,7 +1,7 @@
 import React, { useState, useCallback, useMemo } from 'react';
 import { View, Text, StyleSheet, FlatList, RefreshControl, Platform, useWindowDimensions } from 'react-native';
-import { useFocusEffect, useRouter } from 'expo-router';
-import { AlertCircle, RefreshCw, PackageOpen } from 'lucide-react-native';
+import { Link, useFocusEffect, useRouter } from 'expo-router';
+import { AlertCircle, RefreshCw, PackageOpen, LogIn } from 'lucide-react-native';
 import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment } from '../../../src/theme/theme';
 import MarketListingCard from '../../../src/components/MarketListingCard';
 import SkeletonLoader from '../../../src/components/SkeletonLoader';
@@ -96,14 +96,23 @@ export default function MarketScreen() {
         style={styles.list}
         ListHeaderComponent={(
           <View style={styles.webListHeader}>
-            <CommercePageHeader title="Marketplace" subtitle="Browse fresh produce available from growers." actionLabel={canBrowse ? 'Refresh' : 'Sign in'} onAction={canBrowse ? onRefresh : () => navigateWithTransition('/login', 'Sign In', 'section')} busy={refreshing} actionIcon={canBrowse ? <RefreshCw size={16} color={themeColors.primary} /> : undefined}>
-              {!isAuthenticated && <PressableScale accessibilityRole="button" style={styles.marketTool} onPress={() => navigateWithTransition('/home', 'Home', 'section')}><Text style={styles.authBtnText}>Home</Text></PressableScale>}
+            <CommercePageHeader title="Marketplace" subtitle="Browse fresh produce available from growers." actionLabel={canBrowse ? 'Refresh' : 'Sign in'} onAction={canBrowse ? onRefresh : () => navigateWithTransition('/login', 'Sign In', 'section')} busy={refreshing} actionIcon={canBrowse ? <RefreshCw size={16} color={themeColors.accent} /> : undefined}>
+              {!isAuthenticated && !isMobile && <Link href="/" asChild>
+                <PressableScale accessibilityRole="link" style={styles.marketTool}>
+                  <Text style={styles.authBtnText}>{Platform.OS === 'web' ? 'HyGrow website' : 'Back to welcome'}</Text>
+                </PressableScale>
+              </Link>}
+              {!isAuthenticated && canBrowse && <PressableScale accessibilityRole="button" style={styles.marketTool}
+                onPress={() => navigateWithTransition('/login', 'Sign in', 'section')}>
+                <LogIn size={16} color={themeColors.accent} />
+                <Text style={styles.authBtnText}>Sign in</Text>
+              </PressableScale>}
             </CommercePageHeader>
 
             {showOrders && <View style={styles.marketTools}>
               {showOrders && <PressableScale accessibilityRole="button" style={styles.marketTool}
                 onPress={() => navigateWithTransition('/orders', 'Orders', 'section')}>
-                <PackageOpen size={17} color={themeColors.primary} />
+                <PackageOpen size={17} color={themeColors.accent} />
                 <Text style={styles.authBtnText}>Orders</Text>
               </PressableScale>}
             </View>}
@@ -239,7 +248,7 @@ const createStyles = (colors, isMobile = false) => StyleSheet.create({
     ...buttonLabelAlignment,
     ...typography.bodySmall,
     fontWeight: '700',
-    color: colors.primary,
+    color: colors.accent,
     letterSpacing: 0.5,
   },
   headerBadge: {

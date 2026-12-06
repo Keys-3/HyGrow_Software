@@ -1,10 +1,7 @@
 import type { ImageSourcePropType } from 'react-native';
 import { CROP_OPTIONS, getCropImage } from './cropImages';
 
-export const PRODUCE_PRESETS = CROP_OPTIONS.map(preset => ({
-  ...preset,
-  category: preset.key === 'strawberry' ? 'Fruits' : preset.key === 'basil' ? 'Herbs' : 'Vegetables',
-}));
+export const PRODUCE_PRESETS = CROP_OPTIONS;
 
 export function getPublicProducePhotoUrl(value?: string | null): string | null {
   if (typeof value !== 'string') return null;

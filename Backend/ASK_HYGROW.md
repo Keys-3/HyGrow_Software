@@ -12,7 +12,11 @@ Ask HyGrow retrieves information from the signed-in Farmer account before answer
 | Inventory and marketplace | The farmer’s inventory quantities, prices, listing state, and order status summaries. |
 | Settings | Sensor visibility and appearance preferences. |
 
-Answers should identify the device, crop, or dated log they used, distinguish observations from measured values, and flag stale or missing data. Monthly climate estimates support preliminary outdoor planning. Check the forecast before planting outdoors and inspect actual day and night conditions for controlled growing.
+Answers should identify the device, crop, or dated log they used, distinguish observations from measured values, and flag stale or missing data. The seasonal check derives a monthly comparison band from the crop’s day and night temperature limits. It uses the measurement’s local time for live device comparisons and honours saved thresholds for the assigned crop. Monthly climate estimates support preliminary outdoor planning. Check the forecast before planting outdoors and inspect actual day and night conditions for controlled growing.
+
+## Leaf photo diagnosis
+
+Disease Detection asks for a device and its active crop or a crop selected directly. The supported leaf classes are tomato, potato, and bell pepper. HyGrow sends the photo to the configured Hugging Face Space. The ONNX model reads a 224 × 224 RGB image and returns class scores. HyGrow checks whether the predicted crop matches the user’s selection before showing a possible diagnosis. The scores express model confidence. Inspect the crop to confirm the result.
 
 ## Confirmed edits
 

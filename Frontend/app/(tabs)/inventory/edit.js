@@ -1,5 +1,5 @@
 import SafeImage from '../../../src/components/SafeImage';
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   View,
   useWindowDimensions,
@@ -20,7 +20,7 @@ import { usesCoolifyAccounts } from '../../../src/services/coolifyAccount';
 import useAppStore from '../../../src/store/useAppStore';
 import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment } from '../../../src/theme/theme';
 import { getProduceImageSource, getPublicProducePhotoUrl, PRODUCE_PRESETS } from '../../../src/utils/produceImages';
-import { getCropPresetKey } from '../../../src/utils/plantThresholds';
+import { findCropPreset, getCropPresetKey } from '../../../src/utils/plantThresholds';
 import { PressableScale } from '../../../src/components/PressableScale';
 
 const CATEGORIES = ['Vegetables', 'Fruits', 'Herbs', 'Microgreens', 'Supplies'];
@@ -28,7 +28,7 @@ const UNITS = ['kg', 'g', 'piece', 'bundle', 'tray', 'pack', 'set', 'L'];
 
 export default function EditInventoryScreen() {
   const router = useRouter();
-  const { inventoryId, returnTo } = useLocalSearchParams();
+  const { inventoryId, returnTo, harvestCrop } = useLocalSearchParams();
   const goBack = () => router.canGoBack() ? router.back() : router.replace(returnTo === 'listed' ? '/inventory/listed' : '/inventory');
   const {
     inventory,
@@ -47,18 +47,22 @@ export default function EditInventoryScreen() {
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors, width), [themeColors, width]);
 
-  const [name, setName] = useState('');
+  const harvestName = !inventoryId && typeof harvestCrop === 'string' ? harvestCrop.trim().slice(0, 100) : '';
+  const [name, setName] = useState(harvestName);
   const [description, setDescription] = useState('');
-  const [category, setCategory] = useState('Vegetables');
+  const [category, setCategory] = useState(() => findCropPreset(harvestName)?.category ?? 'Vegetables');
   const [quantity, setQuantity] = useState('');
-  const [unit, setUnit] = useState('kg');
+  const [unit, setUnit] = useState(harvestName ? 'g' : 'kg');
   const [price, setPrice] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const isEditing = !!inventoryId;
-  const editingItem = inventory.find((item) => item.id === inventoryId);
+  const saving = useRef(false);
+  const [createdDraft, setCreatedDraft] = useState(null);
+  const itemId = inventoryId || createdDraft?.id;
+  const isEditing = !!itemId;
+  const editingItem = inventory.find((item) => item.id === itemId) ?? createdDraft;
   const waitingForItem = isEditing && !editingItem;
   const visibleError = error || (waitingForItem && !inventoryLoading && (inventoryError || 'Inventory item was not found.'));
   const cropKey = getCropPresetKey(name);
@@ -111,9 +115,11 @@ export default function EditInventoryScreen() {
   };
 
   const handleSave = async (publish = false) => {
-    if (loading || waitingForItem || !validateForm()) return;
+    if (saving.current || loading || waitingForItem || !validateForm()) return;
     if (publish && Number(quantity) <= 0) { setError('Add stock before listing this item.'); return; }
 
+    saving.current = true;
+    let stockSaved = false;
     try {
       setLoading(true);
       setError('');
@@ -130,17 +136,21 @@ export default function EditInventoryScreen() {
 
       let savedItem;
       if (isEditing) {
-        await updateInventoryItem(inventoryId, itemData);
-        savedItem = { ...editingItem, ...itemData, id: inventoryId };
+        await updateInventoryItem(itemId, itemData);
+        savedItem = { ...editingItem, ...itemData, id: itemId };
       } else {
         savedItem = await addInventoryItem(itemData);
+        if (publish) setCreatedDraft(savedItem);
       }
+      stockSaved = true;
       if (publish) await listItemToMarket(savedItem);
 
       goBack();
     } catch (err) {
-      setError(err.message || 'Failed to save item');
+      const message = err.message || 'Try again in a moment.';
+      setError(stockSaved && publish ? 'Stock saved. Could not list it. ' + message : message);
     } finally {
+      saving.current = false;
       setLoading(false);
     }
   };
@@ -148,7 +158,7 @@ export default function EditInventoryScreen() {
   const executeDelete = async () => {
     try {
       setLoading(true);
-      await deleteInventoryItem(inventoryId);
+      await deleteInventoryItem(itemId);
       goBack();
     } catch (err) {
       setError(err.message || 'Failed to delete item');
@@ -187,7 +197,7 @@ export default function EditInventoryScreen() {
       setLoading(true);
       setError('');
 
-      await unlistInventoryItem(inventoryId);
+      await unlistInventoryItem(itemId);
 
       Alert.alert('Success', 'Item has been unlisted from the market.');
       goBack();
@@ -208,7 +218,7 @@ export default function EditInventoryScreen() {
         keyboardShouldPersistTaps="handled"
       >
         <Pressable onPress={goBack} style={styles.backBtn}>
-          <ArrowLeft size={16} color={themeColors.primary} />
+          <ArrowLeft size={16} color={themeColors.accent} />
           <Text style={styles.backText}>Inventory</Text>
         </Pressable>
 
@@ -469,7 +479,7 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
   },
   backText: {
     ...typography.body,
-    color: colors.primary,
+    color: colors.accent,
     fontWeight: '600',
   },
   title: {
@@ -635,7 +645,7 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
     color: colors.textSecondary,
   },
   chipTextActive: {
-    color: colors.primary,
+    color: colors.accent,
     fontWeight: '600',
   },
   saveBtn: {

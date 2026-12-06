@@ -11,7 +11,7 @@ export function CommercePageHeader({ title, subtitle, actionLabel, onAction, act
   const HeaderIcon = title === 'Inventory' ? Boxes : title === 'Orders' ? ClipboardList : ShoppingBag;
   return <View style={[styles.header, { borderTopColor: colors.primary }]}>
     <View style={styles.headerTop}>
-      <View style={styles.titleRow}><View style={styles.iconTile}><HeaderIcon size={24} color={colors.primary} /></View><View style={styles.heading}><Text style={styles.eyebrow}>HYGROW COMMERCE</Text><Text accessibilityRole="header" style={styles.title}>{title}</Text></View></View>
+      <View style={styles.titleRow}><View style={styles.iconTile}><HeaderIcon size={24} color={colors.accent} /></View><View style={styles.heading}><Text style={styles.eyebrow}>HYGROW COMMERCE</Text><Text accessibilityRole="header" aria-level={1} style={styles.title}>{title}</Text></View></View>
       <View style={styles.actions}>{children}{actionLabel && onAction ? <PressableScale accessibilityRole="button" accessibilityLabel={actionLabel} disabled={busy} onPress={onAction} style={[styles.action, primary && { backgroundColor: colors.primary, borderColor: colors.primary }]}>
         {busy ? <ActivityIndicator size="small" color={primary ? colors.background : colors.primary} /> : actionIcon}
         <Text style={[styles.actionText, primary && { color: colors.background }]}>{actionLabel}</Text>
@@ -47,7 +47,7 @@ const createStyles = (colors: any) => StyleSheet.create({
   iconTile: { width: 48, height: 48, borderRadius: 14, backgroundColor: colors.surfaceLight, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   eyebrow: { fontSize: 10, lineHeight: 14, fontWeight: '700', letterSpacing: 1.2, color: colors.textMuted },
   headerFoot: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, minWidth: 0 },
-  meta: { fontSize: 12, lineHeight: 18, fontWeight: '600', color: colors.primary, backgroundColor: colors.surfaceLight, paddingHorizontal: 10, paddingVertical: 5, borderRadius: borderRadius.full, overflow: 'hidden' },
+  meta: { fontSize: 12, lineHeight: 18, fontWeight: '600', color: colors.accent, backgroundColor: colors.surfaceLight, paddingHorizontal: 10, paddingVertical: 5, borderRadius: borderRadius.full, overflow: 'hidden' },
   heading: { flex: 1, minWidth: 0, gap: 3 },
   title: { fontSize: 28, lineHeight: 34, fontWeight: '800', letterSpacing: -0.6, color: colors.text, flexShrink: 1 },
   subtitle: { fontSize: 14, lineHeight: 21, color: colors.textSecondary, flexGrow: 1, flexShrink: 1, flexBasis: 220, minWidth: 0 },

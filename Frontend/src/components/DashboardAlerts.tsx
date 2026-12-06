@@ -125,7 +125,7 @@ export function DashboardAlerts({ alerts, deviceName, onAdjust, compact = false 
             </ScrollView> : <Text style={styles.empty}>No active sensor alerts.</Text>}
             {count > 0 && <PressableScale accessibilityRole="button" onPress={() => { setVisible(false); onAdjust(); }} style={styles.footer}>
               <Text style={styles.footerText}>Adjust thresholds</Text>
-              <ArrowRight size={16} color={theme.primary} />
+              <ArrowRight size={16} color={theme.accent} />
             </PressableScale>}
           </View>
         </View>
@@ -154,5 +154,5 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>) => StyleSheet.cr
   detail: { color: theme.textSecondary, fontSize: 13, lineHeight: 18 },
   empty: { color: theme.textSecondary, marginTop: spacing.sm, marginBottom: spacing.lg },
   footer: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', minHeight: 48, borderTopWidth: 1, borderTopColor: theme.border, gap: spacing.sm },
-  footerText: { color: theme.primary, fontWeight: '700', fontSize: 14 },
+  footerText: { color: theme.accent, fontWeight: '700', fontSize: 14 },
 });

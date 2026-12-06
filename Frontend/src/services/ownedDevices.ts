@@ -69,6 +69,8 @@ export interface CycleObservation {
   ownershipEpoch: number;
   notes: string;
   stage: string;
+  stageSource?: 'estimated';
+  stageDay?: number;
   timestamp: string;
   dateString: string;
   imageUrl?: string;
@@ -170,6 +172,9 @@ export const listDeviceCycleLogs = (id: string, cycleId: string) =>
     dateString: string;
     readings: Record<string, number>;
     sampleCount: number;
+    stage?: string;
+    stageSource?: 'estimated';
+    stageDay?: number;
     trend?: Array<{ timestamp: number; readings: Record<string, number> }>;
   }> }>(
     devicePath(id) + '/cycles/' + encodeURIComponent(cycleId) + '/logs',

@@ -4,6 +4,7 @@ import { Check, ChevronDown, Sprout } from 'lucide-react-native';
 
 import { borderRadius, spacing, typography, useThemeColors } from '../theme/theme';
 import { CROP_OPTIONS, getCropImage } from '../utils/cropImages';
+import { getCropPresetKey } from '../utils/plantThresholds';
 import { playSelectionHaptic } from '../utils/touchFeedback';
 import { PressableScale } from './PressableScale';
 import SafeImage from './SafeImage';
@@ -24,19 +25,25 @@ export default function CropPicker({ choice, name, onChoose, onChangeName, disab
   const theme = useThemeColors();
   const styles = useMemo(() => createStyles(theme), [theme]);
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const filter = query.trim().toLowerCase();
+  const alias = getCropPresetKey(filter);
+  const options = choices.filter(option => !filter || option.key === 'custom' || option.key === alias || option.name.toLowerCase().includes(filter));
   const label = choice === 'custom' ? 'Custom' : name || 'Choose a crop';
   const image = choice && choice !== 'custom' ? getCropImage(name) : undefined;
 
   return <View style={styles.group}>
     <Text style={styles.label}>Crop</Text>
     <PressableScale accessibilityRole="button" accessibilityLabel={'Crop, ' + label}
-      accessibilityState={{ expanded: open }} disabled={disabled} onPress={() => setOpen(value => !value)} style={styles.trigger}>
-      {image ? <SafeImage source={image} style={styles.thumbnail} resizeMode="cover" /> : <Sprout size={18} color={theme.primary} />}
+      accessibilityState={{ expanded: open }} disabled={disabled} onPress={() => { setQuery(''); setOpen(value => !value); }} style={styles.trigger}>
+      {image ? <SafeImage source={image} style={styles.thumbnail} resizeMode="cover" /> : <Sprout size={18} color={theme.accent} />}
       <Text style={styles.optionText} numberOfLines={1}>{label}</Text>
       <ChevronDown size={17} color={theme.textSecondary} />
     </PressableScale>
     {open && <View style={styles.options}>
-      {choices.map(option => {
+      <TextInput accessibilityLabel="Search crops" placeholder="Search crops" placeholderTextColor={theme.textMuted}
+        autoCapitalize="none" autoCorrect={false} value={query} onChangeText={setQuery} style={styles.input} />
+      {options.map(option => {
         const selected = option.key === choice;
         const thumbnail = option.key === 'custom' ? undefined : getCropImage(option.name);
         return <PressableScale key={option.key} accessibilityRole="button" accessibilityLabel={option.name}
@@ -48,9 +55,9 @@ export default function CropPicker({ choice, name, onChoose, onChangeName, disab
             }
             setOpen(false);
           }}>
-          {thumbnail ? <SafeImage source={thumbnail} style={styles.thumbnail} resizeMode="cover" /> : <Sprout size={18} color={theme.primary} />}
+          {thumbnail ? <SafeImage source={thumbnail} style={styles.thumbnail} resizeMode="cover" /> : <Sprout size={18} color={theme.accent} />}
           <Text style={styles.optionText}>{option.name}</Text>
-          {selected && <Check size={17} color={theme.primary} />}
+          {selected && <Check size={17} color={theme.accent} />}
         </PressableScale>;
       })}
     </View>}

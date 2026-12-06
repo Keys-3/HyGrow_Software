@@ -123,12 +123,12 @@ function PhotoScreen({ crop, device, timeZone, onSave, savedMessage, loading }) 
   };
   return <ScrollView contentContainerStyle={styles.content} testID="plant-photo-screen">
     <PressableScale accessibilityRole="button" onPress={goBack} disabled={saving} style={styles.back}>
-      <ArrowLeft size={18} color={theme.primary} /><Text style={styles.link}>Plant logs</Text>
+      <ArrowLeft size={18} color={theme.accent} /><Text style={styles.link}>Plant logs</Text>
     </PressableScale>
     <Text accessibilityRole="header" style={styles.title}>Add today’s photo</Text>
     {crop ? <Text style={styles.secondary}>{[crop, device, date].filter(Boolean).join(' · ')}</Text> : null}
     <View style={styles.panel}>
-      {loading ? <ActivityIndicator color={theme.primary} /> : !onSave ? <Text style={styles.secondary}>Select a growing crop in Plant logs to add a photo.</Text> : <>
+      {loading ? <ActivityIndicator color={theme.accent} /> : !onSave ? <Text style={styles.secondary}>Select a growing crop in Plant logs to add a photo.</Text> : <>
         {photo && <SafeImage source={{ uri: photo.uri }} accessibilityLabel="Selected crop photo"
           style={styles.preview} resizeMode="contain" useFallback={false} />}
         {saved ? <>
@@ -139,10 +139,10 @@ function PhotoScreen({ crop, device, timeZone, onSave, savedMessage, loading }) 
         </> : <>
           <View style={styles.actions}>
             <PressableScale accessibilityRole="button" onPress={() => choosePhoto()} disabled={saving} style={styles.button}>
-              <ImagePlus size={19} color={theme.primary} /><Text style={styles.link}>{photo ? 'Replace photo' : 'Choose photo'}</Text>
+              <ImagePlus size={19} color={theme.accent} /><Text style={styles.link}>{photo ? 'Replace photo' : 'Choose photo'}</Text>
             </PressableScale>
             {Platform.OS !== 'web' && <PressableScale accessibilityRole="button" onPress={() => choosePhoto(true)} disabled={saving} style={styles.button}>
-              <Camera size={19} color={theme.primary} /><Text style={styles.link}>Take photo</Text>
+              <Camera size={19} color={theme.accent} /><Text style={styles.link}>Take photo</Text>
             </PressableScale>}
           </View>
           <PressableScale accessibilityRole="button" onPress={savePhoto} disabled={!photo || saving}
@@ -169,7 +169,7 @@ function createStyles(theme) {
     button: { minHeight: 44, paddingHorizontal: spacing.md, borderWidth: 1, borderColor: theme.borderStrong, borderRadius: borderRadius.md,
       flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm },
     primary: { backgroundColor: theme.primary, borderColor: theme.primary },
-    link: { ...typography.bodySmall, color: theme.primary, fontWeight: '700' },
+    link: { ...typography.bodySmall, color: theme.accent, fontWeight: '700' },
     primaryText: { ...typography.bodySmall, color: primaryText, fontWeight: '700' },
     disabled: { opacity: 0.55 },
     error: { ...typography.bodySmall, color: theme.danger },

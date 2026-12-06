@@ -1,3 +1,4 @@
+import { getCropStageNames } from '../../src/utils/cropStages';
 import { SENSOR_CONFIG } from '../../src/utils/constants';
 import { downloadLogCsv, downloadLogArchive } from '../../src/services/logCsvDownload';
 import { getCropPresetKey, getPlantTargets, validateThresholdPolicy, getFarmDateString } from '../../src/utils/plantThresholds';
@@ -87,7 +88,6 @@ const formatLogReading = (value, metric) => isMeasured(value)
 const formatLogRange = (min, max, metric) => isMeasured(min) && isMeasured(max)
   ? formatLogReading(min, metric) + ' – ' + formatLogReading(max, metric)
   : '—';
-const GROWTH_STAGES = ['Seedling', 'Vegetative', 'Flowering', 'Fruiting', 'Harvest Ready'];
 
 export default function PlantLogsRoute({ isDetail = false }) {
   const router = useRouter();
@@ -847,7 +847,7 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
       </PressableScale>
       <PressableScale accessibilityRole="button" style={styles.restoreBtn}
         onPress={() => handleRestoreLogsFromDatabase()} disabled={isRestoringDatabase}>
-        <Download size={15} color={themeColors.primary} />
+        <Download size={15} color={themeColors.accent} />
         <Text style={styles.restoreBtnText}>{isRestoringDatabase ? 'Restoring…' : 'Restore records'}</Text>
       </PressableScale>
     </>;
@@ -918,7 +918,7 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>Log Date</Text>
                 <View style={styles.datePickerWrap}>
-                  <Calendar size={15} color={themeColors.primary} />
+                  <Calendar size={15} color={themeColors.accent} />
                   <TextInput
                     style={styles.dateInput}
                     value={targetDateString}
@@ -954,7 +954,7 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
                   <View style={styles.pickButtonsContainer}>
                     <PressableScale style={styles.pickButton} onPress={handleTakePhoto} activeScale={0.96}>
                       <View style={styles.pickIconBadge}>
-                        <Camera size={24} color={themeColors.primary} />
+                        <Camera size={24} color={themeColors.accent} />
                       </View>
                       <Text style={styles.pickTitle}>Take Camera Photo</Text>
                       <Text style={styles.pickSub}>Capture live canopy</Text>
@@ -962,7 +962,7 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
 
                     <PressableScale style={styles.pickButton} onPress={handlePickImage} activeScale={0.96}>
                       <View style={styles.pickIconBadge}>
-                        <ImageIcon size={24} color={themeColors.primary} />
+                        <ImageIcon size={24} color={themeColors.accent} />
                       </View>
                       <Text style={styles.pickTitle}>Select from Gallery</Text>
                       <Text style={styles.pickSub}>Choose saved image</Text>
@@ -975,7 +975,7 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>Growth Stage</Text>
                 <View style={styles.stageRow}>
-                  {GROWTH_STAGES.map((s) => (
+                  {getCropStageNames(profiles.find(plant => plant.id === targetPlantId)?.name ?? openedPlant?.name ?? '', stage).map((s) => (
                     <Pressable
                       key={s}
                       style={[styles.stageBtn, stage === s && styles.stageBtnSelected]}
@@ -1121,7 +1121,7 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
               {visibleMetrics.length > 0 && (
                 <>
                   <View style={styles.syncStatusHeader}>
-                    <CheckCircle2 size={14} color={themeColors.primary} />
+                    <CheckCircle2 size={14} color={themeColors.accent} />
                     <Text style={styles.readingsSectionTitle}>Recorded Sensor Readings</Text>
                   </View>
                   <View style={styles.inspectMetricsGrid}>
@@ -1173,7 +1173,7 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
 
             <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" nestedScrollEnabled style={styles.modalBody} contentContainerStyle={styles.modalBodyContent}>
               <View style={styles.immutabilityNotice}>
-                <Info size={16} color={themeColors.primary} />
+                <Info size={16} color={themeColors.accent} />
                 <View style={styles.immutabilityNoticeTextWrap}>
                   <Text style={styles.immutabilityNoticeDesc}>
                     Existing readings stay linked to the device that recorded them.
@@ -1384,7 +1384,7 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
               <View>
                 <Text style={styles.fieldLabel}>Current Growth Stage</Text>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginTop: 4 }}>
-                  {['Germination', 'Seedling', 'Vegetative', 'Flowering', 'Fruiting', 'Harvest Ready'].map((st) => (
+                  {getCropStageNames(formPlantName, formCurrentStage).map((st) => (
                     <Pressable
                       key={st}
                       style={[
@@ -1795,7 +1795,7 @@ const createStyles = (colors, windowWidth) =>
     },
     restoreBtnText: {
       ...buttonLabelAlignment,
-      color: colors.primary,
+      color: colors.accent,
       fontSize: 14,
       fontWeight: '700',
 
@@ -1843,7 +1843,7 @@ const createStyles = (colors, windowWidth) =>
       width: windowWidth >= 768 ? 'auto' : '100%',
     },
     highlightText: {
-      color: colors.primary,
+      color: colors.accent,
       fontWeight: '700',
     },
     // Filter Card Styles
@@ -1980,7 +1980,7 @@ const createStyles = (colors, windowWidth) =>
       maxWidth: '100%'
     },
     plantTargetTextActive: {
-      color: colors.primary,
+      color: colors.accent,
       fontWeight: '800',
     },
     datePickerWrap: {
@@ -2173,7 +2173,7 @@ const createStyles = (colors, windowWidth) =>
       maxWidth: '100%'
     },
     stageBtnTextSelected: {
-      color: colors.primary,
+      color: colors.accent,
       fontWeight: '700',
     },
     readingsToLock: {
@@ -2747,7 +2747,7 @@ const createStyles = (colors, windowWidth) =>
     immutabilityNoticeTitle: {
       fontSize: 12.5,
       fontWeight: '800',
-      color: colors.primary,
+      color: colors.accent,
 
       flexShrink: 1,
       minWidth: 0,
@@ -2833,7 +2833,7 @@ const createStyles = (colors, windowWidth) =>
       maxWidth: '100%'
     },
     sensorOptionNameActive: {
-      color: colors.primary,
+      color: colors.accent,
     },
     sensorOptionZone: {
       fontSize: 12,

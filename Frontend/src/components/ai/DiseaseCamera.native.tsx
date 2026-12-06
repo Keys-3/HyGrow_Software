@@ -126,7 +126,7 @@ function CameraPreview({ captureRef, flash, onStatusChange, onCapture }: Omit<Di
       facing="back" mode="picture" flash={flash} pictureSize={pictureSize} onCameraReady={handleReady}
       onMountError={() => errorState('The camera could not start.')} />}
     {phase !== 'ready' && <View style={styles.previewStatus} accessibilityLiveRegion="polite">
-      {phase === 'loading' && <ActivityIndicator color={theme.primary} />}
+      {phase === 'loading' && <ActivityIndicator color={theme.accent} />}
       <Text accessibilityRole={phase === 'error' ? 'alert' : undefined} style={styles.status}>
         {phase === 'paused' ? 'Camera paused.' : state.phase === 'error' ? state.message : 'Starting camera…'}
       </Text>

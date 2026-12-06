@@ -49,7 +49,7 @@ export function MobileNumberField({ region, number, onRegion, onNumber, disabled
           <View style={styles.heading}>
             <Text role="heading" style={[typography.h3, textColor]}>Country code</Text>
             <PressableScale accessibilityRole="button" onPress={close} style={styles.cancel}>
-              <Text style={{ color: theme.primary }}>Cancel</Text>
+              <Text style={{ color: theme.accent }}>Cancel</Text>
             </PressableScale>
           </View>
           <TextInput accessibilityLabel="Search countries or dialing codes" placeholder="Search country or code"

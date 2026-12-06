@@ -17,7 +17,7 @@ type OrderStatus = 'pending' | 'confirmed' | 'processing' | 'out_for_delivery' |
 const getStatusConfig = (colors: any): Record<OrderStatus, { color: string; label: string; description: string }> => ({
   pending: { color: colors.warning, label: 'Pending', description: 'Order placed, awaiting confirmation' },
   confirmed: { color: colors.info, label: 'Confirmed', description: 'Order confirmed by seller' },
-  processing: { color: colors.primary, label: 'Processing', description: 'Order is being prepared' },
+  processing: { color: colors.accent, label: 'Processing', description: 'Order is being prepared' },
   out_for_delivery: { color: colors.info, label: 'Out for Delivery', description: 'Order is out for delivery' },
   delivered: { color: colors.success, label: 'Delivered', description: 'Order delivered successfully' },
   cancelled: { color: colors.danger, label: 'Cancelled', description: 'Order has been cancelled' },
@@ -74,7 +74,7 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
   if (ordersLoading && !order) {
     return (
       <View style={styles.container}>
-        <ActivityIndicator size="large" color={themeColors.primary} style={{ marginTop: 100 }} />
+        <ActivityIndicator size="large" color={themeColors.accent} style={{ marginTop: 100 }} />
       </View>
     );
   }
@@ -502,7 +502,7 @@ const createStyles = (colors: any) => StyleSheet.create({
   },
   backText: {
     ...typography.body,
-    color: colors.primary,
+    color: colors.accent,
     fontWeight: '600',
   },
   header: {
@@ -586,7 +586,7 @@ const createStyles = (colors: any) => StyleSheet.create({
     fontSize: 12,
   },
   stepLabelActive: {
-    color: colors.primary,
+    color: colors.accent,
     fontWeight: '600',
   },
   itemsCard: {
@@ -645,7 +645,7 @@ const createStyles = (colors: any) => StyleSheet.create({
   },
   totalAmount: {
     ...typography.h2,
-    color: colors.primary,
+    color: colors.accent,
   },
   paymentRow: {
     flexDirection: 'row',
@@ -705,7 +705,7 @@ const createStyles = (colors: any) => StyleSheet.create({
   },
   trackLocation: {
     ...typography.bodySmall,
-    color: colors.primary,
+    color: colors.accent,
     marginBottom: 2,
     fontWeight: '500',
   },

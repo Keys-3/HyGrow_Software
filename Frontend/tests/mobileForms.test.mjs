@@ -15,7 +15,7 @@ function stylesFor(path, width, os = 'android') {
     buttonLabelAlignment: { textAlign: 'center', includeFontPadding: false },
   });
   const colors = new Proxy({ adapt: (light) => light }, { get: (target, key) => target[key] ?? '#123456' });
-  return factory(colors, path.includes('(auth)') ? width < 768 : width);
+  return factory(colors, path.endsWith('/AccountForm.js') ? width < 600 : width);
 }
 test('phone plant forms stack fields and keep nested grids within narrow modal widths', () => {
   for (const os of ['android', 'ios', 'web']) for (const width of [320, 360, 390, 430]) {
@@ -37,13 +37,19 @@ test('phone plant forms stack fields and keep nested grids within narrow modal w
 });
 test('signup phone role cards and contact fields fit without horizontal expansion', () => {
   for (const os of ['android', 'ios', 'web']) for (const width of [320, 360, 390, 430]) {
-    const styles = stylesFor('../app/(auth)/login.js', width, os);
+    const styles = stylesFor('../src/components/auth/AccountForm.js', width, os);
     assert.equal(styles.roleCard.flexDirection, 'column');
     assert.equal(styles.roleCard.minWidth, 0);
     assert.equal(styles.inputWithIcon.minWidth, 0);
     assert.equal(styles.row.flexDirection, 'column');
     assert.equal(styles.primaryButtonText.textAlign, 'center');
     assert.equal(styles.primaryButtonText.includeFontPadding, false);
+  }
+  for (const [width, os] of [[834, 'ios'], [1194, 'ios'], [834, 'web'], [1440, 'web']]) {
+    const styles = stylesFor('../src/components/auth/AccountForm.js', width, os);
+    assert.equal(styles.cardWrapper.maxWidth, 640);
+    assert.equal(styles.roleCard.flexDirection, 'row');
+    assert.equal(styles.desktopIdentity, undefined);
   }
 });
 

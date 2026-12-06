@@ -219,7 +219,7 @@ export function Sidebar() {
                       height={20}
                       color={
                         isWeb ? 'currentColor' : isTop || isActive
-                          ? '#FFFFFF'
+                          ? themeColors.isDarkMode ? themeColors.accent : '#FFFFFF'
                           : themeColors.textSecondary
                       }
                       strokeWidth={isTop || isActive ? 2.4 : 1.9}
@@ -267,7 +267,7 @@ export function Sidebar() {
           ]}
         >
           <View key={isDarkMode ? 'light' : 'dark'} {...(isWeb && { dataSet: { hygrowRailThemeGlyph: 'true' } })}>
-            {isDarkMode ? <Sun size={20} color={themeColors.primary} /> : <Moon size={18} color={themeColors.primary} />}
+            {isDarkMode ? <Sun size={20} color={themeColors.accent} /> : <Moon size={18} color={themeColors.accent} />}
           </View>
 
           <FloatingTooltip
@@ -511,7 +511,7 @@ const createStyles = (colors: any) =>
       position: 'relative',
     },
     avatarText: {
-      color: '#FFFFFF',
+      color: colors.isDarkMode ? '#151515' : '#FFFFFF',
       fontWeight: '800',
       fontSize: 15,
     },

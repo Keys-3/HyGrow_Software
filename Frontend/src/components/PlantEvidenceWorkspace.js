@@ -34,11 +34,15 @@ const formatReading = (value, metric) => Number.isFinite(value)
 
 const metricIcons = { ph: Droplet, temperature: Thermometer, tds: Zap };
 
-function getStageLabel(plant, date, timeZone, recordedStage) {
+function getStageLabel(plant, date, timeZone, log) {
   const plantingDate = plant.plantingDate?.slice(0, 10);
   const day = date || (plant.endedAt ? getFarmDateString(new Date(plant.endedAt), timeZone) : getFarmDateString(new Date(), timeZone));
   const estimate = estimateCropStage({ crop: plant.name, plantingDate, date: day, expectedDays: plant.expectedDays ?? plant.harvestCycleDays });
-  if (recordedStage) return estimate ? `Day ${estimate.day} · ${recordedStage}` : recordedStage;
+  if (log?.stage) {
+    const stageDay = log.stageDay ?? estimate?.day;
+    const stage = log.stage + (log.stageSource === 'estimated' ? ' (estimated)' : '');
+    return stageDay ? `Day ${stageDay} · ${stage}` : stage;
+  }
   return estimate ? `Day ${estimate.day} · ${estimate.stage} (estimated)` : undefined;
 }
 
@@ -115,7 +119,7 @@ function TrendChart({ points, metric, selectedDate, onDate, target, cropTargets,
   const pointTone = point => {
     const range = live ? bands.find(band => point.time >= band.start && point.time < band.end)?.range ??
       (cropTargets && deviceCropTargetsAt(cropTargets, new Date(point.time)).thresholds[metric.key]) : null;
-    return { warning: theme.warningDark, critical: theme.danger }[targetStatus(point.value, range)] ?? theme.primary;
+    return { warning: theme.warningDark, critical: theme.danger }[targetStatus(point.value, range)] ?? theme.accent;
   };
   const segments = [];
   let segment;
@@ -240,7 +244,7 @@ function TrendChart({ points, metric, selectedDate, onDate, target, cropTargets,
           position={y(value)} value={value.toFixed(metric.decimals)} xStart={xStart} xEnd={xEnd} theme={theme} />)}
         {marker && <Line x1={marker.x} x2={marker.x} y1={yStart} y2={yEnd} stroke={theme.textMuted} strokeDasharray="3 4" />}
         {inspected && <Line x1={xStart} x2={xEnd} y1={inspected.y} y2={inspected.y} stroke={theme.textMuted} opacity={0.6} strokeDasharray="3 4" />}
-        <Path d={trace} fill="none" stroke={theme.primary} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />
+        <Path d={trace} fill="none" stroke={theme.accent} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />
         {plotted.map(point => <Circle key={point.key} cx={point.x} cy={point.y}
           r={measured.length < 14 ? 3 : 1.5} fill={theme.surface} stroke={pointTone(point)} strokeWidth={2} />)}
         {marker && <Circle cx={marker.x} cy={marker.y} r={7} fill={pointTone(marker)} stroke={theme.surface} strokeWidth={2} />}
@@ -370,20 +374,20 @@ export default function PlantEvidenceWorkspace({
     setSelectedDate(date);
     setExpandedDay(date);
   };
-  const stageLabel = plant && getStageLabel(plant, selectedLog?.dateString, timeZone, selectedLog?.stage);
+  const stageLabel = plant && getStageLabel(plant, selectedLog?.dateString, timeZone, selectedLog);
 
   const logLabel = (sensorSet?.name || 'Unassigned device') + ' · ' + (plant?.name || 'No crop');
   const logSelector = <PressableScale accessibilityRole="button" accessibilityLabel={'Choose crop log, ' + logLabel}
     accessibilityState={{ expanded: picker === 'log' }} onPress={() => setPicker('log')}
     disabled={!logOptions.length} style={phone && plant ? styles.heroControl : styles.control}>
-    <MapPin size={17} color={theme.primary} />
+    <MapPin size={17} color={theme.accent} />
     <Text style={styles.controlLabel} numberOfLines={phone ? 2 : 1}>{logLabel}</Text>
     {!!logOptions.length && <ChevronDown size={16} color={theme.textSecondary} />}
   </PressableScale>;
   const periodSelector = <PressableScale accessibilityRole="button" accessibilityLabel={'Choose date range, ' + selectedPeriod?.label}
     accessibilityState={{ expanded: picker === 'period' }}
     onPress={() => { setMetricOpen(false); setPicker('period'); }} style={phone ? styles.metricPicker : styles.control}>
-    <CalendarDays size={17} color={theme.primary} /><Text style={styles.controlLabel} numberOfLines={1}>{phone ? selectedPeriod?.compactLabel : selectedPeriod?.label}</Text><ChevronDown size={16} color={theme.textSecondary} />
+    <CalendarDays size={17} color={theme.accent} /><Text style={styles.controlLabel} numberOfLines={1}>{phone ? selectedPeriod?.compactLabel : selectedPeriod?.label}</Text><ChevronDown size={16} color={theme.textSecondary} />
   </PressableScale>;
   const pickerTitle = picker === 'log' ? 'Choose crop log' : 'Date range';
   const choices = picker === 'log' ? logOptions : EVIDENCE_PERIODS
@@ -413,7 +417,7 @@ export default function PlantEvidenceWorkspace({
               <Text style={styles.controlLabel}>{choice.label}</Text>
               {!!choice.detail && <Text style={styles.secondary}>{choice.detail}</Text>}
             </View>
-            {!!choice.selected && <Check size={18} color={theme.primary} />}
+            {!!choice.selected && <Check size={18} color={theme.accent} />}
           </PressableScale>)}
         </ScrollView>
       </View>
@@ -432,7 +436,7 @@ export default function PlantEvidenceWorkspace({
   const exportRecords = <PressableScale accessibilityRole="button" accessibilityLabel={'Export ' + selectedPeriod?.label}
     accessibilityHint={period === 'live' ? 'Choose a saved date range to export.' : undefined} disabled={!canExport}
     onPress={onExport} style={[styles.action, phoneAction, !canExport && { opacity: 0.55 }]}>
-    <Download size={17} color={theme.primary} /><Text style={[styles.controlLabel, styles.centerLabel]}>{exporting ? 'Preparing…' : 'Export'}</Text>
+    <Download size={17} color={theme.accent} /><Text style={[styles.controlLabel, styles.centerLabel]}>{exporting ? 'Preparing…' : 'Export'}</Text>
   </PressableScale>;
   const metricOptions = metric && orderedMetrics.map(item => <PressableScale key={item.key} accessibilityRole="button"
     accessibilityState={{ selected: item.key === metric.key }} style={[styles.option, item.key === metric.key && styles.selected]}
@@ -459,21 +463,21 @@ export default function PlantEvidenceWorkspace({
         <SafeImage source={{ uri: item.imageUrl }} useFallback={false} resizeMode="cover" style={styles.fillImage} />
       </PressableScale>)}
     </ScrollView>}
-    {selectedLog?.notes ? <View style={styles.recordLabel}><StickyNote size={17} color={theme.primary} />
+    {selectedLog?.notes ? <View style={styles.recordLabel}><StickyNote size={17} color={theme.accent} />
       <Text style={[styles.note, styles.noteColumn]}>{selectedLog.notes}</Text>
     </View> : null}
-    {(selectedLog || stageLabel) && <View style={styles.recordLine}><View style={styles.recordLabel}><Sprout size={17} color={theme.primary} />
+    {(selectedLog || stageLabel) && <View style={styles.recordLine}><View style={styles.recordLabel}><Sprout size={17} color={theme.accent} />
       <Text style={styles.secondary}>Stage</Text></View><Text style={[styles.reading, styles.recordStage]}>{stageLabel || 'Unrecorded'}</Text>
     </View>}
     {selectedLog ? <>
       {(phone ? orderedMetrics.filter(item => Number.isFinite(selectedLog.readings?.[item.key])) : summaryMetrics).map(item => {
         const MetricIcon = metricIcons[item.key];
         return <View key={item.key} style={styles.recordLine}><View style={styles.recordLabel}>
-          {MetricIcon && <MetricIcon size={17} color={theme.primary} />}<Text style={styles.secondary}>{item.short}</Text></View>
+          {MetricIcon && <MetricIcon size={17} color={theme.accent} />}<Text style={styles.secondary}>{item.short}</Text></View>
           <Text style={styles.reading}>{formatReading(selectedLog.readings?.[item.key], item)}</Text></View>;
       })}
       <PressableScale accessibilityRole="button" onPress={() => onDownload(selectedLog)} style={styles.textAction}>
-        <Download size={16} color={theme.primary} /><Text style={styles.linkLabel}>Download day</Text>
+        <Download size={16} color={theme.accent} /><Text style={styles.linkLabel}>Download day</Text>
       </PressableScale>
     </> : <Text style={styles.secondary}>{emptyMessage || (canAdd ? 'Add a log to save an observation or photo.' : 'No log selected.')}</Text>}
   </View>;
@@ -481,7 +485,7 @@ export default function PlantEvidenceWorkspace({
   function renderDayDetail(log) {
     const readings = orderedMetrics.filter(item => Number.isFinite(log.readings?.[item.key]));
     const dayPhotos = (log.photos ?? []).filter(item => item.imageUrl);
-    const stage = getStageLabel(plant, log.dateString, timeZone, log.stage);
+    const stage = getStageLabel(plant, log.dateString, timeZone, log);
     return <View style={styles.dayDetail} testID="plant-day-detail">
       <View style={[styles.entriesHeader, width < 360 && styles.narrowDayHeader]}>
         <View style={styles.dayHeading}>
@@ -489,7 +493,7 @@ export default function PlantEvidenceWorkspace({
           {!!stage && <Text style={styles.secondary}>{stage}</Text>}
         </View>
         <PressableScale accessibilityRole="button" onPress={() => onDownload(log)} style={styles.textAction}>
-          <Download size={16} color={theme.primary} /><Text style={styles.linkLabel}>Download day</Text>
+          <Download size={16} color={theme.accent} /><Text style={styles.linkLabel}>Download day</Text>
         </PressableScale>
       </View>
       {readings.length > 0 ? <View style={[styles.dayReadings, phone && styles.phoneReadings]}>
@@ -515,7 +519,7 @@ export default function PlantEvidenceWorkspace({
   }
 
   const allPlants = onBack && <PressableScale accessibilityRole="button" onPress={onBack} style={styles.catalogLink}>
-    <ArrowLeft size={19} color={theme.primary} /><Text style={[styles.linkLabel, styles.catalogLabel]}>All plants</Text>
+    <ArrowLeft size={19} color={theme.accent} /><Text style={[styles.linkLabel, styles.catalogLabel]}>All plants</Text>
   </PressableScale>;
 
   if (!plant) return <View style={styles.workspace} testID="plant-evidence">
@@ -546,7 +550,7 @@ export default function PlantEvidenceWorkspace({
       <View style={styles.actions}>
         <PressableScale accessibilityRole="button" accessibilityLabel="Choose saved day" accessibilityState={{ expanded: dayOpen }}
           onPress={() => setDayOpen(open => !open)} disabled={!recentLogs.length} style={[styles.action, styles.phoneControl]}>
-          <CalendarDays size={17} color={theme.primary} />
+          <CalendarDays size={17} color={theme.accent} />
           <Text style={styles.controlLabel} numberOfLines={1}>{selectedLog ? dateLabel(selectedLog.dateString) : 'No saved days'}</Text>
           {!!recentLogs.length && <ChevronDown size={16} color={theme.textSecondary} />}
         </PressableScale>
@@ -619,6 +623,10 @@ export default function PlantEvidenceWorkspace({
         const selected = log.id === selectedLog?.id;
         const expanded = expandedDay === log.dateString;
         const EntryChevron = expanded ? ChevronDown : ChevronRight;
+        const estimate = !log.stage && estimateCropStage({ crop: plant?.name, plantingDate: plant?.plantingDate?.slice(0, 10),
+          date: log.dateString, expectedDays: plant?.expectedDays ?? plant?.harvestCycleDays });
+        const entryStage = log.stage || estimate?.stage;
+        const estimated = log.stageSource === 'estimated' || !!estimate;
         return <View key={log.id}>
           <PressableScale accessibilityRole="button" accessibilityLabel={'View log for ' + dateLabel(log.dateString)}
             accessibilityState={{ expanded, selected }} onPress={() => {
@@ -627,9 +635,9 @@ export default function PlantEvidenceWorkspace({
             }} style={[styles.entryRow, selected && styles.selectedEntry]}>
             <Text style={[styles.reading, styles.dateColumn]}>{dateLabel(log.dateString)}</Text>
             <Text numberOfLines={1} style={[styles.note, styles.noteColumn]}>{log.notes || (log.photos?.length ? 'Photo log' : 'Sensor record')}</Text>
-            {desktop && <><View style={styles.stageColumn}><Text numberOfLines={1} style={[styles.secondary, !!log.stage && styles.stageChip]}>{log.stage || '—'}</Text></View>
+            {desktop && <><View style={styles.stageColumn}><Text numberOfLines={1} style={[styles.secondary, !!entryStage && styles.stageChip]}>{entryStage ? entryStage + (estimated ? ' (est.)' : '') : '—'}</Text></View>
               {summaryMetrics.map(item => <Text key={item.key} style={[styles.reading, styles.metricColumn]}>{formatReading(log.readings?.[item.key], item)}</Text>)}</>}
-            <EntryChevron size={16} color={theme.primary} />
+            <EntryChevron size={16} color={theme.accent} />
           </PressableScale>
           {expanded && renderDayDetail(log)}
         </View>;
@@ -720,12 +728,12 @@ function createStyles(theme, desktop) {
     stageChip: { alignSelf: 'flex-start', backgroundColor: theme.activeTint, borderRadius: borderRadius.full, overflow: 'hidden', paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
     reading: { ...typography.bodySmall, color: theme.text, fontWeight: '700' },
     textAction: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-    linkLabel: { ...typography.bodySmall, fontWeight: '700', color: theme.primary },
+    linkLabel: { ...typography.bodySmall, fontWeight: '700', color: theme.accent },
     entriesHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
     entryActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
     entryRow: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.sm, borderTopWidth: 1, borderTopColor: theme.border,
       borderLeftWidth: 3, borderLeftColor: 'transparent' },
-    selectedEntry: { backgroundColor: theme.activeTint, borderLeftColor: theme.primary, borderRadius: borderRadius.sm },
+    selectedEntry: { backgroundColor: theme.activeTint, borderLeftColor: theme.accent, borderRadius: borderRadius.sm },
     dateColumn: { width: desktop ? 88 : 65 },
     noteColumn: { flex: 2, minWidth: 0 },
     stageColumn: { flex: 1, minWidth: 0 },

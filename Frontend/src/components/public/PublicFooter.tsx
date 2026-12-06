@@ -1,22 +1,31 @@
 import { useMemo } from 'react';
+import { Link, type Href } from 'expo-router';
 import { View, Text, StyleSheet, useWindowDimensions } from 'react-native';
 import { ShieldCheck, HeartHandshake, Zap, ArrowRight } from 'lucide-react-native';
 import { BrandIcon } from '../BrandIcon';
 import { PressableScale } from '../PressableScale';
 import { useThemeColors } from '../../theme/theme';
-import { useNavigationTransition } from '../transitions/ScreenTransitionProvider';
+import { usePublicAccountDestination, usePublicPageNavigation } from './PublicPageNavigation';
 
 export function PublicFooter() {
-  const navigateWithTransition = useNavigationTransition();
+  const { link, warm } = usePublicPageNavigation();
+  const account = usePublicAccountDestination();
   const themeColors = useThemeColors();
   const { width } = useWindowDimensions();
   const isMobile = width < 768;
   const isSmallMobile = width < 480;
   const styles = useMemo(() => createStyles(themeColors, isMobile, isSmallMobile), [themeColors, isMobile, isSmallMobile]);
   const currentYear = new Date().getFullYear();
+  const footerLink = (href: Extract<Href, string>, label: string) => (
+    <Link {...link(href)}>
+      <PressableScale onHoverIn={() => warm(href)} onFocus={() => warm(href)} style={styles.columnLink}>
+        <Text style={styles.columnLinkText}>{label}</Text>
+      </PressableScale>
+    </Link>
+  );
 
   return (
-    <View style={styles.footer}>
+    <View role="contentinfo" style={styles.footer}>
       <View style={styles.footerContainer}>
         {/* Top Brand & Mission Banner */}
         <View style={styles.topRow}>
@@ -32,26 +41,18 @@ export function PublicFooter() {
 
           {/* Quick CTA Card */}
           <View style={styles.ctaMiniCard}>
-            <Text style={styles.ctaTitle}>Ready to cultivate or procure?</Text>
-            <Text style={styles.ctaSub}>
-              Deploy precision telemetry in your greenhouse or buy fresh produce directly from verified growers.
-            </Text>
             <View style={styles.ctaButtonsRow}>
-              <PressableScale
-                style={styles.ctaBtnPrimary}
-                onPress={() => navigateWithTransition('/(tabs)/market', 'Market', 'section')}
-                activeScale={0.96}
-              >
-                <Text style={styles.ctaBtnPrimaryText}>Browse Market</Text>
-                <ArrowRight size={13} color={themeColors.actionText} />
-              </PressableScale>
-              <PressableScale
-                style={styles.ctaBtnSecondary}
-                onPress={() => navigateWithTransition('/login', 'Grower Console', 'section')}
-                activeScale={0.96}
-              >
-                <Text style={styles.ctaBtnSecondaryText}>Grower Console</Text>
-              </PressableScale>
+              <Link {...link('/market')}>
+                <PressableScale style={styles.ctaBtnPrimary} activeScale={0.96}>
+                  <Text style={styles.ctaBtnPrimaryText}>Marketplace</Text>
+                  <ArrowRight size={13} color={themeColors.actionText} />
+                </PressableScale>
+              </Link>
+              {account.role !== 'customer' && <Link {...link(account.href)}>
+                <PressableScale style={styles.ctaBtnSecondary} activeScale={0.96}>
+                  <Text style={styles.ctaBtnSecondaryText}>{account.label}</Text>
+                </PressableScale>
+              </Link>}
             </View>
           </View>
         </View>
@@ -59,71 +60,42 @@ export function PublicFooter() {
         <View style={styles.divider} />
 
         {/* Footer Navigation Columns Matrix */}
-        <View style={styles.columnsGrid}>
-          {/* Column 1: Products */}
+        <View role="navigation" accessibilityLabel="Footer navigation" style={styles.columnsGrid}>
           <View style={styles.column}>
-            <Text style={styles.columnHeading}>PLATFORM & TECH</Text>
-            <PressableScale onPress={() => navigateWithTransition('/products', 'Products', 'section')} style={styles.columnLink}>
-              <Text style={styles.columnLinkText}>ESP32-S3 Smart Controller</Text>
-            </PressableScale>
-            <PressableScale onPress={() => navigateWithTransition('/products', 'Products', 'section')} style={styles.columnLink}>
-              <Text style={styles.columnLinkText}>NFT Vertical Gullies</Text>
-            </PressableScale>
-            <PressableScale onPress={() => navigateWithTransition('/products', 'Products', 'section')} style={styles.columnLink}>
-              <Text style={styles.columnLinkText}>Water Quality Monitoring</Text>
-            </PressableScale>
-            <PressableScale onPress={() => navigateWithTransition('/products', 'Products', 'section')} style={styles.columnLink}>
-              <Text style={styles.columnLinkText}>Foliar Vision Scanner</Text>
-            </PressableScale>
+            <Text style={styles.columnHeading}>PROJECT</Text>
+            {footerLink('/products', 'Technology')}
+            {footerLink('/blogs', 'Research')}
           </View>
 
-          {/* Column 2: Ecosystem */}
           <View style={styles.column}>
-            <Text style={styles.columnHeading}>ECOSYSTEM</Text>
-            <PressableScale onPress={() => navigateWithTransition('/(tabs)/market', 'Market', 'section')} style={styles.columnLink}>
-              <Text style={styles.columnLinkText}>Hyperlocal Produce Exchange</Text>
-            </PressableScale>
-            <PressableScale onPress={() => navigateWithTransition('/(tabs)/orders', 'Orders', 'section')} style={styles.columnLink}>
-              <Text style={styles.columnLinkText}>Order Tracking & Proof</Text>
-            </PressableScale>
-            <PressableScale onPress={() => navigateWithTransition('/(tabs)/inventory', 'Inventory', 'section')} style={styles.columnLink}>
-              <Text style={styles.columnLinkText}>Farmer Inventory Hub</Text>
-            </PressableScale>
-            <PressableScale onPress={() => navigateWithTransition('/(tabs)/analytics', 'Analytics', 'section')} style={styles.columnLink}>
-              <Text style={styles.columnLinkText}>Historical Analytics</Text>
-            </PressableScale>
+            <Text style={styles.columnHeading}>SUPPORT</Text>
+            {footerLink('/faq', 'FAQ')}
+            {footerLink('/contact', 'Contact')}
           </View>
 
-          {/* Column 3: Resources */}
-          <View style={styles.column}>
-            <Text style={styles.columnHeading}>KNOWLEDGE & AG</Text>
-            <PressableScale onPress={() => navigateWithTransition('/blogs', 'Research', 'section')} style={styles.columnLink}>
-              <Text style={styles.columnLinkText}>Hydroponic Research Blog</Text>
-            </PressableScale>
-            <PressableScale onPress={() => navigateWithTransition('/faq', 'FAQ', 'section')} style={styles.columnLink}>
-              <Text style={styles.columnLinkText}>Frequently Asked Questions</Text>
-            </PressableScale>
-            <PressableScale onPress={() => navigateWithTransition('/contact', 'Contact', 'section')} style={styles.columnLink}>
-              <Text style={styles.columnLinkText}>Agronomy Consultation</Text>
-            </PressableScale>
-            <PressableScale onPress={() => navigateWithTransition('/(tabs)/ai', 'AI Tools', 'section')} style={styles.columnLink}>
-              <Text style={styles.columnLinkText}>AI Diagnostics Engine</Text>
-            </PressableScale>
-          </View>
+          {account.role && <View style={styles.column}>
+            <Text style={styles.columnHeading}>YOUR ACCOUNT</Text>
+            {footerLink('/orders', 'Orders')}
+            {account.role !== 'customer' && <>
+              {footerLink('/inventory', 'Inventory')}
+              {footerLink('/analytics', 'Sensor analytics')}
+              {footerLink('/ai', 'AI Tools')}
+            </>}
+          </View>}
 
           {/* Column 4: Trust & Assurance */}
           <View style={styles.column}>
             <Text style={styles.columnHeading}>VERIFICATION</Text>
             <View style={styles.trustBadgeWrap}>
-              <ShieldCheck size={14} color={themeColors.primary} />
+              <ShieldCheck size={14} color={themeColors.accent} />
               <Text style={styles.trustBadgeText}>Zero Pesticide Verified</Text>
             </View>
             <View style={styles.trustBadgeWrap}>
-              <Zap size={14} color={themeColors.primary} />
+              <Zap size={14} color={themeColors.accent} />
               <Text style={styles.trustBadgeText}>100% Water Recirculation</Text>
             </View>
             <View style={styles.trustBadgeWrap}>
-              <HeartHandshake size={14} color={themeColors.primary} />
+              <HeartHandshake size={14} color={themeColors.accent} />
               <Text style={styles.trustBadgeText}>Direct Farmer Remittance</Text>
             </View>
           </View>
@@ -136,24 +108,6 @@ export function PublicFooter() {
           <Text style={styles.copyrightText}>
             © {currentYear} HYGROW Systems Inc. All rights reserved.
           </Text>
-
-          <View style={styles.bottomLinks}>
-            <PressableScale onPress={() => navigateWithTransition('/products', 'Products', 'section')}>
-              <Text style={styles.bottomLinkText}>Products</Text>
-            </PressableScale>
-            <Text style={styles.dot}>•</Text>
-            <PressableScale onPress={() => navigateWithTransition('/blogs', 'Research', 'section')}>
-              <Text style={styles.bottomLinkText}>Research</Text>
-            </PressableScale>
-            <Text style={styles.dot}>•</Text>
-            <PressableScale onPress={() => navigateWithTransition('/faq', 'FAQ', 'section')}>
-              <Text style={styles.bottomLinkText}>FAQ</Text>
-            </PressableScale>
-            <Text style={styles.dot}>•</Text>
-            <PressableScale onPress={() => navigateWithTransition('/contact', 'Contact', 'section')}>
-              <Text style={styles.bottomLinkText}>Contact</Text>
-            </PressableScale>
-          </View>
         </View>
       </View>
     </View>
@@ -215,18 +169,6 @@ const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolea
       minWidth: isMobile ? '100%' : 280,
       maxWidth: isMobile ? '100%' : 420,
       flex: 1,
-    },
-    ctaTitle: {
-      fontSize: 16,
-      fontWeight: '700',
-      color: themeColors.adapt('#F8FAF8', themeColors.text),
-      marginBottom: 6,
-    },
-    ctaSub: {
-      fontSize: 13,
-      color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
-      lineHeight: 18,
-      marginBottom: 16,
     },
     ctaButtonsRow: {
       flexDirection: 'row',
@@ -317,20 +259,5 @@ const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolea
     copyrightText: {
       fontSize: 13,
       color: themeColors.adapt('#6B7E72', themeColors.textMuted),
-    },
-    bottomLinks: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-      flexWrap: 'wrap',
-    },
-    bottomLinkText: {
-      fontSize: 13,
-      color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
-      fontWeight: '500',
-    },
-    dot: {
-      color: '#3D4D43',
-      fontSize: 13,
     },
   });

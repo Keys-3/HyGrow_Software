@@ -164,7 +164,7 @@ export default function ListingDetailScreen() {
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={themeColors.primary} />
+        <ActivityIndicator size="large" color={themeColors.accent} />
         <Text style={styles.loadingText}>Loading listing...</Text>
       </View>
     );
@@ -237,7 +237,7 @@ export default function ListingDetailScreen() {
           amount: orderData.order.amount,
           name: 'HYGROW Marketplace',
           order_id: orderData.order.id,
-          theme: { color: themeColors.primary }
+          theme: { color: themeColors.accent }
         };
 
         if (Platform.OS === 'web') {
@@ -451,7 +451,7 @@ export default function ListingDetailScreen() {
     <View style={styles.container}>
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <Pressable onPress={goBack} style={styles.backBtn}>
-        <ArrowLeft size={16} color={themeColors.primary} />
+        <ArrowLeft size={16} color={themeColors.accent} />
         <Text style={styles.backText}>Marketplace</Text>
       </Pressable>
 
@@ -828,7 +828,7 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
     alignSelf: 'flex-start',
   },
   backText: {
-    color: colors.primary,
+    color: colors.accent,
     ...typography.body,
     fontWeight: '600',
   },
@@ -851,7 +851,7 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
   },
   badgeText: {
     ...typography.caption,
-    color: colors.primary,
+    color: colors.accent,
     fontWeight: '600',
     textTransform: 'uppercase',
   },
@@ -862,7 +862,7 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
   },
   price: {
     ...typography.h2,
-    color: colors.primary,
+    color: colors.accent,
   },
   unit: {
     ...typography.body,
@@ -892,7 +892,7 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
   avatarText: {
     fontSize: 20,
     fontWeight: 'bold',
-    color: colors.primary,
+    color: colors.accent,
   },
   sellerInfo: {
     flex: 1,
@@ -984,7 +984,7 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
   contactBtnHalfText: {
     ...typography.body,
     fontWeight: '700',
-    color: colors.primary,
+    color: colors.accent,
   },
   buyBtn: {
     flex: 1,
@@ -1150,7 +1150,7 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
     fontWeight: '500',
   },
   paymentOptionTextActive: {
-    color: colors.primary,
+    color: colors.accent,
     fontWeight: '700',
   },
   upiInfoText: {
@@ -1185,7 +1185,7 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
   },
   summaryTotalValue: {
     ...typography.h3,
-    color: colors.primary,
+    color: colors.accent,
   },
   modalActions: {
     flexDirection: 'row',

@@ -132,7 +132,7 @@ export default function ContactSellerScreen() {
         {attachment ? (
           <View style={styles.attachmentPreview}>
             <View style={styles.attachmentInfo}>
-              <Paperclip size={16} color={themeColors.primary} />
+              <Paperclip size={16} color={themeColors.accent} />
               <Text style={styles.attachmentText} numberOfLines={1}>
                 {attachment.fileName || 'Image attached'}
               </Text>
@@ -143,7 +143,7 @@ export default function ContactSellerScreen() {
           </View>
         ) : (
           <Pressable style={styles.attachBtn} onPress={handlePickImage}>
-            <Paperclip size={20} color={themeColors.primary} />
+            <Paperclip size={20} color={themeColors.accent} />
             <Text style={styles.attachBtnText}>Attach Image</Text>
           </Pressable>
         )}
@@ -220,7 +220,7 @@ const createStyles = (colors) => StyleSheet.create({
     marginBottom: spacing.md,
   },
   backText: {
-    color: colors.primary,
+    color: colors.accent,
     ...typography.body,
     fontWeight: '600',
   },
@@ -293,7 +293,7 @@ const createStyles = (colors) => StyleSheet.create({
   attachBtnText: {
     ...buttonLabelAlignment,
     ...typography.body,
-    color: colors.primary,
+    color: colors.accent,
     marginLeft: spacing.xs,
     fontWeight: '500',
   },

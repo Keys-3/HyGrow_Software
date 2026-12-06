@@ -83,11 +83,13 @@ export function createChatGrounding(devices, now = Date.now, marketplace) {
       crop: board.activeCrop ? { name: safeLabel(board.activeCrop), plantedOn: cycle?.plantingDate ?? null } : null,
       firmware: safeLabel(latest?.firmwareVersion),
       capturedAt: iso(captured),
+      timeZone: board.timeZone ?? cycle?.timeZone,
       stale: captured == null || now() - captured > Math.max(30_000, 3 * (latest?.readIntervalMs || 0), 3 * (latest?.uploadIntervalMs || 0)),
       readings,
       ...(loadTrend && { trends, trendStartsAt: iso(recent[0]?.capturedAt) }),
-      ...(loadLogs && { plantLogs: logs.map(({ dateString, sampleCount, readings }) => ({
+      ...(loadLogs && { plantLogs: logs.map(({ dateString, sampleCount, readings, stage, stageSource }) => ({
         date: dateString, samples: sampleCount,
+        ...(stage && { stage, stageEstimated: stageSource === 'estimated' }),
         averages: entries.flatMap(([key, [label, unit]]) =>
           Number.isFinite(readings?.[key]) ? [{ label, unit, value: number(readings[key]) }] : []),
       })) }),

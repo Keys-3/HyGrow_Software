@@ -131,7 +131,7 @@ async function requestAccount(path = '', method = 'GET', body?: unknown, token?:
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (response.headers?.get('content-type')?.includes('text/html')) {
-      throw new AccountRequestError(502, 'The account API is not connected. Restart the HyGrow development server or open the hosted site.');
+      throw new AccountRequestError(502, 'We couldn’t reach HyGrow. Please try again in a moment.');
     }
     const payload = record(await response.json().catch(() => null));
     if (!response.ok) {

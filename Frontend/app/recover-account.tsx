@@ -3,6 +3,7 @@ import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import Head from 'expo-router/head';
 import { CommonActions } from 'expo-router/react-navigation';
+import { BrandIcon } from '../src/components/BrandIcon';
 import { PageScrollView } from '../src/components/layout/PageScrollView';
 import { PressableScale } from '../src/components/PressableScale';
 import { SettingsCard } from '../src/components/SettingsLayout';
@@ -87,15 +88,18 @@ export default function RecoverAccount() {
   return <PageScrollView contentContainerStyle={styles.page} automaticallyAdjustKeyboardInsets>
     <Head><meta name="referrer" content="no-referrer" /></Head>
     <SettingsCard style={styles.card}>
-      <Text role="heading" aria-level={1} style={[typography.h1, { color: theme.text }]}>{title}</Text>
-      <Text style={[typography.body, { color: theme.textSecondary }]}>{instructions}</Text>
+      <View style={styles.heading}>
+        <BrandIcon size={44} />
+        <Text role="heading" aria-level={1} style={[typography.h1, { color: theme.text, textAlign: 'center' }]}>{title}</Text>
+        <Text style={[typography.body, { color: theme.textSecondary, textAlign: 'center' }]}>{instructions}</Text>
+      </View>
       {valid && resetting && <>
         <TextInput accessibilityLabel="New password" placeholder="New password" placeholderTextColor={theme.textMuted}
           value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" maxLength={128}
           editable={!busy} style={fieldStyle} />
         <TextInput accessibilityLabel="Confirm new password" placeholder="Confirm password" placeholderTextColor={theme.textMuted}
           value={confirmation} onChangeText={setConfirmation} secureTextEntry autoComplete="new-password" maxLength={128}
-          editable={!busy} style={fieldStyle} />
+          editable={!busy} style={fieldStyle} returnKeyType="done" onSubmitEditing={submit} />
       </>}
       {error ? <Text accessibilityRole="alert" style={[typography.bodySmall, { color: theme.danger }]}>{error}</Text> : null}
       <PressableScale accessibilityRole="button" disabled={busy} onPress={valid ? submit : finish}
@@ -109,7 +113,8 @@ export default function RecoverAccount() {
 }
 
 const styles = StyleSheet.create({
-  page: { flexGrow: 1, justifyContent: 'center', padding: spacing.lg, maxWidth: 560 },
+  page: { flexGrow: 1, justifyContent: 'center', padding: spacing.md, maxWidth: 688 },
+  heading: { alignItems: 'center', gap: spacing.sm, marginBottom: spacing.sm },
   card: { padding: spacing.lg, gap: spacing.md, width: '100%' },
   field: { ...typography.body, minHeight: 48, borderWidth: 1, borderRadius: borderRadius.md, paddingHorizontal: spacing.md },
   action: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: borderRadius.md, padding: spacing.sm },

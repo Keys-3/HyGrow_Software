@@ -14,6 +14,7 @@ export default function Index() {
         : <DashboardLoadingSkeleton withHeader />;
     }
     if (isAuthenticated && user) return <Redirect href={signedInHomePath(user.role)} />;
+    return <Redirect href="/welcome" />;
   }
 
   return <HomeScreen />;
