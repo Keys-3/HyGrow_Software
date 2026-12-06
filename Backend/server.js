@@ -22,6 +22,8 @@ import { createSensorNotifications, sensorNotificationSchema } from './services/
 import { createSensorTelemetryArchive } from './services/sensorTelemetryArchive.js';
 import { chatArchiveSchema, createChatArchive } from './services/chatArchive.js';
 import { createChatGrounding } from './services/chatGrounding.js';
+import { createCropSeasonAdvice } from './services/cropSeasonAdvice.js';
+import { createChatActions } from './services/chatActions.js';
 import { welcomeEmail } from './services/transactionalEmails.js';
 const port = Number(process.env.PORT || 3000);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer between 1 and 65535.');
@@ -104,6 +106,7 @@ async function startCoolify() {
     }
     pruneSamples = setInterval(pruneExpiredData, 15 * 60_000).unref();
     pruneExpiredData();
+    const marketplace = createPostgresMarketplace(runtime.pool);
     return createCoolifyApp(runtime, {
       behindCoolifyProxy: process.env.HYGROW_BEHIND_COOLIFY_PROXY === 'true',
       telemetryArchive,
@@ -111,9 +114,11 @@ async function startCoolify() {
       googleRouter: google ? createPostgresGoogleAccountsRouter({ google, authLimits: authLimits.slice(0, 1) }) : undefined,
       aiRouter: createPostgresAiRouter({
         authenticate: authenticateAccount, getRedis: runtime.getRedis,
-        providers: { chat: { archive: createChatArchive(runtime.pool), retrieve: createChatGrounding(devices), fallbackModel: 'gemini-flash-lite-latest' } },
+        providers: { chat: { archive: createChatArchive(runtime.pool), retrieve: createChatGrounding(devices, Date.now, marketplace),
+          actions: createChatActions({ getRedis: runtime.getRedis, devices, marketplace, accounts }),
+          seasonAdvice: createCropSeasonAdvice(), fallbackModel: 'gemini-flash-lite-latest' } },
       }),
-      marketplaceRouter: createPostgresMarketplaceRouter({ marketplace: createPostgresMarketplace(runtime.pool), authenticate: authenticateAccount }),
+      marketplaceRouter: createPostgresMarketplaceRouter({ marketplace, authenticate: authenticateAccount }),
       contactRouter: createPostgresContactRouter({ getRedis: runtime.getRedis }),
       notificationRouter: createSensorNotificationsRouter({ authenticate: authenticateAccount, notifications, getRedis: runtime.getRedis }),
       deviceRouter: createDeviceSetupRouter({

@@ -6,13 +6,14 @@ import ts from 'typescript';
 import { canonicalSensorChannel, isSensorEnabled } from '../src/utils/sensorPreferences.ts';
 import { SENSOR_HEALTH_KEYS, sensorNote } from '../src/utils/telemetry.ts';
 import * as dashboardTelemetry from '../src/utils/dashboardTelemetry.ts';
+import { targetStatus } from '../src/utils/plantThresholds.ts';
 
 const src = readFileSync(new URL('../app/(tabs)/dashboard/[sensorId].js', import.meta.url), 'utf8');
 const { outputText } = ts.transpileModule(src, {
   compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS },
 });
 
-function renderRoute(sensorId, preferences = {}, current = null, activeSet) {
+function renderRoute(sensorId, preferences = {}, current = null, activeSet, targetContext) {
   const jsx = (type, props) => ({ type, props });
   const modules = {
     'react/jsx-runtime': { jsx, jsxs: jsx },
@@ -27,8 +28,9 @@ function renderRoute(sensorId, preferences = {}, current = null, activeSet) {
     '../../../src/utils/sensorPreferences': { canonicalSensorChannel, isSensorEnabled },
     '../../../src/utils/telemetry': { SENSOR_HEALTH_KEYS, sensorNote },
     '../../../src/utils/dashboardTelemetry': dashboardTelemetry,
+    '../../../src/utils/plantThresholds': { targetStatus },
     '../../../src/hooks/useMultiSensorSets': { useMultiSensorSets: () => ({
-      activeSet, activeTelemetry: current, source: current ? 'cloud' : 'unavailable', history: [],
+      activeSet, targetContext, activeTelemetry: current, source: current ? 'cloud' : 'unavailable', history: [],
     }) },
     '../../../src/utils/constants': { SENSOR_CONFIG: { temperature: { label: 'Air temperature', unit: '°C' } } },
     '../../../src/theme/theme': { useThemeColors: () => ({}), spacing: {}, typography: {}, borderRadius: {} },
@@ -66,4 +68,13 @@ test('sensor detail uses the paired crop and its configured limits', () => {
   assert.match(detail, /Fenugreek \(Methi\)/);
   assert.match(detail, /21.*26/);
   assert.doesNotMatch(detail, /Lettuce/);
+});
+
+test('sensor detail uses the sample period and shows the matching critical status', () => {
+  const route = renderRoute('temperature', {}, { temperature: 24, sensorStatus: {} }, {
+    crop: 'Lettuce', thresholds: { temperature: { min: 21, max: 26 } },
+  }, { period: 'night', thresholds: { temperature: { min: 17, max: 20, warningMin: 13, warningMax: 23 } } });
+  const detail = JSON.stringify(route.type(route.props));
+  assert.match(detail, /Night targets/);
+  assert.match(detail, /Critical/);
 });

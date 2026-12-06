@@ -93,6 +93,17 @@ public final class HyGrowDeviceModule: Module {
       }
     }
 
+    AsyncFunction("revealWifiPassword") { (deviceId: String, epoch: Int, key: String, adminPassword: String, promise: Promise) in
+      DispatchQueue.main.async {
+        self.localNetwork.revealWifiPassword(deviceId, epoch: epoch, key: key, adminPassword: adminPassword) { result in
+          switch result {
+          case .success(let status): promise.resolve(status)
+          case .failure(let error): rejectDeviceTransport(promise, error)
+          }
+        }
+      }
+    }
+
     AsyncFunction("ownedDoctorUrl") { (deviceId: String, epoch: Int, key: String, promise: Promise) in
       DispatchQueue.main.async {
         self.localNetwork.readDoctorUrl(deviceId, epoch: epoch, key: key) { result in

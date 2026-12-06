@@ -1,8 +1,10 @@
-import { useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, Platform, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Keyboard, Platform, StyleSheet, Switch, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SlidersHorizontal } from 'lucide-react-native';
 import { PressableScale } from '../../src/components/PressableScale';
+import SensorRangeSlider from '../../src/components/SensorRangeSlider';
+import { deviceCropTargetsAt, getPlantTargets, LIGHT_SENSOR_MAX } from '../../src/utils/plantThresholds';
 import { SettingsCard, SettingsPage } from '../../src/components/SettingsLayout';
 import { useOpenDeviceScreen } from '../../src/components/transitions/ScreenTransitionProvider';
 import { refreshOwnedDevices, saveOwnedDeviceTargets, useDeviceDirectory } from '../../src/store/deviceDirectory';
@@ -13,35 +15,48 @@ import { SENSOR_CHANNELS } from '../../src/utils/sensorPreferences';
 const channels = Object.keys(SENSOR_CHANNELS);
 const limits = {
   temperature: [-80, 150], humidity: [0, 100], ph: [0, 14], tds: [0, 1000000],
-  waterLevel: [0, 100], lightIntensity: [0, 10000000], vpd: [0, 100], waterTemp: [-80, 150],
+  waterLevel: [0, 100], lightIntensity: [0, LIGHT_SENSOR_MAX], vpd: [0, 100], waterTemp: [-80, 150],
 };
-const decimal = /^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:e[+-]?\d+)?$/i;
+const scale = {
+  temperature: [0, 45, 0.5], humidity: [0, 100, 1], ph: [3, 10, 0.1], tds: [0, 3000, 25],
+  waterLevel: [0, 100, 1], lightIntensity: [0, LIGHT_SENSOR_MAX, 25], vpd: [0, 3, 0.05], waterTemp: [0, 45, 0.5],
+};
+const boundaryLabels = ['Warning starts', 'Optimal starts', 'Optimal ends', 'Warning ends'];
+const fieldNames = ['warningMin', 'min', 'max', 'warningMax'];
+const decimal = /^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)$/;
+const editableLimits = (key, period) => key === 'waterLevel' || (key === 'lightIntensity' && period === 'day') ? [0, 1]
+  : key === 'lightIntensity' ? [2, 3] : [0, 1, 2, 3];
 
-function initialRanges(targets) {
-  return Object.fromEntries(channels.map(key => [key, {
-    min: targets?.[key]?.min?.toString() ?? '', max: targets?.[key]?.max?.toString() ?? '',
-  }]));
+function toValues(range, key, period) {
+  const [lo, hi] = limits[key];
+  const margin = Math.max(0.01, range.max - range.min) * 0.25;
+  const values = [Math.max(lo, range.warningMin ?? range.min - margin), range.min, range.max, Math.min(hi, range.warningMax ?? range.max + margin)];
+  const editable = editableLimits(key, period);
+  return values.map((value, index) => editable.includes(index) ? Number(value.toFixed(2)) : index < 2 ? lo : hi);
 }
 
-function readRanges(fields) {
+function makeFields(targets, period) {
+  return Object.fromEntries(channels.map(key => [key, { enabled: Boolean(targets?.[key]),
+    values: targets?.[key] ? toValues(targets[key], key, period).map(String) : [] }]));
+}
+
+function initialRanges(device) {
+  const { day, night } = deviceCropTargetsAt({ targets: device.activeTargets, nightTargets: device.activeNightTargets });
+  return { day: makeFields(day, 'day'), night: makeFields(night, 'night') };
+}
+
+const parseValues = input => input.values.map(value => decimal.test(value.trim()) ? Number(value.replace(',', '.')) : NaN);
+const ordered = (values, key) => values.length === 4 && values.every(Number.isFinite) && values[0] >= limits[key][0] &&
+  values[3] <= limits[key][1] && values.every((value, index) => !index || value >= values[index - 1]);
+
+function readRanges(fields, period) {
   const targets = {};
   const errors = {};
   for (const key of channels) {
-    const minText = fields[key].min.trim();
-    const maxText = fields[key].max.trim();
-    if (!minText && !maxText) continue;
-    const min = Number(minText.replace(',', '.'));
-    const max = Number(maxText.replace(',', '.'));
-    const [lowest, highest] = limits[key];
-    if (!decimal.test(minText) || !decimal.test(maxText) || !Number.isFinite(min) || !Number.isFinite(max)) {
-      errors[key] = 'Enter a number for both limits.';
-    } else if (min > max) {
-      errors[key] = 'Minimum must be at or below maximum.';
-    } else if (min < lowest || max > highest) {
-      errors[key] = `Enter limits from ${lowest} to ${highest}.`;
-    } else {
-      targets[key] = { min, max };
-    }
+    if (!fields[key].enabled) continue;
+    const values = parseValues(fields[key]);
+    if (!ordered(values, key)) errors[period + key] = 'Enter limits in order, from lowest to highest, within the sensor range.';
+    else targets[key] = Object.fromEntries(fieldNames.map((name, index) => [name, values[index]]));
   }
   return { targets, errors };
 }
@@ -56,10 +71,11 @@ export default function DeviceThresholdsScreen() {
   const device = typeof deviceId === 'string' ? devices.find(device => device.deviceId === deviceId) : undefined;
   const waiting = typeof deviceId === 'string' && !device && (loading || (!confirmed && !error));
   const fromDashboard = returnTo === 'dashboard';
-  const fallback = fromDashboard ? '/dashboard' : '/manage-devices';
+  const fromSettings = returnTo === 'settings';
+  const fallback = fromDashboard ? '/dashboard' : fromSettings ? { pathname: '/settings', params: { section: 'sensors' } } : '/manage-devices';
 
   return <SettingsPage title="Adjust thresholds" onBack={() => router.canGoBack() ? router.back() : router.replace(fallback)}
-    backLabel={fromDashboard ? 'Dashboard' : 'Manage devices'} testID="device-thresholds-page">
+    backLabel={fromDashboard ? 'Dashboard' : fromSettings ? 'Sensor customization' : 'Manage devices'} testID="device-thresholds-page">
     {device && <SettingsCard style={styles.context}>
       <View style={styles.contextIcon}><SlidersHorizontal size={20} color={theme.primary} /></View>
       <View style={styles.contextCopy}>
@@ -89,36 +105,41 @@ function ThresholdForm({ device }) {
   const theme = useThemeColors();
   const styles = createStyles(theme);
   const { width } = useWindowDimensions();
-  const [fields, setFields] = useState(() => initialRanges(device.activeTargets));
+  const preset = getPlantTargets({ crop: device.activeCrop });
+  const saved = useMemo(() => initialRanges(device), [device.activeTargets, device.activeNightTargets]);
+  const [draft, setDraft] = useState(null);
+  const [period, setPeriod] = useState('day');
   const [errors, setErrors] = useState({});
   const [status, setStatus] = useState(null);
   const [saving, setSaving] = useState(false);
   const sending = useRef(false);
-  const savedRanges = initialRanges(device.activeTargets);
-  const dirty = channels.some(key => fields[key].min !== savedRanges[key].min || fields[key].max !== savedRanges[key].max);
+  const fields = draft ?? saved;
+  const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved);
 
-  function change(key, bound, value) {
-    setFields(current => ({ ...current, [key]: { ...current[key], [bound]: value } }));
-    setErrors(current => ({ ...current, [key]: undefined }));
+  function change(key, value) {
+    setDraft(current => ({ ...(current ?? saved), [period]: { ...(current ?? saved)[period], [key]: value } }));
+    setErrors(current => ({ ...current, [period + key]: undefined }));
     setStatus(null);
   }
 
   async function save() {
     if (sending.current || !dirty) return;
     Keyboard.dismiss();
-    const validated = readRanges(fields);
-    setErrors(validated.errors);
-    if (Object.keys(validated.errors).length) {
+    const day = readRanges(fields.day, 'day');
+    const night = readRanges(fields.night, 'night');
+    const invalid = { ...day.errors, ...night.errors };
+    setErrors(invalid);
+    if (Object.keys(invalid).length) {
+      setPeriod(Object.keys(day.errors).length ? 'day' : 'night');
       setStatus({ text: 'Check the highlighted ranges.', error: true });
       return;
     }
-
     sending.current = true;
     setSaving(true);
     setStatus(null);
     try {
-      const cycle = await saveOwnedDeviceTargets(device.deviceId, device.activeCycleId, device.ownershipEpoch, validated.targets);
-      setFields(initialRanges(cycle.targets));
+      await saveOwnedDeviceTargets(device.deviceId, device.activeCycleId, device.ownershipEpoch, day.targets, night.targets);
+      setDraft(null);
       setStatus({ text: 'Thresholds saved.' });
     } catch (error) {
       setStatus({ text: error instanceof Error ? error.message : 'Could not save thresholds. Try again.', error: true });
@@ -130,26 +151,67 @@ function ThresholdForm({ device }) {
   }
 
   return <View style={styles.form}>
-    <Text style={styles.secondary}>Leave both limits empty to turn off alerts for that sensor.</Text>
-    <View style={[styles.ranges, width >= 800 && styles.rangesWide]}>
+    <View style={styles.toolbar}>
+      <View style={styles.toolbar} accessibilityLabel="Target period">
+        {['day', 'night'].map(choice => <PressableScale key={choice} accessibilityRole="button"
+          accessibilityState={{ selected: period === choice }} onPress={() => setPeriod(choice)}
+          style={[styles.periodButton, period === choice && styles.selectedPeriod]}>
+          <Text style={styles.fieldTitle}>{choice === 'day' ? 'Day · 06:00–18:00' : 'Night · 18:00–06:00'}</Text>
+        </PressableScale>)}
+      </View>
+      <PressableScale accessibilityRole="button" style={styles.periodButton} disabled={saving} onPress={() => {
+        setDraft({ day: makeFields(preset.day, 'day'), night: makeFields(preset.night, 'night') });
+        setErrors({});
+        setStatus({ text: 'Crop presets loaded. Save to apply.' });
+      }}><Text style={styles.fieldTitle}>Use crop presets</Text></PressableScale>
+    </View>
+    <Text style={styles.secondary}>{device.timeZone || 'Asia/Kolkata'} · Drag a boundary or enter its value.</Text>
+    <View style={styles.toolbar}>
+      {[['Optimal', theme.successDark], ['Warning', theme.warningDark], ['Critical', theme.danger]].map(([label, color]) =>
+        <View key={label} style={styles.legend}><View style={[styles.legendDot, { backgroundColor: color }]} /><Text style={styles.secondary}>{label}</Text></View>)}
+    </View>
+    <View style={[styles.ranges, width >= 900 && styles.rangesWide]}>
       {channels.map(key => {
         const label = SENSOR_CHANNELS[key];
         const unit = SENSOR_CONFIG[key].unit;
-        return <SettingsCard key={key} style={[styles.range, width >= 800 && styles.rangeWide]}>
-          <Text accessibilityRole="header" style={styles.fieldTitle}>{label}{unit ? ` (${unit})` : ''}</Text>
-          <View style={styles.inputs}>
-            {['min', 'max'].map(bound => {
-              const boundLabel = bound === 'min' ? 'Minimum' : 'Maximum';
-              return <View style={styles.field} key={bound}>
-                <Text style={styles.secondary}>{boundLabel}</Text>
-                <TextInput accessibilityLabel={`${label} ${boundLabel.toLowerCase()}`} testID={`threshold-${key}-${bound}`}
-                  autoCorrect={false} keyboardType={Platform.OS === 'ios' && limits[key][0] < 0 ? 'numbers-and-punctuation' : 'numeric'}
-                  value={fields[key][bound]} onChangeText={value => change(key, bound, value)} editable={!saving}
-                  style={[styles.input, errors[key] && styles.invalid]} />
-              </View>;
-            })}
+        const input = fields[period][key];
+        const allowed = editableLimits(key, period);
+        const fallback = toValues(preset[period][key], key, period);
+        const parsed = parseValues(input);
+        const values = ordered(parsed, key) ? parsed : fallback;
+        const bounds = [Math.min(scale[key][0], values[0]), Math.max(scale[key][1], values[3])];
+        return <SettingsCard key={key} style={[styles.range, width >= 900 && styles.rangeWide]}>
+          <View style={styles.sensorHeader}>
+            <Text accessibilityRole="header" style={styles.fieldTitle}>{label}{unit ? ' (' + unit + ')' : ''}</Text>
+            <Switch accessibilityLabel={label + ' alerts'} value={input.enabled} disabled={saving}
+              onValueChange={enabled => change(key, { enabled, values: enabled && !input.values.length ? fallback.map(String) : input.values })} />
           </View>
-          {errors[key] && <Text accessibilityRole="alert" style={styles.error}>{errors[key]}</Text>}
+          {key === 'waterLevel' && <Text style={styles.secondary}>Low reservoir level only</Text>}
+          {key === 'lightIntensity' && <Text style={styles.secondary}>{period === 'day' ? 'Low light' : 'Excess light'} · 0–3,500 lux</Text>}
+          {input.enabled && <>
+            <SensorRangeSlider key={period + key} name={label} values={values} bounds={bounds} editable={allowed} step={scale[key][2]}
+              colors={[theme.danger, theme.warningDark, theme.successDark, theme.warningDark, theme.danger]}
+              disabled={saving} onChange={(index, raw, step) => {
+                const lower = values[index - 1] ?? bounds[0];
+                const upper = values[index + 1] ?? bounds[1];
+                const next = [...values];
+                next[index] = Math.max(lower, Math.min(upper, Number((Math.round(raw / step) * step).toFixed(2))));
+                change(key, { enabled: true, values: next.map(String) });
+              }} />
+            <View style={styles.inputs}>
+              {allowed.map(index => <View style={styles.field} key={index}>
+                <Text style={styles.secondary}>{boundaryLabels[index]}</Text>
+                <TextInput accessibilityLabel={label + ' ' + boundaryLabels[index].toLowerCase()}
+                  testID={'threshold-' + key + '-' + fieldNames[index]}
+                  keyboardType={Platform.OS === 'ios' && limits[key][0] < 0 ? 'numbers-and-punctuation' : 'numeric'}
+                  value={input.values[index]} onChangeText={value => {
+                    const next = [...input.values]; next[index] = value;
+                    change(key, { enabled: true, values: next });
+                  }} editable={!saving} style={[styles.input, errors[period + key] && styles.invalid]} />
+              </View>)}
+            </View>
+          </>}
+          {errors[period + key] && <Text accessibilityRole="alert" style={styles.error}>{errors[period + key]}</Text>}
         </SettingsCard>;
       })}
     </View>
@@ -170,6 +232,12 @@ const createStyles = theme => StyleSheet.create({
   secondary: { ...typography.bodySmall, color: theme.textSecondary },
   notice: { gap: spacing.sm, padding: spacing.md },
   form: { gap: spacing.md },
+  toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  periodButton: { minHeight: 44, paddingHorizontal: spacing.sm, justifyContent: 'center', borderRadius: borderRadius.sm, borderColor: theme.border, borderWidth: 1, backgroundColor: theme.surface },
+  selectedPeriod: { borderColor: theme.primary },
+  legend: { flexDirection: 'row', alignItems: 'center', gap: 5, marginRight: spacing.sm },
+  legendDot: { width: 8, height: 8, borderRadius: 4 },
+  sensorHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   ranges: { gap: spacing.sm },
   rangesWide: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
   range: { gap: spacing.sm, padding: spacing.md, minWidth: 0 },

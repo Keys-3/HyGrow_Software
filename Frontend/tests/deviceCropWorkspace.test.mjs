@@ -56,39 +56,49 @@ function find(element, predicate) {
   return predicate(element) ? element : find(element.props?.children, predicate);
 }
 
-test('Plant Logs shows two short summary cards at phone widths and the full summary on desktop', () => {
+test('Plant Logs shows the inline summary and divider on phone, tablet and desktop', () => {
   const catalogSource = readFileSync(new URL('../src/components/PlantLogsCatalog.js', import.meta.url), 'utf8');
   const compiled = ts.transpileModule(catalogSource, { compilerOptions: {
     module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022,
   } });
   const jsx = (type, props) => ({ type, props });
   const { output } = mount();
-  const summaryTexts = width => {
+  const catalogAt = width => {
     const exports = {};
     const modules = {
       react: { useMemo: callback => callback(), useState: initial => [initial] },
       'react/jsx-runtime': { jsx, jsxs: jsx },
       'react-native': {
         StyleSheet: { create: styles => styles }, useWindowDimensions: () => ({ width }),
+        Platform: { select: options => options.web },
         ScrollView: 'ScrollView', Text: 'Text', View: 'View',
       },
       '../theme/theme': { useThemeColors: () => ({ adapt: (_dark, light) => light }),
         spacing: { sm: 8, md: 16 }, borderRadius: {}, typography: {} },
     };
     vm.runInNewContext(compiled.outputText, { exports, require: key => modules[key] ?? {} });
-    const catalog = exports.default({ ...output.managedCatalog, crops: [] });
-    const summaryRow = catalog.props.children.props.children[1];
-    const texts = element => {
-      if (Array.isArray(element)) return Array.from(element).flatMap(texts);
-      if (element?.type === 'Text') return element.props.children;
-      return element?.props ? texts(element.props.children) : [];
-    };
-    return Array.from(summaryRow.props.children, texts);
+    return exports.default({ ...output.managedCatalog, crops: [] });
   };
 
-  assert.deepEqual(summaryTexts(320), [['Devices', '2'], ['Telemetry source', 'Waiting for data']]);
-  assert.deepEqual(summaryTexts(1280).map(card => card[0]), ['Active crops', 'Devices', 'Recorded cycles', 'Telemetry source']);
-  assert.ok(summaryTexts(1280)[1].includes('Paired to your account'));
+  for (const width of [320, 768, 1024, 1440]) {
+    const catalog = catalogAt(width);
+    assert.ok(find(catalog, node => node.props?.children === '1 active crop  ·  2 devices  ·  2 recorded cycles'));
+    assert.ok(find(catalog, node => node.props?.testID === 'plant-logs-divider'));
+  }
+});
+
+test('catalog crop changes retain the selected device and current cycle, and empty accounts can pair a device', () => {
+  const { output, navigations } = mount();
+  output.managedCatalog.onManageCrop(inactiveDevice);
+  output.managedCatalog.onManageCrop(activeDevice);
+  assert.equal(navigations[0].params.deviceId, 'board-a');
+  assert.equal(navigations[0].params.replaceCycleId, undefined);
+  assert.equal(navigations[1].params.deviceId, 'board-b');
+  assert.equal(navigations[1].params.replaceCycleId, 'active');
+  const empty = mount({ devices: [], cycles: [] });
+  assert.equal(empty.output.managedCatalog.emptyAction.label, 'Add device');
+  empty.output.managedCatalog.emptyAction.onPress();
+  assert.equal(empty.navigations[0], '/manage-devices');
 });
 
 test('Plant Logs lists each owned board once and keeps earlier crop records accessible', () => {

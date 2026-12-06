@@ -95,11 +95,12 @@ test('evaluateSetAlerts generates alerts based on that specific set thresholds',
     tds: 1000,
     waterTemp: 19.0,
     waterLevel: 80,
-    lightIntensity: 15000,
+    lightIntensity: 3000,
     vpd: 1.0,
   };
 
-  const alertsNone = evaluateSetAlerts(normalTelemetry, testSet);
+  const time = new Date('2026-11-25T06:30:00Z');
+  const alertsNone = evaluateSetAlerts(normalTelemetry, testSet, time);
   assert.equal(alertsNone.length, 0);
 
   // Overheating Strawberry Tower (temp = 28°C > limit 24°C)
@@ -108,7 +109,7 @@ test('evaluateSetAlerts generates alerts based on that specific set thresholds',
     temperature: 28.0,
   };
 
-  const alertsHot = evaluateSetAlerts(hotTelemetry, testSet);
+  const alertsHot = evaluateSetAlerts(hotTelemetry, testSet, time);
   assert.equal(alertsHot.length, 1);
   assert.equal(alertsHot[0].setId, 'set-test');
   assert.equal(alertsHot[0].setName, 'Strawberry Tower');

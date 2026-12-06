@@ -102,9 +102,9 @@ export function selectManagedDevice(deviceId: string) {
   void AsyncStorage.setItem(key(uid), JSON.stringify({ devices, activeDeviceId: deviceId })).catch(() => {});
 }
 
-export async function saveOwnedDeviceTargets(deviceId: string, cycleId: string, ownershipEpoch: number, targets: NonNullable<OwnedDevice['activeTargets']>) {
+export async function saveOwnedDeviceTargets(deviceId: string, cycleId: string, ownershipEpoch: number, targets: NonNullable<OwnedDevice['activeTargets']>, nightTargets?: NonNullable<OwnedDevice['activeNightTargets']>) {
   const owner = currentDeviceOwner();
-  const { cycle } = await updateDeviceCycleTargets(deviceId, cycleId, ownershipEpoch, targets);
+  const { cycle } = await updateDeviceCycleTargets(deviceId, cycleId, ownershipEpoch, targets, nightTargets);
   const inFlight = pending;
   if (inFlight && inFlight.uid === owner) await inFlight.promise;
   const { uid, devices, activeDeviceId } = useDeviceDirectory.getState();
@@ -112,7 +112,8 @@ export async function saveOwnedDeviceTargets(deviceId: string, cycleId: string, 
     const belongsToCycle = (device: OwnedDevice) => device.deviceId === cycle.deviceId &&
       device.ownershipEpoch === cycle.ownershipEpoch && device.activeCycleId === cycle.id;
     if (devices.some(belongsToCycle)) {
-      const updated = devices.map(device => belongsToCycle(device) ? { ...device, activeTargets: cycle.targets ?? {} } : device);
+      const updated = devices.map(device => belongsToCycle(device)
+        ? { ...device, activeTargets: cycle.targets ?? {}, activeNightTargets: cycle.nightTargets ?? null } : device);
       useDeviceDirectory.setState({ devices: updated });
       await AsyncStorage.setItem(key(uid), JSON.stringify({ devices: updated, activeDeviceId })).catch(() => {});
     }

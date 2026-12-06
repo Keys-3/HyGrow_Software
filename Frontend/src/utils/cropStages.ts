@@ -3,11 +3,12 @@ import { getCropPresetKey } from './plantThresholds.ts';
 type Stage = 'Seedling' | 'Vegetative' | 'Flowering' | 'Fruiting' | 'Harvest Ready';
 type PresetKey = NonNullable<ReturnType<typeof getCropPresetKey>>;
 
-// Use HyGrow's existing crop durations as planning estimates. Actual stages vary
-// by cultivar, starting material, and growing conditions.
+// Use planting-to-first-harvest estimates. Grower-entered cycle duration and
+// observed stages take precedence.
 // https://www.pubs.ext.vt.edu/content/pubs_ext_vt_edu/en/SPES/spes-466/spes-466.html
+// https://agritech.tnau.ac.in/horticulture/horti_spice%20crops_fenugreek.html
 const schedules: Record<PresetKey, { days: number; fruiting: boolean }> = {
-  fenugreek: { days: 30, fruiting: false },
+  fenugreek: { days: 25, fruiting: false },
   lettuce: { days: 42, fruiting: false },
   basil: { days: 35, fruiting: false },
   spinach: { days: 32, fruiting: false },

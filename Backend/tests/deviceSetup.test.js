@@ -667,6 +667,23 @@ test('an enrolled board has one active claim and completes with a scoped Firebas
   assert.deepEqual(await service.complete(complete(claim)), result);
 });
 
+test('transferring the first-owner role keeps both memberships and their crop cycles', async () => {
+  const { service } = fixture();
+  await pair(service, 'alice');
+  await pair(service, 'bob', 0, 'bc');
+  const first = await service.startCycle('alice', boardId, cycleInput);
+  const second = await service.startCycle('bob', boardId, { ...cycleInput, crop: 'Lettuce' });
+  await assert.rejects(service.transferOwnership('bob', boardId, { accountId: 'alice', ownershipEpoch: 1 }), rejected(403));
+  await assert.rejects(service.transferOwnership('alice', boardId, { accountId: 'eve', ownershipEpoch: 1 }), rejected(404));
+  await assert.rejects(service.transferOwnership('alice', boardId, { accountId: 'bob', ownershipEpoch: 2 }), rejected(409));
+  await service.transferOwnership('alice', boardId, { accountId: 'bob', ownershipEpoch: 1 });
+  assert.deepEqual((await service.owners('bob', boardId)).map(({ id, isFirst }) => [id, isFirst]),
+    [['bob', true], ['alice', false]]);
+  assert.equal((await service.devices('alice'))[0].activeCycleId, first.id);
+  assert.equal((await service.devices('bob'))[0].activeCycleId, second.id);
+  await assert.rejects(service.release('alice', boardId, 'bob'), rejected(403));
+});
+
 test('BOOT reset closes old live access, revokes once, and keeps the stable device UID and prior crop history', async () => {
   const { service, revocations, advance } = fixture();
   const first = await pair(service, 'alice');

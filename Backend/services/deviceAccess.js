@@ -1,7 +1,7 @@
 import { HttpError } from '../utils/errors.js';
 
 export const emptyCrop = {
-  activeCycleId: null, activeCrop: null, activeTargets: null, activeTimeZone: null,
+  activeCycleId: null, activeCrop: null, activeTargets: null, activeNightTargets: null, activeTargetRevision: null, activeTimeZone: null,
 };
 
 export function deviceMembers(device) {
@@ -13,6 +13,8 @@ export function deviceMembers(device) {
     activeCycleId: device.activeCycleId ?? null,
     activeCrop: device.activeCrop ?? null,
     activeTargets: device.activeTargets ?? null,
+    activeNightTargets: device.activeNightTargets ?? null,
+    activeTargetRevision: device.activeTargetRevision ?? null,
     activeTimeZone: device.activeTimeZone ?? null,
   } };
 }

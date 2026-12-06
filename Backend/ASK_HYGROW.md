@@ -1,0 +1,37 @@
+# Ask HyGrow
+
+Ask HyGrow retrieves information from the signed-in Farmer account before answering. It uses the existing Gemini integration for questions that need interpretation and for turning an explicit edit request into a structured proposal. The application handles reads and confirmed writes with its own account and ownership checks.
+
+## What it can use
+
+| Domain | Evidence |
+| --- | --- |
+| Devices | Latest measured readings, freshness, firmware version, active crop, sensor limits and recent trends across the account’s paired devices. Name a board to focus a comparison. |
+| Plant Logs | Keyword-ranked current and earlier crop cycles, daily averages with dates and sample counts, and grower observations. Logs remain account-scoped after a board is removed. |
+| Seasonal planning | City and state or a locality from Farm location, the current month in the locality’s time zone, NASA POWER monthly temperature, fresh air temperature from the account’s devices, and recent saved averages where available. |
+| Inventory and marketplace | The farmer’s inventory quantities, prices, listing state, and order status summaries. |
+| Settings | Sensor visibility and appearance preferences. |
+
+Answers should identify the device, crop, or dated log they used, distinguish observations from measured values, and flag stale or missing data. Monthly climate estimates support preliminary outdoor planning. Check the forecast before planting outdoors and inspect actual day and night conditions for controlled growing.
+
+## Confirmed edits
+
+Ask for one edit at a time and name the device or item if there are several. Examples include:
+
+- “Adjust the day pH range on Nursery to 5.8–6.3.”
+- “Hide air humidity sensors.”
+- “Set my appearance to dark mode.”
+- “Change the stock for my Genovese Basil listing to 12.”
+- “Unlist Genovese Basil.”
+
+The preview specifies the operation and its target. Reply `Confirm <code>` in the same chat to execute it, or `Cancel <code>` to discard it. Codes expire in ten minutes and can be consumed once. Reopen the preview if the inventory item, crop cycle, or thresholds changed in the meantime.
+
+The allowed writes are sensor target ranges, visibility, appearance, editable inventory fields, and public listing state. Use the owning screens for pairing, account credentials, firmware, owner transfer, harvesting, deleting data, payment, refunds, or fulfillment. Ask HyGrow does not operate pumps or lights.
+
+## Data handling and evaluation
+
+Crop log text and account data sent to Gemini are evidence. The application excludes account contact details, street addresses, payment data, pairing keys, and Wi-Fi secrets from retrieval. The seasonal lookup sends a locality to Open-Meteo and coordinates to NASA POWER. Use city and state values for a dependable match. The assistant does not need a new paid vector store.
+
+Verify retrieval and writes with the seeded fixtures. Key cases are an unpaired account with saved crops, multiple devices with conflicting conditions, an old note matching today’s question, an exact date request, missing or ambiguous location, a stale reading, a mismatched confirmation account, a reused code, and a crop or inventory change between preview and confirmation. A useful recommendation names the evidence behind it and says when the data is insufficient.
+
+[Research guidance on grounded retrieval and evaluation](https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/rag/rag-prompt-engineering) · [NASA POWER climatology](https://power.larc.nasa.gov/docs/services/api/temporal/climatology/) · [Open-Meteo geocoding](https://open-meteo.com/en/docs/geocoding-api)

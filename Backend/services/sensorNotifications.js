@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { configuredEmailSender } from './mailTransport.js';
 import { sensorAlertEmail, verificationEmail } from './transactionalEmails.js';
 import { HttpError } from '../utils/errors.js';
+import { deviceTargetsAt, rangeSeverity } from '../utils/cropTargets.js';
 
 const channels = ['app', 'email', 'sms'];
 const severities = ['warning', 'critical'];
@@ -57,8 +58,9 @@ export function sensorAlertsForDelivery(device, latest, preferences, channel, no
   const age = now - Date.parse(latest?.lastUpdated) + latest?.sampleAgeMs;
   const maxAge = Math.max(30_000, 3 * (latest?.uploadIntervalMs ?? 0), 3 * (latest?.readIntervalMs ?? 0));
   if (!device.activeCycleId || !Number.isFinite(age) || age > maxAge) return null;
+  const targets = deviceTargetsAt(device, now - age);
   return Object.entries(sensors).flatMap(([key, [field, health, label, unit]]) => {
-    const range = device.activeTargets?.[key];
+    const range = targets[key];
     const status = latest.sensorStatus?.[health];
     const reading = latest[field];
     if (visibility[key] === false || !range || !status?.enabled || status.state !== 'healthy' || status.simulated ||
@@ -66,8 +68,7 @@ export function sensorAlertsForDelivery(device, latest, preferences, channel, no
     const high = reading > range.max;
     const low = reading < range.min;
     if (!high && !low) return [];
-    const limit = high ? range.max : range.min;
-    const severity = Math.abs(reading - limit) > Math.max(0.01, range.max - range.min) * 0.25 ? 'critical' : 'warning';
+    const severity = rangeSeverity(reading, range);
     if (!preferences[severity][channel]) return [];
     const direction = high ? 'above' : 'below';
     return [{ key: key + ':' + severity + ':' + direction, severity,

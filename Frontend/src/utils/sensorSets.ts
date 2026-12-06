@@ -1,4 +1,4 @@
-import { getPlantTargets, targetStatus, type ThresholdPolicy } from './plantThresholds.ts';
+import { getPlantTargets, targetStatus, type TargetRange, type ThresholdPolicy } from './plantThresholds.ts';
 import type { Telemetry } from './telemetry';
 
 export interface SensorSetThresholds {
@@ -11,7 +11,7 @@ export interface SensorSetThresholds {
   lightIntensity?: { min: number; max: number };
   vpd?: { min: number; max: number };
   co2?: { min: number; max: number };
-  [key: string]: { min: number; max: number } | undefined;
+  [key: string]: TargetRange | undefined;
 }
 
 export interface SensorSet {

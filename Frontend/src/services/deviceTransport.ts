@@ -1,5 +1,5 @@
 import { checkAdminPassword, checkClaim, parsePairingInfo, parseWifiNetworks, validHex, wifiCredentials } from './pairingProtocol';
-import { boardOrigin, defaultBoardAddress, fetchOwnedLanStatus } from './ownedLocalWeb';
+import { boardOrigin, browserLanError, defaultBoardAddress, fetchOwnedLanStatus } from './ownedLocalWeb';
 
 export interface PairingDevice {
   id: string;
@@ -234,6 +234,16 @@ export async function readWebDoctorUrl(
 ): Promise<string> {
   await readOwnedStatus(deviceId, ownershipEpoch, lanKey, address, undefined, 25000);
   return boardOrigin(address) + '/';
+}
+
+export function canRevealSavedWifiPassword(): boolean { return !browserLanError(); }
+
+export async function revealSavedWifiPassword(deviceId: string, epoch: number, lanKey: string, adminPassword: string, address?: string) {
+  checkAdminPassword(adminPassword);
+  if (!address) throw new Error('Connect to the same Wi-Fi as this device.');
+  const status = await fetchOwnedLanStatus(deviceId, epoch, lanKey, address, undefined, 5000, adminPassword);
+  if (typeof status.savedWifiPassword !== 'string') throw new Error('The board did not return a saved Wi-Fi password.');
+  return status.savedWifiPassword;
 }
 
 const webKeys = new Map<string, string>();

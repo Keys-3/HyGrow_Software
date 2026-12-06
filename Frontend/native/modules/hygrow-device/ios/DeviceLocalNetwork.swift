@@ -44,6 +44,17 @@ final class DeviceLocalNetwork {
     verifyEndpoint(deviceId, epoch: epoch, key: key) { completion($0.map { $0.status }) }
   }
 
+  func revealWifiPassword(_ deviceId: String, epoch: Int, key: String, adminPassword: String,
+    _ completion: @escaping (Result<String, Error>) -> Void) {
+    verifyEndpoint(deviceId, epoch: epoch, key: key) { result in
+      switch result {
+      case .success(let verified):
+        self.exchange(verified.endpoint, deviceId: deviceId, epoch: epoch, key: key, adminPassword: adminPassword, completion)
+      case .failure(let error): completion(.failure(error))
+      }
+    }
+  }
+
   func readDoctorUrl(_ deviceId: String, epoch: Int, key: String,
     _ completion: @escaping (Result<String, Error>) -> Void) {
     verifyEndpoint(deviceId, epoch: epoch, key: key) { result in
@@ -115,16 +126,22 @@ final class DeviceLocalNetwork {
     resolution.start()
   }
 
-  private func exchange(_ endpoint: LANEndpoint, deviceId: String, epoch: Int, key: String,
+  private func exchange(_ endpoint: LANEndpoint, deviceId: String, epoch: Int, key: String, adminPassword: String? = nil,
     _ completion: @escaping (Result<String, Error>) -> Void) {
     do {
       let url = try endpoint.url(path: statusPath)
       let nonce = try deviceNonce()
-      let proof = try deviceProof("lan-v1\n\(deviceId)\n\(epoch)\n\(nonce)", key: key)
+      let purpose = adminPassword == nil ? "lan-v1" : "lan-wifi-v1"
+      let proof = try deviceProof("\(purpose)\n\(deviceId)\n\(epoch)\n\(nonce)", key: key)
+      var fields: [String: Any] = ["nonce": nonce, "ownershipEpoch": epoch, "proof": proof]
+      if let adminPassword {
+        let clear = try deviceJSONData(["nonce": nonce, "action": "reveal_wifi", "adminPassword": adminPassword])
+        fields["wifiAccess"] = try sealDevicePayload(clear, key: key)
+      }
       var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
       request.httpMethod = "POST"
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-      request.httpBody = try deviceJSONData(["nonce": nonce, "ownershipEpoch": epoch, "proof": proof])
+      request.httpBody = try deviceJSONData(fields)
       LimitedDeviceRequest { response in
         let result = Result<String, Error> {
           let body = try response.get()

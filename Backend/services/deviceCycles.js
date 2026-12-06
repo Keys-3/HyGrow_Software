@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { HttpError } from '../utils/errors.js';
 import { decodeImage, imageType } from '../utils/tempFile.js';
 import { emptyCrop, requireDeviceMember, updateDeviceMember } from './deviceAccess.js';
+import { LIGHT_SENSOR_MAX } from '../utils/cropTargets.js';
 
 const detailedTrendDays = 7;
 const observationIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -39,7 +40,7 @@ export function dateTimeInZone(time, timeZone) {
   return { date: values.year + '-' + values.month + '-' + values.day, hour: Number(values.hour) };
 }
 
-function targetRanges(inputTargets) {
+function targetRanges(inputTargets, period) {
   if (!inputTargets || typeof inputTargets !== 'object' || Array.isArray(inputTargets)) {
     throw new HttpError(400, 'Crop targets are invalid.');
   }
@@ -50,7 +51,20 @@ function targetRanges(inputTargets) {
         range.min < bounds[0] || range.max > bounds[1] || range.min > range.max) {
       throw new HttpError(400, 'The target range for ' + key + ' is invalid.');
     }
-    targets[key] = { min: range.min, max: range.max };
+    const { min, max, warningMin, warningMax } = range;
+    const hasWarning = warningMin !== undefined || warningMax !== undefined;
+    if (hasWarning && (!Number.isFinite(warningMin) || !Number.isFinite(warningMax) ||
+        warningMin < bounds[0] || warningMin > min || warningMax < max || warningMax > bounds[1])) {
+      throw new HttpError(400, 'The warning limits for ' + key + ' are invalid.');
+    }
+    if (period && key === 'lightIntensity' && (max > LIGHT_SENSOR_MAX || warningMax > LIGHT_SENSOR_MAX ||
+        (period === 'day' ? max !== LIGHT_SENSOR_MAX : min !== 0))) {
+      throw new HttpError(400, 'Light targets must use the 0–3,500 lux sensor range and the correct side for day or night.');
+    }
+    if (period && key === 'waterLevel' && max !== 100) {
+      throw new HttpError(400, 'Water level targets can only warn for low water.');
+    }
+    targets[key] = { min, max, ...(hasWarning && { warningMin, warningMax }) };
   }
   return targets;
 }
@@ -79,8 +93,10 @@ function cropConfig(input, now) {
     throw new HttpError(400, 'The farm time zone is invalid.');
   }
 
-  const targets = targetRanges(input.targets ?? {});
-  return { crop, plantingDate, timeZone, targets, ...(expectedDays !== undefined && { expectedDays }) };
+  const scheduled = input.nightTargets !== undefined;
+  const targets = targetRanges(input.targets ?? {}, scheduled ? 'day' : undefined);
+  const nightTargets = scheduled ? targetRanges(input.nightTargets, 'night') : null;
+  return { crop, plantingDate, timeZone, targets, nightTargets, ...(expectedDays !== undefined && { expectedDays }) };
 }
 
 export function registryRef(db, id) {
@@ -163,7 +179,8 @@ export function createCycleService(db, { now = Date.now } = {}) {
         };
         transaction.set(cycleRef, cycle);
         updateDeviceMember(transaction, ref, device, uid, {
-          activeCycleId: cycle.id, activeCrop: cycle.crop, activeTargets: cycle.targets, activeTimeZone: cycle.timeZone,
+          activeCycleId: cycle.id, activeCrop: cycle.crop, activeTargets: cycle.targets, activeNightTargets: cycle.nightTargets,
+          activeTargetRevision: 0, activeTimeZone: cycle.timeZone,
         });
         return cycle;
       });
@@ -199,7 +216,9 @@ export function createCycleService(db, { now = Date.now } = {}) {
       if (!Number.isSafeInteger(ownershipEpoch) || ownershipEpoch < 1) {
         throw new HttpError(400, 'The device pairing record is invalid.');
       }
-      const targets = targetRanges(input?.targets);
+      const scheduled = input?.nightTargets !== undefined;
+      const targets = targetRanges(input?.targets, scheduled ? 'day' : undefined);
+      const nightTargets = scheduled ? targetRanges(input.nightTargets, 'night') : null;
       return db.runTransaction(async transaction => {
         const device = (await transaction.get(ref)).data();
         const member = requireDeviceMember(device, uid);
@@ -210,9 +229,14 @@ export function createCycleService(db, { now = Date.now } = {}) {
         if (!current || current.cycle.deviceId !== ref.id) {
           throw new HttpError(409, 'The active crop changed. Reopen the threshold editor to try again.');
         }
-        transaction.update(current.ref, { targets });
-        updateDeviceMember(transaction, ref, device, uid, { activeTargets: targets });
-        return { ...current.cycle, targets };
+        const previous = current.cycle.targetRevision ?? 0;
+        if (input.targetRevision !== undefined && input.targetRevision !== previous) {
+          throw new HttpError(409, 'The crop thresholds changed. Review a new preview before applying changes.');
+        }
+        const targetRevision = previous + 1;
+        transaction.update(current.ref, { targets, nightTargets, targetRevision });
+        updateDeviceMember(transaction, ref, device, uid, { activeTargets: targets, activeNightTargets: nightTargets, activeTargetRevision: targetRevision });
+        return { ...current.cycle, targets, nightTargets, targetRevision };
       });
     },
 

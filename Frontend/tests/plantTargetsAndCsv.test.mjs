@@ -60,7 +60,7 @@ test('manual ranges, overnight day schedules, farm timezone and midnight boundar
 test('daily records retain separate day/night readings and evaluate compliance when each sample was measured', () => {
   const plant = { name: 'Methi' };
   let acc = createEmptyDailyAccumulator('2026-11-25', { plantId: 'methi' });
-  acc = addReadingToDailyAccumulator(acc, { temperature: 24, lightIntensity: 12000 }, day.toISOString(), getPlantTargets(plant, day));
+  acc = addReadingToDailyAccumulator(acc, { temperature: 24, lightIntensity: 3500 }, day.toISOString(), getPlantTargets(plant, day));
   acc = addReadingToDailyAccumulator(acc, { temperature: 20, lightIntensity: 0 }, night.toISOString(), getPlantTargets(plant, night));
   const record = computeDailyAveragesFromAccumulator(acc, { userId: 'farmer' });
   assert.equal(record.periodAverages.day.readings.temperature, 24);

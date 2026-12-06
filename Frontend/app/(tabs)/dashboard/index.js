@@ -63,7 +63,7 @@ export default function DashboardScreen() {
   useEffect(() => { if (!focused) setShowDeviceChooser(false); }, [focused]);
   const {
     sensorSets, activeSet, activeTelemetry: current, source,
-    localError, cloudError, activeSetAlerts, history, visibleSensorKeys,
+    localError, cloudError, activeSetAlerts, history, visibleSensorKeys, targetContext,
     loading, deviceDirectoryConfirmed, deviceDirectoryError, mode, switchingTo, isOffline, isLastKnown, selectDevice, refresh,
   } = useMultiSensorSets();
 
@@ -124,7 +124,7 @@ export default function DashboardScreen() {
   });
   const widestRow = sensorRows[0]?.length || 1;
   const compactCards = (availableWidth - cardGap * (widestRow - 1)) / widestRow < 208 * Math.max(1, fontScale);
-  const thresholds = activeSet?.thresholds;
+  const thresholds = targetContext?.thresholds ?? activeSet?.thresholds;
   const targets = live ? sensors.filter(({ key }) => thresholds?.[key] && alertEligible(current, key)) : [];
   const inRange = targets.filter(({ key, value }) => targetStatus(value, thresholds?.[key]) === 'normal').length;
   const targetSummary = targets.length ? `${inRange} of ${targets.length} in range` : null;

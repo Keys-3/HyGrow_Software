@@ -15,6 +15,7 @@ type NativeTransport = {
   cancel(): void;
   connectedSsid(): Promise<string | null>;
   ownedStatus(deviceId: string, epoch: number, lanKey: string): Promise<string>;
+  revealWifiPassword?(deviceId: string, epoch: number, lanKey: string, adminPassword: string): Promise<string>;
   ownedDoctorUrl?(deviceId: string, epoch: number, lanKey: string): Promise<string>;
   ownedDoctorUrlAtAddress?(deviceId: string, epoch: number, lanKey: string, address: string): Promise<string>;
   storeDeviceKey(ownerUid: string, deviceId: string, epoch: number, secret: string | null): Promise<void>;
@@ -136,6 +137,18 @@ export async function readOwnedStatus(deviceId: string, ownershipEpoch: number, 
 }
 
 export function clearWebDeviceKeys(_ownerUid: string | null) {}
+
+export function canRevealSavedWifiPassword(): boolean { return typeof transport?.revealWifiPassword === 'function'; }
+
+export async function revealSavedWifiPassword(deviceId: string, epoch: number, lanKey: string, adminPassword: string, _address?: string) {
+  checkLocalAccess(deviceId, epoch, lanKey);
+  checkAdminPassword(adminPassword);
+  const read = transport?.revealWifiPassword;
+  if (!read) throw new Error('Install a HyGrow app update to reveal saved Wi-Fi passwords.');
+  const status = JSON.parse(await read(deviceId, epoch, lanKey, adminPassword));
+  if (typeof status.savedWifiPassword !== 'string') throw new Error('The board did not return a saved Wi-Fi password.');
+  return status.savedWifiPassword as string;
+}
 
 export async function readWebDoctorUrl(deviceId: string, ownershipEpoch: number, lanKey: string, address?: string): Promise<string> {
   checkLocalAccess(deviceId, ownershipEpoch, lanKey);

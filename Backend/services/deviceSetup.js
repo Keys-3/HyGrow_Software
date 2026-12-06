@@ -45,6 +45,8 @@ function pairedDevice(id, data, member) {
     activeCycleId: member.activeCycleId || null,
     activeCrop: member.activeCrop || null,
     activeTargets: member.activeTargets || null,
+    activeNightTargets: member.activeNightTargets ?? null,
+    activeTargetRevision: member.activeTargetRevision ?? 0,
     timeZone: member.activeTimeZone || null,
     lastSeenAt: data.lastSeenAt ?? null,
   };
@@ -359,6 +361,22 @@ export function createDeviceSetupService(db, { now = Date.now, authProvider = ge
       });
     },
     release: releaseMember,
+    async transferOwnership(uid, id, input) {
+      const ref = registryRef(db, id);
+      const recipient = identifier(input?.accountId, 'Account ID');
+      const epoch = input?.ownershipEpoch;
+      if (!Number.isSafeInteger(epoch) || epoch < 1) throw new HttpError(400, 'The device pairing record is invalid.');
+      return db.runTransaction(async transaction => {
+        const device = (await transaction.get(ref)).data();
+        requireDeviceMember(device, uid);
+        requireDeviceMember(device, recipient);
+        if (device.ownershipEpoch !== epoch) throw new HttpError(409, 'The device ownership changed. Reopen the owners list.');
+        if (recipient === uid) throw new HttpError(400, 'Choose another device owner.');
+        if (firstDeviceOwner(device) !== uid) throw new HttpError(403, 'Only the first owner can transfer ownership.');
+        transaction.update(ref, { firstOwnerUid: recipient });
+        return { transferred: true };
+      });
+    },
     async owners(uid, id) {
       const device = (await registryRef(db, id).get()).data();
       requireDeviceMember(device, uid);

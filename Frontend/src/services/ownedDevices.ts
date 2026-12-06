@@ -3,6 +3,7 @@ import { getBackendUrl } from '../utils/apiConfig';
 import { requireBackendUrl } from '../utils/securityPolicy';
 import { getCoolifySessionUid, getCoolifyToken, usesCoolifyAccounts } from './coolifyAccount';
 import type { ArchivedTelemetry } from '../utils/telemetry';
+import type { TargetRanges } from '../utils/plantThresholds';
 
 export interface OwnedDevice {
   deviceId: string;
@@ -13,7 +14,8 @@ export interface OwnedDevice {
   activeCycleId?: string | null;
   activeCrop?: string | null;
   lastSeenAt?: string | number | null;
-  activeTargets?: Record<string, { min: number; max: number }>;
+  activeTargets?: TargetRanges | null;
+  activeNightTargets?: TargetRanges | null;
   timeZone?: string;
 }
 
@@ -29,7 +31,8 @@ export interface DeviceCycle {
   status: 'active' | 'harvested' | 'ended';
   startedAt: string | number;
   endedAt?: string | number | null;
-  targets?: Record<string, { min: number; max: number }>;
+  targets?: TargetRanges;
+  nightTargets?: TargetRanges | null;
 }
 
 export interface DeviceOwner {
@@ -151,14 +154,16 @@ export const installDeviceFirmware = (id: string, version: string, ownershipEpoc
     { version, ownershipEpoch, ...(mode && { mode }) }, signal);
 export const removeDeviceOwner = (id: string, accountId: string) =>
   request<{ released: boolean }>(devicePath(id) + '/owners/' + encodeURIComponent(accountId), 'DELETE');
+export const transferDeviceOwnership = (id: string, accountId: string, ownershipEpoch: number) =>
+  request<{ transferred: boolean }>(devicePath(id) + '/owners/transfer', 'POST', { accountId, ownershipEpoch });
 export const listDeviceCycles = (id: string) => request<{ cycles: DeviceCycle[] }>(devicePath(id) + '/cycles');
 export const listAllDeviceCycles = () => request<{ cycles: DeviceCycle[] }>('/cycles');
-export const startDeviceCycle = (id: string, payload: Pick<DeviceCycle, 'crop' | 'plantingDate' | 'expectedDays' | 'timeZone' | 'targets'> & { replaceCycleId?: string }) =>
+export const startDeviceCycle = (id: string, payload: Pick<DeviceCycle, 'crop' | 'plantingDate' | 'expectedDays' | 'timeZone' | 'targets' | 'nightTargets'> & { replaceCycleId?: string }) =>
   request<{ cycle: DeviceCycle }>(devicePath(id) + '/cycles', 'POST', payload);
 export const harvestDeviceCycle = (id: string, cycleId: string) =>
   request<{ cycle: DeviceCycle }>(devicePath(id) + '/cycles/' + encodeURIComponent(cycleId) + '/harvest', 'POST');
-export const updateDeviceCycleTargets = (id: string, cycleId: string, ownershipEpoch: number, targets: NonNullable<DeviceCycle['targets']>) =>
-  request<{ cycle: DeviceCycle }>(devicePath(id) + '/cycles/' + encodeURIComponent(cycleId) + '/targets', 'PATCH', { ownershipEpoch, targets });
+export const updateDeviceCycleTargets = (id: string, cycleId: string, ownershipEpoch: number, targets: TargetRanges, nightTargets?: TargetRanges) =>
+  request<{ cycle: DeviceCycle }>(devicePath(id) + '/cycles/' + encodeURIComponent(cycleId) + '/targets', 'PATCH', { ownershipEpoch, targets, nightTargets });
 export const listDeviceCycleLogs = (id: string, cycleId: string) =>
   request<{ logs: Array<{
     id: string;

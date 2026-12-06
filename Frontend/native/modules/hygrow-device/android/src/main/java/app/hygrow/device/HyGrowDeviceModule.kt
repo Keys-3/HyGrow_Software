@@ -101,6 +101,9 @@ class HyGrowDeviceModule : Module() {
     AsyncFunction("ownedStatus") { deviceId: String, epoch: Int, lanKey: String, promise: Promise ->
       perform(lanWorker, promise) { finder.readStatus(deviceId, epoch, lanKey) }
     }
+    AsyncFunction("revealWifiPassword") { deviceId: String, epoch: Int, lanKey: String, adminPassword: String, promise: Promise ->
+      perform(lanWorker, promise) { finder.revealWifiPassword(deviceId, epoch, lanKey, adminPassword) }
+    }
     AsyncFunction("ownedDoctorUrl") { deviceId: String, epoch: Int, lanKey: String, promise: Promise ->
       perform(lanWorker, promise) { finder.readDoctorUrl(deviceId, epoch, lanKey) }
     }

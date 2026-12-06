@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { randomUUID } from 'expo-crypto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { captureAuthSession, fetchWithAuth } from '../services/authHeaders';
-import { useDeviceDirectory } from '../store/deviceDirectory';
+import { restoreCoolifyAccount, usesCoolifyAccounts } from '../services/coolifyAccount';
+import { refreshOwnedDevices, useDeviceDirectory } from '../store/deviceDirectory';
+import useAppStore from '../store/useAppStore';
 import { chatRequestHistory, chatTitle, legacyChatKey, readLegacyChat } from '../utils/chatSession';
 
 const legacyId = 'saved-on-this-device';
@@ -183,6 +185,12 @@ export function useAskHyGrow(uid) {
       });
       if (controllers.current.send !== controller || !isCurrent()) return false;
       if (!data.success || typeof data.reply !== 'string' || !data.reply.trim()) throw new Error('Missing answer.');
+      if (data.updated === 'thresholds') void refreshOwnedDevices(uid);
+      if (data.updated === 'settings' && usesCoolifyAccounts) {
+        void restoreCoolifyAccount().then(user => {
+          if (user?.id === uid && isCurrent()) useAppStore.getState().login(user);
+        }).catch(() => {});
+      }
       if (Array.isArray(data.suggestions) && data.suggestions.length) setSuggestionData({ uid, deviceId, suggestions: data.suggestions });
       if (data.saved) {
         setChat({ uid, id: attempt.id, title, messages: [...priorMessages, ...toMessages([{ id: attempt.requestId, question, reply: data.reply }])] });

@@ -217,12 +217,15 @@ export function createPostgresMarketplace(pool) {
       return inventoryItem(rows[0]);
     },
 
-    async updateInventory(user, id, body) {
+    async updateInventory(user, id, body, expectedUpdatedAt = null) {
       const farmerId = userId(user, 'farmer');
       const fields = inventoryInput(body, true);
       const assignments = fields.map(([name], index) => `${name} = $${index + 3}`).join(', ');
+      const values = [uuid(id, 'inventory ID'), farmerId, ...fields.map(([, value]) => value)];
+      const expected = expectedUpdatedAt ? ` AND date_trunc('milliseconds', updated_at) = $${values.push(expectedUpdatedAt)}::timestamptz` : '';
       const { rows } = await pool.query(`UPDATE hygrow_market_inventory SET ${assignments}, updated_at = now()
-        ${ownedInventory} RETURNING ${inventoryColumns}`, [uuid(id, 'inventory ID'), farmerId, ...fields.map(([, value]) => value)]);
+        ${ownedInventory}${expected} RETURNING ${inventoryColumns}`, values);
+      if (!rows[0] && expectedUpdatedAt) throw new HttpError(409, 'This inventory item changed. Review a new preview.');
       return inventoryItem(requireRow(rows[0], 'Inventory item'));
     },
 
@@ -232,22 +235,28 @@ export function createPostgresMarketplace(pool) {
       requireRow(rows[0], 'Inventory item');
     },
 
-    async publishListing(user, id) {
+    async publishListing(user, id, expectedUpdatedAt = null) {
       const farmerId = userId(user, 'farmer');
       const inventoryId = uuid(id, 'inventory ID');
       const available = await pool.query(`SELECT quantity FROM hygrow_market_inventory ${ownedInventory}`, [inventoryId, farmerId]);
       if (requireRow(available.rows[0], 'Inventory item').quantity <= 0) throw new HttpError(409, 'Add stock before listing this item.');
+      const values = [inventoryId, farmerId, randomUUID()];
+      const expected = expectedUpdatedAt ? ` AND date_trunc('milliseconds', updated_at) = $${values.push(expectedUpdatedAt)}::timestamptz` : '';
       const { rows } = await pool.query(`WITH item AS (
           UPDATE hygrow_market_inventory SET listing_id = coalesce(listing_id, $3), listed_at = coalesce(listed_at, now()), updated_at = now()
-          ${ownedInventory} AND quantity > 0 RETURNING ${inventoryColumns}
+          ${ownedInventory} AND quantity > 0${expected} RETURNING ${inventoryColumns}
         ) SELECT item.*, farmer.name AS farmer_name FROM item JOIN hygrow_accounts AS farmer ON farmer.uid = item.farmer_id
-          AND farmer.role = 'farmer'`, [uuid(id, 'inventory ID'), userId(user, 'farmer'), randomUUID()]);
+          AND farmer.role = 'farmer'`, values);
+      if (!rows[0] && expectedUpdatedAt) throw new HttpError(409, 'This inventory item changed. Review a new preview.');
       return marketListing(requireRow(rows[0], 'Inventory item'));
     },
 
-    async unpublishListing(user, id) {
+    async unpublishListing(user, id, expectedUpdatedAt = null) {
+      const values = [uuid(id, 'inventory ID'), userId(user, 'farmer')];
+      const expected = expectedUpdatedAt ? ` AND date_trunc('milliseconds', updated_at) = $${values.push(expectedUpdatedAt)}::timestamptz` : '';
       const { rows } = await pool.query(`UPDATE hygrow_market_inventory SET listed_at = NULL, updated_at = now()
-        ${ownedInventory} RETURNING id`, [uuid(id, 'inventory ID'), userId(user, 'farmer')]);
+        ${ownedInventory}${expected} RETURNING id`, values);
+      if (!rows[0] && expectedUpdatedAt) throw new HttpError(409, 'This inventory item changed. Review a new preview.');
       requireRow(rows[0], 'Inventory item');
     },
 

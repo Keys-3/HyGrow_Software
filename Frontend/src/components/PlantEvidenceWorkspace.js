@@ -7,7 +7,7 @@ import { PressableScale } from './PressableScale';
 import SafeImage from './SafeImage';
 import useSensorData from '../hooks/useSensorData';
 import { borderRadius, buttonLabelAlignment, shadows, spacing, typography, useThemeColors } from '../theme/theme';
-import { getFarmDateString, getPlantTargets } from '../utils/plantThresholds';
+import { deviceCropTargetsAt, getFarmDateString, getPlantTargets, targetStatus } from '../utils/plantThresholds';
 import { getEffectiveSetTelemetry } from '../utils/sensorSets';
 import { getCropImage } from '../utils/cropImages';
 import { estimateCropStage } from '../utils/cropStages';
@@ -60,7 +60,7 @@ export function PlantLogsHeading({ title = 'Plant logs', description = 'Photos, 
   </View>;
 }
 
-function TrendChart({ points, metric, selectedDate, onDate, target, live = false }) {
+function TrendChart({ points, metric, selectedDate, onDate, target, cropTargets, live = false }) {
   const theme = useThemeColors();
   const { width: windowWidth } = useWindowDimensions();
   const [layoutWidth, setLayoutWidth] = useState(null);
@@ -73,6 +73,23 @@ function TrendChart({ points, metric, selectedDate, onDate, target, live = false
   const width = layoutWidth || (desktop ? 780 : 330);
   const height = desktop ? 318 : 235;
   const measured = points.filter(point => Number.isFinite(point.value));
+  const bands = useMemo(() => {
+    if (!cropTargets || !measured.length || (!live && !measured.some(point => point.withinDay))) return [];
+    const start = measured[0].time;
+    const end = measured.at(-1).time;
+    const step = 15 * 60 * 1000;
+    const ranges = [];
+    let cursor = start;
+    do {
+      const context = deviceCropTargetsAt(cropTargets, new Date(cursor));
+      const next = Math.min(end, (Math.floor(cursor / step) + 1) * step);
+      const last = ranges.at(-1);
+      if (last?.period === context.period) last.end = next;
+      else ranges.push({ start: cursor, end: next, period: context.period, range: context.thresholds[metric.key] });
+      cursor = next;
+    } while (cursor < end);
+    return ranges;
+  }, [points, cropTargets, live, metric.key]);
   if (!measured.length) return <View style={{ minHeight: 160, justifyContent: 'center' }}>
     <Text style={[typography.body, { color: theme.textSecondary }]}>No measured {metric.short} readings in this period.</Text>
   </View>;
@@ -86,7 +103,6 @@ function TrendChart({ points, metric, selectedDate, onDate, target, live = false
   const padding = Math.max((top - bottom) * 0.25, precision * 2);
   const minimum = bottom - padding;
   const maximum = top + padding;
-  const visibleTarget = target && target.max >= minimum && target.min <= maximum;
   const xStart = 46;
   const xEnd = Math.max(width - 28, xStart + 1);
   const yStart = 40;
@@ -95,6 +111,12 @@ function TrendChart({ points, metric, selectedDate, onDate, target, live = false
     ? (xStart + xEnd) / 2
     : xStart + (timestamp - earliest) / (latest - earliest) * (xEnd - xStart);
   const y = value => yEnd - (value - minimum) / (maximum - minimum) * (yEnd - yStart);
+  const zones = bands.length ? bands : target ? [{ range: target }] : [];
+  const pointTone = point => {
+    const range = live ? bands.find(band => point.time >= band.start && point.time < band.end)?.range ??
+      (cropTargets && deviceCropTargetsAt(cropTargets, new Date(point.time)).thresholds[metric.key]) : null;
+    return { warning: theme.warningDark, critical: theme.danger }[targetStatus(point.value, range)] ?? theme.primary;
+  };
   const segments = [];
   let segment;
   for (const point of points) {
@@ -200,10 +222,18 @@ function TrendChart({ points, metric, selectedDate, onDate, target, live = false
       }} style={[{ width: '100%', minHeight: height, borderRadius: borderRadius.sm }, web && { outlineColor: theme.primary, outlineOffset: 2 }]}>
       <Svg width="100%" height={height} viewBox={'0 0 ' + width + ' ' + height} pointerEvents="none"
         {...(web ? { 'aria-hidden': true } : { accessible: false })}>
-        {visibleTarget && <Rect x={xStart} y={y(Math.min(target.max, maximum))} width={xEnd - xStart}
-          height={Math.max(1, y(Math.max(target.min, minimum)) - y(Math.min(target.max, maximum)))} fill={theme.successLight} />}
-        {visibleTarget && [target.min, target.max].filter(value => value >= minimum && value <= maximum).map(value => <Line key={value} x1={xStart} x2={xEnd} y1={y(value)} y2={y(value)}
-          stroke={theme.textMuted} opacity={0.5} strokeDasharray="4 4" />)}
+        {zones.map(({ start, end, range }, index) => {
+          if (!range) return null;
+          const left = start == null || earliest === latest ? xStart : x(start);
+          const right = end == null || earliest === latest ? xEnd : x(end);
+          const { min, max, warningMin, warningMax } = range;
+          const fills = warningMin == null || warningMax == null ? [[min, max, theme.successLight]] : [
+            [minimum, warningMin, theme.dangerLight], [warningMin, min, theme.warningLight],
+            [min, max, theme.successLight], [max, warningMax, theme.warningLight], [warningMax, maximum, theme.dangerLight],
+          ];
+          return <ReactAxisBands key={index} fills={fills} limits={[...new Set([warningMin, min, max, warningMax])]}
+            x1={left} x2={right} y={y} minimum={minimum} maximum={maximum} theme={theme} />;
+        })}
         <Line x1={xStart} x2={xStart} y1={yStart} y2={yEnd} stroke={theme.textMuted} />
         <Line x1={xStart} x2={xEnd} y1={yEnd} y2={yEnd} stroke={theme.textMuted} />
         {[maximum, (maximum + minimum) / 2, minimum].map(value => <ReactAxis key={value}
@@ -212,8 +242,8 @@ function TrendChart({ points, metric, selectedDate, onDate, target, live = false
         {inspected && <Line x1={xStart} x2={xEnd} y1={inspected.y} y2={inspected.y} stroke={theme.textMuted} opacity={0.6} strokeDasharray="3 4" />}
         <Path d={trace} fill="none" stroke={theme.primary} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />
         {plotted.map(point => <Circle key={point.key} cx={point.x} cy={point.y}
-          r={measured.length < 14 ? 3 : 1.5} fill={theme.surface} stroke={theme.primary} strokeWidth={2} />)}
-        {marker && <Circle cx={marker.x} cy={marker.y} r={7} fill={theme.primary} stroke={theme.surface} strokeWidth={2} />}
+          r={measured.length < 14 ? 3 : 1.5} fill={theme.surface} stroke={pointTone(point)} strokeWidth={2} />)}
+        {marker && <Circle cx={marker.x} cy={marker.y} r={7} fill={pointTone(marker)} stroke={theme.surface} strokeWidth={2} />}
         {labels.map(point => <SvgText key={point.key} x={x(point.time)} y={height - 12} fill={theme.textSecondary} fontSize={11}
           textAnchor={point === labels[0] && labels.length > 1 ? 'start' : point === labels.at(-1) && labels.length > 1 ? 'end' : 'middle'}>{labelPoints === byDay ? dateLabel(point.date) : point.label}</SvgText>)}
       </Svg>
@@ -233,8 +263,27 @@ function TrendChart({ points, metric, selectedDate, onDate, target, live = false
         <Text style={[typography.bodySmall, { color: theme.textSecondary }]}>{readingType(inspected)}</Text>
       </View>}
     </View>
+    {zones.some(zone => zone.range?.warningMin != null && zone.range?.warningMax != null) &&
+      <Text style={[typography.bodySmall, { color: theme.textSecondary }]}>
+        <Text style={{ color: theme.successDark }}>● Optimal</Text>{'   '}
+        <Text style={{ color: theme.warningDark }}>● Warning</Text>{'   '}
+        <Text style={{ color: theme.danger }}>● Critical</Text>
+        {bands.length ? ' · Crop schedule in farm time' : ''}
+      </Text>}
     {hasGaps && <Text style={[typography.bodySmall, { color: theme.textSecondary }]}>Gaps show when readings were unavailable.</Text>}
   </View>;
+}
+
+function ReactAxisBands({ fills, limits, x1, x2, y, minimum, maximum, theme }) {
+  return <>
+    {fills.map(([low, high, color], index) => {
+      const bottom = Math.max(low, minimum);
+      const top = Math.min(high, maximum);
+      return top > bottom ? <Rect key={index} x={x1} y={y(top)} width={x2 - x1} height={y(bottom) - y(top)} fill={color} /> : null;
+    })}
+    {limits.filter(value => value > minimum && value < maximum).map(value => <Line key={value}
+      x1={x1} x2={x2} y1={y(value)} y2={y(value)} stroke={theme.textMuted} opacity={0.4} strokeDasharray="4 4" />)}
+  </>;
 }
 
 function ReactAxis({ position, value, xStart, xEnd, theme }) {
@@ -259,7 +308,8 @@ function RecentDeviceChart({ sensorSet, metric, date, onDate, timeZone }) {
     }));
   }, [deviceId, history, metric.key, sensorSet, timeZone]);
   if (loading && !points.length) return <Text style={[typography.body, { color: theme.textSecondary }]}>Loading device readings…</Text>;
-  return <TrendChart key={metric.key} points={points} metric={metric} selectedDate={date} onDate={onDate} live />;
+  return <TrendChart key={metric.key} points={points} metric={metric} selectedDate={date} onDate={onDate}
+    cropTargets={sensorSet.cropTargets} live />;
 }
 
 export default function PlantEvidenceWorkspace({
@@ -312,7 +362,8 @@ export default function PlantEvidenceWorkspace({
   }
   const savedTarget = selectedLog?.sensorSetId === sensorSet?.id ? selectedLog?.thresholdContext?.thresholds?.[metric?.key] : null;
   const target = savedTarget ?? (sensorSet && metric ? getPlantTargets(sensorSet, new Date()).thresholds?.[metric.key] : null);
-  const showTarget = period !== 'live' && target && Number.isFinite(target.min) && Number.isFinite(target.max);
+  const showTarget = period !== 'live' && (!sensorSet?.cropTargets || savedTarget) &&
+    target && Number.isFinite(target.min) && Number.isFinite(target.max);
   const recentLogs = logs.filter((log, index) => index < visibleEntries || log.dateString === expandedDay);
   const selectDate = date => {
     if (!logs.some(log => log.dateString === date)) return;
@@ -546,7 +597,7 @@ export default function PlantEvidenceWorkspace({
         {phone && metricOpen && <View style={styles.periodOptions}>{metricOptions}</View>}
         {period === 'live' && sensorSet ? <RecentDeviceChart sensorSet={sensorSet} metric={metric} date={selectedLog?.dateString} onDate={selectDate} timeZone={timeZone} />
           : <TrendChart key={metric.key + period} points={points} metric={metric} selectedDate={selectedLog?.dateString} onDate={selectDate}
-              target={showTarget ? target : null} />}
+              target={showTarget ? target : null} cropTargets={sensorSet?.cropTargets} />}
         {showTarget && points.some(point => Number.isFinite(point.value)) && <Text style={styles.secondary}>
           {savedTarget ? 'Target on ' + dateLabel(selectedLog.dateString) : 'Current target'} · {formatReading(target.min, metric)}–{formatReading(target.max, metric)}
         </Text>}

@@ -15,7 +15,7 @@ import { estimateCropStage, getExpectedCropDays } from '../../src/utils/cropStag
 import { resolveSensorDeviceId } from '../../src/utils/deviceAssignment';
 import { getFarmDateString, getPlantTargets, type ThresholdPolicy } from '../../src/utils/plantThresholds';
 
-const defaultTimeZone = 'Asia/Kolkata';
+const defaultTimeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
 
 type SetupDevice = { id: string; name: string; timeZone?: string; occupied?: boolean };
 type CropStart = { crop: string; plantingDate: string; expectedDays: number; timeZone: string };
@@ -54,14 +54,10 @@ function PairedCropStart({ uid, requestedDevice, returnToDevice, replaceCycleId 
       const state = useDeviceDirectory.getState();
       const owned = state.uid === uid && state.devices.find(item => item.deviceId === device.id);
       if (!owned) throw new Error('Choose a device from your account.');
-      if (replaceCycleId && owned.activeCycleId !== replaceCycleId) throw new Error('The active crop changed. Reopen Manage devices and try again.');
+      if (replaceCycleId && owned.activeCycleId !== replaceCycleId) throw new Error('The active crop changed. Reopen the device or crop log and try again.');
       if (!replaceCycleId && owned.activeCycleId) throw new Error('This device already has an active crop.');
       const { day, night } = getPlantTargets({ crop: draft.crop });
-      const targets = Object.fromEntries(Object.entries(day).map(([key, range]) => [key, {
-        min: Math.min(range.min, night[key]?.min ?? range.min),
-        max: Math.max(range.max, night[key]?.max ?? range.max),
-      }]));
-      const { cycle } = await startDeviceCycle(owned.deviceId, { ...draft, targets, ...(replaceCycleId && { replaceCycleId }) });
+      const { cycle } = await startDeviceCycle(owned.deviceId, { ...draft, targets: day, nightTargets: night, ...(replaceCycleId && { replaceCycleId }) });
       await refreshOwnedDevices(uid);
       if ((usesCoolifyAccounts ? getCoolifySessionUid() : auth?.currentUser?.uid) !== uid) return;
       selectManagedDevice(owned.deviceId);

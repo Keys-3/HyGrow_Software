@@ -28,6 +28,18 @@ This repository contains the Android, iOS, and web app for [HyGrow](https://gith
 | **Plant Logs** | Tracks a crop from planting to harvest with daily readings, photos, notes, and exports. |
 | **Device setup** | Pairs boards over Bluetooth. Supported browsers and the mobile app find the selected device automatically for Direct readings. |
 | **Firmware updates** | Installs a released firmware build from Manage Devices while the board is connected to the internet. |
+
+### Plant Logs and sensor targets
+
+Choose or change a crop from its device card in **Plant Logs**. Changing crops closes the previous cycle and keeps its records. **Add device** opens Manage Devices if there are no paired boards. Growth-stage labels are estimates based on the planting date and expected cycle length in the farm time zone.
+
+Open **Settings → Sensor customization → Adjust thresholds** and choose a device. Select **Day** or **Night** and drag or enter the warning and optimal boundaries. **Use crop presets** loads both schedules for review before saving. Earlier cycles with one range retain it until you apply presets or save separate ranges. Reservoir level only warns for low water. The 0–3,500 lux channel checks for low daytime light and unexpected light at night. Use a PAR meter to assess plant-available light.
+
+Crop nutrient ranges use crop-specific guidance where available. Day and night air targets follow the farm time zone. The default nutrient and reservoir targets stay consistent across the two periods. Warning and critical cutoffs are adjustable operating margins. Cultivar, nutrient meter scale, and the growing system affect the appropriate target. [Oklahoma State hydroponic EC and pH guide](https://extension.okstate.edu/fact-sheets/electrical-conductivity-and-ph-guide-for-hydroponics) · [Cornell hydroponic lettuce handbook](https://cea.cals.cornell.edu/crops/) · [UF/IFAS greenhouse production guidance](https://ask.ifas.ufl.edu/publication/HS1274) · [TNAU fenugreek cultivation](https://agritech.tnau.ac.in/horticulture/horti_spice%20crops_fenugreek.html)
+
+### Ask HyGrow
+
+Compare devices, find dated Plant Logs, check inventory, summarize orders, and get crop recommendations using your saved growing location and sensor readings. Ask HyGrow can preview changes to thresholds, preferences, and listings. Reply with the shown confirmation code to apply them. See [Ask HyGrow capabilities and limits](Backend/ASK_HYGROW.md).
 | **Inventory and Market** | Manages stock, listings, and orders, with server-validated checkout. |
 | **Plant tools** | Runs enabled disease, growth, and chat services through the API. |
 
@@ -36,6 +48,10 @@ This repository contains the Android, iOS, and web app for [HyGrow](https://gith
 Hold **BOOT** for three seconds and release it. In **Manage Devices → Add device**, select the board. Choose **Keep saved Wi-Fi** if the board can still reach its saved network, or **Connect to a new Wi-Fi network** to enter the new location’s 2.4 GHz Wi-Fi details. Enter the **Device access password** the owner gave you to finish. Keeping saved Wi-Fi during pairing requires firmware 3.2.11 or later. The original account stays first owner. The borrower is added as a shared owner once the board confirms pairing online.
 
 After first pairing, set a unique device access password in the board’s **Connection settings**. Hold **BOOT** for three seconds to connect over Bluetooth from the mobile app or a supported desktop browser.
+
+From firmware 3.2.14, **Connection settings** can show the board’s saved SSID over the local network. To reveal the password, open setup mode with BOOT and enter the device access password. The password hides again after 30 seconds. **Connect to another Wi-Fi network** scans for 2.4 GHz networks. **Open Web Doctor** is in the device’s main settings list.
+
+The first owner can transfer that role to another listed account under **Device owners**. Both remain paired and keep their own crop records. The new first owner manages firmware and other owners.
 
 ## Sensor calibration
 

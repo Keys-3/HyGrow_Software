@@ -1,9 +1,9 @@
-import { usePlantTargets } from './usePlantTargets';
 import { useMemo } from 'react';
 import useAppStore from '../store/useAppStore';
 import { managedSetId, selectManagedDevice, useDeviceDirectory } from '../store/deviceDirectory';
 import { getVisibleSensorKeys, alertEligible } from '../utils/telemetry';
 import useEffectiveSensorData from './useEffectiveSensorData';
+import { deviceCropTargetsAt } from '../utils/plantThresholds';
 import {
   SensorSet,
   getEffectiveSetTelemetry,
@@ -18,7 +18,7 @@ export function useMultiSensorSets() {
   const directoryConfirmed = useDeviceDirectory(state => state.confirmed);
   const directoryError = useDeviceDirectory(state => state.error);
   const activeDeviceId = useDeviceDirectory(state => state.activeDeviceId);
-  const activeTargets = ownedDevices.find(device => device.deviceId === activeDeviceId)?.activeTargets;
+  const targetDevice = ownedDevices.find(device => device.deviceId === activeDeviceId);
   const sensorSets = useMemo<SensorSet[]>(() => uid && directoryUid === uid ? ownedDevices.map(device => ({
     id: managedSetId(device.deviceId),
     name: device.name,
@@ -28,7 +28,7 @@ export function useMultiSensorSets() {
     thresholds: device.activeTargets ?? {},
     ...(device.activeTargets && { thresholdPolicy: {
       mode: 'manual', dayStartHour: 6, nightStartHour: 18, timeZone: device.timeZone || 'Asia/Kolkata',
-      day: device.activeTargets, night: device.activeTargets,
+      day: device.activeTargets, night: device.activeNightTargets ?? device.activeTargets,
     } }),
   })) : [], [ownedDevices, directoryUid, uid]);
 
@@ -40,8 +40,11 @@ export function useMultiSensorSets() {
   // Active sensor set
   const activeSet = sensorSets.find((set) => set.deviceId === activeDeviceId);
 
-  const plantTargets = usePlantTargets(activeSet);
-  const targetContext = useMemo(() => ({ ...plantTargets, thresholds: activeSet ? activeTargets ?? {} : {} }), [plantTargets, activeSet, activeTargets]);
+  const sampleTime = Date.parse(baseCurrent?.lastSensorTimestamp ?? '');
+  const targetContext = useMemo(() => deviceCropTargetsAt({
+    crop: targetDevice?.activeCrop ?? undefined, timeZone: targetDevice?.timeZone,
+    targets: targetDevice?.activeTargets, nightTargets: targetDevice?.activeNightTargets,
+  }, Number.isFinite(sampleTime) ? new Date(sampleTime) : new Date()), [targetDevice, sampleTime]);
 
   // Calibrated/routed telemetry for the active set
   const activeTelemetry = useMemo(() => {
@@ -52,9 +55,9 @@ export function useMultiSensorSets() {
     ...point, ...getEffectiveSetTelemetry(point, activeSet),
   })) : [], [deviceHistory, activeSet]);
   const visibleSensorKeys = useMemo(() => activeSet ? getVisibleSensorKeys(activeTelemetry, sensorPreferences) : [], [activeSet, activeTelemetry, sensorPreferences]);
-  const measuredAlertKeys = useMemo(() => activeSet && !isOffline && !stale && !isLastKnown && Object.keys(activeSet.thresholds).length
-    ? visibleSensorKeys.filter(key => alertEligible(activeTelemetry, key) && Boolean(activeSet.thresholds[key]))
-    : [], [activeSet, activeTelemetry, isOffline, stale, isLastKnown, visibleSensorKeys]);
+  const measuredAlertKeys = useMemo(() => activeSet && !isOffline && !stale && !isLastKnown
+    ? visibleSensorKeys.filter(key => alertEligible(activeTelemetry, key) && Boolean(targetContext.thresholds[key]))
+    : [], [activeSet, activeTelemetry, isOffline, stale, isLastKnown, visibleSensorKeys, targetContext]);
 
   // Set-specific alerts for the active set
   const activeSetAlerts = useMemo(() => {

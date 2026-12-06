@@ -98,7 +98,7 @@ export default function PlantLogsRoute({ isDetail = false }) {
   return <DeviceCropWorkspace isDetail={isDetail}
     renderLegacy={props => usesCoolifyAccounts
       ? <PlantLogsCatalog crops={[]} emptyMessage="Pair a device to start tracking a crop."
-          emptyAction={{ label: 'Manage devices', onPress: () => router.push('/manage-devices') }}
+          emptyAction={{ label: 'Add device', onPress: () => router.push('/manage-devices') }}
           {...props?.managedCatalog} />
       : <PlantPhotosScreen key={typeof plantId === 'string' ? plantId : 'catalog'} isDetail={isDetail} {...props} />} />;
 }
@@ -703,23 +703,18 @@ function PlantPhotosScreen({ isDetail, managedCatalog }) {
         stage: plant.currentStage, deviceName: device?.name, deviceLabel: device?.id,
         growingSystem: plant.growingSystem, imageUrl: plant.imageUrl };
     });
-    const summary = [
-      { label: 'Active crops', value: legacyCrops.length, description: 'Monitored daily' },
-      { label: 'Sensor sets', value: assignableSets.length, description: assignableSets.map(set => set.name).join(', ') || 'No linked devices' },
-    ];
     const linkedDeviceCount = new Set(assignableSets.map(set => resolveSensorDeviceId(assignmentState, assignmentState.user?.id, set.id))).size;
-    const telemetryCard = { label: 'Telemetry source', value: legacyCrops.length ? 'Saved records' : 'No records' };
-    const compactSummary = [{ label: 'Devices', value: linkedDeviceCount }, telemetryCard];
-    summary.push(telemetryCard);
+    const summary = [{ label: 'Devices', value: linkedDeviceCount }, { label: 'Saved crops', value: legacyCrops.length }];
     return <PlantLogsCatalog crops={[...(managedCatalog?.crops ?? []), ...legacyCrops]}
       summary={managedCatalog?.summary?.length ? managedCatalog.summary : summary}
-      compactSummary={managedCatalog?.compactSummary?.length ? managedCatalog.compactSummary : compactSummary}
+      telemetry={managedCatalog?.telemetry} onManageCrop={managedCatalog?.onManageCrop} addDeviceAction={managedCatalog?.addDeviceAction}
       loading={loading || managedCatalog?.loading} footer={managedCatalog?.footer}
       onOpen={crop => {
         if (crop.plantId) handleOpenPlantRecord(crop.plantId);
         else managedCatalog.onOpen(crop);
       }} emptyMessage={managedCatalog?.emptyMessage ?? 'No plant records yet.'}
-      emptyAction={{ label: 'Start a crop', onPress: handleOpenCropStart }} />;
+      emptyAction={linkedDeviceCount ? { label: 'Start a crop', onPress: handleOpenCropStart } :
+        managedCatalog?.emptyAction ?? { label: 'Add device', onPress: () => router.push('/manage-devices') }} />;
   }
 
   // =========================================================================

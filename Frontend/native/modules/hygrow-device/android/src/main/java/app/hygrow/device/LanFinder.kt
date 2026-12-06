@@ -40,6 +40,9 @@ internal class LanFinder(private val context: Context) {
   fun readStatus(deviceId: String, epoch: Int, lanKey: String): String =
     verifyEndpoint(deviceId, epoch, lanKey).second
 
+  fun revealWifiPassword(deviceId: String, epoch: Int, lanKey: String, adminPassword: String): String =
+    exchange(verifyEndpoint(deviceId, epoch, lanKey).first, deviceId, epoch, lanKey, adminPassword)
+
   fun readDoctorUrl(deviceId: String, epoch: Int, lanKey: String): String =
     doctorUrl(verifyEndpoint(deviceId, epoch, lanKey).first)
 
@@ -215,10 +218,16 @@ internal class LanFinder(private val context: Context) {
       (bytes.size == 16 && (bytes[0].toInt() and 0xfe) == 0xfc)
   }
 
-  private fun exchange(endpoint: Endpoint, deviceId: String, epoch: Int, lanKey: String): String {
+  private fun exchange(endpoint: Endpoint, deviceId: String, epoch: Int, lanKey: String, adminPassword: String? = null): String {
     val nonce = randomHex(16)
-    val proof = sign("lan-v1\n$deviceId\n$epoch\n$nonce", lanKey)
-    val body = JSONObject().put("nonce", nonce).put("ownershipEpoch", epoch).put("proof", proof).toString().toByteArray(Charsets.UTF_8)
+    val purpose = if (adminPassword == null) "lan-v1" else "lan-wifi-v1"
+    val proof = sign("$purpose\n$deviceId\n$epoch\n$nonce", lanKey)
+    val requestBody = JSONObject().put("nonce", nonce).put("ownershipEpoch", epoch).put("proof", proof)
+    if (adminPassword != null) {
+      val access = JSONObject().put("nonce", nonce).put("action", "reveal_wifi").put("adminPassword", adminPassword)
+      requestBody.put("wifiAccess", seal(access.toString(), lanKey))
+    }
+    val body = requestBody.toString().toByteArray(Charsets.UTF_8)
     // The socket carries an authenticated encrypted payload. Ordinary HTTP keeps the app's cleartext policy.
     val request = "POST $ownedStatusPath HTTP/1.1\r\nHost: ${endpoint.authority()}\r\n" +
       "Connection: close\r\nContent-Type: application/json\r\nContent-Length: " + body.size + "\r\n\r\n"

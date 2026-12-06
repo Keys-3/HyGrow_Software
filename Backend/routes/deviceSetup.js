@@ -92,6 +92,8 @@ export function createDeviceSetupRouter({
   }));
   router.get('/devices/:deviceId/owners', route(async (devices, req, res) =>
     res.json({ owners: await devices.owners(req.user.uid, req.params.deviceId) })));
+  router.post('/devices/:deviceId/owners/transfer', route(async (devices, req, res) =>
+    res.json(await devices.transferOwnership(req.user.uid, req.params.deviceId, req.body))));
   router.delete('/devices/:deviceId/owners/:accountId', route(async (devices, req, res) =>
     res.json(await devices.release(req.user.uid, req.params.deviceId, identifier(req.params.accountId, 'Account ID')))));
   router.patch('/devices/:deviceId', route(async (devices, req, res) =>

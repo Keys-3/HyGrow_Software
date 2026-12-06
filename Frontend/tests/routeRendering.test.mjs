@@ -380,11 +380,12 @@ test('calibration opens the verified board page separately and keeps native cali
     for (const [label, anchor] of [['Total dissolved solids (TDS)', 'tds-calibration'], ['Water level', 'water-level-calibration'], ['pH sensor', 'ph-calibration']]) {
       button(label)[0].onPress();
       assert.equal(button('Device access password').length, 0);
-      const action = button(OS === 'web' ? 'Open Web Doctor' : 'Calibrate in HyGrow');
+      const actionLabel = OS === 'web' ? 'Open calibration' : 'Calibrate in HyGrow';
+      const action = button(actionLabel);
       assert.equal(action.length, 1);
       blocked = OS === 'web' && anchor === 'water-level-calibration';
       await action[0].onPress();
-      if (blocked) button('Open Web Doctor in a new tab')[0].onPress();
+      if (blocked) button(actionLabel)[0].onPress();
       assert.equal(opened.at(-1), `http://${hostname}/#${anchor}`);
       button('Back to sensors')[0].onPress();
       assert.equal(button('Open Web Doctor in a new tab').length, 0);

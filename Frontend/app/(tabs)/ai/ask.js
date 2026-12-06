@@ -427,7 +427,7 @@ export default function AskAIScreen() {
                 </TouchableOpacity> : <View style={styles.starter}>
                 <View style={styles.starterIcon}><Sparkles color={themeColors.primary} size={20} /></View>
                 <Text style={styles.starterTitle}>What would you like to check?</Text>
-                <Text style={styles.starterCopy}>Ask about your crop, check saved readings, or get help troubleshooting your hydroponic setup.</Text>
+                <Text style={styles.starterCopy}>Compare your devices, search crop logs, plan what to grow, or ask for a settings or inventory change.</Text>
                 {uid && !inputText.trim() && suggestions(chat.suggestions, true)}
               </View>}
               ListFooterComponent={chat.sending ? <View style={styles.typingIndicatorContainer}>

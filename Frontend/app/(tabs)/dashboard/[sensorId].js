@@ -28,6 +28,7 @@ import { dashboardTrendPoints, recentDashboardHistory } from '../../../src/utils
 import { canonicalSensorChannel, isSensorEnabled } from '../../../src/utils/sensorPreferences';
 import ChartWidget from '../../../src/components/ChartWidget';
 import { useMultiSensorSets } from '../../../src/hooks/useMultiSensorSets';
+import { targetStatus } from '../../../src/utils/plantThresholds';
 import useAppStore from '../../../src/store/useAppStore';
 import {
   useThemeColors,
@@ -73,14 +74,14 @@ function SensorDetail({ sensorId }) {
   const stackStats = width < 340 * Math.max(1, fontScale);
   const styles = useMemo(() => createStyles(themeColors, wide, compact, stackStats), [themeColors, wide, compact, stackStats]);
 
-  const { activeSet, activeTelemetry: current, history, stale, error, loading, isLastKnown, source } = useMultiSensorSets();
+  const { activeSet, activeTelemetry: current, history, stale, error, loading, isLastKnown, source, targetContext } = useMultiSensorSets();
   const recent = useMemo(() => recentDashboardHistory(history), [history]);
   const points = useMemo(() => dashboardTrendPoints(recent, sensorId), [recent, sensorId]);
 
   if (current?.sensorStatus?.[SENSOR_HEALTH_KEYS[sensorId]]?.enabled === false) return <Redirect href="/dashboard" />;
   const config = SENSOR_CONFIG[sensorId];
 
-  const threshold = activeSet?.thresholds?.[sensorId];
+  const threshold = (targetContext?.thresholds ?? activeSet?.thresholds)?.[sensorId];
   const IconComponent = SENSOR_ICONS[sensorId] || Activity;
 
   const currentValue = current?.[sensorId] ?? null;
@@ -118,11 +119,12 @@ function SensorDetail({ sensorId }) {
     statusType = 'danger';
   }
 
-  const isWithinThreshold =
-    typeof currentValue === 'number' &&
-    threshold &&
-    currentValue >= threshold.min &&
-    currentValue <= threshold.max;
+  const rangeStatus = targetStatus(stale || isLastKnown ? null : currentValue, threshold);
+  const rangeLabel = { normal: 'Optimal', warning: 'Warning', critical: 'Critical', unknown: 'No fresh reading' }[rangeStatus];
+  const rangeColor = { normal: themeColors.success, warning: themeColors.warning, critical: themeColors.danger,
+    unknown: themeColors.textSecondary }[rangeStatus];
+  const lowOnly = sensorId === 'waterLevel' || (sensorId === 'lightIntensity' && targetContext?.period === 'day');
+  const highOnly = sensorId === 'lightIntensity' && targetContext?.period === 'night';
 
   const latestCard = (
     <View style={styles.valueCard} testID="sensor-detail-reading">
@@ -148,16 +150,16 @@ function SensorDetail({ sensorId }) {
         </View>
       )}
 
-      {threshold && hasCurrentValue && (
+      {threshold && rangeStatus !== 'unknown' && (
         <View style={styles.thresholdStatusRow}>
-          {isWithinThreshold ? (
+          {rangeStatus === 'normal' ? (
             <CheckCircle2 size={14} color={themeColors.success} />
           ) : (
-            <AlertCircle size={14} color={themeColors.warning} />
+            <AlertCircle size={14} color={rangeColor} />
           )}
           <Text style={styles.thresholdStatusText}>
             Target {threshold.min} – {threshold.max} {config.unit}{' '}
-            {isWithinThreshold ? '(Optimal)' : '(Outside target)'}
+            ({rangeLabel})
           </Text>
         </View>
       )}
@@ -223,31 +225,31 @@ function SensorDetail({ sensorId }) {
 
       {threshold && (
         <View style={styles.detailColumn}>
-          <Text style={styles.sectionTitle}>Sensor targets</Text>
+          <Text style={styles.sectionTitle}>{targetContext ? (targetContext.period === 'day' ? 'Day targets' : 'Night targets') : 'Sensor targets'}</Text>
           <View style={styles.thresholdCard}>
-            <View style={styles.thresholdRow}>
+            {!highOnly && <View style={styles.thresholdRow}>
               <Text style={styles.thresholdLabel}>Minimum target</Text>
               <Text style={styles.thresholdValue}>
                 {threshold.min} {config.unit}
               </Text>
-            </View>
-            <View style={styles.thresholdDivider} />
-            <View style={styles.thresholdRow}>
+            </View>}
+            {!highOnly && !lowOnly && <View style={styles.thresholdDivider} />}
+            {!lowOnly && <View style={styles.thresholdRow}>
               <Text style={styles.thresholdLabel}>Maximum target</Text>
               <Text style={styles.thresholdValue}>
                 {threshold.max} {config.unit}
               </Text>
-            </View>
+            </View>}
             <View style={styles.thresholdDivider} />
             <View style={styles.thresholdRow}>
               <Text style={styles.thresholdLabel}>Reading status</Text>
               <Text
                 style={[
                   styles.thresholdValue,
-                  { color: !hasCurrentValue ? themeColors.textSecondary : isWithinThreshold ? themeColors.success : themeColors.warning },
+                  { color: rangeColor },
                 ]}
               >
-                {!hasCurrentValue ? 'No reading' : isWithinThreshold ? 'In range' : 'Outside target'}
+                {rangeLabel}
               </Text>
             </View>
           </View>

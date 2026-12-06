@@ -2,6 +2,8 @@
 
 Express APIs for accounts, device pairing, telemetry, crop history, plant tools, and marketplace checkout. The [Coolify deployment guide](../docs/COOLIFY.md) covers PostgreSQL, Redis, and MongoDB.
 
+See [Ask HyGrow](ASK_HYGROW.md) for retrieval sources, supported actions, and confirmation behavior.
+
 ## Run and verify
 
 Use Node 22.13 or newer. Run `npm ci`, copy `.env.example` to `.env`, and configure `DATABASE_URL`, `REDIS_URL`, and `HYGROW_DEVICE_TOKEN_KEY`. Set `MONGODB_URI` to enable raw telemetry archiving and include the database name in the URI. Use isolated databases for local development. Run `npm start` or `npm run dev` from this directory, or `./dev.ps1 Local` from the software root.

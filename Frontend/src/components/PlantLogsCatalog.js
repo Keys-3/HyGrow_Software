@@ -1,201 +1,158 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight, Cpu, MapPin, Search, Sprout, X } from 'lucide-react-native';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ChevronRight, Cpu, Plus, Search, Sprout, X } from 'lucide-react-native';
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 
-import AtmosphericBackground from './AtmosphericBackground';
-import { PlantLogsHeading } from './PlantEvidenceWorkspace';
 import { PressableScale } from './PressableScale';
 import SafeImage from './SafeImage';
 import { borderRadius, spacing, typography, useThemeColors } from '../theme/theme';
 import { getCropImage } from '../utils/cropImages';
 
-function toneColor(theme, tone) {
-  if (tone === 'success') return theme.successDark;
-  if (tone === 'warning') return theme.warningDark;
-  return theme.text;
+const cardGap = 16;
+const cardMaximum = 336;
+const minimumColumn = 264;
+
+function summaryItem({ label, value }) {
+  const noun = label.toLowerCase();
+  return value + ' ' + (Number(value) === 1 ? noun.replace(/s$/, '') : noun);
 }
 
-export default function PlantLogsCatalog({ crops, summary = [], compactSummary = summary, onOpen, loading, emptyMessage, emptyAction, footer }) {
+export default function PlantLogsCatalog({
+  crops, summary = [], telemetry, onOpen, onManageCrop, loading, emptyMessage, emptyAction, addDeviceAction, footer,
+}) {
   const theme = useThemeColors();
   const { width } = useWindowDimensions();
-  const compact = width < 768;
-  const visibleSummary = compact ? compactSummary : summary;
+  const compact = width < 600;
   const styles = useMemo(() => makeStyles(theme, compact), [theme, compact]);
   const [search, setSearch] = useState('');
   const [gridWidth, setGridWidth] = useState(0);
   const hasDevices = crops.some(crop => crop.device);
   const searchLabel = hasDevices ? 'Search devices and crops' : 'Search crops';
   const query = search.trim().toLocaleLowerCase();
-  const nextAction = query ? { label: 'Clear search', onPress: () => setSearch('') } : emptyAction;
-  const matchingCrops = query ? crops.filter((crop) => [
-    crop.name, crop.cropName, crop.variety, crop.category, crop.growingSystem, crop.deviceName, crop.deviceLabel, crop.stage, crop.status,
+  const matchingCrops = query ? crops.filter(crop => [
+    crop.name, crop.cropName, crop.variety, crop.category, crop.growingSystem, crop.deviceName, crop.stage, crop.status,
   ].some(value => typeof value === 'string' && value.toLocaleLowerCase().includes(query))) : crops;
-  const countLabel = hasDevices ? 'result' : 'crop';
-  const columns = Math.max(1, Math.floor((gridWidth + spacing.md) / (320 + spacing.md)));
-  const cardWidth = gridWidth ? (gridWidth - (columns - 1) * spacing.md) / columns : '100%';
+  const columns = Math.max(1, Math.min(3, matchingCrops.length, Math.floor((gridWidth + cardGap) / (minimumColumn + cardGap))));
+  const cardWidth = gridWidth ? Math.min(cardMaximum, (gridWidth - (columns - 1) * cardGap) / columns) : '100%';
+  const nextAction = query ? { label: 'Clear search', onPress: () => setSearch('') } : emptyAction;
 
   return (
-    <AtmosphericBackground style={styles.screen}>
-      <ScrollView testID="plant-logs-catalog" contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <PlantLogsHeading />
-        {visibleSummary.length > 0 && <View style={styles.summary}>
-          {visibleSummary.map(({ label, value, description, tone }) => (
-            <View key={label} style={styles.summaryCard}>
-              <Text style={styles.summaryLabel}>{label}</Text>
-              <View style={styles.summaryValueRow}>
-                {tone && <View style={[styles.dot, { backgroundColor: toneColor(theme, tone) }]} />}
-                <Text style={[styles.summaryValue, { color: toneColor(theme, tone) }]}>{value}</Text>
-              </View>
-              {!compact && description ? <Text style={styles.summaryDescription}>{description}</Text> : null}
-            </View>
-          ))}
+    <ScrollView testID="plant-logs-catalog" style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <View style={styles.header}>
+        <Text accessibilityRole="header" style={styles.title}>Plant logs</Text>
+        {telemetry && <View style={styles.telemetry} accessibilityLiveRegion="polite">
+          <View style={[styles.dot, { backgroundColor: telemetry.live ? theme.successDark : theme.textMuted }]} />
+          <Text style={telemetry.live ? styles.liveText : styles.secondary}>{telemetry.label}</Text>
         </View>}
-        <View style={styles.searchCard}>
-          <View style={styles.searchBar}>
-            <Search size={18} color={theme.textMuted} />
-            <TextInput
-              style={styles.searchInput}
-              accessibilityLabel={searchLabel}
-              placeholder={compact || hasDevices ? searchLabel : 'Search crops by name, variety, device, system, or stage'}
-              placeholderTextColor={theme.textMuted}
-              returnKeyType="search"
-              value={search}
-              onChangeText={setSearch}
-            />
-            {search ? <PressableScale style={styles.clearSearch} accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setSearch('')}>
-              <X size={17} color={theme.textMuted} />
-            </PressableScale> : null}
-          </View>
-          <Text accessibilityLiveRegion="polite" style={styles.count}>
-            {loading && crops.length === 0 ? 'Loading plant records…' : `Showing ${matchingCrops.length} ${countLabel}${matchingCrops.length === 1 ? '' : 's'}`}
-          </Text>
-        </View>
+        {addDeviceAction && <PressableScale accessibilityRole="button" onPress={addDeviceAction} style={styles.inlineAction}>
+          <Plus size={16} color={theme.primary} /><Text style={styles.link}>Add device</Text>
+        </PressableScale>}
+      </View>
+      {!!summary.length && <Text style={styles.summary}>{summary.map(summaryItem).join('  ·  ')}</Text>}
+      {!!crops.length && <View style={styles.searchBar}>
+        <Search size={18} color={theme.textMuted} />
+        <TextInput style={styles.searchInput} accessibilityLabel={searchLabel} placeholder={searchLabel}
+          placeholderTextColor={theme.textMuted} returnKeyType="search" value={search} onChangeText={setSearch} />
+        {search ? <PressableScale style={styles.clearSearch} accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setSearch('')}>
+          <X size={17} color={theme.textMuted} />
+        </PressableScale> : null}
+      </View>}
+      <View testID="plant-logs-divider" style={styles.divider} />
+      {query ? <Text accessibilityLiveRegion="polite" style={styles.secondary}>
+        {matchingCrops.length} {matchingCrops.length === 1 ? 'result' : 'results'}
+      </Text> : null}
 
-        <View style={styles.grid} onLayout={(event) => setGridWidth(Math.floor(event.nativeEvent.layout.width))}>
-          {loading && crops.length === 0 ? <ActivityIndicator color={theme.primary} /> : matchingCrops.map(crop => (
-            <CropCard key={crop.key} crop={crop} width={cardWidth} onOpen={onOpen} styles={styles} theme={theme} />
-          ))}
-          {!loading && matchingCrops.length === 0 && <View>
-            <Text style={styles.emptyMessage}>
-              {query ? 'No results match your search.' : (emptyMessage ?? 'No plant records yet.')}
-            </Text>
-            {nextAction && <PressableScale accessibilityRole="button" style={styles.emptyButton} onPress={nextAction.onPress}>
-              <Text style={styles.emptyButtonText}>{nextAction.label}</Text>
-            </PressableScale>}
-          </View>}
-        </View>
-        {footer}
-      </ScrollView>
-    </AtmosphericBackground>
+      <View style={styles.grid} onLayout={event => setGridWidth(Math.floor(event.nativeEvent.layout.width))}>
+        {loading && !crops.length ? <ActivityIndicator accessibilityLabel="Loading plant records" color={theme.primary} />
+          : matchingCrops.map(crop => <CropCard key={crop.key} crop={crop} width={cardWidth}
+            onOpen={onOpen} onManageCrop={onManageCrop} styles={styles} theme={theme} />)}
+        {!loading && !matchingCrops.length && <View style={styles.empty}>
+          <Text style={styles.secondary}>{query ? 'No results match your search.' : (emptyMessage ?? 'No plant records yet.')}</Text>
+          {nextAction && <PressableScale accessibilityRole="button" style={styles.emptyButton} onPress={nextAction.onPress}>
+            <Text style={styles.emptyButtonText}>{nextAction.label}</Text>
+          </PressableScale>}
+        </View>}
+      </View>
+      {footer}
+    </ScrollView>
   );
 }
 
-function CropCard({ crop, width, onOpen, styles, theme }) {
+function CropCard({ crop, width, onOpen, onManageCrop, styles, theme }) {
   const cropName = crop.device ? crop.cropName : crop.name;
   const image = (cropName && getCropImage(cropName)) || (crop.imageUrl ? { uri: crop.imageUrl } : undefined);
+  const unassigned = Boolean(crop.device && !crop.device.activeCycleId);
+  const manage = crop.device && onManageCrop ? () => onManageCrop(crop.device) : undefined;
   const details = [crop.cropName, crop.variety, crop.deviceName, crop.stage, crop.status].filter(Boolean).join(', ');
 
-  return (
-    <PressableScale
-      testID="plant-log-card"
-      accessibilityRole="button"
-      accessibilityLabel={`Open ${crop.name}${crop.device ? '' : ' log'}${details ? `, ${details}` : ''}`}
-      activeScale={0.99}
-      style={[styles.card, { width }]}
-      onPress={() => onOpen(crop)}
-    >
-      <View style={styles.imageFrame}>
+  return <View style={[styles.card, { width }]}>
+    <PressableScale testID="plant-log-card" accessibilityRole="button" activeScale={0.99}
+      accessibilityLabel={'Open ' + crop.name + (details ? ', ' + details : '')}
+      onPress={() => onOpen?.(crop)}>
+      {unassigned ? null : <View style={styles.imageFrame}>
         {image ? <SafeImage source={image} style={styles.image} accessible={false} resizeMode="cover" />
-          : crop.device && !cropName ? <Cpu size={32} color={theme.textMuted} /> : <Sprout size={32} color={theme.textMuted} />}
-        {crop.stage || crop.category ? <View style={styles.imageBadges}>
-          {crop.stage ? <Text numberOfLines={1} style={[styles.imageBadge, styles.stage]}>{crop.stage}</Text> : null}
-          {crop.category ? <Text numberOfLines={1} style={[styles.imageBadge, styles.category]}>{crop.category}</Text> : null}
-        </View> : null}
-      </View>
+          : <Sprout size={32} color={theme.textMuted} />}
+        {crop.stage ? <Text accessibilityLabel={crop.stage + ', estimated'} style={styles.stage}>{crop.stage}</Text> : null}
+      </View>}
       <View style={styles.cardBody}>
         <View style={styles.cardTitleRow}>
+          {unassigned && <Cpu size={20} color={theme.primary} />}
           <Text style={styles.cardTitle} numberOfLines={2}>{crop.name}</Text>
-          <ChevronRight size={18} color={theme.primary} />
+          <ChevronRight size={19} color={theme.primary} />
         </View>
-        {crop.cropName || crop.variety || crop.deviceName ? <View style={styles.details}>
-          {crop.cropName ? <Text style={styles.variety} numberOfLines={1}>{crop.cropName}</Text> : null}
-          {crop.variety ? <Text style={styles.variety} numberOfLines={1}>{crop.variety}</Text> : null}
-          {crop.deviceName ? <View style={styles.detailDevice}>
-            <MapPin size={13} color={theme.primary} />
-            <Text style={styles.device} numberOfLines={1}>{crop.deviceName}</Text>
-          </View> : null}
-        </View> : null}
-        {crop.growingSystem || crop.deviceLabel || crop.status ? <View style={styles.details}>
-          {crop.growingSystem ? <View style={styles.tag}>
-            <Cpu size={11} color={theme.primary} />
-            <Text style={styles.tagText} numberOfLines={1}>{crop.growingSystem}</Text>
-          </View> : null}
-          {crop.deviceLabel ? <Text style={[styles.status, styles.deviceBadge]} numberOfLines={1}>{crop.deviceLabel}</Text> : null}
-          {crop.status ? <Text style={[styles.status, styles.cropStatus]} numberOfLines={1}>{crop.status}</Text> : null}
-        </View> : null}
+        {crop.cropName || crop.variety || crop.deviceName ? <Text style={styles.secondary} numberOfLines={2}>
+          {[crop.cropName, crop.variety, crop.deviceName].filter(Boolean).join(' · ')}
+        </Text> : null}
       </View>
     </PressableScale>
-  );
+    {(crop.status || manage) && <View style={styles.cardFooter}>
+      {crop.status ? <Text style={styles.secondary}>{crop.status}</Text> : null}
+      {manage && <PressableScale accessibilityRole="button" accessibilityLabel={(unassigned ? 'Choose crop for ' : 'Change crop on ') + crop.name}
+        style={styles.inlineAction} onPress={manage}>
+        <Text style={styles.link}>{unassigned ? 'Choose crop' : 'Change crop'}</Text>
+      </PressableScale>}
+    </View>}
+  </View>;
 }
 
 function makeStyles(theme, compact) {
   const panel = { backgroundColor: theme.surface, borderColor: theme.border, borderWidth: 1 };
+  const inset = 16;
 
   return StyleSheet.create({
-    screen: { minWidth: 0 },
+    screen: { minWidth: 0, backgroundColor: theme.adapt(theme.background, '#F7F6F2') },
     content: {
-      paddingHorizontal: compact ? spacing.md : spacing.lg,
-      paddingTop: compact ? spacing.md : spacing.lg,
-      paddingBottom: spacing.xxl,
-      gap: spacing.md,
+      paddingHorizontal: compact ? 16 : 32, paddingTop: compact ? 20 : 32,
+      paddingBottom: spacing.xxl, gap: spacing.md,
     },
-    summary: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-    summaryCard: { ...panel, flex: 1, flexBasis: compact ? 0 : 140, minWidth: 0,
-      padding: compact ? spacing.sm : 12, borderRadius: borderRadius.md, gap: spacing.xs },
-    summaryLabel: { ...typography.label, fontSize: 11, color: theme.textMuted },
-    summaryValueRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-    summaryValue: { ...typography.h4, fontWeight: '800', flexShrink: 1 },
-    summaryDescription: { ...typography.caption, fontSize: 11, color: theme.textSecondary },
-    dot: { width: 8, height: 8, borderRadius: borderRadius.full },
-    searchCard: { ...panel, borderRadius: borderRadius.xl, padding: spacing.sm, gap: spacing.sm },
-    searchBar: {
-      flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingLeft: 12, borderRadius: borderRadius.md,
-      backgroundColor: theme.surfaceLight, borderColor: theme.border, borderWidth: 1,
-    },
-    searchInput: { ...typography.bodySmall, color: theme.text, flex: 1, minWidth: 0, minHeight: 44, paddingVertical: 0, paddingHorizontal: spacing.sm },
+    header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: compact ? spacing.sm : spacing.md },
+    title: { color: theme.text, fontSize: compact ? 36 : 52, lineHeight: compact ? 43 : 60, fontWeight: '700',
+      fontFamily: Platform.select({ web: 'Fraunces, Georgia, serif', ios: 'Georgia', android: 'serif' }) },
+    telemetry: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm },
+    dot: { width: 8, height: 8, borderRadius: 4, alignSelf: 'center' },
+    liveText: { ...typography.bodySmall, color: theme.successDark, fontWeight: '700' },
+    summary: { ...typography.body, color: theme.textSecondary },
+    secondary: { ...typography.bodySmall, color: theme.textSecondary },
+    searchBar: { width: '100%', maxWidth: 450, minHeight: 46, flexDirection: 'row', alignItems: 'center',
+      paddingLeft: 12, borderRadius: borderRadius.full, borderColor: theme.borderStrong, borderWidth: 1 },
+    searchInput: { ...typography.bodySmall, color: theme.text, minWidth: 0, flex: 1, minHeight: 44, paddingVertical: 0, paddingHorizontal: 12 },
     clearSearch: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-    count: { ...typography.bodySmall, color: theme.textSecondary, fontWeight: '600' },
-    grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
-    emptyMessage: { ...typography.bodySmall, color: theme.textSecondary, paddingVertical: spacing.sm },
-    emptyButton: {
-      minHeight: 44, alignSelf: 'flex-start', justifyContent: 'center', paddingHorizontal: spacing.md,
-      backgroundColor: theme.action, borderRadius: borderRadius.md,
-    },
+    divider: { height: StyleSheet.hairlineWidth, backgroundColor: theme.borderStrong },
+    grid: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: cardGap },
+    empty: { alignItems: 'flex-start', gap: spacing.md },
+    emptyButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.md,
+      backgroundColor: theme.action, borderRadius: borderRadius.md },
     emptyButtonText: { ...typography.bodySmall, fontWeight: '700', color: theme.actionText },
-    card: { ...panel, borderRadius: borderRadius.xl, overflow: 'hidden', flexShrink: 0, flexGrow: 0 },
-    imageFrame: { height: 180, backgroundColor: theme.surfaceLight, alignItems: 'center', justifyContent: 'center' },
+    card: { ...panel, maxWidth: cardMaximum, borderRadius: borderRadius.xl, overflow: 'hidden', flexShrink: 0 },
+    imageFrame: { aspectRatio: 2, backgroundColor: theme.surfaceLight, alignItems: 'center', justifyContent: 'center' },
     image: { width: '100%', height: '100%' },
-    imageBadges: {
-      position: 'absolute', top: spacing.sm, left: spacing.sm, right: spacing.sm,
-      flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm,
-    },
-    imageBadge: {
-      ...typography.caption, fontWeight: '800', color: '#FFFFFF', borderRadius: borderRadius.sm,
-      paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, flexShrink: 1,
-    },
-    stage: { backgroundColor: theme.adapt(theme.surfaceLight, theme.successDark), color: theme.adapt(theme.success, '#FFFFFF') },
-    category: { backgroundColor: 'rgba(0, 0, 0, 0.68)', marginLeft: 'auto' },
-    cardBody: { padding: spacing.md, gap: spacing.sm },
-    cardTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-    cardTitle: { ...typography.h3, color: theme.text, fontWeight: '800', flexShrink: 1 },
-    details: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
-    variety: { ...typography.bodySmall, color: theme.textSecondary, fontWeight: '600', maxWidth: '100%' },
-    detailDevice: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minWidth: 0, maxWidth: '100%' },
-    device: { ...typography.bodySmall, color: theme.primary, fontWeight: '700', flexShrink: 1 },
-    tag: { ...panel, backgroundColor: theme.surfaceLight, borderRadius: borderRadius.xs, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, maxWidth: '100%' },
-    tagText: { ...typography.caption, color: theme.textSecondary, flexShrink: 1 },
-    status: { ...typography.caption, color: theme.textSecondary, flexShrink: 1 },
-    deviceBadge: { maxWidth: '100%', textTransform: 'uppercase' },
-    cropStatus: { maxWidth: '100%', textTransform: 'capitalize' },
+    stage: { ...typography.caption, position: 'absolute', top: 10, left: 10, color: '#FFFFFF',
+      backgroundColor: theme.adapt('#303030', '#005748'), fontWeight: '800', borderRadius: borderRadius.sm, paddingHorizontal: 9, paddingVertical: 5 },
+    cardBody: { padding: inset, paddingBottom: 7, gap: 7 },
+    cardTitleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+    cardTitle: { ...typography.h3, color: theme.text, fontWeight: '800', flex: 1, minWidth: 0 },
+    cardFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: spacing.xs,
+      paddingLeft: inset, paddingRight: inset - 4, paddingBottom: 5, minHeight: 42 },
+    inlineAction: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 44, paddingHorizontal: 4 },
+    link: { ...typography.bodySmall, color: theme.primary, fontWeight: '700' },
   });
 }
