@@ -16,7 +16,7 @@ const activeDevice = { deviceId: 'board-b', name: 'Greenhouse', ownershipEpoch: 
 const earlier = { id: 'earlier', deviceId: 'board-a', deviceName: 'Former nursery', ownershipEpoch: 1, crop: 'Basil', status: 'harvested' };
 const active = { id: 'active', deviceId: 'board-b', deviceName: 'Former greenhouse', ownershipEpoch: 2, crop: 'Kale', status: 'active' };
 
-function mount({ params = {}, isDetail = false, devices = [inactiveDevice, activeDevice], cycles = [earlier, active], coolify = false, telemetry = {}, period = '7d' } = {}) {
+function mount({ params = {}, isDetail = false, devices = [inactiveDevice, activeDevice], cycles = [earlier, active], coolify = false, telemetry = {}, period = '7d', records } = {}) {
   let stateIndex = 0;
   const jsx = (type, props) => ({ type, props });
   const exports = {};
@@ -28,7 +28,7 @@ function mount({ params = {}, isDetail = false, devices = [inactiveDevice, activ
       useCallback: callback => callback, useEffect() {}, useMemo: callback => callback(), useRef: current => ({ current }),
       useState(initial) {
         const index = stateIndex++;
-        const value = index === 0 ? { uid, settled: true, items: cycles } : initial === '7d' ? period : initial;
+        const value = index === 0 ? { uid, settled: true, items: cycles } : index === 1 && records ? records : initial === '7d' ? period : initial;
         return [value, update => updates.push(update)];
       },
     },
@@ -173,10 +173,22 @@ test('an overview opens a separate detailed logs page scoped to the same crop', 
   const details = mount({ isDetail: true, params: destination.params });
   assert.equal(find(details.output, element => element.type === 'PlantEvidenceWorkspace'), undefined);
   assert.ok(find(details.output, element => element.props?.label === 'Sync latest records'));
-  assert.ok(find(details.output, element => element.props?.label === 'Add log'));
+  assert.ok(find(details.output, element => element.props?.label === 'Add manual log'));
+  assert.ok(find(details.output, element => element.props?.label === 'Save current readings'));
   assert.ok(find(details.output, element => element.props?.label === 'Export logs'));
-  assert.equal(find(details.output, element => element.props?.label === 'Observations (0)').props.selected, true);
-  assert.equal(find(details.output, element => element.props?.label === 'Sensor days (0)').props.selected, false);
+  assert.equal(find(details.output, element => element.props?.label === 'Observations (0)'), undefined);
+});
+
+test('a day card shows its actual sample count and manages notes and photos together', () => {
+  const dateString = '2026-11-30';
+  const result = mount({ isDetail: true, params: { mode: 'paired', deviceId: active.deviceId, cycleId: active.id, view: 'logs' },
+    records: { scope: JSON.stringify([uid, active.deviceId, active.ownershipEpoch, active.id]),
+      days: [{ dateString, sampleCount: 3, readings: { temperature: 22 } }],
+      notes: [{ id: 'fixture-observation', dateString, notes: 'First leaf', imageUrl: 'fixture-photo' }] } });
+  assert.ok(find(result.output, element => Array.isArray(element.props?.children) && element.props.children[0] === 3));
+  for (const label of ['Add note', 'Add photo', 'Remove photo…', 'Delete day…']) {
+    assert.ok(find(result.output, element => element.props?.label === label), label);
+  }
 });
 
 test('the active crop exposes harvest in the workspace toolbar and opens confirmation', () => {

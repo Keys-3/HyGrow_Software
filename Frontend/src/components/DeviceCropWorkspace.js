@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
-import { Activity, ArrowLeft, Camera, ClipboardList, Download, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react-native';
+import { Activity, ArrowLeft, Camera, ChevronDown, ClipboardList, Download, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { randomUUID } from 'expo-crypto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getCoolifySessionUid } from '../services/coolifyAccount';
 import useAppStore from '../store/useAppStore';
 import { managedSetId, refreshOwnedDevices, selectManagedDevice, useDeviceDirectory } from '../store/deviceDirectory';
-import { createDeviceCycleObservation, deleteDeviceCycleObservation, harvestDeviceCycle, listAllDeviceCycles, listDeviceCycleLogs, listDeviceCycleObservations, updateDeviceCycleObservation } from '../services/ownedDevices';
+import { createDeviceCycleObservation, deleteDeviceLogDay, harvestDeviceCycle, listAllDeviceCycles, listDeviceCycleLogs, listDeviceCycleObservations, saveLatestDeviceReadings, updateDeviceCycleObservation } from '../services/ownedDevices';
 import { readPhotoBase64 } from '../services/logPhotoFiles';
 import { PlantLogExportDialog } from './PlantLogExportDialog';
 import { plantLogWindow } from '../utils/plantLogWindow';
@@ -61,7 +61,8 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
   const [notesRevision, refreshNotes] = useState(0);
   const [syncStatus, setSyncStatus] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
-  const [logSection, setLogSection] = useState('observations');
+  const [expandedDay, setExpandedDay] = useState(null);
+  const [entryDate, setEntryDate] = useState(null);
   const detailedLogs = view === 'logs';
   const [now, setNow] = useState(() => Date.now());
 
@@ -111,7 +112,7 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
   const reference = new Date(cycle?.endedAt ?? now);
   const autoStage = cycle && estimateCropStage({
     crop: cycle.crop, plantingDate: cycle.plantingDate,
-    date: editing?.dateString || getFarmDateString(reference, timeZone),
+    date: editing?.dateString || entryDate || getFarmDateString(reference, timeZone),
     expectedDays: cycle.expectedDays,
   });
   const { current, loading: telemetryLoading, stale } = useSensorData(device ? managedSetId(device.deviceId) : null);
@@ -153,7 +154,8 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
     setPhoto(null);
     setError('');
     setDeleteTarget(null);
-    setLogSection('observations');
+    setExpandedDay(null);
+    setEntryDate(null);
   }, [view, recordScope]);
 
   useEffect(() => {
@@ -255,9 +257,10 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
     });
   }
 
-  function openLog(existing) {
+  function openLog(existing, date = null) {
     observationAttempt.current = null;
     setEditing(existing);
+    setEntryDate(date);
     setNotes(existing?.notes ?? '');
     setStage(existing?.stageSource === 'estimated' ? '' : existing?.stage ?? '');
     setPhoto(null);
@@ -275,9 +278,9 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
 
   function saveLog() {
     return work(async () => {
-      if ((!isCurrent && !editing) || currentDeviceOwner() !== uid) throw new Error('Open your active crop to add a log.');
+      if ((!isCurrent && !editing && !entryDate) || currentDeviceOwner() !== uid) throw new Error('Open your active crop to add a log.');
       const text = notes.trim();
-      const key = JSON.stringify([recordScope, text, stage]);
+      const key = JSON.stringify([recordScope, entryDate, text, stage]);
       if (observationAttempt.current?.key !== key || observationAttempt.current?.photo !== photo) {
         observationAttempt.current = { key, photo, id: randomUUID() };
       }
@@ -287,6 +290,7 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
       const observation = { notes: text, stage, ...(photo && { imageBase64 }) };
       if (editing) await updateDeviceCycleObservation(cycle.deviceId, cycle.id, editing.id, observation);
       else await createDeviceCycleObservation(cycle.deviceId, cycle.id, { id: attempt.id, ...observation,
+        ...(entryDate && { dateString: entryDate }),
         ...(photo && { permanentPhoto: true }) });
       if (currentDeviceOwner() !== uid || currentScope.current !== recordScope || observationAttempt.current !== attempt) return;
       observationAttempt.current = null;
@@ -321,12 +325,12 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
   };
   const input = (label, value, onChangeText, options = {}) => <TextInput accessibilityLabel={label} placeholder={label}
     placeholderTextColor={theme.textMuted} value={value} onChangeText={onChangeText} style={styles.input} {...options} />;
-  const Button = ({ label, onPress, disabled = false, selected, centered, grouped, primary, icon: Icon }) => <PressableScale accessibilityRole="button"
+  const Button = ({ label, onPress, disabled = false, selected, centered, grouped, primary, danger, icon: Icon }) => <PressableScale accessibilityRole="button"
     accessibilityState={selected === undefined ? undefined : { selected }} onPress={onPress} disabled={disabled}
     style={[styles.button, selected && styles.selectedButton, centered && styles.centeredButton,
-      grouped && compact && styles.groupedButton, primary && styles.primaryButton, disabled && { opacity: 0.55 }]}>
-    {Icon && <Icon size={16} color={primary ? theme.actionText : theme.accent} />}
-    <Text style={[styles.buttonText, primary && styles.primaryButtonText]}>{label}</Text>
+      grouped && compact && styles.groupedButton, primary && styles.primaryButton, danger && styles.deleteButton, disabled && { opacity: 0.55 }]}>
+    {Icon && <Icon size={16} color={danger ? theme.danger : primary ? theme.actionText : theme.accent} />}
+    <Text style={[styles.buttonText, primary && styles.primaryButtonText, danger && styles.error]}>{label}</Text>
   </PressableScale>;
   const closePanel = () => { setAction(null); setPhoto(null); };
   const backToCatalog = () => router.navigate('/plants');
@@ -441,7 +445,7 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
       </View>
     </View>}
     {action === 'log' && <View style={styles.card}>
-      <Text accessibilityRole="header" style={styles.heading}>{editing ? 'Edit crop log' : 'Add crop log'}</Text>
+      <Text accessibilityRole="header" style={styles.heading}>{editing ? 'Edit crop log' : 'Add crop log'}{entryDate ? ' · ' + entryDate : ''}</Text>
       {input('Notes', notes, setNotes, { multiline: true, maxLength: 2000 })}
       <Text style={styles.secondary}>{autoStage ? 'Day ' + autoStage.day + ' · Estimated ' + autoStage.stage : 'Set the stage for this observation.'}</Text>
       <View style={styles.actions}>
@@ -471,9 +475,22 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
   </>;
   const currentSync = syncStatus?.scope === recordScope ? syncStatus : null;
   const observations = records.scope === recordScope ? records.notes : [];
-  const previewPhotoId = observations.find(log => log.imageUrl)?.id;
-  const sensorDays = records.scope === recordScope ? records.days : [];
-  const showObservations = logSection === 'observations';
+  const selectedDay = expandedDay ?? allLogs[0]?.dateString;
+  const readingTiles = readings => metrics
+    .filter(metric => savedKeys.includes(metric.key) && Number.isFinite(readings?.[metric.key]))
+    .map(metric => <View key={metric.key} style={styles.metricTile}>
+      <Text style={styles.secondary}>{metric.short}</Text>
+      <Text style={styles.metricValue}>{Number(readings[metric.key].toFixed(2))} {metric.unit}</Text>
+    </View>);
+  const applyDayChange = async task => {
+    if (currentDeviceOwner() !== uid || currentScope.current !== recordScope) return;
+    const result = await task();
+    if (currentDeviceOwner() !== uid || currentScope.current !== recordScope) return;
+    setDeleteTarget(null);
+    closePanel();
+    if (result?.dateString) setExpandedDay(result.dateString);
+    refreshNotes(revision => revision + 1);
+  };
   const openOverview = () => router.replace(cropHref(cycle));
   return <ScrollView ref={scrollRef} style={styles.screen} contentContainerStyle={[styles.content, detailedLogs && styles.detailedContent]} keyboardShouldPersistTaps="handled" testID="device-crop-logs">
     {detailedLogs && cycle ? <>
@@ -487,7 +504,9 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
           </View>
         </View>
         <View style={styles.actions}>
-          {isCurrent && <Button icon={Plus} label="Add log" primary onPress={() => openLog(null)} disabled={busy} />}
+          {isCurrent && <Button icon={Plus} label="Add manual log" onPress={() => openLog(null)} disabled={busy} />}
+          {isCurrent && <Button icon={Activity} label="Save current readings" primary disabled={busy}
+            onPress={() => work(() => applyDayChange(() => saveLatestDeviceReadings(cycle.deviceId, cycle.id)))} />}
           <Button icon={RefreshCw} label={currentSync?.loading ? 'Syncing…' : 'Sync latest records'} disabled={busy || currentSync?.loading}
             onPress={() => refreshNotes(revision => revision + 1)} />
           <Button icon={Download} label="Export logs" disabled={!allLogs.length || busy} onPress={() => setExportScope(recordScope)} />
@@ -497,56 +516,62 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
           : <Text role="status" style={styles.secondary}>Synced with the database.</Text>}
       </View>
       {controls}
-      <View style={styles.actions}>
-        <Button icon={ClipboardList} label={`Observations (${observations.length})`} selected={showObservations}
-          onPress={() => { setLogSection('observations'); setDeleteTarget(null); }} />
-        <Button icon={Activity} label={`Sensor days (${sensorDays.length})`} selected={!showObservations}
-          onPress={() => { setLogSection('sensors'); setDeleteTarget(null); }} />
-      </View>
-      {showObservations ? <>
-      {!observations.length && currentSync && !currentSync.loading && !currentSync.error && <Text style={styles.secondary}>No observations saved yet.</Text>}
-      {observations.map(log => <View key={log.id} style={styles.card}>
-        <View style={styles.logHeadingRow}>
-          <Text style={[styles.heading, styles.logHeadingCopy]}>{log.dateString}</Text>
-          {log.stage ? <Text style={[styles.secondary, styles.stageTag]}>{log.stage}</Text> : null}
-        </View>
-        {log.notes ? <Text style={styles.logNotes}>{log.notes}</Text> : null}
-        {log.id === previewPhotoId && <PressableScale accessibilityRole="button" accessibilityLabel="Open latest observation photo"
-          onPress={() => inspectPhoto(log)} style={styles.logPreview}>
-          <SafeImage source={{ uri: log.imageUrl }} useFallback={false} style={styles.previewImage} resizeMode="cover" />
-        </PressableScale>}
-        {deleteTarget === log.id ? <>
-          <Text style={styles.secondary}>Delete this observation and its photo?</Text>
-          <View style={styles.actions}>
-            <Button label="Cancel" onPress={() => setDeleteTarget(null)} disabled={busy} />
-            <PressableScale accessibilityRole="button" style={[styles.button, styles.deleteButton]} disabled={busy}
-              onPress={() => work(async () => {
-                if (currentDeviceOwner() !== uid || currentScope.current !== recordScope) return;
-                await deleteDeviceCycleObservation(cycle.deviceId, cycle.id, log.id);
-                if (currentDeviceOwner() !== uid || currentScope.current !== recordScope) return;
-                setRecords(previous => previous.scope === recordScope
-                  ? { ...previous, notes: previous.notes.filter(note => note.id !== log.id) } : previous);
-                setDeleteTarget(null);
-                closePanel();
-                refreshNotes(revision => revision + 1);
-              })}><Text style={styles.error}>Delete log</Text></PressableScale>
-          </View>
-        </> : <View style={styles.actions}>
-          {log.imageUrl && <Button icon={Camera} label="View photo" onPress={() => inspectPhoto(log)} disabled={busy} />}
-          <Button icon={Pencil} label="Edit log or photo" onPress={() => openLog(log)} disabled={busy} />
-          <Button icon={Trash2} label="Delete…" onPress={() => setDeleteTarget(log.id)} disabled={busy} />
-        </View>}
-      </View>)}
-      </> : sensorDays.length > 0 ? sensorDays.map(day => <View key={day.dateString} style={styles.card}>
-        <Text style={styles.heading}>{day.dateString}</Text>
-        <View style={styles.actions}>
-        {metrics.filter(metric => savedKeys.includes(metric.key) && Number.isFinite(day.readings?.[metric.key])).map(metric =>
-          <View key={metric.key} style={styles.metricTile}>
-            <Text style={styles.secondary}>{metric.short}</Text>
-            <Text style={styles.metricValue}>{day.readings[metric.key]} {metric.unit}</Text>
-          </View>)}
-        </View>
-      </View>) : currentSync && !currentSync.loading && !currentSync.error ? <Text style={styles.secondary}>No sensor readings saved yet.</Text> : null}
+      {!allLogs.length && currentSync && !currentSync.loading && !currentSync.error &&
+        <Text style={styles.secondary}>No day logs saved yet.</Text>}
+      {allLogs.map(day => {
+        const date = day.dateString;
+        const expanded = selectedDay === date;
+        const count = day.sampleCount ?? 0;
+        const entries = expanded ? observations.filter(log => log.dateString === date) : [];
+        return <View key={date} style={styles.card}>
+          <PressableScale accessibilityRole="button" accessibilityState={{ expanded }}
+            onPress={() => { setExpandedDay(expanded ? '' : date); setDeleteTarget(null); }}
+            style={styles.logHeadingRow}>
+            <View style={styles.logHeadingCopy}>
+              <Text style={styles.heading}>{date}</Text>
+              <Text style={styles.secondary}>{count} {count === 1 ? 'sensor sample' : 'sensor samples'} in daily average</Text>
+            </View>
+            {day.stage ? <Text style={[styles.secondary, styles.stageTag]}>{day.stage}</Text> : null}
+            {ChevronDown && <ChevronDown size={18} color={theme.accent} style={{ transform: [{ rotate: expanded ? '180deg' : '0deg' }] }} />}
+          </PressableScale>
+          {expanded && <>
+            <View style={styles.actions}>{readingTiles(day.readings)}</View>
+            {entries.map(log => <View key={log.id} style={styles.logEntry}>
+              {log.readings && <><Text style={styles.heading}>Saved sensor snapshot</Text>
+                <View style={styles.actions}>{readingTiles(log.readings)}</View></>}
+              {log.notes ? <Text style={styles.logNotes}>{log.notes}</Text> : null}
+              {log.imageUrl && <PressableScale accessibilityRole="button" accessibilityLabel="View log photo"
+                onPress={() => inspectPhoto(log)} style={styles.logPreview}>
+                <SafeImage source={{ uri: log.imageUrl }} useFallback={false} style={styles.previewImage} resizeMode="cover" />
+              </PressableScale>}
+              {deleteTarget === 'photo:' + log.id ? <View style={styles.actions}>
+                <Button label="Cancel" onPress={() => setDeleteTarget(null)} disabled={busy} />
+                <Button icon={Trash2} label="Confirm photo removal" danger disabled={busy} onPress={() => work(() => applyDayChange(() =>
+                  updateDeviceCycleObservation(cycle.deviceId, cycle.id, log.id, {
+                    notes: log.notes ?? '', stage: log.stageSource === 'estimated' ? '' : log.stage ?? '', imageBase64: null,
+                  })))} />
+              </View> : <View style={styles.actions}>
+                <Button icon={Pencil} label={log.imageUrl ? 'Edit notes or photo' : 'Edit entry'} onPress={() => openLog(log, date)} disabled={busy} />
+                {log.imageUrl && <Button icon={Trash2} label="Remove photo…" onPress={() => setDeleteTarget('photo:' + log.id)} disabled={busy} />}
+              </View>}
+            </View>)}
+            {deleteTarget === 'day:' + date ? <>
+              <Text style={styles.secondary}>Delete this day’s saved readings, notes, and photos? New sensor uploads can start a new day log.</Text>
+              <View style={styles.actions}>
+                <Button label="Cancel" onPress={() => setDeleteTarget(null)} disabled={busy} />
+                <PressableScale accessibilityRole="button" style={[styles.button, styles.deleteButton]} disabled={busy}
+                  onPress={() => work(() => applyDayChange(() => deleteDeviceLogDay(cycle.deviceId, cycle.id, date)))}>
+                  <Text style={styles.error}>Delete day log</Text>
+                </PressableScale>
+              </View>
+            </> : <View style={styles.actions}>
+              <Button icon={Plus} label="Add note" onPress={() => openLog(null, date)} disabled={busy} />
+              <Button icon={Camera} label="Add photo" onPress={() => { openLog(null, date); void choosePhoto(false); }} disabled={busy} />
+              <Button icon={Trash2} label="Delete day…" onPress={() => setDeleteTarget('day:' + date)} disabled={busy} />
+            </View>}
+          </>}
+        </View>;
+      })}
     </> : <PlantEvidenceWorkspace
       key={cycle?.id ?? selected.deviceId}
       plant={cycle ? { name: cycle.crop, plantingDate: cycle.plantingDate, expectedDays: cycle.expectedDays,
@@ -585,6 +610,7 @@ function createStyles(theme) {
     logIconTile: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: borderRadius.md, backgroundColor: theme.surfaceLight },
     logTitle: { ...typography.h2, color: theme.text },
     logNotes: { ...typography.body, color: theme.text },
+    logEntry: { borderTopWidth: 1, borderTopColor: theme.border, gap: spacing.sm, paddingTop: spacing.sm },
     logPreview: { width: '100%', maxWidth: 300, overflow: 'hidden', borderRadius: borderRadius.md, backgroundColor: theme.surfaceLight },
     previewImage: { width: '100%', height: 130 },
     stageTag: { backgroundColor: theme.surfaceLight, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, borderRadius: borderRadius.md },

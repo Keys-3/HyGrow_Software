@@ -110,6 +110,12 @@ export function createDeviceSetupRouter({
     res.json({ cycle: await devices.harvestCycle(req.user.uid, req.params.deviceId, req.params.cycleId) })));
   router.get('/devices/:deviceId/cycles/:cycleId/logs', route(async (devices, req, res) =>
     res.json({ logs: await devices.logs(req.user.uid, req.params.deviceId, req.params.cycleId) })));
+  router.post('/devices/:deviceId/cycles/:cycleId/logs/snapshot', route(async (devices, req, res) =>
+    res.json(await devices.saveLatestReadings(req.user.uid, req.params.deviceId, req.params.cycleId))));
+  router.delete('/devices/:deviceId/cycles/:cycleId/logs/:date', route(async (devices, req, res) => {
+    await devices.deleteLogDay(req.user.uid, req.params.deviceId, req.params.cycleId, req.params.date);
+    res.json({ success: true });
+  }));
   router.get('/devices/:deviceId/cycles/:cycleId/observations', route(async (devices, req, res) =>
     res.json({ observations: await devices.listObservations(req.user.uid, req.params.deviceId, req.params.cycleId) })));
   router.get('/devices/:deviceId/cycles/:cycleId/observations/:observationId/photo', route(async (devices, req, res) =>

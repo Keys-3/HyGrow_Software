@@ -122,7 +122,7 @@ export function closeCurrentCycle(transaction, current, now, reason) {
   transaction.update(current.ref, { status: 'ended', endedAt: now, endReason: reason });
 }
 
-export function createCycleService(db, { now = Date.now } = {}) {
+export function createCycleService(db, { now = Date.now, latestTelemetrySample } = {}) {
   const requireDeviceCycle = (cycle, deviceId) => {
     if (!cycle || cycle.deviceId !== deviceId) throw new HttpError(404, 'Crop cycle was not found for this device.');
     return cycle;
@@ -265,7 +265,7 @@ export function createCycleService(db, { now = Date.now } = {}) {
       const ref = cycleRef(uid, cycleId);
       const cycle = requireDeviceCycle((await ref.get()).data(), deviceId);
       const logs = await recordsWithStages(cycle, ref.collection('days').orderBy('dateString', 'desc').limit(limit));
-      return logs.map(({ totals, trendBuckets, ...log }, index) => {
+      return logs.map(({ totals, trendBuckets, discardBefore, ...log }, index) => {
         const buckets = index < detailedTrendDays ? Object.values(trendBuckets ?? {}) : [];
         const trend = buckets.map(bucket => ({
           timestamp: bucket.lastTimestamp,
@@ -296,8 +296,9 @@ export function createCycleService(db, { now = Date.now } = {}) {
       const deviceId = identifier(id);
       const ref = cycleRef(uid, cycleId);
       if (!input || typeof input !== 'object' || Array.isArray(input) ||
-          Object.keys(input).some(key => !['id', 'notes', 'stage', 'imageBase64', 'permanentPhoto'].includes(key)) ||
+          Object.keys(input).some(key => !['id', 'notes', 'stage', 'imageBase64', 'permanentPhoto', 'dateString'].includes(key)) ||
           (input.permanentPhoto !== undefined && typeof input.permanentPhoto !== 'boolean') ||
+          (input.dateString !== undefined && (typeof input.dateString !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(input.dateString))) ||
           typeof input.id !== 'string' || !observationIdPattern.test(input.id)) {
         throw new HttpError(400, 'Invalid crop observation.');
       }
@@ -311,7 +312,8 @@ export function createCycleService(db, { now = Date.now } = {}) {
       const noteRef = ref.collection('observations').doc(input.id.toLowerCase());
       const previous = note => {
         const submittedStage = note?.stageSource === 'estimated' ? '' : note?.stage ?? '';
-        if (!note || note.notes !== notes || submittedStage !== stage || note.photoHash !== photoHash) {
+        if (!note || note.notes !== notes || submittedStage !== stage || note.photoHash !== photoHash ||
+            (input.dateString !== undefined && input.dateString !== note.dateString)) {
           throw new HttpError(409, 'A different observation uses this ID.');
         }
         return note;
@@ -321,13 +323,19 @@ export function createCycleService(db, { now = Date.now } = {}) {
           const cycle = requireDeviceCycle((await transaction.get(ref)).data(), deviceId);
           const saved = (await transaction.get(noteRef)).data();
           if (saved) return previous(saved);
-          const device = (await transaction.get(registryRef(db, deviceId))).data();
-          const member = requireDeviceMember(device, uid);
-          if (cycle.status !== 'active' || member.activeCycleId !== ref.id || device.ownershipEpoch !== cycle.ownershipEpoch) {
-            throw new HttpError(409, 'This crop cycle is no longer active.');
-          }
           const time = now();
-          const dateString = dateTimeInZone(time, cycle.timeZone).date;
+          const dateString = input.dateString ?? dateTimeInZone(time, cycle.timeZone).date;
+          if (input.dateString !== undefined) {
+            const day = (await transaction.get(ref.collection('days').doc(dateString))).data();
+            const existing = await transaction.get(ref.collection('observations').where('dateString', '==', dateString).limit(1));
+            if (!day?.dateString && !existing.docs.length) throw new HttpError(404, 'This log day is unavailable.');
+          } else {
+            const device = (await transaction.get(registryRef(db, deviceId))).data();
+            const member = requireDeviceMember(device, uid);
+            if (cycle.status !== 'active' || member.activeCycleId !== ref.id || device.ownershipEpoch !== cycle.ownershipEpoch) {
+              throw new HttpError(409, 'This crop cycle is no longer active.');
+            }
+          }
           const estimated = stage ? null : estimateStageFields(cycle, dateString);
           const observation = { id: noteRef.id, deviceId, cycleId: ref.id, ownershipEpoch: cycle.ownershipEpoch,
             ...(photoHash && { photoHash }), notes, stage, ...estimated, timestamp: new Date(time).toISOString(), dateString };
@@ -356,7 +364,8 @@ export function createCycleService(db, { now = Date.now } = {}) {
       const deleting = input === undefined;
       if (!deleting && (!input || Array.isArray(input) || typeof input !== 'object' ||
         Object.keys(input).some(key => !['notes', 'stage', 'imageBase64'].includes(key)))) throw new HttpError(400, 'Invalid crop observation.');
-      const bytes = !deleting && Object.hasOwn(input, 'imageBase64') ? decodeImage(input.imageBase64) : null;
+      const removePhoto = !deleting && input.imageBase64 === null;
+      const bytes = !deleting && !removePhoto && Object.hasOwn(input, 'imageBase64') ? decodeImage(input.imageBase64) : null;
       const note = await db.runTransaction(async transaction => {
         const cycle = requireDeviceCycle((await transaction.get(ref)).data(), deviceId);
         const saved = (await transaction.get(noteRef)).data();
@@ -371,18 +380,76 @@ export function createCycleService(db, { now = Date.now } = {}) {
         }
         const notes = input.notes === '' ? '' : requiredText(input.notes, 'Notes', 2000);
         const stage = input.stage === '' ? '' : requiredText(input.stage, 'Stage', 60);
-        if (!notes && !bytes && !saved.photoHash) throw new HttpError(400, 'Add notes or a photo.');
+        if (!notes && !bytes && (!saved.photoHash || removePhoto) && !saved.readings) {
+          if (!removePhoto) throw new HttpError(400, 'Add notes or a photo.');
+          transaction.delete(noteRef);
+          transaction.deleteCropPhoto(uid, deviceId, ref.id, noteRef.id);
+          return null;
+        }
         const { stageSource, stageDay, ...record } = saved;
         const updated = { ...record, notes, stage, ...(stage ? {} : estimateStageFields(cycle, saved.dateString)),
           ...(bytes && { photoHash: createHash('sha256').update(bytes).digest('hex'), photoVersion: randomUUID() }) };
-        transaction.set(noteRef, updated);
         if (bytes) transaction.createCropPhoto({ uid, deviceId, cycleId: ref.id, observationId: noteRef.id,
           bytes, mimeType: 'image/' + imageType(bytes), createdAt: new Date(now()), permanent: true });
+        if (removePhoto) {
+          delete updated.photoHash;
+          delete updated.photoVersion;
+          transaction.deleteCropPhoto(uid, deviceId, ref.id, noteRef.id);
+        }
+        transaction.set(noteRef, updated);
         return updated;
       });
       if (!note) return null;
       const dates = note.photoHash ? await db.cropPhotoDates(uid, deviceId, ref.id, [note.id], new Date(now())) : new Map();
       return publicObservation(uid, note, dates.get(note.id));
+    },
+
+    async saveLatestReadings(uid, id, cycleId) {
+      const deviceId = identifier(id);
+      const ref = cycleRef(uid, cycleId);
+      return db.runTransaction(async transaction => {
+        const cycle = requireDeviceCycle((await transaction.get(ref)).data(), deviceId);
+        const device = (await transaction.get(registryRef(db, deviceId))).data();
+        const member = requireDeviceMember(device, uid);
+        if (cycle.status !== 'active' || member.activeCycleId !== ref.id || device.ownershipEpoch !== cycle.ownershipEpoch) {
+          throw new HttpError(409, 'Open your active crop to save current readings.');
+        }
+        const time = now();
+        const sample = latestTelemetrySample?.((await transaction.get(db.collection('devices').doc(deviceId))).data(), time);
+        if (!sample || sample.deviceId !== deviceId || sample.ownershipEpoch !== cycle.ownershipEpoch ||
+            sample.capturedAt < cycle.startedAt || time - sample.capturedAt > 15 * 60_000 || !Object.keys(sample.readings).length) {
+          throw new HttpError(409, 'No recent device readings are available to save.');
+        }
+        const dateString = dateTimeInZone(sample.capturedAt, cycle.timeZone).date;
+        const day = (await transaction.get(ref.collection('days').doc(dateString))).data();
+        if (sample.capturedAt <= (day?.discardBefore ?? 0)) throw new HttpError(409, 'Wait for a new reading after deleting this day.');
+        const hash = createHash('sha256').update(JSON.stringify([uid, ref.id, sample.sampleId])).digest('hex');
+        const key = hash.slice(0, 8) + '-' + hash.slice(8, 12) + '-4' + hash.slice(13, 16) + '-8' + hash.slice(17, 20) + '-' + hash.slice(20, 32);
+        const observation = ref.collection('observations').doc(key);
+        if (!(await transaction.get(observation)).data()) transaction.create(observation, {
+          id: key, deviceId, cycleId: ref.id, ownershipEpoch: cycle.ownershipEpoch, dateString,
+          timestamp: new Date(sample.capturedAt).toISOString(), notes: '', stage: '', readings: sample.readings,
+        });
+        return { dateString };
+      });
+    },
+
+    async deleteLogDay(uid, id, cycleId, dateString) {
+      const deviceId = identifier(id);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateString)) throw new HttpError(400, 'Invalid log date.');
+      const ref = cycleRef(uid, cycleId);
+      await db.runTransaction(async transaction => {
+        requireDeviceCycle((await transaction.get(ref)).data(), deviceId);
+        const dayRef = ref.collection('days').doc(dateString);
+        const day = (await transaction.get(dayRef)).data();
+        const { docs } = await transaction.get(ref.collection('observations').where('dateString', '==', dateString));
+        if (!day?.dateString && !docs.length) return;
+        transaction.set(dayRef, { discardBefore: now() });
+        for (const document of docs) {
+          transaction.delete(document.ref);
+          if (document.data().photoHash) transaction.deleteCropPhoto(uid, deviceId, ref.id, document.ref.id);
+        }
+      });
     },
   };
 }

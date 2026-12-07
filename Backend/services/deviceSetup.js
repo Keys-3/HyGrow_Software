@@ -1,6 +1,6 @@
 import { createCipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { closeCurrentCycle, createCycleService, identifier, readCurrentCycle, registryRef, requiredText } from './deviceCycles.js';
-import { createDeviceTelemetryService } from './deviceTelemetry.js';
+import { createDeviceTelemetryService, latestTelemetrySample } from './deviceTelemetry.js';
 import { deviceMembers, firstDeviceOwner, memberFields, requireDeviceMember, updateDeviceMember } from './deviceAccess.js';
 import { HttpError } from '../utils/errors.js';
 
@@ -61,7 +61,7 @@ function currentClaim(device, claimId) {
 }
 
 export function createDeviceSetupService(db, { now = Date.now, deviceCredentials, lookupAccountNames, readRecentTelemetry } = {}) {
-  const cycles = createCycleService(db, { now });
+  const cycles = createCycleService(db, { now, latestTelemetrySample });
   const telemetry = createDeviceTelemetryService(db, { now, verifyBootstrapProof });
   const latestRef = id => db.collection('devices').doc(id);
   async function loadLatest(uid, id) {
@@ -335,5 +335,7 @@ export function createDeviceSetupService(db, { now = Date.now, deviceCredentials
     observationPhoto: cycles.observationPhoto,
     createObservation: cycles.createObservation,
     changeObservation: cycles.changeObservation,
+    saveLatestReadings: cycles.saveLatestReadings,
+    deleteLogDay: cycles.deleteLogDay,
   };
 }

@@ -152,6 +152,7 @@ function appendReading(day, sample, cycle, id, dateString) {
   return {
     dateString, deviceId: id, cycleId: cycle.id, ...stages,
     ownershipEpoch: cycle.ownershipEpoch, sampleCount: (day?.sampleCount || 0) + 1,
+    ...(day?.discardBefore && { discardBefore: day.discardBefore }),
     readings, minReadings, maxReadings, totals,
     trendBuckets: addTrendSample(day, sample),
   };
@@ -228,15 +229,16 @@ export function createDeviceTelemetryService(db, { now, verifyBootstrapProof }) 
       }
       const dailyUpdates = await Promise.all([...logsByDay.values()].map(async group => {
         const previous = (await transaction.get(group.ref)).data();
-        const next = group.samples.reduce((day, sample) => appendReading(day, sample, group.cycle, deviceId, group.ref.id), previous);
-        return { ref: group.ref, data: next };
+        const samples = group.samples.filter(sample => sample.timestamp > (previous?.discardBefore ?? 0));
+        if (!samples.length) return null;
+        return { ref: group.ref, data: samples.reduce((day, sample) => appendReading(day, sample, group.cycle, deviceId, group.ref.id), previous) };
       }));
 
       for (const sample of fresh) {
         transaction.create(sample.dedupe, { expiresAt: new Date(time + retentionMs) });
         transaction.archiveTelemetry?.(archiveSample(deviceId, epoch, sample.dedupe.id, sample, time, 'device-upload'));
       }
-      for (const update of dailyUpdates) transaction.set(update.ref, update.data);
+      for (const update of dailyUpdates) if (update) transaction.set(update.ref, update.data);
       const newest = fresh.filter(sample => isNewer(sample, device)).sort((a, b) => b.timestamp - a.timestamp ||
         b.status.sampleSequence - a.status.sampleSequence)[0];
       if (newest) {

@@ -183,6 +183,14 @@ test('PostgreSQL preserves concurrent writes, dedupe expiry, and the enrolled de
     await pool.query(postgresCropPhotoSchema);
     await pool.query(`INSERT INTO hygrow_accounts (uid,email,name,role,password_hash,created_at)
       VALUES ($1,'grower@example.test','Grower','farmer','test-account-credential',$2)`, [owner, now]);
+    await assert.rejects(service.saveLatestReadings(randomUUID(), deviceId, cycle.id), { status: 404 });
+    await service.saveLatestReadings(owner, deviceId, cycle.id);
+    await service.saveLatestReadings(owner, deviceId, cycle.id);
+    const [snapshot] = await service.listObservations(owner, deviceId, cycle.id);
+    assert.equal(snapshot.readings.temperature, 22);
+    assert.equal((await service.listObservations(owner, deviceId, cycle.id)).length, 1);
+    assert.equal((await service.logs(owner, deviceId, cycle.id))[0].sampleCount, 1);
+    await service.changeObservation(owner, deviceId, cycle.id, snapshot.id);
     const tinyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jna4AAAAASUVORK5CYII=', 'base64');
     const photoBytes = Buffer.concat([tinyPng, Buffer.alloc(65_536)]);
     const photoInput = { id: randomUUID(), notes: 'First leaf', stage: 'Seedling', imageBase64: photoBytes.toString('base64') };
@@ -230,8 +238,11 @@ test('PostgreSQL preserves concurrent writes, dedupe expiry, and the enrolled de
     assert.equal(edited.photoExpiresAt, undefined);
     assert.notEqual(edited.imageUrl, note.imageUrl);
     assert.equal(await db.pruneExpiredCropPhotos(new Date(clock + 365 * 86_400_000)), 0);
-    await service.changeObservation(owner, deviceId, cycle.id, note.id);
-    assert.deepEqual(await service.listObservations(owner, deviceId, cycle.id), []);
+    const withoutPhoto = await service.changeObservation(owner, deviceId, cycle.id, note.id, {
+      notes: edited.notes, stage: '', imageBase64: null,
+    });
+    assert.equal(withoutPhoto.notes, edited.notes);
+    assert.equal(withoutPhoto.imageUrl, undefined);
     await assert.rejects(service.observationPhoto(owner, deviceId, cycle.id, note.id), { status: 404 });
     await assert.rejects(service.updateCycleTargets(owner, deviceId, cycle.id, { ownershipEpoch, targets }), { status: 409 });
     const active = await service.startCycle(owner, deviceId, { crop: 'Lettuce', plantingDate: '2026-11-30' });
@@ -248,6 +259,15 @@ test('PostgreSQL preserves concurrent writes, dedupe expiry, and the enrolled de
     assert.equal(afterChange.find(item => item.id === cycle.id).status, 'harvested');
     assert.equal((await service.devices(owner))[0].activeCycleId, successful.id);
     assert.equal((await service.logs(owner, deviceId, cycle.id))[0].readings.temperature, 22);
+    const dayPhoto = await service.createObservation(owner, deviceId, cycle.id, {
+      ...photoInput, id: randomUUID(), dateString: day.dateString, permanentPhoto: true,
+    });
+    assert.equal(dayPhoto.dateString, day.dateString);
+    await assert.rejects(service.deleteLogDay(randomUUID(), deviceId, cycle.id, day.dateString), { status: 404 });
+    await service.deleteLogDay(owner, deviceId, cycle.id, day.dateString);
+    assert.deepEqual(await service.logs(owner, deviceId, cycle.id), []);
+    assert.deepEqual(await service.listObservations(owner, deviceId, cycle.id), []);
+    await assert.rejects(service.observationPhoto(owner, deviceId, cycle.id, dayPhoto.id), { status: 404 });
   } finally {
     await pool.end();
     try {
