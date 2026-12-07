@@ -130,7 +130,7 @@ export function Sidebar({ expanded = false }: { expanded?: boolean }) {
   return (
     <View style={styles.floatingContainer} {...(isWeb && { dataSet: { hygrowRail: 'true' } })}>
       {themeColors.studioRail && <LinearGradient pointerEvents="none" colors={themeColors.studioRail}
-        style={styles.railFinish} />}
+        style={styles.railFinish} {...(isWeb && { dataSet: { hygrowRailFinish: 'true' } })} />}
       {/* Brand Header */}
       <View style={styles.header}>
         <Pressable

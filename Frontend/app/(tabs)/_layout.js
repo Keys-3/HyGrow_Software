@@ -123,7 +123,8 @@ export default function TabLayout() {
       <AtmosphericBackground workspace style={[styles.content, showDesktopNavigation && styles.desktopWorkspace]} decorations={route !== 'manage-devices' && !['/dashboard', '/settings'].includes(pathname)}>
         {canManageFarm && <><DeviceDirectoryBootstrap /><LiveSensorConnection /></>}
         {!showDesktopNavigation && (
-          <View style={[styles.mobileTopBar, { paddingTop: Math.max(insets.top, 8) }]}>
+          <View style={[styles.mobileTopBar, { paddingTop: Math.max(insets.top, 8) }]}
+            {...(isWeb && { dataSet: { hygrowGlassChrome: 'true' } })}>
             <PressableScale
               style={styles.mobileMenuBtn}
               onPress={() => isAuthenticated ? openDrawer() : router.push('/')}

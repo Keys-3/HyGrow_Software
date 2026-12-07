@@ -40,7 +40,7 @@ function OrderCard({ order, onPress, styles: propStyles }) {
   const first = items[0];
   const payment = 'Cash on delivery';
   return <PressableScale accessibilityRole="button" accessibilityLabel={'View order ' + order.id} style={styles.cardWrap} onPress={onPress}>
-    <View style={styles.compactCard}>
+    <View style={styles.compactCard} {...(Platform.OS === 'web' && themeColors.isDarkMode && { dataSet: { hygrowPanel: 'true' } })}>
       <View style={styles.compactTop}>
         <View style={styles.orderIdentity}><View style={styles.orderMark}><ClipboardList size={20} color={themeColors.accent} /></View><View style={styles.compactHeading}><Text style={styles.compactOrderId}>Order #{order.id?.slice(0, 8).toUpperCase()}</Text><Text style={styles.compactMeta}>{formatDate(order.created_at)}</Text></View></View>
         <StatusBadge label={(order.status || 'pending').replace(/_/g, ' ')} status={getStatusBadgeType(order.status)} size="sm" />
@@ -233,7 +233,7 @@ const createStyles = (theme, isMobile = false) =>
     compactLinkText: { fontSize: 13, fontWeight: '600', color: theme.accent },
     container: {
       flex: 1,
-      backgroundColor: theme.background,
+      backgroundColor: Platform.OS === 'web' && theme.isDarkMode ? 'transparent' : theme.background,
     },
     listContent: {
       paddingHorizontal: isMobile ? 16 : spacing.lg,

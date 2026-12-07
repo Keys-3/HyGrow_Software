@@ -22,9 +22,11 @@ html, body { min-height:100%; margin:0; background:var(--hg-bg); color:var(--hg-
   --hg-rail-icon-active: #dee4ed;
   --hg-rail-marker: #c2ccd9;
   --hg-grain: rgba(214, 223, 238, .07);
-  --hg-workspace-light: rgba(173, 186, 204, .20);
+  --hg-workspace-light: rgba(179, 194, 218, .33);
   --hg-workspace-edge: #272a32;
-  --hg-panel-edge: #1b1d23;
+  --hg-glass: rgba(20, 23, 30, .53);
+  --hg-glass-edge: rgba(210, 224, 246, .20);
+  --hg-glass-sheen: rgba(227, 235, 251, .14);
   --hg-panel-shadow: 0 14px 30px rgba(0, 0, 0, .28), inset 0 1px rgba(255, 255, 255, .05);
 }
 [data-hygrow-workspace] {
@@ -51,16 +53,26 @@ html, body { min-height:100%; margin:0; background:var(--hg-bg); color:var(--hg-
 :root[data-theme="dark"] [data-hygrow-workspace] {
   background-image:
     radial-gradient(circle at .5px .5px, var(--hg-grain) .45px, transparent .6px),
-    radial-gradient(ellipse at 80% 4%, var(--hg-workspace-light), transparent 60%),
-    linear-gradient(126deg, transparent 18%, rgba(205, 215, 231, .09) 38%, transparent 61%),
+    radial-gradient(ellipse at 83% 0%, var(--hg-workspace-light), transparent 60%),
+    linear-gradient(122deg, transparent 16%, rgba(200, 215, 237, .16) 36%, transparent 53%, rgba(187, 203, 229, .10) 69%, transparent 86%),
+    radial-gradient(ellipse at 5% 80%, rgba(114, 135, 167, .23), transparent 68%),
     linear-gradient(155deg, var(--hg-bg), var(--hg-workspace-edge));
-  background-size: 4px 4px, 100% 100%, 100% 100%, 100% 100%;
+  background-size: 4px 4px, 100% 100%, 145% 145%, 100% 100%, 100% 100%;
+  background-position: 0 0, center, 46% 36%, center, center;
 }
-:root[data-theme="dark"] [data-hygrow-panel] {
-  background-image:
-    radial-gradient(ellipse at 6% 0%, rgba(199, 209, 226, .08), transparent 68%),
-    linear-gradient(145deg, #2b2e36, var(--hg-panel-edge)) !important;
-  border-radius: 14px;
+/* Keep the dark tint on the surface so text and controls stay opaque. */
+:root[data-theme="dark"] :is([data-hygrow-panel], [data-hygrow-rail], [data-hygrow-glass-chrome]) {
+  background-color: var(--hg-glass) !important;
+  background-image: linear-gradient(153deg, var(--hg-glass-sheen), transparent 53%, rgba(179, 198, 230, .05)) !important;
+  border-color: var(--hg-glass-edge);
+  box-shadow: inset 0 1px 0 rgba(231, 239, 255, .09), 0 10px 28px rgba(0, 0, 0, .21);
+  -webkit-backdrop-filter: blur(12px) saturate(115%);
+  backdrop-filter: blur(12px) saturate(115%);
+}
+:root[data-theme="dark"] [data-hygrow-panel] { border-radius: 14px; }
+:root[data-theme="dark"] [data-hygrow-rail] { --hg-glass: rgba(13, 15, 21, .65); }
+:root[data-theme="dark"] [data-hygrow-rail-finish] {
+  opacity: 0;
 }
 :root[data-theme="dark"] [data-hygrow-rail-item][aria-current="page"] {
   box-shadow: inset 0 0 0 1px rgba(200, 211, 228, .15);
@@ -74,7 +86,13 @@ html, body { min-height:100%; margin:0; background:var(--hg-bg); color:var(--hg-
     transition: background-color .18s ease, box-shadow .18s ease;
   }
   [data-hygrow-panel] {
-    animation: hg-panel-enter .25s ease-out both;
+    animation: hg-panel-enter .25s ease-out backwards;
+  }
+  :root[data-theme="dark"] [data-hygrow-workspace] {
+    animation: hg-glass-reflection 22s ease-in-out infinite alternate;
+  }
+  @keyframes hg-glass-reflection {
+    to { background-position: 0 0, center, 63% 56%, center, center; }
   }
   @keyframes hg-panel-enter {
     from { opacity: .85; transform: translateY(4px); }

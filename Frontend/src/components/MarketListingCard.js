@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import { ChevronRight } from 'lucide-react-native';
 import SafeImage from './SafeImage';
 import { PressableScale } from './PressableScale';
@@ -13,7 +13,7 @@ export default function MarketListingCard({ listing, onPress }) {
   const currency = !listing.currency || listing.currency === 'INR' ? '₹' : listing.currency;
   const price = Number.isFinite(listing.price) ? listing.price.toLocaleString('en-IN') : '—';
   const grower = listing.seller?.name || listing.farmer_name || 'Local farm';
-  return <PressableScale accessibilityRole="button" accessibilityLabel={'View ' + listing.title + ', ' + currency + price + ' per ' + unit} onPress={onPress} style={styles.card}>
+  return <PressableScale accessibilityRole="button" accessibilityLabel={'View ' + listing.title + ', ' + currency + price + ' per ' + unit} onPress={onPress} style={styles.card} {...(Platform.OS === 'web' && colors.isDarkMode && { dataSet: { hygrowPanel: 'true' } })}>
     <View style={styles.imageWrap}><SafeImage source={getProduceImageSource(listing.title, listing.category, listing.imageUrl || listing.image_url)} style={styles.image} resizeMode="cover" /><View style={styles.availability}><Text style={styles.availabilityText}>{listing.stock > 0 ? listing.stock + ' available' : 'Sold out'}</Text></View></View>
     <View style={styles.content}>
       {!!listing.category && <Text style={styles.category}>{listing.category}</Text>}
