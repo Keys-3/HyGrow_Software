@@ -16,8 +16,8 @@ test('both Vercel project roots route API traffic to Coolify and keep app deep l
   for (const path of ['/api/:path*', '/chat', '/growth', '/readyz']) {
     assert.equal(root.rewrites.find(rule => rule.source === path)?.destination, 'https://hygrow-india.duckdns.org' + path);
   }
-  assert.equal(root.rewrites.find(rule => rule.source === '/market/:listing')?.destination, '/app-shell');
-  assert.ok(root.rewrites.some(rule => rule.source.includes('|settings|') && rule.destination === '/app-shell'));
+  assert.equal(root.rewrites.find(rule => rule.source === '/market/:listing')?.destination, '/app-shell.html');
+  assert.ok(root.rewrites.some(rule => rule.source.includes('|settings|') && rule.destination === '/app-shell.html'));
 });
 
 test('public landing and sign-in resolve to separate Expo Router paths', () => {

@@ -8,7 +8,6 @@
   "installCommand": "npm ci",
   "buildCommand": "EXPO_PUBLIC_BACKEND_URL=https://hygrow-india.duckdns.org npm run build:web",
   "outputDirectory": "Frontend/dist",
-  "cleanUrls": true,
   "redirects": [
     {
       "source": "/:alias(home|welcome)",
@@ -34,12 +33,16 @@
       "destination": "https://hygrow-india.duckdns.org/readyz"
     },
     {
+      "source": "/:page(products|blogs|faq|contact|market)",
+      "destination": "/:page.html"
+    },
+    {
       "source": "/:section(login|signup|forgot-password|logout|google-account|google-mobile|recover-account|customization|contact-team|dashboard|analytics|plants|plant-log|plant-photo|plant-start|device-thresholds|manage-devices|ai|settings|inventory|orders)/:path*",
-      "destination": "/app-shell"
+      "destination": "/app-shell.html"
     },
     {
       "source": "/market/:listing",
-      "destination": "/app-shell"
+      "destination": "/app-shell.html"
     }
   ]
 }
