@@ -61,7 +61,7 @@ export function CommerceToolbar({ search, onSearch, searchLabel, filters, select
   </View>;
 }
 const createStyles = (colors: any) => StyleSheet.create({
-  header: { backgroundColor: colors.surface, borderWidth: 1, overflow: 'hidden', borderColor: colors.border, borderRadius: borderRadius.xxl, padding: spacing.xl, marginBottom: spacing.lg, minWidth: 0, maxWidth: '100%', gap: spacing.md },
+  header: { backgroundColor: colors.surface, borderWidth: 1, overflow: 'hidden', borderColor: colors.border, borderRadius: colors.isDarkMode ? borderRadius.lg : borderRadius.xxl, padding: spacing.xl, marginBottom: spacing.lg, minWidth: 0, maxWidth: '100%', gap: spacing.md },
   headerCompact: { padding: spacing.md },
   headerTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minWidth: 0 },
   headerStack: { flexDirection: 'column', alignItems: 'stretch' },

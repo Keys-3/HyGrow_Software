@@ -2,9 +2,9 @@
  * HyGrow — Nature-Tech SaaS Design System & Tokens
  *
  * Visual Identity: Modern Nature-Tech SaaS
- * - Primary: Deep Forest Green (#0A4D3C) or Neutral Grey (#D2D2D2)
+ * - Primary: Deep Forest Green (#0A4D3C) or Neutral Grey (#E0E5ED)
  * - Secondary: Sage Green (#4D7C6F) or Neutral Grey (#AAA)
- * - Background: White (#FFFFFF) or Charcoal Black (#101010)
+ * - Background: White (#FFFFFF) or Graphite Black (#111216)
  * - Cards: Pure White with neutral dividers
  * - Typography: Inter / Geist aesthetic with tight negative tracking
  * - Clean minimal data visualization and enterprise component states
@@ -15,24 +15,24 @@ import useAppStore from '../store/useAppStore';
 
 export const darkColors = {
   leaf: '#2F9E6B',
-  sage: '#333333',
-  sage2: '#292929',
-  activeTint: '#2D2D2D',
-  studioAccent: '#F0ABBE',
-  studioAction: '#EAB0C1',
-  studioActionText: '#341922',
-  studioRail: ['#272727', '#191919', '#141414'] as const,
-  studioPanel: ['#232323', '#191919'] as const,
+  sage: '#363940',
+  sage2: '#2C2F37',
+  activeTint: '#2F333B',
+  studioAccent: '#DEE4ED',
+  studioAction: '#E0E5ED',
+  studioActionText: '#16181D',
+  studioRail: ['#191B20', '#111216', '#101115'] as const,
+  studioPanel: ['#2B2E36', '#1B1D23'] as const,
   purple: '#A855F7',
   purpleTint: '#2A1B3B',
   // Accent is for foreground icons, links and data marks. Surface fills use neutral tokens.
   accent: '#6EE7B7',
-  primary: '#D2D2D2',
-  primaryDark: '#8E8E8E',
-  primaryLight: '#E4E4E4',
+  primary: '#E0E5ED',
+  primaryDark: '#939AA7',
+  primaryLight: '#EEF1F6',
   primaryGlow: 'rgba(210, 210, 210, 0.14)',
-  action: '#D2D2D2',
-  actionText: '#151515',
+  action: '#E0E5ED',
+  actionText: '#16181D',
   
   secondary: '#AAAAAA',
   secondaryDark: '#777777',
@@ -44,30 +44,30 @@ export const darkColors = {
   info: '#38BDF8',
   
   // Charcoal backgrounds and translucent surfaces
-  globalBackground: ['#101010', '#101010', '#101010'] as const,
-  background: '#101010',
+  globalBackground: ['#111216', '#111216', '#111216'] as const,
+  background: '#111216',
   ambientGlow: 'rgba(0, 0, 0, 0)',
   
   // Elevated Surfaces
-  surface: '#1A1A1A',
-  surfaceLight: '#292929',
-  surfaceMuted: '#222222',
-  surfaceGlass: 'rgba(26, 26, 26, 0.94)',
+  surface: '#1D2027',
+  surfaceLight: '#2C2F37',
+  surfaceMuted: '#24272E',
+  surfaceGlass: 'rgba(29, 32, 39, 0.94)',
   
   // Text
-  text: '#F2F2F2',
-  textSecondary: '#C8C8C8',
-  textMuted: '#A8A8A8',
+  text: '#F3F5F8',
+  textSecondary: '#CDD2DC',
+  textMuted: '#A9B0BD',
   
   // Borders and dividers
-  border: '#363636',
-  borderStrong: '#515151',
+  border: '#373B45',
+  borderStrong: '#515662',
   borderActive: '#10B981',
-  card: '#1A1A1A',
-  cardBackground: '#1A1A1A',
+  card: '#1D2027',
+  cardBackground: '#1D2027',
   overlay: 'rgba(0, 0, 0, 0.75)',
-  tabBar: 'rgba(26, 26, 26, 0.93)',
-  tabBarBorder: '#363636',
+  tabBar: 'rgba(29, 32, 39, 0.93)',
+  tabBarBorder: '#373B45',
 
   // Sensor accent colors
   sensor: {
@@ -84,8 +84,8 @@ export const darkColors = {
   
   // Refined Gradients
   gradients: {
-    primary: ['#101010', '#1A1A1A'],
-    primaryVertical: ['#1A1A1A', '#101010'],
+    primary: ['#111216', '#24272E'],
+    primaryVertical: ['#1D2027', '#111216'],
     heroGlow: ['rgba(255, 255, 255, 0.06)', 'rgba(255, 255, 255, 0.02)', 'transparent'],
     temperature: ['#F97316', '#EA580C'],
     humidity: ['#06B6D4', '#0284C7'],
@@ -97,7 +97,7 @@ export const darkColors = {
     co2: ['#14B8A6', '#0F766E'],
   },
 
-  cardGradients: { default: ['#1A1A1A', '#101010'] },
+  cardGradients: { default: ['#2B2E36', '#1B1D23'] },
 
   successLight: 'rgba(210, 210, 210, 0.12)',
   warningLight: 'rgba(245, 158, 11, 0.15)',

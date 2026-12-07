@@ -331,7 +331,7 @@ const createStyles = (colors: any, expanded: boolean) =>
       top: 12,
       bottom: 12,
       width: expanded ? 202 : 66,
-      borderRadius: 24,
+      borderRadius: colors.isDarkMode ? 16 : 24,
       backgroundColor: colors.surface,
       borderWidth: 1,
       borderColor: colors.border,
@@ -352,7 +352,7 @@ const createStyles = (colors: any, expanded: boolean) =>
         },
       }),
     },
-    railFinish: { ...StyleSheet.absoluteFill, borderRadius: 24 },
+    railFinish: { ...StyleSheet.absoluteFill, borderRadius: colors.isDarkMode ? 16 : 24 },
     wordmark: { fontSize: 24, fontWeight: '800', letterSpacing: -0.8, color: colors.text },
     header: {
       width: '100%',
@@ -408,7 +408,7 @@ const createStyles = (colors: any, expanded: boolean) =>
     navItem: {
       width: expanded ? '88%' : itemSize,
       height: itemSize,
-      borderRadius: 12,
+      borderRadius: colors.isDarkMode ? 8 : 12,
       flexDirection: 'row',
       justifyContent: expanded ? 'flex-start' : 'center',
       alignItems: 'center',
@@ -421,7 +421,7 @@ const createStyles = (colors: any, expanded: boolean) =>
         } as any,
       }),
     },
-    selectedRow: { backgroundColor: colors.isDarkMode ? colors.surfaceLight : '#FFFFFF' },
+    selectedRow: { backgroundColor: colors.isDarkMode ? colors.activeTint : '#FFFFFF' },
     hoveredRow: { backgroundColor: colors.isDarkMode ? colors.surfaceMuted : '#FAF5F7' },
     iconWrap: {
       width: itemSize,

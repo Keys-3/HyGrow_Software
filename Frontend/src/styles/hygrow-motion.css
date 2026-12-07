@@ -2,8 +2,8 @@
 
 :root { --hg-bg:#fff; --hg-ink:#191919; --hg-mute:#575757; --hg-card:#fff; --hg-line:#e4e4e4; --hg-forest:#0e4f3b; --hg-leaf:#2f9e6b; --hg-sage:#eaeaea; --hg-sage2:#b5b5b5; --hg-active:#efefef; --hg-purple:#a855f7; --hg-purple-tint:#f1e4fd; --bg:var(--hg-bg); --ink:var(--hg-ink); --mute:var(--hg-mute); --card:#fff; --line:var(--hg-line); --act:var(--hg-active); --green:var(--hg-forest); color-scheme:light; }
 :root, :root[data-theme="light"] { --hg-rail-icon-active:#0e4f3b; }
-@media (prefers-color-scheme:dark) { :root:not([data-theme="light"]) { --hg-bg:#101010; --hg-ink:#f2f2f2; --hg-mute:#a8a8a8; --hg-card:#1a1a1a; --hg-line:#363636; --hg-sage:#333333; --hg-sage2:#292929; --hg-active:#2d2d2d; --hg-purple-tint:#2a1b3b; --bg:var(--hg-bg); --ink:var(--hg-ink); --mute:var(--hg-mute); --card:#1a1a1a; --line:var(--hg-line); --act:var(--hg-active); --green:#414141; color-scheme:dark; } }
-:root[data-theme="dark"] { --hg-bg:#101010; --hg-ink:#f2f2f2; --hg-mute:#a8a8a8; --hg-card:#1a1a1a; --hg-line:#363636; --hg-sage:#333333; --hg-sage2:#292929; --hg-active:#2d2d2d; --hg-purple-tint:#2a1b3b; --bg:var(--hg-bg); --ink:var(--hg-ink); --mute:var(--hg-mute); --card:#1a1a1a; --line:var(--hg-line); --act:var(--hg-active); --green:#414141; color-scheme:dark; }
+@media (prefers-color-scheme:dark) { :root:not([data-theme="light"]) { --hg-bg:#111216; --hg-ink:#f3f5f8; --hg-mute:#a9b0bd; --hg-card:#1d2027; --hg-line:#373b45; --hg-sage:#363940; --hg-sage2:#2c2f37; --hg-active:#2f333b; --hg-purple-tint:#2a1b3b; --bg:var(--hg-bg); --ink:var(--hg-ink); --mute:var(--hg-mute); --card:#1d2027; --line:var(--hg-line); --act:var(--hg-active); --green:#414141; color-scheme:dark; } }
+:root[data-theme="dark"] { --hg-bg:#111216; --hg-ink:#f3f5f8; --hg-mute:#a9b0bd; --hg-card:#1d2027; --hg-line:#373b45; --hg-sage:#363940; --hg-sage2:#2c2f37; --hg-active:#2f333b; --hg-purple-tint:#2a1b3b; --bg:var(--hg-bg); --ink:var(--hg-ink); --mute:var(--hg-mute); --card:#1d2027; --line:var(--hg-line); --act:var(--hg-active); --green:#414141; color-scheme:dark; }
 :root[data-theme="light"] { color-scheme:light; }
 html, body { min-height:100%; margin:0; background:var(--hg-bg); color:var(--hg-ink); font-family:Manrope,"Segoe UI",system-ui,sans-serif; transition:background-color .15s,color .15s; }
 * { box-sizing:border-box; }
@@ -19,12 +19,12 @@ html, body { min-height:100%; margin:0; background:var(--hg-bg); color:var(--hg-
   --hg-panel-shadow: 0 12px 32px rgba(81, 41, 56, .09), 0 1px 2px rgba(81, 41, 56, .06);
 }
 :root[data-theme="dark"] {
-  --hg-rail-icon-active: #f0abbe;
-  --hg-rail-marker: #f0abbe;
-  --hg-grain: rgba(255, 255, 255, .10);
-  --hg-workspace-light: rgba(255, 255, 255, .09);
-  --hg-workspace-edge: #141414;
-  --hg-panel-edge: #1b1b1b;
+  --hg-rail-icon-active: #dee4ed;
+  --hg-rail-marker: #c2ccd9;
+  --hg-grain: rgba(214, 223, 238, .07);
+  --hg-workspace-light: rgba(173, 186, 204, .20);
+  --hg-workspace-edge: #272a32;
+  --hg-panel-edge: #1b1d23;
   --hg-panel-shadow: 0 14px 30px rgba(0, 0, 0, .28), inset 0 1px rgba(255, 255, 255, .05);
 }
 [data-hygrow-workspace] {
@@ -47,6 +47,23 @@ html, body { min-height:100%; margin:0; background:var(--hg-bg); color:var(--hg-
 [data-hygrow-panel] {
   background-image: linear-gradient(135deg, var(--hg-card), var(--hg-panel-edge)) !important;
   box-shadow: var(--hg-panel-shadow);
+}
+:root[data-theme="dark"] [data-hygrow-workspace] {
+  background-image:
+    radial-gradient(circle at .5px .5px, var(--hg-grain) .45px, transparent .6px),
+    radial-gradient(ellipse at 80% 4%, var(--hg-workspace-light), transparent 60%),
+    linear-gradient(126deg, transparent 18%, rgba(205, 215, 231, .09) 38%, transparent 61%),
+    linear-gradient(155deg, var(--hg-bg), var(--hg-workspace-edge));
+  background-size: 4px 4px, 100% 100%, 100% 100%, 100% 100%;
+}
+:root[data-theme="dark"] [data-hygrow-panel] {
+  background-image:
+    radial-gradient(ellipse at 6% 0%, rgba(199, 209, 226, .08), transparent 68%),
+    linear-gradient(145deg, #2b2e36, var(--hg-panel-edge)) !important;
+  border-radius: 14px;
+}
+:root[data-theme="dark"] [data-hygrow-rail-item][aria-current="page"] {
+  box-shadow: inset 0 0 0 1px rgba(200, 211, 228, .15);
 }
 [data-hygrow-rail-item]:focus-visible {
   outline: 2px solid var(--hg-rail-marker);
