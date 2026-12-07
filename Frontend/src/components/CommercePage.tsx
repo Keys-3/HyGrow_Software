@@ -47,7 +47,7 @@ export function CommerceToolbar({ search, onSearch, searchLabel, filters, select
   const perRow = effectiveWidth < 300 ? 2 : compact ? 3 : Math.max(1, filters.length);
   const rows = Array.from({ length: Math.ceil(filters.length / perRow) }, (_, row) => filters.slice(row * perRow, (row + 1) * perRow));
   return <View style={styles.toolbar}>
-    <View style={styles.search}>
+    <View style={styles.search} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
       <Search size={18} color={colors.textMuted} />
       <TextInput style={styles.input} value={search} onChangeText={onSearch} placeholder={searchLabel} accessibilityLabel={searchLabel} placeholderTextColor={colors.textMuted} returnKeyType="search" />
       {!!search && <PressableScale accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => onSearch('')} style={styles.clear}><X size={17} color={colors.textMuted} /></PressableScale>}

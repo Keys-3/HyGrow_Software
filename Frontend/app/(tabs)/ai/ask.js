@@ -607,7 +607,6 @@ const createStyles = (theme, compact, showSidebar) => StyleSheet.create({
   container: {
     flex: 1,
     minHeight: 0,
-    backgroundColor: theme.background,
   },
   workspace: {
     flex: 1,

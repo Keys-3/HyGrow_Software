@@ -30,6 +30,7 @@ export default function AIToolsScreen() {
       <Text role="heading" aria-level={1} style={styles.title}>AI Tools</Text>
       <PressableScale accessibilityRole="button" accessibilityLabel="Ask HyGrow" testID="quick-ask"
         activeScale={0.99} style={styles.quickAsk}
+        {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}
         onPress={() => router.push({ pathname: '/(tabs)/ai/ask', params: { compose: '1' } })}>
         <Sparkles color={theme.accent} size={20} strokeWidth={1.8} />
         <Text style={styles.question}>Ask a growing question…</Text>
@@ -41,12 +42,13 @@ export default function AIToolsScreen() {
       {visibleTools.map(tool => {
         const palette = cropToolPalettes[theme.isDarkMode ? 'dark' : 'light'][tool.kind];
         const lightText = tool.kind === 'scan' || theme.isDarkMode;
-        const textColor = lightText ? '#F2FAF3' : '#17392A';
-        const detailColor = lightText ? '#DFEDE0' : '#345141';
+        const textColor = Platform.OS === 'web' ? theme.text : lightText ? '#F2FAF3' : '#17392A';
+        const detailColor = Platform.OS === 'web' ? theme.textSecondary : lightText ? '#DFEDE0' : '#345141';
         return <PressableScale key={tool.kind} accessibilityRole="button" accessibilityLabel={tool.title}
           accessibilityHint={tool.description} testID={`crop-tool-${tool.kind}`} activeScale={0.988}
-          style={[styles.card, { backgroundColor: palette.start }]} onPress={() => router.push(tool.route)}>
-          <LinearGradient colors={[palette.start, palette.end]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+          style={[styles.card, { backgroundColor: palette.start }]}
+          {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })} onPress={() => router.push(tool.route)}>
+          {Platform.OS !== 'web' && <LinearGradient colors={[palette.start, palette.end]} style={StyleSheet.absoluteFill} pointerEvents="none" />}
           <View style={styles.art} pointerEvents="none"><CropToolArt kind={tool.kind} /></View>
           <View style={styles.cardBody} pointerEvents="none">
             <View style={styles.cardCopy}>

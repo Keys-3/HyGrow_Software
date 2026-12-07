@@ -15,12 +15,13 @@ html, body { min-height:100%; margin:0; background:var(--hg-bg); color:var(--hg-
   --hg-grain: rgba(87, 52, 66, .10);
   --hg-workspace-light: rgba(255, 255, 255, .94);
   --hg-workspace-start: #eff1f6;
-  --hg-workspace-edge: #e5e8ef;
+  --hg-workspace-edge: #dfe4ed;
   --hg-workspace-end: #f9fafc;
   --hg-reflection: 255, 255, 255;
-  --hg-reflection-cool: 180, 192, 216;
-  --hg-glass: rgba(255, 255, 255, .46);
+  --hg-reflection-cool: 163, 178, 206;
+  --hg-glass: rgba(255, 255, 255, .40);
   --hg-glass-edge: rgba(124, 138, 160, .24);
+  --hg-selected-edge: rgba(117, 58, 81, .62);
   --hg-glass-sheen: rgba(255, 255, 255, .48);
   --hg-panel-shadow: 0 12px 32px rgba(81, 41, 56, .09), 0 1px 2px rgba(81, 41, 56, .06);
 }
@@ -36,6 +37,7 @@ html, body { min-height:100%; margin:0; background:var(--hg-bg); color:var(--hg-
   --hg-reflection-cool: 181, 200, 232;
   --hg-glass: rgba(23, 27, 35, .36);
   --hg-glass-edge: rgba(210, 224, 246, .20);
+  --hg-selected-edge: rgba(215, 226, 247, .69);
   --hg-glass-sheen: rgba(227, 235, 251, .14);
   --hg-panel-shadow: 0 14px 30px rgba(0, 0, 0, .28), inset 0 1px rgba(255, 255, 255, .05);
 }
@@ -76,6 +78,7 @@ html, body { min-height:100%; margin:0; background:var(--hg-bg); color:var(--hg-
   -webkit-backdrop-filter: blur(8px) saturate(110%);
   backdrop-filter: blur(8px) saturate(110%);
 }
+[data-hygrow-panel][aria-current="page"] { border-color: var(--hg-selected-edge); }
 :root[data-theme="dark"] [data-hygrow-panel] { border-radius: 14px; }
 :root[data-theme="dark"] [data-hygrow-rail] { --hg-glass: rgba(13, 15, 21, .65); }
 [data-hygrow-rail-finish] {

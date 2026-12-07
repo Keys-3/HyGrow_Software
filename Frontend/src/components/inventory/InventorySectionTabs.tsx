@@ -9,7 +9,7 @@ export function InventorySectionTabs({ selected, availableCount, listedCount, on
   return <View style={styles.tabs} accessibilityLabel="Inventory pages">
     {([{ key: 'available', label: 'Available stock', detail: 'Not listed yet', count: availableCount, Icon: Boxes }, { key: 'listed', label: 'Listed items', detail: 'On Marketplace', count: listedCount, Icon: Store }] as const).map(({ key, label, detail, count, Icon }) => {
       const active = selected === key;
-      return <PressableScale key={key} accessibilityRole={Platform.OS === 'web' ? 'link' : 'button'} accessibilityLabel={label + ', ' + count + (count === 1 ? ' batch' : ' batches')} accessibilityState={{ selected: active }} {...(Platform.OS === 'web' ? { href: inventorySectionHref(key), 'aria-current': active ? 'page' : undefined } : {})} onPress={event => {
+      return <PressableScale key={key} accessibilityRole={Platform.OS === 'web' ? 'link' : 'button'} accessibilityLabel={label + ', ' + count + (count === 1 ? ' batch' : ' batches')} accessibilityState={{ selected: active }} {...(Platform.OS === 'web' ? { href: inventorySectionHref(key), 'aria-current': active ? 'page' : undefined, dataSet: { hygrowPanel: 'true' } } : {})} onPress={event => {
         if (Platform.OS === 'web') { const mouse = event as unknown as MouseEvent; if (mouse.ctrlKey || mouse.metaKey || mouse.shiftKey || mouse.altKey) return; event.preventDefault(); }
         onSelect(key);
       }} style={[styles.tab, { backgroundColor: active ? colors.surfaceLight : colors.surface, borderColor: active ? colors.primary : colors.border }]}>

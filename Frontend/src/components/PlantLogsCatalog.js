@@ -68,7 +68,7 @@ export default function PlantLogsCatalog({
         {loading && !crops.length ? <ActivityIndicator accessibilityLabel="Loading plant records" color={theme.accent} />
           : matchingCrops.map(crop => <CropCard key={crop.key} crop={crop} width={cardWidth}
             onOpen={onOpen} onManageCrop={onManageCrop} styles={styles} theme={theme} />)}
-        {!loading && !matchingCrops.length && <View style={styles.empty}>
+        {!loading && !matchingCrops.length && <View style={styles.empty} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
           <Text style={styles.secondary}>{query ? 'No results match your search.' : (emptyMessage ?? 'No plant records yet.')}</Text>
           {nextAction && <PressableScale accessibilityRole="button" style={styles.emptyButton} onPress={nextAction.onPress}>
             <Text style={styles.emptyButtonText}>{nextAction.label}</Text>
@@ -87,7 +87,7 @@ function CropCard({ crop, width, onOpen, onManageCrop, styles, theme }) {
   const manage = crop.device && onManageCrop ? () => onManageCrop(crop.device) : undefined;
   const details = [crop.cropName, crop.variety, crop.deviceName, crop.stage, crop.status].filter(Boolean).join(', ');
 
-  return <View style={[styles.card, { width }]}>
+  return <View style={[styles.card, { width }]} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
     <PressableScale testID="plant-log-card" accessibilityRole="button" activeScale={0.99}
       accessibilityLabel={'Open ' + crop.name + (details ? ', ' + details : '')}
       onPress={() => onOpen?.(crop)}>
@@ -122,7 +122,7 @@ function makeStyles(theme, compact) {
   const inset = 16;
 
   return StyleSheet.create({
-    screen: { minWidth: 0, backgroundColor: theme.adapt(theme.background, '#F7F6F2') },
+    screen: { minWidth: 0 },
     content: {
       paddingHorizontal: compact ? 16 : 32, paddingTop: compact ? 20 : 32,
       paddingBottom: spacing.xxl, gap: spacing.md,

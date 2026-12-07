@@ -5,5 +5,5 @@ import useAppStore from '../../../src/store/useAppStore';
 export default function OrdersLayout() {
   const uid = useAppStore(state => state.user?.id);
   const transition = useDetailScreenTransition();
-  return <Stack key={uid} screenOptions={{ headerShown: false, ...transition }} />;
+  return <Stack key={uid} screenOptions={{ headerShown: false, ...transition, contentStyle: { backgroundColor: 'transparent' } }} />;
 }

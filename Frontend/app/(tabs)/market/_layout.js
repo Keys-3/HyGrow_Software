@@ -8,7 +8,7 @@ export default function MarketLayout() {
   const cartOwner = isAuthenticated && (user?.role === 'customer') ? user?.id : undefined;
   const transition = useDetailScreenTransition();
   return (
-    <Stack screenOptions={{ headerShown: false, ...transition }}>
+    <Stack screenOptions={{ headerShown: false, ...transition, contentStyle: { backgroundColor: 'transparent' } }}>
       <Stack.Screen name="index" />
       <Stack.Screen name="[listingId]" />
       <Stack.Protected guard={Boolean(cartOwner)}>

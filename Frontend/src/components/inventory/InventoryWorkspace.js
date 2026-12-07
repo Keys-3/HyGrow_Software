@@ -142,7 +142,7 @@ export default function InventoryWorkspace({ section = 'available' }) {
         }
         ListEmptyComponent={
           !loading && !error ? (
-            <View style={styles.emptyContainer}>
+            <View style={styles.emptyContainer} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
               <View style={styles.emptyIconCircle}>
                 <PackageOpen size={36} color={themeColors.textSecondary} />
               </View>
@@ -561,6 +561,10 @@ const createStyles = (theme, isMobile = false) =>
       fontWeight: '700',
     },
     emptyContainer: {
+      borderWidth: 1,
+      borderColor: theme.border,
+      borderRadius: borderRadius.lg,
+      backgroundColor: theme.surface,
       alignItems: 'center',
       padding: spacing.xxl,
       marginTop: spacing.xl,
@@ -606,7 +610,6 @@ const createStyles = (theme, isMobile = false) =>
     },
     restrictedContainer: {
       flex: 1,
-      backgroundColor: theme.background,
       alignItems: 'center',
       justifyContent: 'center',
       padding: spacing.xxl,

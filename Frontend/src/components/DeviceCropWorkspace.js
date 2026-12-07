@@ -423,13 +423,13 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
     {!cycle && <View style={styles.emptyActions}>
       {device && !device.activeCycleId && <Button label="Choose a crop" onPress={() => manageCrop(device)} disabled={busy} />}
     </View>}
-    {role === 'farmer' && cycle?.status === 'harvested' && <View style={styles.card}>
+    {role === 'farmer' && cycle?.status === 'harvested' && <View style={styles.card} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
       <Text accessibilityRole="header" style={styles.heading}>Harvest recorded</Text>
       <Button label="Add harvest to inventory" centered primary onPress={() => router.push({
         pathname: '/inventory/edit', params: { harvestCrop: cycle.crop },
       })} />
     </View>}
-    {action === 'harvest' && <View style={styles.card}>
+    {action === 'harvest' && <View style={styles.card} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
       <Text style={styles.secondary}>{'End this crop cycle and keep its readings and notes in the archive.'}</Text>
       <View style={styles.formActions}>
         <Button label="Cancel" grouped onPress={closePanel} disabled={busy} />
@@ -444,7 +444,7 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
         })} />
       </View>
     </View>}
-    {action === 'log' && <View style={styles.card}>
+    {action === 'log' && <View style={styles.card} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
       <Text accessibilityRole="header" style={styles.heading}>{editing ? 'Edit crop log' : 'Add crop log'}{entryDate ? ' · ' + entryDate : ''}</Text>
       {input('Notes', notes, setNotes, { multiline: true, maxLength: 2000 })}
       <Text style={styles.secondary}>{autoStage ? 'Day ' + autoStage.day + ' · Estimated ' + autoStage.stage : 'Set the stage for this observation.'}</Text>
@@ -463,7 +463,7 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
         <Button label="Save log" grouped primary onPress={saveLog} disabled={busy || (!notes.trim() && !photo && !editing)} />
       </View>
     </View>}
-    {action === 'photo' && editing?.imageUrl && <View style={styles.card}>
+    {action === 'photo' && editing?.imageUrl && <View style={styles.card} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
       <Text accessibilityRole="header" style={styles.heading}>Saved photo</Text>
       <SafeImage useFallback={false} source={{ uri: editing.imageUrl }} style={styles.photo} resizeMode="contain"
         accessibilityLabel="Saved crop photo" />
@@ -495,7 +495,7 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
   return <ScrollView ref={scrollRef} style={styles.screen} contentContainerStyle={[styles.content, detailedLogs && styles.detailedContent]} keyboardShouldPersistTaps="handled" testID="device-crop-logs">
     {detailedLogs && cycle ? <>
       <Button icon={ArrowLeft} label="Crop overview" onPress={openOverview} />
-      <View style={[styles.card, styles.logHeader]}>
+      <View style={[styles.card, styles.logHeader]} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
         <View style={styles.logHeadingRow}>
           <View style={styles.logIconTile}>{ClipboardList && <ClipboardList size={23} color={theme.accent} />}</View>
           <View style={styles.logHeadingCopy}>
@@ -523,7 +523,7 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
         const expanded = selectedDay === date;
         const count = day.sampleCount ?? 0;
         const entries = expanded ? observations.filter(log => log.dateString === date) : [];
-        return <View key={date} style={styles.card}>
+        return <View key={date} style={styles.card} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
           <PressableScale accessibilityRole="button" accessibilityState={{ expanded }}
             onPress={() => { setExpandedDay(expanded ? '' : date); setDeleteTarget(null); }}
             style={styles.logHeadingRow}>
