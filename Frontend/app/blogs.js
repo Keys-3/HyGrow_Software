@@ -390,7 +390,7 @@ const createStyles = (themeColors, width = 360) => {
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
+    backgroundColor: themeColors.surface,
     borderRadius: 14,
     paddingHorizontal: 16,
     paddingVertical: 12,
@@ -405,7 +405,7 @@ const createStyles = (themeColors, width = 360) => {
     fontSize: 15,
   },
   catPill: {
-    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
+    backgroundColor: themeColors.surface,
     paddingHorizontal: 14,
     paddingVertical: 8,
     minHeight: width < 600 ? 52 : 44,
@@ -440,7 +440,7 @@ const createStyles = (themeColors, width = 360) => {
     marginBottom: isMobile ? 36 : 64,
   },
   articleCard: {
-    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
+    backgroundColor: themeColors.surface,
     borderRadius: 18,
     borderWidth: 1,
     borderColor: themeColors.adapt('rgba(52, 211, 153, 0.2)', themeColors.border),
@@ -452,7 +452,7 @@ const createStyles = (themeColors, width = 360) => {
   articleImageWrap: {
     height: 190,
     position: 'relative',
-    backgroundColor: themeColors.adapt('#151719', themeColors.surfaceMuted),
+    backgroundColor: themeColors.surfaceMuted,
   },
   articleImage: {
     width: '100%',
@@ -545,7 +545,7 @@ const createStyles = (themeColors, width = 360) => {
     padding: 20,
   },
   modalCard: {
-    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
+    backgroundColor: themeColors.surface,
     borderRadius: 20,
     borderWidth: 1,
     borderColor: themeColors.adapt('rgba(52, 211, 153, 0.3)', themeColors.border),

@@ -53,7 +53,7 @@ export function CommerceToolbar({ search, onSearch, searchLabel, filters, select
       {!!search && <PressableScale accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => onSearch('')} style={styles.clear}><X size={17} color={colors.textMuted} /></PressableScale>}
     </View>
     {rows.map(row => <View key={row[0].key} style={styles.filters}>
-      {row.map(filter => <PressableScale key={filter.key} accessibilityRole="button" accessibilityLabel={filter.label + (filter.count === undefined ? '' : ', ' + filter.count)} accessibilityState={{ selected: selected === filter.key }} {...(Platform.OS === 'web' ? { 'aria-pressed': selected === filter.key } : {})} onPress={() => onSelect(filter.key)} style={[styles.filter, compact && styles.filterCompact, selected === filter.key && styles.selectedFilter]}>
+      {row.map(filter => <PressableScale key={filter.key} accessibilityRole="button" accessibilityLabel={filter.label + (filter.count === undefined ? '' : ', ' + filter.count)} accessibilityState={{ selected: selected === filter.key }} {...(Platform.OS === 'web' ? { 'aria-pressed': selected === filter.key, dataSet: { hygrowGlassChrome: selected === filter.key ? undefined : 'true' } } : {})} onPress={() => onSelect(filter.key)} style={[styles.filter, compact && styles.filterCompact, selected === filter.key && styles.selectedFilter]}>
         <Text style={[styles.filterText, selected === filter.key && { color: colors.studioActionText }]}>{filter.label}{filter.count === undefined ? '' : ' (' + filter.count + ')'}</Text>
       </PressableScale>)}
     </View>)}

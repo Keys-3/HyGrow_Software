@@ -334,7 +334,7 @@ const createStyles = (colors, isMobile = false) => StyleSheet.create({
   searchContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.adapt('#191C1E', colors.surface),
+    backgroundColor: colors.surface,
     marginHorizontal: isMobile ? 16 : spacing.lg,
     marginBottom: isMobile ? 12 : spacing.lg,
     borderRadius: 14,

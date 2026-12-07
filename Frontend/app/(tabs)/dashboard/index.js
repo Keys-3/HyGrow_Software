@@ -134,7 +134,7 @@ export default function DashboardScreen() {
   const deviceControl = <PressableScale accessibilityRole="button"
     accessibilityState={sensorSets.length ? { expanded: showDeviceChooser } : undefined}
     onPress={() => sensorSets.length ? setShowDeviceChooser(true) : manageDevices()}
-    style={styles.deviceSwitch} testID="dashboard-device-control">
+    style={styles.deviceSwitch} testID="dashboard-device-control" {...(Platform.OS === 'web' && { dataSet: { hygrowGlassChrome: 'true' } })}>
     <Text style={styles.deviceSwitchText}>{sensorSets.length ? 'Switch device' : 'Manage devices'}</Text>
     {sensorSets.length > 0 && <ChevronDown size={16} color={theme.accent} />}
   </PressableScale>;
@@ -209,7 +209,7 @@ export default function DashboardScreen() {
                   <Text style={styles.summaryText}>{targetSummary}</Text>
                 </View>}
                 {canAdjust && <PressableScale accessibilityRole="button" onPress={adjust}
-                  style={[styles.deviceSwitch, styles.thresholdButton]} testID="dashboard-adjust-thresholds">
+                  style={[styles.deviceSwitch, styles.thresholdButton]} testID="dashboard-adjust-thresholds" {...(Platform.OS === 'web' && { dataSet: { hygrowGlassChrome: 'true' } })}>
                   <Text style={styles.deviceSwitchText}>Adjust thresholds</Text>
                 </PressableScale>}
               </View>}
@@ -224,7 +224,7 @@ export default function DashboardScreen() {
                     <Text style={[styles.secondary, styles.connectionText]}>{localStatus}</Text>
                   </View>
                   {localPermissionDenied && Platform.OS !== 'web' && <PressableScale accessibilityRole="button"
-                    onPress={() => { void Linking.openSettings().catch(() => {}); }} style={styles.deviceSwitch} testID="dashboard-local-settings">
+                    onPress={() => { void Linking.openSettings().catch(() => {}); }} style={styles.deviceSwitch} testID="dashboard-local-settings" {...(Platform.OS === 'web' && { dataSet: { hygrowGlassChrome: 'true' } })}>
                     <Text style={styles.deviceSwitchText}>Open Settings</Text>
                   </PressableScale>}
                 </View>}

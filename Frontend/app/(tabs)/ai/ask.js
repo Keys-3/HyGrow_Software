@@ -620,7 +620,7 @@ const createStyles = (theme, compact, showSidebar) => StyleSheet.create({
     gap: showSidebar ? 0 : spacing.md,
   },
   conversationPanel: { flex: 1, minWidth: 0, minHeight: 0, overflow: 'hidden', borderRadius: borderRadius.xl,
-    borderWidth: 1, borderColor: theme.borderStrong, backgroundColor: theme.adapt('#181818', '#F5F7F0') },
+    borderWidth: 1, borderColor: theme.borderStrong, backgroundColor: theme.surfaceMuted },
   historyRail: { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border,
     borderRadius: borderRadius.xl, overflow: 'hidden' },
   historyGrip: { width: spacing.md, flexShrink: 0, borderRadius: borderRadius.sm, alignItems: 'center', justifyContent: 'center',

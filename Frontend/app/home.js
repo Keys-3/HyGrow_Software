@@ -871,7 +871,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
 
   // SECTION DARK (SHOWCASE)
   sectionDark: {
-    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surfaceLight),
+    backgroundColor: themeColors.surfaceLight,
     paddingVertical: 64,
     paddingHorizontal: 24,
   },
@@ -954,7 +954,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     maxWidth: 900,
     width: '100%',
     alignSelf: 'center',
-    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
+    backgroundColor: themeColors.surface,
     borderWidth: 1,
     borderColor: themeColors.adapt('rgba(52, 211, 153, 0.2)', themeColors.border),
     borderRadius: 16,
@@ -969,7 +969,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: themeColors.adapt('#0A130E', themeColors.surface),
+    backgroundColor: themeColors.surface,
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderBottomWidth: 1,
@@ -1205,7 +1205,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
 
   // SECTION LIGHT (STAGED FLOW)
   sectionLight: {
-    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
+    backgroundColor: themeColors.surface,
     paddingVertical: 64,
     paddingHorizontal: 24,
   },
@@ -1220,7 +1220,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   stepCard: {
     flex: 1,
     minWidth: 240,
-    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
+    backgroundColor: themeColors.surface,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.07)',
     borderRadius: 14,
@@ -1329,7 +1329,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
 
   // FEEDBACK SECTION
   feedbackSection: {
-    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surfaceLight),
+    backgroundColor: themeColors.surfaceLight,
     paddingVertical: screenWidth < 480 ? 40 : 64,
     paddingHorizontal: screenWidth < 480 ? 16 : 24,
   },
@@ -1339,7 +1339,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     alignSelf: 'center',
   },
   feedbackCard: {
-    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
+    backgroundColor: themeColors.surface,
     borderWidth: 1,
     borderColor: themeColors.adapt('rgba(52, 211, 153, 0.25)', themeColors.border),
     borderRadius: 16,
@@ -1404,7 +1404,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     marginBottom: 6,
   },
   input: {
-    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surfaceLight),
+    backgroundColor: themeColors.surfaceLight,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.1)',
     borderRadius: 8,
@@ -1438,7 +1438,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
 
   // FOOTER
   footer: {
-    backgroundColor: themeColors.adapt('#151719', themeColors.surfaceMuted),
+    backgroundColor: themeColors.surfaceMuted,
     borderTopWidth: 1,
     borderTopColor: 'rgba(255, 255, 255, 0.06)',
     paddingVertical: 48,

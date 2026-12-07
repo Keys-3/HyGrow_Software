@@ -117,7 +117,7 @@ export function PublicFooter() {
 const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolean) =>
   StyleSheet.create({
     footer: {
-      backgroundColor: themeColors.adapt('#151719', themeColors.surfaceMuted),
+      backgroundColor: themeColors.surfaceMuted,
       borderTopWidth: 1,
       borderTopColor: themeColors.adapt('rgba(52, 211, 153, 0.18)', themeColors.border),
       paddingTop: isMobile ? 36 : 48,
@@ -161,7 +161,7 @@ const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolea
       marginBottom: 16,
     },
     ctaMiniCard: {
-      backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
+      backgroundColor: themeColors.surface,
       borderWidth: 1,
       borderColor: themeColors.adapt('rgba(52, 211, 153, 0.2)', themeColors.border),
       borderRadius: 16,

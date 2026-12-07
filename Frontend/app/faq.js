@@ -278,7 +278,7 @@ const createStyles = (themeColors, width = 360) => {
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
+    backgroundColor: themeColors.surface,
     borderRadius: 14,
     paddingHorizontal: 16,
     paddingVertical: 12,
@@ -293,7 +293,7 @@ const createStyles = (themeColors, width = 360) => {
     fontSize: 15,
   },
   catPill: {
-    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
+    backgroundColor: themeColors.surface,
     paddingHorizontal: 14,
     paddingVertical: 8,
     minHeight: width < 600 ? 52 : 44,
@@ -326,7 +326,7 @@ const createStyles = (themeColors, width = 360) => {
     marginBottom: isMobile ? 36 : 56,
   },
   faqItem: {
-    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
+    backgroundColor: themeColors.surface,
     borderRadius: 16,
     borderWidth: 1,
     borderColor: 'rgba(52, 211, 153, 0.16)',
@@ -334,7 +334,7 @@ const createStyles = (themeColors, width = 360) => {
   },
   faqItemExpanded: {
     borderColor: 'rgba(52, 211, 153, 0.35)',
-    backgroundColor: themeColors.adapt('#0E2116', themeColors.surfaceMuted),
+    backgroundColor: themeColors.surfaceMuted,
   },
   faqHeader: {
     flexDirection: 'row',
@@ -399,7 +399,7 @@ const createStyles = (themeColors, width = 360) => {
     marginBottom: isMobile ? 36 : 64,
   },
   stillQuestionsCard: {
-    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
+    backgroundColor: themeColors.surface,
     borderRadius: 20,
     borderWidth: 1,
     borderColor: themeColors.adapt('rgba(52, 211, 153, 0.25)', themeColors.border),

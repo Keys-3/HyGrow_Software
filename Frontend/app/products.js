@@ -242,7 +242,7 @@ const createStyles = (themeColors, viewportWidth = 360) => {
     marginBottom: isMobile ? 36 : 64,
   },
   productCard: {
-    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
+    backgroundColor: themeColors.surface,
     borderRadius: 20,
     borderWidth: 1,
     borderColor: themeColors.adapt('rgba(52, 211, 153, 0.22)', themeColors.border),
@@ -258,7 +258,7 @@ const createStyles = (themeColors, viewportWidth = 360) => {
   imageWrap: {
     height: 320,
     position: 'relative',
-    backgroundColor: themeColors.adapt('#151719', themeColors.surfaceMuted),
+    backgroundColor: themeColors.surfaceMuted,
   },
   productImage: {
     width: '100%',
@@ -355,7 +355,7 @@ const createStyles = (themeColors, viewportWidth = 360) => {
     color: themeColors.adapt('#0B130E', themeColors.actionText),
   },
   tiersSection: {
-    backgroundColor: themeColors.adapt('#151719', themeColors.surfaceMuted),
+    backgroundColor: themeColors.surfaceMuted,
     paddingVertical: 56,
     paddingHorizontal: 24,
     borderTopWidth: 1,
@@ -391,7 +391,7 @@ const createStyles = (themeColors, viewportWidth = 360) => {
     justifyContent: 'center',
   },
   tierCard: {
-    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.secondaryLight),
+    backgroundColor: themeColors.surfaceLight,
     borderRadius: 18,
     borderWidth: 1,
     borderColor: themeColors.adapt('rgba(52, 211, 153, 0.18)', 'rgba(105, 123, 91, 0.35)'),
@@ -403,7 +403,7 @@ const createStyles = (themeColors, viewportWidth = 360) => {
   },
   tierCardPopular: {
     borderColor: themeColors.adapt('#10B981', themeColors.borderActive),
-    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.secondaryLight),
+    backgroundColor: themeColors.surfaceLight,
     ...Platform.select({
       web: {
         boxShadow: themeColors.adapt('0 8px 30px rgba(16, 185, 129, 0.2)', '0 8px 24px rgba(10, 77, 60, 0.12)'),

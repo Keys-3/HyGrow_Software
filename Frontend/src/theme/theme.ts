@@ -17,8 +17,8 @@ export const darkColors = {
   leaf: '#2F9E6B',
   sage: '#363940',
   sage2: '#2C2F37',
-  activeTint: '#2F333B',
-  studioAccent: '#DEE4ED',
+  activeTint: '#424B58',
+  studioAccent: '#8AE3BB',
   studioAction: '#E0E5ED',
   studioActionText: '#16181D',
   studioRail: ['#191B20', '#111216', '#101115'] as const,
@@ -49,9 +49,9 @@ export const darkColors = {
   ambientGlow: 'rgba(0, 0, 0, 0)',
   
   // Elevated Surfaces
-  surface: '#1D2027',
-  surfaceLight: '#2C2F37',
-  surfaceMuted: '#24272E',
+  surface: '#303540',
+  surfaceLight: '#3B424E',
+  surfaceMuted: '#343A45',
   surfaceGlass: 'rgba(29, 32, 39, 0.94)',
   
   // Text
@@ -63,8 +63,8 @@ export const darkColors = {
   border: '#373B45',
   borderStrong: '#515662',
   borderActive: '#10B981',
-  card: '#1D2027',
-  cardBackground: '#1D2027',
+  card: '#303540',
+  cardBackground: '#303540',
   overlay: 'rgba(0, 0, 0, 0.75)',
   tabBar: 'rgba(29, 32, 39, 0.93)',
   tabBarBorder: '#373B45',
@@ -114,12 +114,12 @@ export const lightColors = {
   leaf: '#2F9E6B',
   sage: '#EAEAEA',
   sage2: '#B5B5B5',
-  activeTint: '#EFEFEF',
-  studioAccent: '#853750',
-  studioAction: '#78364D',
+  activeTint: '#E6F2EC',
+  studioAccent: '#0E4F3B',
+  studioAction: '#0E4F3B',
   studioActionText: '#FFFFFF',
-  studioRail: ['#FFFCFD', '#F7EFF2', '#F0E6EA'] as const,
-  studioPanel: ['#FFFFFF', '#FAF4F6'] as const,
+  studioRail: ['#FFFFFF', '#F1F7F4', '#E8F0ED'] as const,
+  studioPanel: ['#FFFFFF', '#EDF4F0'] as const,
   purple: '#A855F7',
   purpleTint: '#F1E4FD',
   // Brand accents: Deep Forest Green
@@ -143,7 +143,7 @@ export const lightColors = {
   info: '#0284C7',
   
   // Backgrounds: White canvas
-  globalBackground: ['#FFFFFF', '#EFF1F5', '#F9FAFC'] as const,
+  globalBackground: ['#FFFFFF', '#DDEAE4', '#F6FAF8'] as const,
   background: '#F6F7FA',
   ambientGlow: 'transparent',
   

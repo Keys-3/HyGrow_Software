@@ -494,7 +494,7 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
   },
   imagePreviewSection: {
     marginBottom: spacing.lg,
-    backgroundColor: colors.adapt('#191C1E', colors.surface),
+    backgroundColor: colors.surface,
     borderRadius: borderRadius.lg,
     padding: spacing.md,
     borderWidth: 1,
@@ -505,7 +505,7 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
     borderRadius: borderRadius.md,
     overflow: 'hidden',
     position: 'relative',
-    backgroundColor: colors.adapt('#151719', colors.surfaceMuted),
+    backgroundColor: colors.surfaceMuted,
     marginBottom: spacing.md,
   },
   imagePreview: {

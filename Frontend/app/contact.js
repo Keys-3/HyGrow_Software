@@ -354,7 +354,7 @@ const createStyles = (themeColors, width = 360) => {
     gap: 24,
   },
   detailCard: {
-    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
+    backgroundColor: themeColors.surface,
     borderRadius: 20,
     borderWidth: 1,
     borderColor: themeColors.adapt('rgba(52, 211, 153, 0.2)', themeColors.border),
@@ -406,7 +406,7 @@ const createStyles = (themeColors, width = 360) => {
     marginTop: 2,
   },
   slaCard: {
-    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
+    backgroundColor: themeColors.surface,
     borderRadius: 20,
     borderWidth: 1,
     borderColor: themeColors.adapt('rgba(52, 211, 153, 0.3)', themeColors.border),
@@ -451,7 +451,7 @@ const createStyles = (themeColors, width = 360) => {
     minWidth: isMobile ? '100%' : 300,
   },
   formCard: {
-    backgroundColor: themeColors.adapt('#1C1C1C', themeColors.surface),
+    backgroundColor: themeColors.surface,
     borderRadius: 20,
     borderWidth: 1,
     borderColor: themeColors.adapt('rgba(52, 211, 153, 0.25)', themeColors.border),
@@ -496,7 +496,7 @@ const createStyles = (themeColors, width = 360) => {
     marginBottom: 8,
   },
   input: {
-    backgroundColor: themeColors.adapt('#151719', themeColors.surfaceMuted),
+    backgroundColor: themeColors.surfaceMuted,
     borderRadius: 10,
     paddingHorizontal: 16,
     paddingVertical: 12,
@@ -514,7 +514,7 @@ const createStyles = (themeColors, width = 360) => {
     gap: 8,
   },
   facilityPill: {
-    backgroundColor: themeColors.adapt('#151719', themeColors.surfaceMuted),
+    backgroundColor: themeColors.surfaceMuted,
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 8,

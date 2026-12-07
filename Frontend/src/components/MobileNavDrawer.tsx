@@ -342,7 +342,7 @@ const createStyles = (colors: ReturnType<typeof useThemeColors>, drawerWidth: nu
       }),
     },
     navItemActive: {
-      backgroundColor: colors.isDarkMode ? colors.surfaceLight : '#F4E8ED',
+      backgroundColor: colors.activeTint,
     },
     navItemHovered: {
       backgroundColor: colors.isDarkMode ? 'rgba(255, 255, 255, 0.07)' : 'rgba(14, 79, 59, 0.08)',

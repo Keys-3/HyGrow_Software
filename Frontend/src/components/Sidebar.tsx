@@ -422,7 +422,7 @@ const createStyles = (colors: any, expanded: boolean) =>
       }),
     },
     selectedRow: { backgroundColor: colors.isDarkMode ? colors.activeTint : '#FFFFFF' },
-    hoveredRow: { backgroundColor: colors.isDarkMode ? colors.surfaceMuted : '#FAF5F7' },
+    hoveredRow: { backgroundColor: colors.isDarkMode ? colors.surfaceMuted : colors.activeTint },
     iconWrap: {
       width: itemSize,
       height: itemSize,
