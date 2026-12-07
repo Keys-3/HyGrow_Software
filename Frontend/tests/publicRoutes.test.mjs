@@ -13,11 +13,10 @@ test('both Vercel project roots route API traffic to Coolify and keep app deep l
   const root = JSON.parse(readFileSync(new URL('../../vercel.json', import.meta.url), 'utf8'));
   const frontend = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
   assert.deepEqual(root.rewrites, frontend.rewrites);
-  for (const path of ['/api/:path*', '/chat', '/growth', '/readyz']) {
-    assert.equal(root.rewrites.find(rule => rule.source === path)?.destination, 'https://hygrow-india.duckdns.org' + path);
-  }
-  assert.equal(root.rewrites.find(rule => rule.source === '/market/:listing')?.destination, '/app-shell.html');
-  assert.ok(root.rewrites.some(rule => rule.source.includes('|settings|') && rule.destination === '/app-shell.html'));
+  assert.deepEqual(root.rewrites, [
+    { source: '/', destination: 'https://hygrow-india.duckdns.org/' },
+    { source: '/:path*', destination: 'https://hygrow-india.duckdns.org/:path*' },
+  ]);
 });
 
 test('public landing and sign-in resolve to separate Expo Router paths', () => {
