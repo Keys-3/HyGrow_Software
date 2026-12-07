@@ -20,7 +20,7 @@ import { useThemeColors, borderRadius } from '../../src/theme/theme';
 import useAppStore from '../../src/store/useAppStore';
 import { DeviceDirectoryBootstrap } from '../../src/store/deviceDirectory';
 import { useDetailScreenTransition, useOpenDeviceScreen } from '../../src/components/transitions/ScreenTransitionProvider';
-import { hasStackHistory, isPrimarySectionRoot } from '../../src/utils/appNavigation';
+import { getDesktopSidebarMetrics, hasStackHistory, isPrimarySectionRoot } from '../../src/utils/appNavigation';
 import { playSelectionHaptic } from '../../src/utils/touchFeedback';
 
 function LiveSensorConnection() {
@@ -131,7 +131,7 @@ export default function TabLayout() {
       paddingRight: insets.right,
     }]}>
       {showDesktopNavigation && isAuthenticated && (
-        <View style={styles.desktopSidebarRail}>
+        <View style={[styles.desktopSidebarRail, { width: getDesktopSidebarMetrics(width).reservedWidth }]}>
           <Sidebar />
         </View>
       )}
@@ -215,7 +215,6 @@ const createStyles = (colors) => StyleSheet.create({
     overflow: 'hidden',
   },
   desktopSidebarRail: {
-    width: 82,
     position: 'relative',
     zIndex: 50,
   },

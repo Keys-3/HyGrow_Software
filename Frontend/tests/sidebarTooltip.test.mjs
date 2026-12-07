@@ -10,7 +10,7 @@ const { outputText } = ts.transpileModule(source, {
   compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS },
 });
 
-function mountSidebar() {
+function mountSidebar(width = 1200) {
   const window = new EventTarget();
   const document = Object.assign(new EventTarget(), { visibilityState: 'visible' });
   const state = [];
@@ -37,7 +37,7 @@ function mountSidebar() {
     'react-native': {
       Platform: { OS: 'web', select: options => options.web ?? options.default },
       StyleSheet: { create: styles => styles, flatten: styles => Object.assign({}, ...styles) },
-      useWindowDimensions: () => ({ height: 900 }),
+      useWindowDimensions: () => ({ width, height: 900 }),
       Pressable: 'Pressable', Text: 'Text', View: 'View',
     },
     'expo-router': { usePathname: () => '/dashboard' },
@@ -128,4 +128,18 @@ test('pointer focus leaves the sidebar label transient and keyboard focus still 
   trigger.onBlur();
   assert.equal(sidebar.dashboard().titleVisible, false);
   sidebar.unmount();
+});
+
+test('the desktop rail gains room on wider screens while leaving labels collapsed', () => {
+  for (const [width, railWidth, itemSize] of [[768, 68, 44], [1200, 82, 48], [1600, 96, 52]]) {
+    const sidebar = mountSidebar(width);
+    const metrics = navigation.getDesktopSidebarMetrics(width);
+    assert.equal(metrics.railWidth, railWidth);
+    assert.equal(metrics.reservedWidth, railWidth + 20);
+    assert.equal(sidebar.dashboard().trigger.style.width, itemSize);
+    assert.equal(sidebar.dashboard().titleVisible, false);
+    sidebar.dashboard().trigger.onHoverIn();
+    assert.equal(sidebar.dashboard().titleVisible, true);
+    sidebar.unmount();
+  }
 });

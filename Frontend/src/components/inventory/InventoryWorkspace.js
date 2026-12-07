@@ -1,6 +1,6 @@
 import { selectInventorySection, inventorySectionHref } from '../../utils/inventorySections';
 import { InventorySectionTabs } from './InventorySectionTabs';
-import { canOpenMarketOrders } from '../../utils/appNavigation';
+import { canOpenMarketOrders, getDesktopSidebarMetrics } from '../../utils/appNavigation';
 import SafeImage from '../SafeImage';
 import { useCallback, useState, useMemo } from 'react';
 import { View, Text, StyleSheet, FlatList, RefreshControl, ActivityIndicator, Platform, useWindowDimensions } from 'react-native';
@@ -47,7 +47,7 @@ export default function InventoryWorkspace({ section = 'available' }) {
   const [stockFilter, setStockFilter] = useState(section === 'available' ? 'in-stock' : 'all');
   const searchTerm = search.trim().toLowerCase();
   const { width } = useWindowDimensions();
-  const sidebarWidth = width >= 768 ? 82 : 0;
+  const sidebarWidth = width >= 768 ? getDesktopSidebarMetrics(width).reservedWidth : 0;
   const isMobile = width - sidebarWidth < 760;
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors, isMobile), [themeColors, isMobile]);

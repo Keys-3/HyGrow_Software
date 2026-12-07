@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { canOpenMarketInventory, canOpenMarketOrders, getPrimaryNavigation, hasStackHistory, isPrimaryDestinationActive, isPrimarySectionRoot } from '../src/utils/appNavigation.ts';
+import { canOpenMarketInventory, canOpenMarketOrders, getPrimaryNavigation, getDesktopSidebarMetrics, hasStackHistory, isPrimaryDestinationActive, isPrimarySectionRoot } from '../src/utils/appNavigation.ts';
 
 const route = readFileSync(new URL('../app/(tabs)/_layout.js', import.meta.url), 'utf8');
 const transitionProvider = readFileSync(new URL('../src/components/transitions/ScreenTransitionProvider.tsx', import.meta.url), 'utf8');
@@ -47,7 +47,7 @@ function mountTabs(platform, { width = 1200, pathname = '/dashboard', index = 0,
     '../../src/store/useAppStore': () => () => {},
     '../../src/theme/theme': { useThemeColors: () => ({}), borderRadius: {} },
     '../../src/components/transitions/ScreenTransitionProvider': { useDetailScreenTransition: () => ({ animation: 'slide_from_right' }) },
-    '../../src/utils/appNavigation': { isPrimarySectionRoot, hasStackHistory },
+    '../../src/utils/appNavigation': { getDesktopSidebarMetrics, isPrimarySectionRoot, hasStackHistory },
   };
   const exports = {};
   runInNewContext(outputText, {

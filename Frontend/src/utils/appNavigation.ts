@@ -5,6 +5,12 @@ import type { NavigationState, PartialState } from 'expo-router/react-navigation
 type Features = SettingsSlice['farmerFeatures'] | undefined;
 export const settingsHref = '/settings';
 
+export function getDesktopSidebarMetrics(width: number) {
+  const railWidth = width >= 1500 ? 96 : width >= 1100 ? 82 : 68;
+  const itemSize = width >= 1500 ? 52 : width >= 1100 ? 48 : 44;
+  return { railWidth, itemSize, reservedWidth: railWidth + 20 };
+}
+
 const primaryNavigation = [
   { key: 'dashboard', name: 'Dashboard', href: '/dashboard', description: 'Live sensor readings and device status' },
   { key: 'ai', name: 'AI Tools', href: '/ai', description: 'Crop advice, disease scans and harvest estimates' },

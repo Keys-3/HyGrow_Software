@@ -18,12 +18,11 @@ import { useEffect, useMemo, useState } from 'react';
 
 import useAppStore from '../store/useAppStore';
 import { useThemeColors } from '../theme/theme';
-import { getPrimaryNavigation, isPrimaryDestinationActive, settingsHref } from '../utils/appNavigation';
+import { getDesktopSidebarMetrics, getPrimaryNavigation, isPrimaryDestinationActive, settingsHref } from '../utils/appNavigation';
 import { useNavigationTransition } from './transitions/ScreenTransitionProvider';
 
 const navIcons = { dashboard: House, ai: Bot, plants: Camera, inventory: Boxes, market: ShoppingBag, cart: ShoppingCart, orders: ClipboardList, settings: Settings };
 const isWeb = Platform.OS === 'web';
-const itemSize = 44;
 
 interface FloatingTooltipProps {
   visible?: boolean;
@@ -73,7 +72,11 @@ function FloatingTooltip({ visible, title, description, styles }: FloatingToolti
 export function Sidebar() {
   const pathname = usePathname();
   const navigateWithTransition = useNavigationTransition();
-  const { height } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
+  const { railWidth, itemSize } = getDesktopSidebarMetrics(width);
+  const tightHeight = height < 640;
+  const tapSize = tightHeight ? 44 : itemSize;
+  const iconSize = Math.round(tapSize * 0.46);
   const user = useAppStore((state) => state.user);
   const farmerFeatures = useAppStore((state) => state.farmerFeatures);
   const isDarkMode = useAppStore((state) => state.isDarkMode);
@@ -105,7 +108,7 @@ export function Sidebar() {
     };
   }, [pathname]);
 
-  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
+  const styles = useMemo(() => createStyles(themeColors, railWidth, tapSize, tightHeight), [themeColors, railWidth, tapSize, tightHeight]);
 
   if (!user) {
     return null;
@@ -113,7 +116,7 @@ export function Sidebar() {
 
   const navItems = getPrimaryNavigation(user.role, farmerFeatures);
   const activeIndex = navItems.findIndex(item => isPrimaryDestinationActive(item, pathname, user.role));
-  const itemGap = height <= 720 ? 2 : 6;
+  const itemGap = tightHeight ? 2 : 6;
   const home = navItems[0];
   const userInitial = (user.name || user.email || 'H').charAt(0).toUpperCase();
   const magnifierLabel = touchFocusLabel ?? hoveredKey ?? keyboardFocusLabel;
@@ -168,7 +171,7 @@ export function Sidebar() {
         >
           {isWeb && activeIndex >= 0 && (
             <View aria-hidden pointerEvents="none" testID="desktop-sidebar-selection"
-              style={{ transform: [{ translateY: activeIndex * (itemSize + itemGap) + 13 }] }} />
+              style={{ transform: [{ translateY: activeIndex * (tapSize + itemGap) + (tapSize - 18) / 2 }] }} />
           )}
           {navItems.map((item, index) => {
             const Icon = navIcons[item.key];
@@ -217,9 +220,9 @@ export function Sidebar() {
                     {...(isWeb && { dataSet: { hygrowRailIcon: 'true' } })}
                   >
                     <Icon
-                      size={20}
-                      width={20}
-                      height={20}
+                      size={iconSize}
+                      width={iconSize}
+                      height={iconSize}
                       color={
                         isWeb ? 'currentColor' : isTop || isActive
                           ? themeColors.studioAccent
@@ -235,7 +238,7 @@ export function Sidebar() {
                     style={[
                       styles.magnifyLabel,
                       {
-                        left: itemSize + 9,
+                        left: (railWidth + tapSize) / 2 + 5,
                         opacity: isTop ? 1 : 0,
                         transform: [{ translateX: isTop ? 0 : -8 }],
                         zIndex: isTop ? 40 : 2,
@@ -309,14 +312,14 @@ export function Sidebar() {
   );
 }
 
-const createStyles = (colors: any) =>
+const createStyles = (colors: any, railWidth: number, itemSize: number, tightHeight: boolean) =>
   StyleSheet.create({
     floatingContainer: {
       position: Platform.OS === 'web' ? 'fixed' : 'absolute',
       left: 10,
       top: 12,
       bottom: 12,
-      width: 62,
+      width: railWidth,
       borderRadius: colors.isDarkMode ? 16 : 24,
       backgroundColor: colors.surface,
       borderWidth: 1,
@@ -342,8 +345,8 @@ const createStyles = (colors: any) =>
     header: {
       width: '100%',
       alignItems: 'center',
-      paddingTop: 12,
-      paddingBottom: 12,
+      paddingTop: tightHeight ? 4 : 12,
+      paddingBottom: tightHeight ? 4 : 12,
       borderBottomWidth: 1,
       borderBottomColor: colors.border,
       position: 'relative',
@@ -378,7 +381,7 @@ const createStyles = (colors: any) =>
     navContainer: {
       flex: 1,
       width: '100%',
-      paddingVertical: 12,
+      paddingVertical: tightHeight ? 4 : 12,
       alignItems: 'center',
       justifyContent: 'center',
       position: 'relative',

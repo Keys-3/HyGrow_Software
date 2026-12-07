@@ -19,6 +19,7 @@ import { useNavigationTransition, useOpenDeviceScreen } from '../../../src/compo
 import { useMultiSensorSets } from '../../../src/hooks/useMultiSensorSets';
 import { refreshOwnedDevices } from '../../../src/store/deviceDirectory';
 import { borderRadius, buttonLabelAlignment, spacing, typography, useThemeColors } from '../../../src/theme/theme';
+import { getDesktopSidebarMetrics } from '../../../src/utils/appNavigation';
 import { SENSOR_CONFIG } from '../../../src/utils/constants';
 import { formatSensorValue } from '../../../src/utils/helpers';
 import { targetStatus } from '../../../src/utils/plantThresholds';
@@ -71,7 +72,7 @@ export default function DashboardScreen() {
   const live = connected && !isLastKnown;
   const firstLoad = loading && !current && !switchingTo;
   const activeSource = connected ? source : null;
-  const availableWidth = contentWidth ?? Math.min(MAX_CONTENT_WIDTH, windowWidth - (desktop ? 82 : 0)) - inset * 2;
+  const availableWidth = contentWidth ?? Math.min(MAX_CONTENT_WIDTH, windowWidth - (desktop ? getDesktopSidebarMetrics(windowWidth).reservedWidth : 0)) - inset * 2;
   const cardGap = availableWidth >= 1000 ? spacing.md : availableWidth >= 560 ? 12 : spacing.sm;
   const wideOverview = availableWidth >= 770 * Math.max(1, fontScale);
   const showQuickActions = availableWidth >= 540 * Math.max(1, fontScale);
