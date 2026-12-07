@@ -69,7 +69,9 @@ function fixture({ onRegistered, adminSignupPasskey } = {}) {
 
 test('registration creates an empty account and stores password and session digests only', async () => {
   const { send, accounts, sessions } = fixture();
-  assert.equal((await send('/register', { ...defaultAccount, email: 'invalid-email' })).status, 400);
+  for (const email of ['invalid-email', 'a..b@example.test', 'a@-example.test', 'a@example..test']) {
+    assert.equal((await send('/register', { ...defaultAccount, email })).status, 400, email);
+  }
   assert.equal((await send('/register', { ...defaultAccount, password: '1234567' })).status, 400);
   const response = await send('/register', defaultAccount);
   assert.equal(response.status, 201);
@@ -154,6 +156,7 @@ test('admin registration requires the configured passkey and returns an admin se
   const result = await send('/register', { ...admin, adminPasskey: adminSignupPasskey });
   assert.equal(result.status, 201);
   assert.equal(result.body.user.role, 'admin');
+  assert.equal((await send('/register', { ...admin, email: ' ADMINISTRATOR@EXAMPLE.TEST ', adminPasskey: adminSignupPasskey })).status, 409);
   assert.equal(JSON.stringify(result.body).includes(adminSignupPasskey), false);
   const login = await send('/login', { email: admin.email, password: admin.password });
   assert.equal(login.status, 200);

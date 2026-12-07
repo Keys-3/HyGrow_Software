@@ -1,8 +1,8 @@
 import { BrandIcon } from '../BrandIcon';
-import { Link, useRouter } from 'expo-router';
+import { Link, Redirect, useRouter } from 'expo-router';
 import Head from 'expo-router/head';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useContext, useEffect, useState, useMemo, useRef } from 'react';
+import { useContext, useState, useMemo, useRef } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -17,7 +17,7 @@ import {
 } from 'react-native';
 import { Eye, EyeOff, Mail, Lock, User as UserIcon, Tractor, ShoppingBag, MapPin, Warehouse, Shield, ArrowRight, ArrowLeft, CheckCircle2 } from 'lucide-react-native';
 import useAuth, { signedInHomePath } from '../../hooks/useAuth';
-import { coolifyMinimumPasswordLength, loginCoolifyGoogle, redeemCoolifyGoogleMobile } from '../../services/coolifyAccount';
+import { coolifyMinimumPasswordLength, SignupEmailInUseError, loginCoolifyGoogle, redeemCoolifyGoogleMobile } from '../../services/coolifyAccount';
 import { coolifyGoogleMobileAvailable, openCoolifyGoogleMobile } from '../../services/coolifyGoogleMobile';
 import useAppStore from '../../store/useAppStore';
 import CoolifyGoogleButton from '../CoolifyGoogleButton';
@@ -28,6 +28,7 @@ import { PressableScale } from '../PressableScale';
 import { SessionRestoreNotice } from '../SessionRestoreNotice';
 import { FloatingNotice } from '../FloatingNotice';
 import { AuthEmailContext } from './AuthEmailContext';
+import { isValidSignupEmail } from '../../utils/signupEmail.mjs';
 
 const ROLES = [
   { key: 'farmer', label: 'Farmer / Grower', icon: Tractor, description: 'IoT sensors & farm operations' },
@@ -60,6 +61,7 @@ export default function AccountForm({ screen = 'login' }) {
   // Signup State
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [signupEmailError, setSignupEmailError] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showSignupPassword, setShowSignupPassword] = useState(false);
@@ -80,13 +82,6 @@ export default function AccountForm({ screen = 'login' }) {
   const [googleUnavailable, setGoogleUnavailable] = useState(false);
   const [error, setError] = useState('');
   const minimumPasswordLength = coolifyMinimumPasswordLength;
-
-  // Redirect if already authenticated
-  useEffect(() => {
-    if (authInitialized && isAuthenticated && user) {
-      router.replace(signedInHomePath(user.role));
-    }
-  }, [authInitialized, isAuthenticated, user, router]);
 
   const showLogin = () => router.dismissTo('/login');
 
@@ -111,7 +106,7 @@ export default function AccountForm({ screen = 'login' }) {
 
   const handleLogin = async () => {
     if (loading || googleLoading) return;
-    if (!loginEmail.trim() || !loginPassword.trim()) {
+    if (!loginEmail.trim() || !loginPassword) {
       setError('Please enter both email and password');
       return;
     }
@@ -173,14 +168,14 @@ export default function AccountForm({ screen = 'login' }) {
   );
 
   const validateSignup = () => {
-    const address = email.trim();
+    const emailMessage = signupEmailError || (isValidSignupEmail(email) ? '' : 'Enter a valid email address.');
+    setSignupEmailError(emailMessage);
     const message = !name.trim() ? 'Enter your full name.'
-      : address.length > 254 || !/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/u.test(address) ? 'Enter a valid email address.'
       : password.length < minimumPasswordLength ? `Choose a password with at least ${minimumPasswordLength} characters.`
       : role === 'admin' && !adminPasskey ? 'Enter the admin passkey.'
       : '';
     setError(message);
-    return !message;
+    return !message && !emailMessage;
   };
 
   const handleSignup = async (skipDetails = false) => {
@@ -206,7 +201,12 @@ export default function AccountForm({ screen = 'login' }) {
         }),
       });
     } catch (err) {
-      setError(err.message || 'Signup failed');
+      if (err instanceof SignupEmailInUseError) {
+        setSignupEmailError(err.message);
+        setSignupStep(1);
+      } else {
+        setError(err.message || 'Signup failed');
+      }
     } finally {
       signupPending.current = false;
       setLoading(false);
@@ -216,6 +216,8 @@ export default function AccountForm({ screen = 'login' }) {
   if (!authInitialized) {
     return <SessionRestoreNotice error={authRestoreError} retry={retryAuthRestore} />;
   }
+
+  if (isAuthenticated && user) return <Redirect href={signedInHomePath(user.role)} />;
 
   const renderRoleSpecificFields = () => {
     const fields = [
@@ -276,7 +278,7 @@ export default function AccountForm({ screen = 'login' }) {
                   <BrandIcon size={isMobile ? 46 : 56} style={styles.logoBadge} />
                   <Text style={styles.brandTitle}>HyGrow</Text>
                   <Text role="heading" aria-level={1} style={styles.title}>{title}</Text>
-                  {resetOpen && <Text style={styles.subtitle}>Enter your account email to get a password reset link.</Text>}
+                  <Text style={styles.subtitle}>{resetOpen ? 'Enter your account email to get a password reset link.' : 'Use the email and password you chose at signup.'}</Text>
                 </View>
 
                 {/* Form Fields */}
@@ -456,13 +458,19 @@ export default function AccountForm({ screen = 'login' }) {
                           placeholder="Email address"
                           placeholderTextColor={themeColors.textMuted}
                           value={email}
-                          onChangeText={setEmail}
+                          onChangeText={value => { setEmail(value); setSignupEmailError(''); }}
+                          onBlur={() => {
+                            if (email.trim() && !isValidSignupEmail(email)) setSignupEmailError('Enter a valid email address.');
+                          }}
+                          editable={!loading && !googleLoading}
+                          aria-invalid={Boolean(signupEmailError)}
                           keyboardType="email-address"
                           autoCapitalize="none"
                           autoComplete="email"
                           maxLength={254}
                         />
                       </View>
+                      {!!signupEmailError && <Text accessibilityLiveRegion="polite" style={styles.signupEmailError}>{signupEmailError}</Text>}
 
                       <View style={styles.row}>
                         <View style={[styles.inputWrapper, { flex: isMobile ? undefined : 1, flexGrow: isMobile ? 0 : 1, flexShrink: isMobile ? 0 : 1, flexBasis: isMobile ? 'auto' : 0, marginRight: isMobile ? 0 : spacing.sm }]}>
@@ -781,6 +789,7 @@ const createStyles = (colors, isMobile) =>
     inputIcon: {
       marginLeft: 14,
     },
+    signupEmailError: { color: colors.danger, fontSize: 13, marginBottom: spacing.md },
     inputWithIcon: {
       flex: 1,
       paddingVertical: 13,

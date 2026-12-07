@@ -141,6 +141,13 @@ export function normalizeEmail(value) {
   return email;
 }
 
+function isValidRegistrationEmail(address) {
+  const [local, domain, extra] = address.split('@');
+  return address.length <= 254 && extra === undefined && local.length <= 64 &&
+    /^[^\s<>@(),:;\\"\[\]]+$/u.test(local) && !local.startsWith('.') && !local.endsWith('.') && !local.includes('..') &&
+    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])$/iu.test(domain ?? '');
+}
+
 export function checkedPassword(password, minimum = 1) {
   if (typeof password !== 'string' || password.length < minimum || password.length > 128) {
     throw new HttpError(400, minimum > 1 ? `Use a password between ${minimum} and 128 characters.` : 'Invalid password.');
@@ -223,7 +230,8 @@ export function createPostgresAccounts(pool, { now = () => new Date(), sessionLi
 
     async register(body) {
       validateFields(body, ['name', 'email', 'phone', 'phoneRegion', 'phoneNumber', 'role', 'password', 'profileDetails', 'adminPasskey']);
-      const email = normalizeEmail(body.email);
+      const email = normalizeEmail(typeof body.email === 'string' ? body.email.trim() : body.email);
+      if (!isValidRegistrationEmail(email)) throw new HttpError(400, 'Enter a valid email address.');
       const name = checkedText(body.name, 'name', 100);
       const splitPhone = Object.hasOwn(body, 'phoneRegion') || Object.hasOwn(body, 'phoneNumber')
         ? normalizePhone(body.phoneRegion, body.phoneNumber) : null;

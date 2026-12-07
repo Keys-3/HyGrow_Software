@@ -209,7 +209,18 @@ export async function coolifyNotificationSettings(uid: string, preferences?: Not
   return { preferences: saved, contacts: result.contacts as NotificationSettings['contacts'] };
 }
 
-export function registerCoolifyAccount(data: Signup) { return authenticate('/register', data); }
+export class SignupEmailInUseError extends Error {
+  constructor() { super('This email is already in use. Sign in or use a different email.'); }
+}
+
+export async function registerCoolifyAccount(data: Signup) {
+  try {
+    return await authenticate('/register', data);
+  } catch (error) {
+    if (error instanceof AccountRequestError && error.status === 409) throw new SignupEmailInUseError();
+    throw error;
+  }
+}
 export function loginCoolifyAccount(email: string, password: string) { return authenticate('/login', { email, password }); }
 
 export async function requestCoolifyPasswordReset(email: string) {

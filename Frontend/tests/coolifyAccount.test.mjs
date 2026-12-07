@@ -362,3 +362,19 @@ test('older native credentials require one successful restore and forbidden or e
   assert.equal(await expired.api.restoreCoolifyAccount(), null);
   assert.equal(expired.values.size, 0);
 });
+
+test('admin password sign-in restores the admin role after reopening the app', async () => {
+  const admin = { ...user, uid: 'test-admin', email: 'admin@example.test', role: 'admin' };
+  const response = async url => ({ body: url.endsWith('/login') ? { token, expiresAt, user: admin } : { user: admin } });
+  const first = client(response, new Map(), { native: true });
+  assert.equal((await first.api.loginCoolifyAccount(admin.email, 'fixture-password')).role, 'admin');
+  const reopened = client(response, first.values, { native: true });
+  assert.equal((await reopened.api.restoreCoolifyAccount()).role, 'admin');
+});
+
+test('signup surfaces an existing email without creating a session', async () => {
+  const { api, values } = client(async () => ({ status: 409, body: { message: 'Duplicate account.' } }));
+  await assert.rejects(api.registerCoolifyAccount({ name: user.name, email: user.email, role: user.role, password: 'fixture-password' }),
+    api.SignupEmailInUseError);
+  assert.equal(values.size, 0);
+});
