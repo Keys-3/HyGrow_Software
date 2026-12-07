@@ -9,7 +9,7 @@ const scryptParameters = { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
 export const accountColumns = 'uid, email, email_verified_at, name, phone, phone_region, phone_country_code, phone_national_number, role, created_at, preferences, password_hash, google_subject, profile_details';
 const detailLimits = { address: 500, city: 100, state: 100, pincode: 20, farm_name: 100, farm_location: 200 };
 const sensorFlags = new Set(['temperature', 'humidity', 'ph', 'tds', 'waterLevel', 'lightIntensity', 'vpd', 'waterTemp']);
-const roles = ['farmer', 'customer'];
+const roles = ['farmer', 'customer', 'admin'];
 const sessionTokenPattern = /^[A-Za-z0-9_-]{43}$/;
 const passwordPattern = /^scrypt-v1\$([a-f0-9]{32})\$([a-f0-9]{128})$/;
 const dummyPasswordHash = `scrypt-v1$${randomBytes(16).toString('hex')}$${randomBytes(64).toString('hex')}`;
@@ -21,7 +21,7 @@ export const postgresAccountsSchema = `
     email varchar(254) UNIQUE NOT NULL,
     name varchar(100) NOT NULL CHECK (length(name) > 0),
     phone varchar(30),
-    role text NOT NULL CHECK (role IN ('farmer', 'customer')),
+    role text NOT NULL CONSTRAINT hygrow_accounts_supported_role CHECK (role IN ('farmer', 'customer', 'admin')),
     password_hash text,
     google_subject varchar(255),
     preferences jsonb NOT NULL DEFAULT '{}'::jsonb,
@@ -39,6 +39,12 @@ export const postgresAccountsSchema = `
     WHERE google_subject IS NOT NULL;
   DO $migration$
   BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint
+      WHERE conname = 'hygrow_accounts_supported_role' AND conrelid = 'hygrow_accounts'::regclass) THEN
+      ALTER TABLE hygrow_accounts ADD CONSTRAINT hygrow_accounts_supported_role
+        CHECK (role IN ('farmer', 'customer', 'admin'));
+    END IF;
+    ALTER TABLE hygrow_accounts DROP CONSTRAINT IF EXISTS hygrow_accounts_role_check;
     IF NOT EXISTS (SELECT 1 FROM pg_constraint
       WHERE conname = 'hygrow_accounts_has_credential' AND conrelid = 'hygrow_accounts'::regclass) THEN
       ALTER TABLE hygrow_accounts ADD CONSTRAINT hygrow_accounts_has_credential
@@ -161,7 +167,7 @@ export function accountSessionResult(account, session) {
   return { user: publicAccount(account), token: session.token, expiresAt: session.expiresAt.toISOString() };
 }
 
-export function createPostgresAccounts(pool, { now = () => new Date(), sessionLifetimeMs = sessionLifetime, onRegistered } = {}) {
+export function createPostgresAccounts(pool, { now = () => new Date(), sessionLifetimeMs = sessionLifetime, onRegistered, adminSignupPasskey } = {}) {
   const newSession = () => createAccountSession(now, sessionLifetimeMs);
 
   function signedInAccount(row) {
@@ -216,7 +222,7 @@ export function createPostgresAccounts(pool, { now = () => new Date(), sessionLi
     },
 
     async register(body) {
-      validateFields(body, ['name', 'email', 'phone', 'phoneRegion', 'phoneNumber', 'role', 'password', 'profileDetails']);
+      validateFields(body, ['name', 'email', 'phone', 'phoneRegion', 'phoneNumber', 'role', 'password', 'profileDetails', 'adminPasskey']);
       const email = normalizeEmail(body.email);
       const name = checkedText(body.name, 'name', 100);
       const splitPhone = Object.hasOwn(body, 'phoneRegion') || Object.hasOwn(body, 'phoneNumber')
@@ -224,7 +230,16 @@ export function createPostgresAccounts(pool, { now = () => new Date(), sessionLi
       const phone = splitPhone ? splitPhone.international : checkedText(body.phone, 'phone', 30, true) || null;
       const details = checkedProfileDetails(body.profileDetails);
       const { role } = body;
-      if (!roles.includes(role)) throw new HttpError(400, 'Choose Farmer or Customer.');
+      if (!roles.includes(role)) throw new HttpError(400, 'Choose Farmer, Customer, or Admin.');
+      if (role === 'admin') {
+        if (!adminSignupPasskey) throw new HttpError(403, 'Admin registration is disabled.');
+        if (typeof body.adminPasskey !== 'string' || body.adminPasskey.length > 128 ||
+          !timingSafeEqual(Buffer.from(hashToken(body.adminPasskey), 'hex'), Buffer.from(hashToken(adminSignupPasskey), 'hex'))) {
+          throw new HttpError(403, 'Invalid admin passkey.');
+        }
+      } else if (Object.hasOwn(body, 'adminPasskey')) {
+        throw new HttpError(400, 'An admin passkey is only used for admin registration.');
+      }
       const passwordHash = await hashPassword(checkedNewPassword(body.password));
       const session = newSession();
       const result = await pool.query({

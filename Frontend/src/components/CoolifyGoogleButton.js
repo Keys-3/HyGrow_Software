@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { fetchCoolifyGoogleChallenge } from '../services/coolifyAccount';
-import { spacing, useThemeColors } from '../theme/theme';
+import { spacing } from '../theme/theme';
 
 let loadingIdentity;
 function loadGoogleIdentity() {
@@ -21,7 +21,6 @@ function loadGoogleIdentity() {
 
 /** @param {{ mode?: 'signin' | 'signup', onCredential: (credential: string, nonce: string) => Promise<unknown>, onError: (error: Error) => void, onAvailable?: () => void, onUnavailable?: (error: Error) => void }} props */
 export default function CoolifyGoogleButton({ mode = 'signin', onCredential, onError, onAvailable, onUnavailable = onError }) {
-  const theme = useThemeColors();
   const host = useRef(null);
   const callbacks = useRef({ onCredential, onError, onAvailable, onUnavailable });
   callbacks.current = { onCredential, onError, onAvailable, onUnavailable };
@@ -56,15 +55,15 @@ export default function CoolifyGoogleButton({ mode = 'signin', onCredential, onE
       // Google's iframe uses a light canvas. Keep its transparent margins over the HyGrow theme.
       container.style.colorScheme = 'light';
       google.renderButton(container, {
-        type: 'standard', theme: theme.isDarkMode ? 'filled_black' : 'outline', size: 'large',
-        shape: 'rectangular', text: mode === 'signup' ? 'signup_with' : 'continue_with',
+        type: 'standard', theme: 'outline', size: 'large',
+        shape: 'pill', text: mode === 'signup' ? 'signup_with' : 'continue_with',
         width: Math.min(320, Math.max(200, container.parentElement?.clientWidth || 280)),
       });
       setVisible(true);
     }
     void render().catch(error => { if (current) callbacks.current.onUnavailable(error); });
     return () => { current = false; container?.replaceChildren(); };
-  }, [attempt, mode, theme.isDarkMode]);
+  }, [attempt, mode]);
 
   if (Platform.OS !== 'web') return null;
   return <View ref={host} style={[styles.button, !visible && styles.waiting]} />;

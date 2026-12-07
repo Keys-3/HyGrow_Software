@@ -11,6 +11,7 @@ export interface SignupData {
   name: string;
   email: string;
   password: string;
+  adminPasskey?: string;
   role: UserRole;
   phone?: string;
   phoneRegion?: string;
@@ -27,8 +28,9 @@ export interface SignupData {
 const AUTH_INIT_TIMEOUT_MS = 8000;
 const OFFLINE_RECHECK_INTERVAL_MS = 60_000;
 
-export function signedInHomePath(role: UserRole): '/(tabs)/market' | '/(tabs)/dashboard' {
+export function signedInHomePath(role: UserRole): '/(tabs)/market' | '/(tabs)/dashboard' | '/(tabs)/settings' {
   if (role === 'customer') return '/(tabs)/market';
+  if (role === 'admin') return '/(tabs)/settings';
   return '/(tabs)/dashboard';
 }
 
@@ -89,12 +91,11 @@ export default function useAuth() {
   const isAuthenticated = Boolean(authInitialized && user && uid === user.id);
 
   const signup = useCallback(async (data: SignupData) => {
-    if (data.role !== 'farmer' && data.role !== 'customer') throw new Error('Select a farmer or buyer account.');
     const store = useAppStore.getState();
     store.setLoading(true);
-    const { name, email, role, phone, phoneRegion, phoneNumber, password } = data;
+    const { name, email, role, phone, phoneRegion, phoneNumber, password, adminPasskey } = data;
     try {
-      const profile = await registerCoolifyAccount({ name, email, role, phone, phoneRegion, phoneNumber, password, profileDetails: accountDetailsInput(data) });
+      const profile = await registerCoolifyAccount({ name, email, role, phone, phoneRegion, phoneNumber, password, ...(role === 'admin' && { adminPasskey }), profileDetails: accountDetailsInput(data) });
       store.login(profile);
       return profile;
     } finally {

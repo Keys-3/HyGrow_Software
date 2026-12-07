@@ -15,7 +15,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { Eye, EyeOff, Mail, Lock, User as UserIcon, Tractor, ShoppingBag, MapPin, Warehouse, ArrowRight, ArrowLeft, CheckCircle2 } from 'lucide-react-native';
+import { Eye, EyeOff, Mail, Lock, User as UserIcon, Tractor, ShoppingBag, MapPin, Warehouse, Shield, ArrowRight, ArrowLeft, CheckCircle2 } from 'lucide-react-native';
 import useAuth, { signedInHomePath } from '../../hooks/useAuth';
 import { coolifyMinimumPasswordLength, loginCoolifyGoogle, redeemCoolifyGoogleMobile } from '../../services/coolifyAccount';
 import { coolifyGoogleMobileAvailable, openCoolifyGoogleMobile } from '../../services/coolifyGoogleMobile';
@@ -32,6 +32,7 @@ import { AuthEmailContext } from './AuthEmailContext';
 const ROLES = [
   { key: 'farmer', label: 'Farmer / Grower', icon: Tractor, description: 'IoT sensors & farm operations' },
   { key: 'customer', label: 'Customer', icon: ShoppingBag, description: 'Direct-from-farm produce market' },
+  { key: 'admin', label: 'Admin', icon: Shield, description: 'Requires an admin passkey' },
 ];
 
 export default function AccountForm({ screen = 'login' }) {
@@ -63,6 +64,7 @@ export default function AccountForm({ screen = 'login' }) {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showSignupPassword, setShowSignupPassword] = useState(false);
   const [role, setRole] = useState('farmer');
+  const [adminPasskey, setAdminPasskey] = useState('');
   const [phone, setPhone] = useState('');
   const [phoneRegion, setPhoneRegion] = useState('IN');
   const [address, setAddress] = useState('');
@@ -175,6 +177,7 @@ export default function AccountForm({ screen = 'login' }) {
     const message = !name.trim() ? 'Enter your full name.'
       : address.length > 254 || !/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/u.test(address) ? 'Enter a valid email address.'
       : password.length < minimumPasswordLength ? `Choose a password with at least ${minimumPasswordLength} characters.`
+      : role === 'admin' && !adminPasskey ? 'Enter the admin passkey.'
       : '';
     setError(message);
     return !message;
@@ -191,6 +194,7 @@ export default function AccountForm({ screen = 'login' }) {
         email: email.trim().toLowerCase(),
         password,
         role,
+        ...(role === 'admin' && { adminPasskey }),
         ...(!skipDetails && {
           ...({ phoneRegion, phoneNumber: phone.trim() }),
           address: address.trim() || undefined,
@@ -396,7 +400,7 @@ export default function AccountForm({ screen = 'login' }) {
                   <BrandIcon size={isMobile ? 46 : 56} style={styles.logoBadge} />
                   <Text style={styles.brandTitle}>HyGrow</Text>
                   <Text role="heading" aria-level={1} style={styles.title}>{title}</Text>
-                  <Text style={styles.subtitle}>{signupStep === 1 ? 'Step 1 of 2 · Credentials' : 'Step 2 of 2 · Optional details'}</Text>
+                  <Text style={styles.subtitle}>{role === 'admin' ? 'Administrator credentials' : signupStep === 1 ? 'Step 1 of 2 · Credentials' : 'Step 2 of 2 · Optional details'}</Text>
                 </View>
 
                 <View style={styles.formContent}>
@@ -412,7 +416,7 @@ export default function AccountForm({ screen = 'login' }) {
                             <PressableScale
                               key={r.key}
                               style={[styles.roleCard, isActive && styles.roleCardActive]}
-                              onPress={() => setRole(r.key)}
+                              onPress={() => { setRole(r.key); setError(''); if (r.key !== 'admin') setAdminPasskey(''); }}
                               activeScale={0.97}
                               accessibilityRole="radio"
                               accessibilityLabel={r.label}
@@ -482,10 +486,27 @@ export default function AccountForm({ screen = 'login' }) {
                         </View>
                       </View>
 
+                      {role === 'admin' && <View style={styles.inputWrapper}>
+                        <Shield size={16} color={themeColors.textMuted} style={styles.inputIcon} />
+                        <TextInput
+                          style={styles.inputWithIcon}
+                          accessibilityLabel="Admin passkey"
+                          placeholder="Admin passkey"
+                          placeholderTextColor={themeColors.textMuted}
+                          value={adminPasskey}
+                          onChangeText={setAdminPasskey}
+                          secureTextEntry
+                          autoCapitalize="none"
+                          autoCorrect={false}
+                          autoComplete="off"
+                          maxLength={128}
+                        />
+                      </View>}
                       <PressableScale
                         style={styles.primaryButton}
                         onPress={() => {
-                          if (validateSignup()) setSignupStep(2);
+                          if (role === 'admin') void handleSignup(true);
+                          else if (validateSignup()) setSignupStep(2);
                         }}
                         disabled={loading || googleLoading}
                         accessibilityRole="button"
@@ -493,8 +514,8 @@ export default function AccountForm({ screen = 'login' }) {
                       >
                         {loading ? <ActivityIndicator color={themeColors.actionText} /> : (
                           <View style={styles.buttonInner}>
-                            <Text style={styles.primaryButtonText}>Continue</Text>
-                            <ArrowRight size={16} color="#090D16" />
+                            <Text style={styles.primaryButtonText}>{role === 'admin' ? 'Create admin account' : 'Continue'}</Text>
+                            <ArrowRight size={16} color={themeColors.actionText} />
                           </View>
                         )}
                       </PressableScale>
@@ -525,11 +546,11 @@ export default function AccountForm({ screen = 'login' }) {
                           activeScale={0.97}
                         >
                           {loading ? (
-                            <ActivityIndicator color="#090D16" />
+                            <ActivityIndicator color={themeColors.actionText} />
                           ) : (
                             <View style={styles.buttonInner}>
                               <Text style={styles.primaryButtonText}>Create account</Text>
-                              <CheckCircle2 size={16} color="#090D16" />
+                              <CheckCircle2 size={16} color={themeColors.actionText} />
                             </View>
                           )}
                         </PressableScale>
@@ -541,7 +562,7 @@ export default function AccountForm({ screen = 'login' }) {
                     </>
                   )}
 
-                  {signupStep === 1 && renderGoogleButton()}
+                  {signupStep === 1 && role !== 'admin' && renderGoogleButton()}
 
                   {/* Switch to Sign In */}
                   {signupStep === 1 && (

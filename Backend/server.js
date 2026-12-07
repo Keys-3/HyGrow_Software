@@ -75,7 +75,7 @@ async function startCoolify() {
         return sendEmail(account.email, subject, text, html);
       }).catch(() => console.warn('Could not deliver the HyGrow welcome email.'));
     } : undefined;
-    const accounts = createPostgresAccounts(runtime.pool, { onRegistered });
+    const accounts = createPostgresAccounts(runtime.pool, { onRegistered, adminSignupPasskey: process.env.HYGROW_ADMIN_SIGNUP_PASSKEY });
     const recoveryLimit = (scope, max, key) => createRedisRateLimit(runtime.getRedis, {
       scope, max, key, windowMs: 20 * 60_000,
     });

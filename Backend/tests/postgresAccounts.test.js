@@ -11,7 +11,7 @@ const defaultAccount = {
   email: 'Grower@Example.test', password: '12345678', name: 'Grower', role: 'farmer', phone: '+91 55501',
 };
 
-function fixture({ onRegistered } = {}) {
+function fixture({ onRegistered, adminSignupPasskey } = {}) {
   let now = new Date('2026-11-30T02:00:00.000Z');
   const accounts = new Map();
   const sessions = new Map();
@@ -58,7 +58,7 @@ function fixture({ onRegistered } = {}) {
       return { rows: account ? [{ ...account }] : [] };
     },
   };
-  const service = createPostgresAccounts(pool, { now: () => now, sessionLifetimeMs: 60_000, onRegistered });
+  const service = createPostgresAccounts(pool, { now: () => now, sessionLifetimeMs: 60_000, onRegistered, adminSignupPasskey });
   const app = express();
   app.use(createPostgresAccountsRouter({ accounts: service }));
   app.use(errorHandler);
@@ -133,10 +133,31 @@ test('duplicates and unsupported roles cannot create competing accounts', async 
   assert.deepEqual(results.map(response => response.status).sort(), [201, 409]);
   assert.equal(accounts.size, 1);
   assert.equal(sessions.size, 1);
-  assert.equal((await send('/register', { ...defaultAccount, role: 'admin' })).status, 400);
+  assert.equal((await send('/register', { ...defaultAccount, role: 'unknown' })).status, 400);
   assert.equal((await send('/register', { ...defaultAccount, uid: 'chosen-id' })).status, 400);
   assert.equal(registrations.length, 1);
   assert.deepEqual(registrations[0], { email: 'grower@example.test', name: 'Grower', role: accounts.get('grower@example.test').role });
+});
+
+test('admin registration requires the configured passkey and returns an admin session', async () => {
+  const admin = { ...defaultAccount, email: 'administrator@example.test', role: 'admin' };
+  const adminSignupPasskey = 'fixture-admin-invitation';
+  const disabled = fixture();
+  assert.equal((await disabled.send('/register', { ...admin, adminPasskey: adminSignupPasskey })).status, 403);
+
+  const { send, accounts } = fixture({ adminSignupPasskey });
+  assert.equal((await send('/register', admin)).status, 403);
+  assert.equal((await send('/register', { ...admin, adminPasskey: 'wrong' })).status, 403);
+  assert.equal((await send('/register', { ...defaultAccount, adminPasskey: adminSignupPasskey })).status, 400);
+  assert.equal(accounts.size, 0);
+
+  const result = await send('/register', { ...admin, adminPasskey: adminSignupPasskey });
+  assert.equal(result.status, 201);
+  assert.equal(result.body.user.role, 'admin');
+  assert.equal(JSON.stringify(result.body).includes(adminSignupPasskey), false);
+  const login = await send('/login', { email: admin.email, password: admin.password });
+  assert.equal(login.status, 200);
+  assert.equal(login.body.user.role, 'admin');
 });
 
 test('login uses the same response for wrong credentials and unknown email', async () => {

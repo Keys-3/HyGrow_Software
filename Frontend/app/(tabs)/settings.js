@@ -279,7 +279,7 @@ export default function SettingsScreen() {
 
   const isCustomer = user?.role === 'customer';
   const isFarmer = user?.role === 'farmer';
-  const roleLabel = isCustomer ? 'Customer' : 'Farmer';
+  const roleLabel = user?.role === 'admin' ? 'Admin' : isCustomer ? 'Customer' : 'Farmer';
   const titles = {
     account: 'Account',
     security: 'Sign-in and security',

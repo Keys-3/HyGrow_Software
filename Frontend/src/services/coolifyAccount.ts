@@ -22,7 +22,7 @@ type ActiveSession = Credentials & { uid: string; profile: CachedProfile; offlin
 const profileDetailKeys = ['address', 'city', 'state', 'pincode', 'farm_name', 'farm_location'] as const;
 type ProfileDetails = Pick<User, (typeof profileDetailKeys)[number]>;
 type Signup = Pick<User, 'name' | 'email' | 'phone' | 'role'> & {
-  password: string; profileDetails?: ProfileDetails; phoneRegion?: string; phoneNumber?: string;
+  password: string; adminPasskey?: string; profileDetails?: ProfileDetails; phoneRegion?: string; phoneNumber?: string;
 };
 type ProfileUpdate = { name?: string; profileDetails?: ProfileDetails };
 
@@ -54,7 +54,7 @@ function accountUser(value: unknown): User {
   const { uid, name, email, phone, role, createdAt, preferences, hasPassword, googleLinked, profileDetails,
     emailVerified, phoneRegion, phoneCountryCode, phoneNationalNumber } = record(value);
   if (typeof uid !== 'string' || !uid || typeof name !== 'string' || typeof email !== 'string' ||
-    (phone !== null && typeof phone !== 'string') || (role !== 'farmer' && role !== 'customer') ||
+    (phone !== null && typeof phone !== 'string') || (role !== 'farmer' && role !== 'customer' && role !== 'admin') ||
     typeof createdAt !== 'string' || !Number.isFinite(Date.parse(createdAt))) {
     throw new Error('The account service returned an unexpected profile.');
   }
@@ -85,7 +85,7 @@ function cacheProfile(user: User): CachedProfile {
 function readCachedProfile(value: unknown): CachedProfile | undefined {
   const { id, email, name, role, created_at, preferences } = record(value);
   if (typeof id !== 'string' || !id || typeof email !== 'string' || typeof name !== 'string' ||
-    (role !== 'farmer' && role !== 'customer') || typeof created_at !== 'string' || !Number.isFinite(Date.parse(created_at))) return;
+    (role !== 'farmer' && role !== 'customer' && role !== 'admin') || typeof created_at !== 'string' || !Number.isFinite(Date.parse(created_at))) return;
   const notifications = record(preferences).notifications;
   return { id, email, name, role, created_at,
     ...(notifications ? { preferences: { notifications: normalizeNotificationPreferences(notifications) } } : {}) };
