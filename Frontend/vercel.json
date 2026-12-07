@@ -1,3 +1,45 @@
 {
-  "git": { "deploymentEnabled": false }
+  "git": {
+    "deploymentEnabled": {
+      "main": true
+    }
+  },
+  "framework": null,
+  "installCommand": "npm ci",
+  "buildCommand": "npm run build:web",
+  "outputDirectory": "Frontend/dist",
+  "cleanUrls": true,
+  "redirects": [
+    {
+      "source": "/:alias(home|welcome)",
+      "destination": "/",
+      "permanent": true
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://hygrow-india.duckdns.org/api/:path*"
+    },
+    {
+      "source": "/chat",
+      "destination": "https://hygrow-india.duckdns.org/chat"
+    },
+    {
+      "source": "/growth",
+      "destination": "https://hygrow-india.duckdns.org/growth"
+    },
+    {
+      "source": "/readyz",
+      "destination": "https://hygrow-india.duckdns.org/readyz"
+    },
+    {
+      "source": "/:section(login|signup|forgot-password|logout|google-account|google-mobile|recover-account|customization|contact-team|dashboard|analytics|plants|plant-log|plant-photo|plant-start|device-thresholds|manage-devices|ai|settings|inventory|orders)/:path*",
+      "destination": "/app-shell"
+    },
+    {
+      "source": "/market/:listing",
+      "destination": "/app-shell"
+    }
+  ]
 }

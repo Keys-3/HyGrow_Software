@@ -4,7 +4,7 @@ import Constants from 'expo-constants';
 export const COOLIFY_BACKEND_URL = 'https://hygrow-india.duckdns.org';
 
 export const getBackendUrl = () => {
-  if (__DEV__ && Platform.OS === 'web' && typeof window !== 'undefined') return window.location.origin;
+  if (Platform.OS === 'web' && typeof window !== 'undefined') return window.location.origin;
 
   // 1. Explicit backend URL via environment variable
   const envUrl = process.env.EXPO_PUBLIC_BACKEND_URL;

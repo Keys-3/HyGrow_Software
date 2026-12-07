@@ -9,6 +9,17 @@ const { stripGroupSegmentsFromPath } = require('expo-router/build/matchers');
 const { parse } = require('@babel/parser');
 const traverse = require('@babel/traverse').default;
 
+test('both Vercel project roots route API traffic to Coolify and keep app deep links', () => {
+  const root = JSON.parse(readFileSync(new URL('../../vercel.json', import.meta.url), 'utf8'));
+  const frontend = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
+  assert.deepEqual(root.rewrites, frontend.rewrites);
+  for (const path of ['/api/:path*', '/chat', '/growth', '/readyz']) {
+    assert.equal(root.rewrites.find(rule => rule.source === path)?.destination, 'https://hygrow-india.duckdns.org' + path);
+  }
+  assert.equal(root.rewrites.find(rule => rule.source === '/market/:listing')?.destination, '/app-shell');
+  assert.ok(root.rewrites.some(rule => rule.source.includes('|settings|') && rule.destination === '/app-shell'));
+});
+
 test('public landing and sign-in resolve to separate Expo Router paths', () => {
   const files = readdirSync(new URL('../app/', import.meta.url), { recursive: true })
     .filter((file) => /\.[jt]sx?$/.test(file))

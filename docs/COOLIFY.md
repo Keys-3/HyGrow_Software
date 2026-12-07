@@ -95,3 +95,8 @@ Study how local access and store-and-forward affect measurement loss and timelin
 | Robustness | Results by outage length, board restart, clock synchronization, sensor disconnect, and ownership reset |
 
 Run multiple trials per condition. Log the firmware revision, time source, fault start and end times, radio conditions, and raw counts. Separate bench results from live deployment and field results.
+## Vercel web deployment
+
+Vercel builds the same Expo frontend from `main`. Use the repository root or `Frontend/` as the Vercel project root. Both configurations forward `/api`, `/chat`, `/growth`, and `/readyz` to HyGrow Cloud. Web requests stay on the current site's origin, and both sites use the Coolify backend and the same accounts and records. Sign-in sessions are stored separately in each browser origin.
+
+Authorize the exact production Vercel origin in the Google OAuth web client's **Authorized JavaScript origins** if Google sign-in is enabled. Verify `/readyz` and a direct app route on both sites after deployment.
