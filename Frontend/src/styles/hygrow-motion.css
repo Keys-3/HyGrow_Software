@@ -12,19 +12,19 @@ html, body { min-height:100%; margin:0; background:var(--hg-bg); color:var(--hg-
 :root {
   --hg-rail-icon-active: #0e4f3b;
   --hg-rail-marker: #207b56;
-  --hg-grain: rgba(57, 79, 68, .10);
-  --hg-workspace-light: rgba(255, 255, 255, .94);
-  --hg-workspace-start: #edf3ef;
-  --hg-workspace-edge: #cfdfd7;
-  --hg-workspace-end: #f9fcfa;
+  --hg-grain: rgba(90, 107, 127, .09);
+  --hg-workspace-light: rgba(255, 255, 255, .79);
+  --hg-workspace-start: #eef2f7;
+  --hg-workspace-edge: #cbd4e0;
+  --hg-workspace-end: #e8edf5;
   --hg-reflection: 255, 255, 255;
   --hg-reflection-peak: .66;
-  --hg-reflection-cool: 137, 177, 157;
-  --hg-glass: rgba(255, 255, 255, .25);
-  --hg-glass-edge: rgba(124, 138, 160, .24);
+  --hg-reflection-cool: 126, 150, 180;
+  --hg-glass: rgba(255, 255, 255, .34);
+  --hg-glass-edge: rgba(131, 149, 172, .39);
   --hg-selected-edge: rgba(20, 111, 75, .70);
-  --hg-glass-sheen: rgba(255, 255, 255, .37);
-  --hg-panel-shadow: 0 12px 32px rgba(30, 65, 48, .13), 0 1px 2px rgba(30, 65, 48, .08);
+  --hg-glass-sheen: rgba(255, 255, 255, .59);
+  --hg-panel-shadow: inset 0 1px 0 rgba(255, 255, 255, .95), inset 0 -1px 0 rgba(255, 255, 255, .44), 0 12px 30px rgba(70, 92, 121, .16), 0 2px 5px rgba(70, 92, 121, .07);
 }
 :root[data-theme="dark"] {
   --hg-rail-icon-active: #8ae3bb;
@@ -71,7 +71,14 @@ html, body { min-height:100%; margin:0; background:var(--hg-bg); color:var(--hg-
     linear-gradient(142deg, transparent 59%, rgba(var(--hg-reflection-cool), .13) 67%, transparent 74%);
   transform: translate3d(-10%, 3%, 0);
 }
-/* Keep the dark tint on the surface so text and controls stay opaque. */
+:root:not([data-theme="dark"]) [data-hygrow-workspace]::before {
+  background:
+    radial-gradient(ellipse at 25% 28%, rgba(255, 255, 255, .76), transparent 30%),
+    linear-gradient(121deg, transparent 28%, rgba(255, 255, 255, .14) 35%, rgba(255, 255, 255, .86) 41%, rgba(255, 255, 255, .40) 43%, transparent 49%),
+    linear-gradient(135deg, transparent 53%, rgba(126, 150, 180, .24) 60%, rgba(255, 255, 255, .67) 66%, transparent 73%),
+    radial-gradient(ellipse at 70% 76%, rgba(var(--hg-reflection-cool), .40), transparent 38%);
+}
+/* Tint the glass without fading text and controls. */
 :is([data-hygrow-panel], [data-hygrow-rail], [data-hygrow-glass-chrome]) {
   background-color: var(--hg-glass) !important;
   background-image: linear-gradient(153deg, var(--hg-glass-sheen), transparent 53%, rgba(179, 198, 230, .05)) !important;
@@ -80,6 +87,12 @@ html, body { min-height:100%; margin:0; background:var(--hg-bg); color:var(--hg-
   -webkit-backdrop-filter: blur(8px) saturate(110%);
   backdrop-filter: blur(8px) saturate(110%);
 }
+:root:not([data-theme="dark"]) :is([data-hygrow-panel], [data-hygrow-rail], [data-hygrow-glass-chrome]) {
+  background-image: linear-gradient(141deg, var(--hg-glass-sheen), transparent 40%, rgba(244, 248, 255, .25) 71%, rgba(184, 200, 222, .20)) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(105%);
+  backdrop-filter: blur(14px) saturate(105%);
+}
+:root:not([data-theme="dark"]) [data-hygrow-rail] { --hg-glass: rgba(250, 252, 255, .52); }
 [data-hygrow-panel][aria-current="page"] { border-color: var(--hg-selected-edge); }
 :root[data-theme="dark"] [data-hygrow-panel] { border-radius: 14px; }
 :root[data-theme="dark"] [data-hygrow-rail] { --hg-glass: rgba(36, 42, 52, .65); }

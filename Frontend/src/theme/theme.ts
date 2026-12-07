@@ -118,8 +118,8 @@ export const lightColors = {
   studioAccent: '#0E4F3B',
   studioAction: '#0E4F3B',
   studioActionText: '#FFFFFF',
-  studioRail: ['#FFFFFF', '#F1F7F4', '#E8F0ED'] as const,
-  studioPanel: ['#FFFFFF', '#EDF4F0'] as const,
+  studioRail: ['#FFFFFF', '#F4F7FB', '#E3EAF3'] as const,
+  studioPanel: ['#FFFFFF', '#E9EFF7'] as const,
   purple: '#A855F7',
   purpleTint: '#F1E4FD',
   // Brand accents: Deep Forest Green
@@ -143,7 +143,7 @@ export const lightColors = {
   info: '#0284C7',
   
   // Backgrounds: White canvas
-  globalBackground: ['#FFFFFF', '#DDEAE4', '#F6FAF8'] as const,
+  globalBackground: ['#F8FAFD', '#D6DEE9', '#EEF3F8'] as const,
   background: '#F6F7FA',
   ambientGlow: 'transparent',
   
