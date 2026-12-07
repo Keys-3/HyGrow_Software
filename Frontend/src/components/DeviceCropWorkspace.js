@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
+import { Activity, ArrowLeft, Camera, ClipboardList, Download, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { randomUUID } from 'expo-crypto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -60,6 +61,7 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
   const [notesRevision, refreshNotes] = useState(0);
   const [syncStatus, setSyncStatus] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [logSection, setLogSection] = useState('observations');
   const detailedLogs = view === 'logs';
   const [now, setNow] = useState(() => Date.now());
 
@@ -151,6 +153,7 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
     setPhoto(null);
     setError('');
     setDeleteTarget(null);
+    setLogSection('observations');
   }, [view, recordScope]);
 
   useEffect(() => {
@@ -318,10 +321,11 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
   };
   const input = (label, value, onChangeText, options = {}) => <TextInput accessibilityLabel={label} placeholder={label}
     placeholderTextColor={theme.textMuted} value={value} onChangeText={onChangeText} style={styles.input} {...options} />;
-  const Button = ({ label, onPress, disabled = false, selected, centered, grouped, primary }) => <PressableScale accessibilityRole="button"
+  const Button = ({ label, onPress, disabled = false, selected, centered, grouped, primary, icon: Icon }) => <PressableScale accessibilityRole="button"
     accessibilityState={selected === undefined ? undefined : { selected }} onPress={onPress} disabled={disabled}
     style={[styles.button, selected && styles.selectedButton, centered && styles.centeredButton,
       grouped && compact && styles.groupedButton, primary && styles.primaryButton, disabled && { opacity: 0.55 }]}>
+    {Icon && <Icon size={16} color={primary ? theme.actionText : theme.accent} />}
     <Text style={[styles.buttonText, primary && styles.primaryButtonText]}>{label}</Text>
   </PressableScale>;
   const closePanel = () => { setAction(null); setPhoto(null); };
@@ -467,26 +471,50 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
   </>;
   const currentSync = syncStatus?.scope === recordScope ? syncStatus : null;
   const observations = records.scope === recordScope ? records.notes : [];
+  const previewPhotoId = observations.find(log => log.imageUrl)?.id;
+  const sensorDays = records.scope === recordScope ? records.days : [];
+  const showObservations = logSection === 'observations';
   const openOverview = () => router.replace(cropHref(cycle));
-  return <ScrollView ref={scrollRef} style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" testID="device-crop-logs">
+  return <ScrollView ref={scrollRef} style={styles.screen} contentContainerStyle={[styles.content, detailedLogs && styles.detailedContent]} keyboardShouldPersistTaps="handled" testID="device-crop-logs">
     {detailedLogs && cycle ? <>
-      <Button label="Back to crop overview" onPress={openOverview} />
-      <Text accessibilityRole="header" style={styles.heading}>{cycle.crop} · Detailed logs</Text>
-      <View style={styles.actions}>
-        {isCurrent && <Button label="Add log" primary onPress={() => openLog(null)} disabled={busy} />}
-        <Button label={currentSync?.loading ? 'Syncing…' : 'Sync latest records'} disabled={busy || currentSync?.loading}
-          onPress={() => refreshNotes(revision => revision + 1)} />
+      <Button icon={ArrowLeft} label="Crop overview" onPress={openOverview} />
+      <View style={[styles.card, styles.logHeader]}>
+        <View style={styles.logHeadingRow}>
+          <View style={styles.logIconTile}>{ClipboardList && <ClipboardList size={23} color={theme.accent} />}</View>
+          <View style={styles.logHeadingCopy}>
+            <Text accessibilityRole="header" style={styles.logTitle}>{cycle.crop} logs</Text>
+            <Text style={styles.secondary}>{selectedName}</Text>
+          </View>
+        </View>
+        <View style={styles.actions}>
+          {isCurrent && <Button icon={Plus} label="Add log" primary onPress={() => openLog(null)} disabled={busy} />}
+          <Button icon={RefreshCw} label={currentSync?.loading ? 'Syncing…' : 'Sync latest records'} disabled={busy || currentSync?.loading}
+            onPress={() => refreshNotes(revision => revision + 1)} />
+          <Button icon={Download} label="Export logs" disabled={!allLogs.length || busy} onPress={() => setExportScope(recordScope)} />
+        </View>
+        {!currentSync || currentSync.loading ? <Text role="status" style={styles.secondary}>Loading saved records…</Text>
+          : currentSync.error ? <Text accessibilityRole="alert" style={styles.error}>Could not sync all records. Saved records may be out of date.</Text>
+          : <Text role="status" style={styles.secondary}>Synced with the database.</Text>}
       </View>
-      {!currentSync || currentSync.loading ? <Text role="status" style={styles.secondary}>Loading saved records…</Text>
-        : currentSync.error ? <Text accessibilityRole="alert" style={styles.error}>Could not sync all records. Saved records may be out of date.</Text>
-        : <Text role="status" style={styles.secondary}>Synced with the database.</Text>}
       {controls}
-      <Text accessibilityRole="header" style={styles.heading}>Observations</Text>
+      <View style={styles.actions}>
+        <Button icon={ClipboardList} label={`Observations (${observations.length})`} selected={showObservations}
+          onPress={() => { setLogSection('observations'); setDeleteTarget(null); }} />
+        <Button icon={Activity} label={`Sensor days (${sensorDays.length})`} selected={!showObservations}
+          onPress={() => { setLogSection('sensors'); setDeleteTarget(null); }} />
+      </View>
+      {showObservations ? <>
       {!observations.length && currentSync && !currentSync.loading && !currentSync.error && <Text style={styles.secondary}>No observations saved yet.</Text>}
       {observations.map(log => <View key={log.id} style={styles.card}>
-        <Text style={styles.heading}>{log.dateString}</Text>
-        {log.stage ? <Text style={styles.secondary}>{log.stage}</Text> : null}
-        {log.notes ? <Text style={styles.secondary}>{log.notes}</Text> : null}
+        <View style={styles.logHeadingRow}>
+          <Text style={[styles.heading, styles.logHeadingCopy]}>{log.dateString}</Text>
+          {log.stage ? <Text style={[styles.secondary, styles.stageTag]}>{log.stage}</Text> : null}
+        </View>
+        {log.notes ? <Text style={styles.logNotes}>{log.notes}</Text> : null}
+        {log.id === previewPhotoId && <PressableScale accessibilityRole="button" accessibilityLabel="Open latest observation photo"
+          onPress={() => inspectPhoto(log)} style={styles.logPreview}>
+          <SafeImage source={{ uri: log.imageUrl }} useFallback={false} style={styles.previewImage} resizeMode="cover" />
+        </PressableScale>}
         {deleteTarget === log.id ? <>
           <Text style={styles.secondary}>Delete this observation and its photo?</Text>
           <View style={styles.actions}>
@@ -504,16 +532,20 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
               })}><Text style={styles.error}>Delete log</Text></PressableScale>
           </View>
         </> : <View style={styles.actions}>
-          {log.imageUrl && <Button label="View photo" onPress={() => inspectPhoto(log)} disabled={busy} />}
-          <Button label="Edit log or photo" onPress={() => openLog(log)} disabled={busy} />
-          <Button label="Delete…" onPress={() => setDeleteTarget(log.id)} disabled={busy} />
+          {log.imageUrl && <Button icon={Camera} label="View photo" onPress={() => inspectPhoto(log)} disabled={busy} />}
+          <Button icon={Pencil} label="Edit log or photo" onPress={() => openLog(log)} disabled={busy} />
+          <Button icon={Trash2} label="Delete…" onPress={() => setDeleteTarget(log.id)} disabled={busy} />
         </View>}
       </View>)}
-      <Text accessibilityRole="header" style={styles.heading}>Saved sensor readings</Text>
-      {records.scope === recordScope && records.days.length > 0 ? records.days.map(day => <View key={day.dateString} style={styles.card}>
+      </> : sensorDays.length > 0 ? sensorDays.map(day => <View key={day.dateString} style={styles.card}>
         <Text style={styles.heading}>{day.dateString}</Text>
+        <View style={styles.actions}>
         {metrics.filter(metric => savedKeys.includes(metric.key) && Number.isFinite(day.readings?.[metric.key])).map(metric =>
-          <Text key={metric.key} style={styles.secondary}>{metric.short} · {day.readings[metric.key]} {metric.unit}</Text>)}
+          <View key={metric.key} style={styles.metricTile}>
+            <Text style={styles.secondary}>{metric.short}</Text>
+            <Text style={styles.metricValue}>{day.readings[metric.key]} {metric.unit}</Text>
+          </View>)}
+        </View>
       </View>) : currentSync && !currentSync.loading && !currentSync.error ? <Text style={styles.secondary}>No sensor readings saved yet.</Text> : null}
     </> : <PlantEvidenceWorkspace
       key={cycle?.id ?? selected.deviceId}
@@ -544,8 +576,20 @@ function createStyles(theme) {
   return StyleSheet.create({
     screen: { flex: 1 },
     content: { width: '100%', maxWidth: 1460, alignSelf: 'center', padding: spacing.md, paddingBottom: spacing.xl, gap: spacing.md },
+    detailedContent: { maxWidth: 920 },
     card: { borderRadius: borderRadius.lg, padding: spacing.md, gap: spacing.sm, backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border },
     heading: { ...typography.h3, color: theme.text },
+    logHeader: { padding: spacing.lg, gap: spacing.md },
+    logHeadingRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+    logHeadingCopy: { flex: 1, minWidth: 110 },
+    logIconTile: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: borderRadius.md, backgroundColor: theme.surfaceLight },
+    logTitle: { ...typography.h2, color: theme.text },
+    logNotes: { ...typography.body, color: theme.text },
+    logPreview: { width: '100%', maxWidth: 300, overflow: 'hidden', borderRadius: borderRadius.md, backgroundColor: theme.surfaceLight },
+    previewImage: { width: '100%', height: 130 },
+    stageTag: { backgroundColor: theme.surfaceLight, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, borderRadius: borderRadius.md },
+    metricTile: { flexGrow: 1, flexBasis: 125, maxWidth: 230, padding: spacing.sm, gap: spacing.xs, borderRadius: borderRadius.md, backgroundColor: theme.surfaceLight },
+    metricValue: { ...typography.h3, color: theme.accent },
     secondary: { ...typography.bodySmall, color: theme.textSecondary },
     error: { ...typography.bodySmall, color: theme.danger },
     deleteButton: { borderColor: theme.danger },
@@ -554,7 +598,7 @@ function createStyles(theme) {
     photoActions: { flexDirection: 'row', gap: spacing.sm },
     formActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm, paddingTop: spacing.sm,
       borderTopWidth: 1, borderTopColor: theme.border },
-    button: { minHeight: 44, maxWidth: '100%', alignSelf: 'flex-start', alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.md, paddingVertical: spacing.xs, backgroundColor: theme.surface, borderRadius: borderRadius.md, borderWidth: 1, borderColor: theme.border },
+    button: { minHeight: 44, maxWidth: '100%', alignSelf: 'flex-start', flexDirection: 'row', gap: spacing.xs, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.md, paddingVertical: spacing.xs, backgroundColor: theme.surface, borderRadius: borderRadius.md, borderWidth: 1, borderColor: theme.border },
     centeredButton: { alignSelf: 'center', paddingHorizontal: spacing.lg },
     groupedButton: { flex: 1, minWidth: 0, alignSelf: 'stretch' },
     primaryButton: { backgroundColor: theme.action, borderColor: theme.action },

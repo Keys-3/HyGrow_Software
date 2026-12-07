@@ -174,6 +174,9 @@ test('an overview opens a separate detailed logs page scoped to the same crop', 
   assert.equal(find(details.output, element => element.type === 'PlantEvidenceWorkspace'), undefined);
   assert.ok(find(details.output, element => element.props?.label === 'Sync latest records'));
   assert.ok(find(details.output, element => element.props?.label === 'Add log'));
+  assert.ok(find(details.output, element => element.props?.label === 'Export logs'));
+  assert.equal(find(details.output, element => element.props?.label === 'Observations (0)').props.selected, true);
+  assert.equal(find(details.output, element => element.props?.label === 'Sensor days (0)').props.selected, false);
 });
 
 test('the active crop exposes harvest in the workspace toolbar and opens confirmation', () => {
