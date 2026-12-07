@@ -232,17 +232,17 @@ export default function DashboardScreen() {
             </View>
 
             {showQuickActions && <View style={[styles.quickActions, !wideOverview && styles.inlineActions]}>
-              <PressableScale accessibilityRole="button" onPress={() => navigateWithTransition('/plant-log?view=trends', 'Plant logs', 'section')} style={[styles.actionCard, !wideOverview && styles.inlineAction]} testID="dashboard-trends" {...(Platform.OS === 'web' && theme.isDarkMode && { dataSet: { hygrowPanel: 'true' } })}>
+              <PressableScale accessibilityRole="button" onPress={() => navigateWithTransition('/plant-log?view=trends', 'Plant logs', 'section')} style={[styles.actionCard, !wideOverview && styles.inlineAction]} testID="dashboard-trends" {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
                 <Activity size={21} color={theme.accent} />
                 <Text style={styles.actionLabel}>Sensor trends</Text>
                 <ArrowRight size={17} color={theme.textSecondary} />
               </PressableScale>
-              <PressableScale accessibilityRole="button" onPress={() => navigateWithTransition('/plants', 'Plant logs', 'tab')} style={[styles.actionCard, !wideOverview && styles.inlineAction]} testID="dashboard-plant-logs" {...(Platform.OS === 'web' && theme.isDarkMode && { dataSet: { hygrowPanel: 'true' } })}>
+              <PressableScale accessibilityRole="button" onPress={() => navigateWithTransition('/plants', 'Plant logs', 'tab')} style={[styles.actionCard, !wideOverview && styles.inlineAction]} testID="dashboard-plant-logs" {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
                 <ClipboardList size={21} color={theme.accent} />
                 <Text style={styles.actionLabel}>Plant logs</Text>
                 <ArrowRight size={17} color={theme.textSecondary} />
               </PressableScale>
-              <PressableScale accessibilityRole="button" onPress={manageDevices} style={[styles.actionCard, !wideOverview && styles.inlineAction]} testID="dashboard-device-settings" {...(Platform.OS === 'web' && theme.isDarkMode && { dataSet: { hygrowPanel: 'true' } })}>
+              <PressableScale accessibilityRole="button" onPress={manageDevices} style={[styles.actionCard, !wideOverview && styles.inlineAction]} testID="dashboard-device-settings" {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
                 <Settings2 size={21} color={theme.accent} />
                 <Text style={styles.actionLabel}>Device settings</Text>
                 <ArrowRight size={17} color={theme.textSecondary} />

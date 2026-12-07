@@ -41,7 +41,7 @@ export function PublicHeader({ activeRoute = 'home' }: PublicHeaderProps) {
 
   return (
     <View role="banner" testID={`public-header-${routeName}`}
-      {...(Platform.OS === 'web' && { dataSet: { publicPageFocused: String(focused) } })}
+      {...(Platform.OS === 'web' && { dataSet: { publicPageFocused: String(focused), hygrowGlassChrome: 'true' } })}
       style={[styles.headerContainer, Platform.OS !== 'web' && { paddingTop: top + (isMobile ? 12 : 16) }]}>
       <View style={styles.mainRow}>
         {/* Brand / Logo */}

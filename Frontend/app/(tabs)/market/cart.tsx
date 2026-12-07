@@ -16,7 +16,7 @@ export default function MarketCartScreen() {
   const goBack = openDrawerAtRoot ?? (() => router.canGoBack() ? router.back() : router.replace('/market'));
 
   return (
-    <ScrollView style={{ backgroundColor: colors.background }} contentContainerStyle={styles.content}>
+    <ScrollView contentContainerStyle={styles.content}>
       <PressableScale accessibilityRole="button" accessibilityLabel="Back from cart" style={styles.button} onPress={goBack}>
         <ArrowLeft size={18} color={colors.accent} />
         <Text style={{ color: colors.accent }}>Back</Text>
@@ -32,7 +32,7 @@ export default function MarketCartScreen() {
         </PressableScale>
       </>}
       {items.map(item => (
-        <View key={item.id} style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <View key={item.id} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })} style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <Text style={[typography.h3, { color: colors.text }]}>{item.title}</Text>
           <View style={styles.actions}>
             <PressableScale accessibilityRole="button" accessibilityLabel={`Remove ${item.title} from cart`}

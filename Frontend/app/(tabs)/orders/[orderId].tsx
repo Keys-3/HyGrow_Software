@@ -379,7 +379,7 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
 const createStyles = (colors: any) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: 'transparent',
   },
   content: {
     padding: spacing.lg,

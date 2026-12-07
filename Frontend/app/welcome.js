@@ -75,7 +75,7 @@ function WelcomeScreen() {
 
 function createStyles(theme) {
   return StyleSheet.create({
-    screen: { flex: 1, backgroundColor: theme.background },
+    screen: { flex: 1, backgroundColor: 'transparent' },
     content: { flexGrow: 1, width: '100%', maxWidth: 400, alignSelf: 'center', gap: spacing.lg },
     contentWide: { flexGrow: 0, maxWidth: 432, gap: spacing.xl },
     body: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.lg },

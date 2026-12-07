@@ -501,7 +501,7 @@ export default function PlantEvidenceWorkspace({
     <Download size={phone ? 14 : 17} color={theme.accent} /><Text style={[styles.controlLabel, styles.centerLabel]}>{exporting ? 'Preparing…' : 'Export'}</Text>
   </PressableScale>;
 
-  const recordPanel = plant && <View style={[styles.panel, desktop && showChart && styles.recordWide]} testID="plant-evidence-selection" {...(Platform.OS === 'web' && theme.isDarkMode && { dataSet: { hygrowPanel: 'true' } })}>
+  const recordPanel = plant && <View style={[styles.panel, desktop && showChart && styles.recordWide]} testID="plant-evidence-selection" {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
     {!phone && <Text accessibilityRole="header" style={styles.panelTitle}>{selectedLog ? dateLabel(selectedLog.dateString) + ' log' : 'Selected log'}</Text>}
     {photo ? <PressableScale accessibilityRole="button" accessibilityLabel="Open saved photo" onPress={() => onInspectPhoto(photo, selectedLog)} style={styles.photo}>
       <SafeImage source={{ uri: photo.imageUrl }} useFallback={false} resizeMode="cover" style={styles.fillImage} />
@@ -579,7 +579,7 @@ export default function PlantEvidenceWorkspace({
     {allPlants}
     <PlantLogsHeading deviceOffline={deviceOffline} />
     {!!logOptions.length && <View style={styles.selectors}>{logSelector}</View>}
-    <View style={styles.panel} testID="plant-evidence-empty" {...(Platform.OS === 'web' && theme.isDarkMode && { dataSet: { hygrowPanel: 'true' } })}>
+    <View style={styles.panel} testID="plant-evidence-empty" {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
       <Text accessibilityRole="header" style={styles.panelTitle}>No crop growing</Text>
       <Text style={styles.secondary}>{emptyMessage || 'Start a crop to begin saving daily readings and photos.'}</Text>
       {controls}
@@ -621,7 +621,7 @@ export default function PlantEvidenceWorkspace({
     {controls}
 
     <View style={[styles.evidence, desktop && styles.evidenceWide]}>
-      {showChart && <View style={[styles.panel, desktop && styles.chartWide, phone && styles.chartPhone]} testID="plant-evidence-chart" {...(Platform.OS === 'web' && theme.isDarkMode && { dataSet: { hygrowPanel: 'true' } })}>
+      {showChart && <View style={[styles.panel, desktop && styles.chartWide, phone && styles.chartPhone]} testID="plant-evidence-chart" {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
         <View style={styles.chartHeader}>
           <View style={styles.chartHeading}>
             <Text accessibilityRole="header" style={styles.panelTitle}>Sensor trends</Text>
@@ -652,7 +652,7 @@ export default function PlantEvidenceWorkspace({
       {!phone && recordPanel}
     </View>
 
-    <View style={styles.panel} testID="plant-evidence-entries" {...(Platform.OS === 'web' && theme.isDarkMode && { dataSet: { hygrowPanel: 'true' } })}>
+    <View style={styles.panel} testID="plant-evidence-entries" {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
       <View style={styles.entriesHeader}><Text accessibilityRole="header" style={styles.panelTitle}>Crop history</Text></View>
       {!logs.length && <Text style={styles.secondary}>No saved entries for this crop yet.</Text>}
       {desktop && logs.length > 0 && <View style={styles.entryRow}>

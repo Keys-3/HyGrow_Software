@@ -265,7 +265,7 @@ export default function AccountForm({ screen = 'login' }) {
         >
           <View style={styles.cardWrapper} testID="auth-layout">
             {isLoginState ? (
-            <View style={styles.cardFace}>
+            <View style={styles.cardFace} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
             <View style={styles.cardInner}>
               <View style={styles.scrollContent}>
                 {/* Logo & Header */}
@@ -389,7 +389,7 @@ export default function AccountForm({ screen = 'login' }) {
             </View>
           </View>
           ) : (
-          <View style={styles.cardFace}>
+          <View style={styles.cardFace} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
             <View style={styles.cardInner}>
               <View style={styles.scrollContent}>
                 {/* Header */}

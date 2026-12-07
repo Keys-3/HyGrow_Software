@@ -43,7 +43,7 @@ export function SettingsPage({ title, onBack, backLabel, actions, children, test
 /** @param {{ children?: import('react').ReactNode, style?: import('react-native').StyleProp<import('react-native').ViewStyle>, testID?: string }} props */
 export function SettingsCard({ children, style, testID }) {
   const theme = useThemeColors();
-  return <View testID={testID} {...(Platform.OS === 'web' && theme.isDarkMode && { dataSet: { hygrowPanel: 'true' } })} style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }, style]}>{children}</View>;
+  return <View testID={testID} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })} style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }, style]}>{children}</View>;
 }
 
 /** @param {{ title: string, children?: import('react').ReactNode }} props */

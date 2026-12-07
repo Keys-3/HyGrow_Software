@@ -564,7 +564,7 @@ function HomeScreen() {
 const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: themeColors.background,
+    backgroundColor: 'transparent',
   },
   scroller: {
     flex: 1,

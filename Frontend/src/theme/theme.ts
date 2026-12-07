@@ -4,7 +4,7 @@
  * Visual Identity: Modern Nature-Tech SaaS
  * - Primary: Deep Forest Green (#0A4D3C) or Neutral Grey (#E0E5ED)
  * - Secondary: Sage Green (#4D7C6F) or Neutral Grey (#AAA)
- * - Background: White (#FFFFFF) or Graphite Black (#111216)
+ * - Background: White (#FFFFFF) or Graphite (#2A2E37)
  * - Cards: Pure White with neutral dividers
  * - Typography: Inter / Geist aesthetic with tight negative tracking
  * - Clean minimal data visualization and enterprise component states
@@ -44,8 +44,8 @@ export const darkColors = {
   info: '#38BDF8',
   
   // Charcoal backgrounds and translucent surfaces
-  globalBackground: ['#111216', '#111216', '#111216'] as const,
-  background: '#111216',
+  globalBackground: ['#454C59', '#303640', '#262A32'] as const,
+  background: '#2A2E37',
   ambientGlow: 'rgba(0, 0, 0, 0)',
   
   // Elevated Surfaces
@@ -143,8 +143,8 @@ export const lightColors = {
   info: '#0284C7',
   
   // Backgrounds: White canvas
-  globalBackground: ['#FFFFFF', '#FFFFFF'] as const,
-  background: '#FFFFFF',
+  globalBackground: ['#FFFFFF', '#EFF1F5', '#F9FAFC'] as const,
+  background: '#F6F7FA',
   ambientGlow: 'transparent',
   
   // Elevated Surfaces

@@ -2,7 +2,7 @@ import { Stack, ThemeProvider, DarkTheme, DefaultTheme } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { Appearance, Platform, StyleSheet } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import AtmosphericBackground from '../src/components/AtmosphericBackground';
 import { useReducedMotion } from 'react-native-reanimated';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
@@ -24,7 +24,7 @@ export default function RootLayout() {
     colors: {
       ...baseNavigationTheme.colors,
       primary: themeColors.accent,
-      background,
+      background: Platform.OS === 'web' ? 'transparent' : background,
       card: themeColors.surface,
       text: themeColors.text,
       border: themeColors.border,
@@ -47,12 +47,7 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={StyleSheet.absoluteFill}>
       <AuthBootstrap />
-      <LinearGradient
-        colors={themeColors.globalBackground}
-        style={StyleSheet.absoluteFill}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-      />
+      <AtmosphericBackground />
       <StatusBar style={isDarkMode ? 'light' : 'dark'} />
       <ThemeProvider value={navigationTheme}>
         <ScreenTransitionProvider>

@@ -213,7 +213,7 @@ const createStyles = (themeColors, width = 360) => {
   return StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: themeColors.background,
+    backgroundColor: 'transparent',
   },
   scrollContent: {
     flexGrow: 1,

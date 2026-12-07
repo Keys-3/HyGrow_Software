@@ -8,7 +8,6 @@ import { Sidebar } from '../../src/components/Sidebar';
 import { MobileNavigationShell } from '../../src/components/MobileNavigationShell';
 import { MarketCartProvider } from '../../src/components/MarketCart';
 import { PressableScale } from '../../src/components/PressableScale';
-import AtmosphericBackground from '../../src/components/AtmosphericBackground';
 import { SessionRestoreNotice } from '../../src/components/SessionRestoreNotice';
 import { DashboardAlerts } from '../../src/components/DashboardAlerts';
 import { DashboardLoadingSkeleton } from '../../src/components/DashboardLoadingSkeleton';
@@ -101,7 +100,7 @@ export default function TabLayout() {
     screenOptions: {
       headerShown: false,
       gestureEnabled: true,
-      contentStyle: { backgroundColor: themeColors.background },
+      contentStyle: { backgroundColor: 'transparent' },
       ...detailTransition,
     },
   };
@@ -111,7 +110,6 @@ export default function TabLayout() {
       paddingTop: showDesktopNavigation ? insets.top : 0,
       // Let the dashboard scroll behind the home indicator and inset its last card.
       paddingBottom: pathname === '/dashboard' ? 0 : insets.bottom,
-      backgroundColor: themeColors.background,
       paddingLeft: insets.left,
       paddingRight: insets.right,
     }]}>
@@ -120,7 +118,7 @@ export default function TabLayout() {
           <Sidebar expanded={showSidebarLabels} />
         </View>
       )}
-      <AtmosphericBackground workspace style={[styles.content, showDesktopNavigation && styles.desktopWorkspace]} decorations={route !== 'manage-devices' && !['/dashboard', '/settings'].includes(pathname)}>
+      <View style={[styles.content, showDesktopNavigation && styles.desktopWorkspace]}>
         {canManageFarm && <><DeviceDirectoryBootstrap /><LiveSensorConnection /></>}
         {!showDesktopNavigation && (
           <View style={[styles.mobileTopBar, { paddingTop: Math.max(insets.top, 8) }]}
@@ -177,7 +175,7 @@ export default function TabLayout() {
             <AppNavigator.Screen name="analytics" />
           </AppNavigator.Protected>
         </AppNavigator>
-      </AtmosphericBackground>
+      </View>
     </View>
   );
 
@@ -203,7 +201,6 @@ const createStyles = (colors) => StyleSheet.create({
     width: 82,
     position: 'relative',
     zIndex: 50,
-    backgroundColor: colors.background,
   },
   desktopSidebarWide: { width: 222 },
   desktopWorkspace: { marginVertical: 12, marginRight: 12, borderRadius: 24, borderWidth: 1, borderColor: colors.border },

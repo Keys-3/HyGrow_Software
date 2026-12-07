@@ -186,7 +186,7 @@ export default function MarketScreen() {
 const createStyles = (colors, isMobile = false) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: Platform.OS === 'web' && colors.isDarkMode ? 'transparent' : colors.background,
+    backgroundColor: 'transparent',
   },
   list: {
     flex: 1,

@@ -453,7 +453,7 @@ export default function EditInventoryScreen() {
 const createStyles = (colors, width = 1024) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: 'transparent',
   },
   scrollView: {
     flex: 1,
