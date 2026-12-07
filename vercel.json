@@ -6,7 +6,7 @@
   },
   "framework": null,
   "installCommand": "npm --prefix Frontend ci",
-  "buildCommand": "npm --prefix Frontend run build:web",
+  "buildCommand": "EXPO_PUBLIC_BACKEND_URL=https://hygrow-india.duckdns.org npm --prefix Frontend run build:web",
   "outputDirectory": "dist",
   "cleanUrls": true,
   "redirects": [
