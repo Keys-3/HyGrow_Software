@@ -25,7 +25,6 @@ import { GoogleMark } from '../GoogleMark';
 import { MobileNumberField } from '../MobileNumberField';
 import { borderRadius, buttonLabelAlignment, useThemeColors, spacing } from '../../theme/theme';
 import { PressableScale } from '../PressableScale';
-import AtmosphericBackground from '../AtmosphericBackground';
 import { SessionRestoreNotice } from '../SessionRestoreNotice';
 import { FloatingNotice } from '../FloatingNotice';
 import { AuthEmailContext } from './AuthEmailContext';
@@ -252,7 +251,7 @@ export default function AccountForm({ screen = 'login' }) {
     : role === 'farmer' ? 'Farm details' : 'Delivery details';
 
   return (
-    <AtmosphericBackground style={{ flex: 1 }}>
+    <>
       <Head><title>{title} | HyGrow</title></Head>
       <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
@@ -569,7 +568,7 @@ export default function AccountForm({ screen = 'login' }) {
           message={error || (resetSent ? 'If this email is verified for a HyGrow password account, you’ll receive a reset link.' : '')}
           kind={error ? 'error' : 'success'} onDismiss={() => { setError(''); setResetSent(false); }} />
       </KeyboardAvoidingView>
-    </AtmosphericBackground>
+    </>
   );
 }
 

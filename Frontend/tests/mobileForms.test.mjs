@@ -65,3 +65,12 @@ test('plant forms reference defined styles for every field and save action', () 
   walk(ast);
   assert.deepEqual([...references].filter((name) => !keys.has(name)), []);
 });
+
+test('the account form mounts its interactive content independently of the app background', () => {
+  const source = fs.readFileSync(new URL('../src/components/auth/AccountForm.js', import.meta.url), 'utf8');
+  const ast = parse(source, { sourceType: 'module', plugins: ['jsx'] });
+  const form = ast.program.body.find(node => node.type === 'ExportDefaultDeclaration').declaration;
+  const layout = form.body.body.at(-1).argument;
+  const children = layout.children.filter(node => node.type === 'JSXElement');
+  assert.ok(children.some(node => node.openingElement.name.name === 'KeyboardAvoidingView'));
+});

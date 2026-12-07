@@ -293,7 +293,7 @@ function HomeScreen() {
         <View style={[styles.heroSection, isDesktop && contentHeight > 0 && { minHeight: contentHeight }]}>
           <LinearGradient
             colors={heroBackgroundColors}
-            style={styles.heroBackgroundGradient}
+            style={styles.heroBackgroundGradient} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}
           >
             {/* Top Atmospheric Ambient Glows */}
             <View style={styles.glowTopCenter} />
@@ -437,7 +437,7 @@ function HomeScreen() {
             ].map((s, i) => {
               const Icon = s.icon;
               return (
-                <View key={i} style={styles.stepCard}>
+                <View key={i} style={styles.stepCard} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
                   <View style={styles.stepHeader}>
                     <Text style={[styles.stepNum, { color: s.color }]}>{s.step}</Text>
                     <View style={[styles.stepIconWrap, { backgroundColor: s.color + '15' }]}>
@@ -475,7 +475,7 @@ function HomeScreen() {
         {/* ========================================================================= */}
         <View style={styles.feedbackSection}>
           <View style={styles.feedbackCardWrapper}>
-            <View style={styles.feedbackCard}>
+            <View style={styles.feedbackCard} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
               <View style={styles.feedbackHeader}>
                 <View style={styles.feedbackBadge}>
                   <Send size={12} color={themeColors.accent} />

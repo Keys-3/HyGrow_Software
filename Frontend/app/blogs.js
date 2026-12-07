@@ -144,7 +144,7 @@ export default function BlogsScreen() {
       <ScrollView testID="public-page-content" showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         {/* Hero Section */}
         <View style={styles.heroSection}>
-          <LinearGradient colors={themeColors.globalBackground} style={styles.heroGradient}>
+          <LinearGradient colors={themeColors.globalBackground} style={styles.heroGradient} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
             <View style={styles.heroBadge}>
               <BookOpen size={12} color={themeColors.accent} />
               <Text style={styles.heroBadgeText}>AGRONOMY & NATURE-TECH RESEARCH</Text>
@@ -202,7 +202,7 @@ export default function BlogsScreen() {
           {filteredArticles.map((article) => (
             <PressableScale
               key={article.id}
-              style={styles.articleCard}
+              style={styles.articleCard} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}
               onPress={() => setActiveArticle(article)}
               activeScale={0.98}
             >

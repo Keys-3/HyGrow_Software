@@ -94,7 +94,7 @@ export default function ContactScreen() {
       <ScrollView testID="public-page-content" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         {/* Hero Section */}
         <View style={styles.heroSection}>
-          <LinearGradient colors={themeColors.globalBackground} style={styles.heroGradient}>
+          <LinearGradient colors={themeColors.globalBackground} style={styles.heroGradient} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
             <View style={styles.heroBadge}>
               <Mail size={12} color={themeColors.accent} />
               <Text style={styles.heroBadgeText}>DIRECT AGRONOMY & PILOT CONSULTATION</Text>
@@ -112,7 +112,7 @@ export default function ContactScreen() {
         <View style={styles.mainGrid}>
           {/* Left Column: Direct Contact Details & Badges */}
           <View style={styles.detailsColumn}>
-            <View style={styles.detailCard}>
+            <View style={styles.detailCard} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
               <View style={styles.cardHeaderRow}>
                 <View style={styles.iconCircle}>
                   <Headphones size={20} color={themeColors.accent} />
@@ -149,7 +149,7 @@ export default function ContactScreen() {
             </View>
 
             {/* SLA Response Guarantee Card */}
-            <View style={styles.slaCard}>
+            <View style={styles.slaCard} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
               <View style={styles.slaPill}>
                 <View style={styles.slaDot} />
                 <Text style={styles.slaPillText}>RAPID DISPATCH DESK</Text>
@@ -163,7 +163,7 @@ export default function ContactScreen() {
 
           {/* Right Column: Inquiry Transmission Form */}
           <View style={styles.formColumn}>
-            <View style={styles.formCard}>
+            <View style={styles.formCard} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
               <Text style={styles.formTitle}>Transmit Project Inquiry</Text>
               <Text style={styles.formSub}>
                 Fill in your parameters and our team will prepare a customized hardware configuration or produce dispatch estimate.

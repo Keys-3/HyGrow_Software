@@ -77,7 +77,7 @@ export default function ProductsScreen() {
             colors={themeColors.isDarkMode
               ? themeColors.globalBackground
               : [themeColors.secondary, themeColors.secondaryLight]}
-            style={styles.heroGradient}
+            style={styles.heroGradient} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}
           >
             <View style={styles.heroBadge}>
               <Sparkles size={12} color={themeColors.accent} />
@@ -95,7 +95,7 @@ export default function ProductsScreen() {
         {/* Product Showcase Cards */}
         <View style={styles.productsGrid}>
           {products.map((p, idx) => (
-            <View key={p.id} style={styles.productCard}>
+            <View key={p.id} style={styles.productCard} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
               <View style={styles.imageWrap}>
                 <SafeImage source={{ uri: p.image }} style={styles.productImage} resizeMode="cover" />
                 <LinearGradient
@@ -150,7 +150,7 @@ export default function ProductsScreen() {
           </View>
           <View style={styles.tiersGrid}>
             {useCases.map(({ title, detail }) => (
-              <View key={title} style={styles.tierCard}>
+              <View key={title} style={styles.tierCard} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
                 <Text style={styles.tierName}>{title}</Text>
                 <Text style={styles.productDesc}>{detail}</Text>
                 <PressableScale

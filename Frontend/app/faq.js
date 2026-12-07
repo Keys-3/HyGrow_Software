@@ -1,6 +1,6 @@
 import { publicPages } from '../src/utils/publicSeo.mjs';
 import { useState, useMemo } from 'react';
-import { View, Text, StyleSheet, ScrollView, TextInput, useWindowDimensions } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TextInput, Platform, useWindowDimensions } from 'react-native';
 import { Stack } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { HelpCircle, Search, ChevronDown, ChevronUp, Send, ArrowRight, X } from 'lucide-react-native';
@@ -84,7 +84,7 @@ export default function FAQScreen() {
       <ScrollView testID="public-page-content" showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         {/* Hero Section */}
         <View style={styles.heroSection}>
-          <LinearGradient colors={themeColors.globalBackground} style={styles.heroGradient}>
+          <LinearGradient colors={themeColors.globalBackground} style={styles.heroGradient} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
             <View style={styles.heroBadge}>
               <HelpCircle size={12} color={themeColors.accent} />
               <Text style={styles.heroBadgeText}>HYGROW HELP</Text>
@@ -144,7 +144,7 @@ export default function FAQScreen() {
             return (
               <View
                 key={faq.id}
-                style={[styles.faqItem, isExpanded && styles.faqItemExpanded]}
+                style={[styles.faqItem, isExpanded && styles.faqItemExpanded]} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}
               >
                 <PressableScale
                   style={styles.faqHeader}
@@ -179,7 +179,7 @@ export default function FAQScreen() {
 
         {/* Still Have Questions CTA */}
         <View style={styles.stillQuestionsSection}>
-          <View style={styles.stillQuestionsCard}>
+          <View style={styles.stillQuestionsCard} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
             <View style={styles.stillIntro}>
               <View style={styles.stillIconWrap}>
                 <Send size={24} color={themeColors.accent} />
