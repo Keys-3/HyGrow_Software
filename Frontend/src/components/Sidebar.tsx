@@ -352,7 +352,7 @@ const createStyles = (colors: any, expanded: boolean) =>
         },
       }),
     },
-    railFinish: { ...StyleSheet.absoluteFillObject, borderRadius: 24 },
+    railFinish: { ...StyleSheet.absoluteFill, borderRadius: 24 },
     wordmark: { fontSize: 24, fontWeight: '800', letterSpacing: -0.8, color: colors.text },
     header: {
       width: '100%',
