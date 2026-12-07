@@ -120,7 +120,7 @@ test('Coolify restores and saves the customer delivery address through its serve
   await session.settle();
   assert.equal(session.hook().isAuthenticated, true);
   assert.equal(session.signedInHomePath('customer'), '/(tabs)/market');
-  assert.equal(session.signedInHomePath('admin'), '/(tabs)/settings');
+  assert.equal(session.signedInHomePath('admin'), '/(tabs)/dashboard');
   await session.hook().updateProfile({ name: 'Updated', phone: '+91 55501', address: '123 Market Road' });
   assert.equal(session.state.user.name, 'Updated');
   assert.equal(session.state.user.address, '123 Market Road');

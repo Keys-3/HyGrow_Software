@@ -1,10 +1,11 @@
 import { BrandIcon } from '../../src/components/BrandIcon';
 import { Redirect, Stack, Tabs, useIsFocused, usePathname, useRootNavigationState, useRouter } from 'expo-router';
 import { House, Menu, Moon, Sun } from 'lucide-react-native';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Sidebar } from '../../src/components/Sidebar';
+import { AdminSection, adminSections } from '../../src/components/AdminSection';
 import { MobileNavigationShell } from '../../src/components/MobileNavigationShell';
 import { MarketCartProvider } from '../../src/components/MarketCart';
 import { PressableScale } from '../../src/components/PressableScale';
@@ -64,6 +65,7 @@ export default function TabLayout() {
   const isFocused = useIsFocused();
   const { user, isAuthenticated, authInitialized, authRestoreError, retryAuthRestore } = useAuth();
   const detailTransition = useDetailScreenTransition();
+  const [adminFilters, setAdminFilters] = useState(null);
   const toggleTheme = useAppStore((state) => state.toggleTheme);
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors), [themeColors]);
@@ -81,22 +83,38 @@ export default function TabLayout() {
       : <SessionRestoreNotice error={authRestoreError} retry={retryAuthRestore} />;
   }
 
-  const canManageFarm = isAuthenticated && (user?.role === 'farmer');
-  if (route === 'plant-photo') {
+  const canManageFarm = isAuthenticated && user?.role === 'farmer';
+  const isAdmin = isAuthenticated && user?.role === 'admin';
+  const canViewFarm = canManageFarm || isAdmin;
+  if (route === 'plant-photo' && !isAdmin) {
     return <Redirect href={isAuthenticated ? (canManageFarm ? '/dashboard' : '/settings') : '/login'} />;
   }
   const farmerRoute = ['dashboard', 'plants', 'plant-log', 'plant-start', 'plant-photo', 'ai', 'inventory', 'analytics', 'manage-devices', 'device-thresholds'].includes(route);
   const signedInRoute = farmerRoute || route === 'orders' || route === 'settings';
   if (!isAuthenticated && signedInRoute) return <Redirect href="/login" />;
-  if (farmerRoute && !canManageFarm) return <Redirect href="/market" />;
+  if (farmerRoute && !canViewFarm) return <Redirect href="/market" />;
   const isWeb = Platform.OS === 'web';
   const AppNavigator = isWeb ? Tabs : Stack;
+  const selectedAccounts = adminFilters?.owner === user?.id ? adminFilters?.sections : undefined;
+  const renderScene = ({ children, route: screen }) => {
+    const section = isAdmin ? adminSections[screen?.name] : undefined;
+    const content = section ? (
+      <AdminSection key={user.id + ':' + section} adminId={user.id} section={section}
+        selected={selectedAccounts?.[section]}
+        onSelect={account => setAdminFilters(current => ({
+          owner: user.id,
+          sections: { ...(current?.owner === user.id && current.sections), [section]: account },
+        }))}>{children}</AdminSection>
+    ) : children;
+    return isWeb ? <WebTabScene>{content}</WebTabScene> : content;
+  };
   const navigatorProps = isWeb ? {
     // Web preserves inactive scenes and includes each visit in browser history.
-    screenLayout: ({ children }) => <WebTabScene>{children}</WebTabScene>,
+    screenLayout: renderScene,
     backBehavior: 'fullHistory',
     screenOptions: { headerShown: false, lazy: true, tabBarStyle: { display: 'none' }, sceneStyle: { backgroundColor: 'transparent' } },
   } : {
+    ...(isAdmin && { screenLayout: renderScene }),
     screenOptions: {
       headerShown: false,
       gestureEnabled: true,
@@ -154,7 +172,7 @@ export default function TabLayout() {
           </View>
         )}
         <AppNavigator {...navigatorProps}>
-          <AppNavigator.Protected guard={canManageFarm}>
+          <AppNavigator.Protected guard={canViewFarm}>
             <AppNavigator.Screen name="dashboard" options={{ title: 'Dashboard' }} />
             <AppNavigator.Screen name="ai" options={{ title: 'AI Tools' }} />
             <AppNavigator.Screen name="plants" options={{ title: 'Plant Logs' }} />
@@ -170,7 +188,7 @@ export default function TabLayout() {
             <AppNavigator.Screen name="settings" options={{ title: 'Settings' }} />
             <AppNavigator.Screen name="orders" options={{ title: 'Orders' }} />
           </AppNavigator.Protected>
-          <AppNavigator.Protected guard={canManageFarm}>
+          <AppNavigator.Protected guard={canViewFarm}>
             <AppNavigator.Screen name="inventory" options={{ title: 'Inventory' }} />
             <AppNavigator.Screen name="analytics" />
           </AppNavigator.Protected>

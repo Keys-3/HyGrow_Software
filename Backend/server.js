@@ -3,6 +3,7 @@ import { configDotenv } from 'dotenv';
 import { coolifyAuthLimits, createCoolifyApp } from './coolifyApp.js';
 import { createRequireAuth } from './middleware/auth.js';
 import { createDeviceSetupRouter } from './routes/deviceSetup.js';
+import { createAdminAccountsRouter } from './routes/adminAccounts.js';
 import { createPostgresAccountsRouter } from './routes/postgresAccounts.js';
 import { createPostgresAiRouter } from './routes/postgresAi.js';
 import { createPostgresContactRouter } from './routes/postgresContact.js';
@@ -134,14 +135,16 @@ async function startCoolify() {
     pruneSamples = setInterval(pruneExpiredData, 15 * 60_000).unref();
     pruneExpiredData();
     const marketplace = createPostgresMarketplace(runtime.pool);
+    const chatArchive = createChatArchive(runtime.pool);
     return createCoolifyApp(runtime, {
       behindCoolifyProxy: process.env.HYGROW_BEHIND_COOLIFY_PROXY === 'true',
       telemetryArchive,
+      adminRouter: createAdminAccountsRouter({ pool: runtime.pool, authenticate: authenticateAccount, devices, marketplace, chatArchive }),
       accountRouter: createPostgresAccountsRouter({ accounts, authLimits, recovery, recoveryLimits }),
       googleRouter: google ? createPostgresGoogleAccountsRouter({ google, authLimits: authLimits.slice(0, 1) }) : undefined,
       aiRouter: createPostgresAiRouter({
         authenticate: authenticateAccount, getRedis: runtime.getRedis,
-        providers: { chat: { archive: createChatArchive(runtime.pool), retrieve: createChatGrounding(devices, Date.now, marketplace),
+        providers: { chat: { archive: chatArchive, retrieve: createChatGrounding(devices, Date.now, marketplace),
           actions: createChatActions({ getRedis: runtime.getRedis, devices, marketplace, accounts }),
           seasonAdvice: createCropSeasonAdvice(), fallbackModel: 'gemini-flash-lite-latest' } },
       }),

@@ -5,7 +5,7 @@ import { errorHandler } from './utils/errors.js';
 
 export function createCoolifyApp(runtime, {
   accountRouter, googleRouter, deviceRouter, aiRouter, marketplaceRouter, contactRouter,
-  notificationRouter, telemetryArchive, origins = process.env.ALLOWED_ORIGINS,
+  notificationRouter, adminRouter, telemetryArchive, origins = process.env.ALLOWED_ORIGINS,
   behindCoolifyProxy = false,
 } = {}) {
   const app = express();
@@ -29,6 +29,7 @@ export function createCoolifyApp(runtime, {
   });
   if (notificationRouter) app.use('/api/account/notifications', express.json({ limit: '4kb', strict: true }), notificationRouter);
   if (googleRouter) app.use('/api/account', googleRouter);
+  if (adminRouter) app.use('/api/account/admin', adminRouter);
   if (accountRouter) app.use('/api/account', accountRouter);
   if (deviceRouter) {
     const deviceJson = express.json({ limit: '64kb', strict: true });

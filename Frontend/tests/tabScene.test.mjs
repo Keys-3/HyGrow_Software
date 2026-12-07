@@ -23,7 +23,7 @@ function mountTabs(platform, { width = 1200, pathname = '/dashboard', index = 0,
   const Stack = Object.assign(() => null, { Screen: 'Screen', Protected: 'Protected' });
   const modules = {
     'react/jsx-runtime': { jsx, jsxs: jsx },
-    react: { useMemo: (create) => create() },
+    react: { useMemo: (create) => create(), useState: initial => [initial, () => {}] },
     'react-native': {
       Platform: { OS: platform, select: (options) => options[platform] ?? options.default },
       StyleSheet: { create: (styles) => styles },
@@ -42,7 +42,8 @@ function mountTabs(platform, { width = 1200, pathname = '/dashboard', index = 0,
       })) } }] }),
       useRouter: () => ({}),
     },
-    '../../src/hooks/useAuth': () => ({ user: { role }, isAuthenticated: true, authInitialized: true }),
+    '../../src/components/AdminSection': { AdminSection: 'AdminSection', adminSections: { dashboard: 'dashboard', orders: 'orders' } },
+    '../../src/hooks/useAuth': () => ({ user: { role, id: 'account-id' }, isAuthenticated: true, authInitialized: true }),
     '../../src/store/useAppStore': () => () => {},
     '../../src/theme/theme': { useThemeColors: () => ({}), borderRadius: {} },
     '../../src/components/transitions/ScreenTransitionProvider': { useDetailScreenTransition: () => ({ animation: 'slide_from_right' }) },
@@ -309,4 +310,16 @@ test('desktop and mobile separate farmer inventory from admin and customer marke
   assert.equal(canOpenMarketInventory('farmer', { inventory: { enabled: false } }), true);
   assert.equal(canOpenMarketOrders('customer'), true);
   assert.equal(canOpenMarketOrders('admin'), false);
+});
+
+test('admin can open farmer sections and gets an independent account view for Orders', () => {
+  for (const platform of ['web', 'ios', 'android']) {
+    const tabs = mountTabs(platform, { role: 'admin', pathname: '/dashboard' });
+    assert.ok(tabs.children[0].props.guard);
+    const scene = tabs.screenLayout({ route: { name: 'orders' }, children: 'Regular orders' });
+    const orders = platform === 'web' ? scene.props.children : scene;
+    assert.equal(orders.type, 'AdminSection');
+    assert.equal(orders.props.section, 'orders');
+    assert.equal(orders.props.selected, undefined);
+  }
 });

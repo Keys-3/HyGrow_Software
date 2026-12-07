@@ -28,9 +28,8 @@ export interface SignupData {
 const AUTH_INIT_TIMEOUT_MS = 8000;
 const OFFLINE_RECHECK_INTERVAL_MS = 60_000;
 
-export function signedInHomePath(role: UserRole): '/(tabs)/market' | '/(tabs)/dashboard' | '/(tabs)/settings' {
+export function signedInHomePath(role: UserRole): '/(tabs)/market' | '/(tabs)/dashboard' {
   if (role === 'customer') return '/(tabs)/market';
-  if (role === 'admin') return '/(tabs)/settings';
   return '/(tabs)/dashboard';
 }
 

@@ -93,7 +93,7 @@ html, body { min-height:100%; margin:0; background:var(--hg-bg); color:var(--hg-
   backdrop-filter: blur(14px) saturate(105%);
 }
 :root:not([data-theme="dark"]) [data-hygrow-rail] { --hg-glass: rgba(250, 252, 255, .52); }
-[data-hygrow-panel][aria-current="page"] { border-color: var(--hg-selected-edge); }
+[data-hygrow-panel]:is([aria-current="page"], [aria-pressed="true"]) { border-color: var(--hg-selected-edge); }
 :root[data-theme="dark"] [data-hygrow-panel] { border-radius: 14px; }
 :root[data-theme="dark"] [data-hygrow-rail] { --hg-glass: rgba(36, 42, 52, .65); }
 [data-hygrow-rail-finish] {
