@@ -69,7 +69,7 @@ function FloatingTooltip({ visible, title, description, styles }: FloatingToolti
   );
 }
 
-export function Sidebar() {
+export function Sidebar({ expanded = false }: { expanded?: boolean }) {
   const pathname = usePathname();
   const navigateWithTransition = useNavigationTransition();
   const { height } = useWindowDimensions();
@@ -104,7 +104,7 @@ export function Sidebar() {
     };
   }, [pathname]);
 
-  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
+  const styles = useMemo(() => createStyles(themeColors, expanded), [themeColors, expanded]);
 
   if (!user) {
     return null;
@@ -155,7 +155,7 @@ export function Sidebar() {
         </Pressable>
       </View>
 
-      {/* Navigation List - Fixed icons-only with textured floating section boxes */}
+      {/* Navigation labels are visible on wide screens */}
       <View style={styles.navContainer}>
         <View
           style={[styles.navGroup, { gap: itemGap }]}
@@ -219,14 +219,19 @@ export function Sidebar() {
                       height={20}
                       color={
                         isWeb ? 'currentColor' : isTop || isActive
-                          ? themeColors.isDarkMode ? themeColors.accent : '#FFFFFF'
+                          ? themeColors.accent
                           : themeColors.textSecondary
                       }
                       strokeWidth={isTop || isActive ? 2.4 : 1.9}
                     />
                   </View>
 
-                  <View
+                  {expanded && (
+                    <Text aria-hidden numberOfLines={1} style={[styles.navLabel, isActive && styles.navLabelActive]}>
+                      {item.name}
+                    </Text>
+                  )}
+                  {!expanded && <View
                     aria-hidden
                     pointerEvents="none"
                     style={[
@@ -242,7 +247,7 @@ export function Sidebar() {
                   >
                     <View style={styles.magnifyLabelArrow} />
                     <Text style={styles.magnifyLabelText} numberOfLines={1}>{item.name}</Text>
-                  </View>
+                  </View>}
                 </Pressable>
             );
           })}
@@ -306,15 +311,15 @@ export function Sidebar() {
   );
 }
 
-const createStyles = (colors: any) =>
+const createStyles = (colors: any, expanded: boolean) =>
   StyleSheet.create({
     floatingContainer: {
       position: Platform.OS === 'web' ? 'fixed' : 'absolute',
       left: 14,
-      top: 32,
-      bottom: 32,
-      width: 68,
-      borderRadius: 999,
+      top: 20,
+      bottom: 20,
+      width: expanded ? 184 : 68,
+      borderRadius: 24,
       backgroundColor: colors.surface,
       borderWidth: 1,
       borderColor: colors.border,
@@ -327,8 +332,8 @@ const createStyles = (colors: any) =>
       ...Platform.select({
         web: {
           boxShadow: colors.isDarkMode
-            ? '0 12px 32px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.05)'
-            : '0 12px 32px rgba(14, 79, 59, 0.12), 0 0 0 1px rgba(14, 79, 59, 0.08)',
+            ? '0 8px 28px rgba(0, 0, 0, 0.28)'
+            : '0 8px 28px rgba(0, 0, 0, 0.06)',
         } as any,
         default: {
           elevation: 12,
@@ -385,10 +390,11 @@ const createStyles = (colors: any) =>
       overflow: 'visible',
     },
     navItem: {
-      width: itemSize,
+      width: expanded ? '88%' : itemSize,
       height: itemSize,
-      borderRadius: 999,
-      justifyContent: 'center',
+      borderRadius: 12,
+      flexDirection: 'row',
+      justifyContent: expanded ? 'flex-start' : 'center',
       alignItems: 'center',
       position: 'relative',
       overflow: 'visible',
@@ -402,29 +408,38 @@ const createStyles = (colors: any) =>
     iconWrap: {
       width: itemSize,
       height: itemSize,
-      borderRadius: 999,
-      position: 'absolute',
+      borderRadius: 11,
+      position: expanded ? 'relative' : 'absolute',
       justifyContent: 'center',
       alignItems: 'center',
       backgroundColor: 'transparent',
     },
     iconWrapTop: {
-      backgroundColor: colors.isDarkMode ? '#414141' : '#0E4F3B',
+      backgroundColor: colors.activeTint,
       ...Platform.select({
         web: { boxShadow: 'none' } as any,
         default: { elevation: 8 },
       }),
     },
     iconWrapActive: {
-      backgroundColor: colors.isDarkMode ? '#414141' : '#0E4F3B',
+      backgroundColor: colors.activeTint,
     },
+    navLabel: {
+      color: colors.textSecondary,
+      flex: 1,
+      paddingLeft: 6,
+      paddingRight: 8,
+      fontSize: 13,
+      fontWeight: '600',
+    },
+    navLabelActive: { color: colors.accent, fontWeight: '700' },
     magnifyLabel: {
       position: 'absolute',
       top: 3,
       height: 38,
       paddingHorizontal: 18,
       borderRadius: 99,
-      backgroundColor: colors.isDarkMode ? '#3B3B3B' : '#A9BD9B',
+      backgroundColor: colors.surfaceLight,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
@@ -442,11 +457,11 @@ const createStyles = (colors: any) =>
       width: 10,
       height: 10,
       borderRadius: 2,
-      backgroundColor: colors.isDarkMode ? '#3B3B3B' : '#A9BD9B',
+      backgroundColor: colors.surfaceLight,
       transform: [{ rotate: '45deg' }],
     },
     magnifyLabelText: {
-      color: colors.isDarkMode ? '#EAF2EC' : '#0E4F3B',
+      color: colors.text,
       fontSize: 15,
       lineHeight: 18,
       fontWeight: '700',

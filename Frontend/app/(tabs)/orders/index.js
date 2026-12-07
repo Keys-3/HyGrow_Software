@@ -337,12 +337,12 @@ const createStyles = (theme, isMobile = false) =>
     searchContainer: {
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: theme.adapt('#191C1E', theme.surface),
+      backgroundColor: theme.surface,
       marginBottom: spacing.md,
       paddingHorizontal: spacing.md,
       borderRadius: borderRadius.lg,
       borderWidth: 1,
-      borderColor: theme.adapt('rgba(52, 211, 153, 0.22)', theme.border),
+      borderColor: theme.border,
       gap: spacing.sm,
       ...Platform.select({
         web: {
@@ -370,9 +370,9 @@ const createStyles = (theme, isMobile = false) =>
       paddingHorizontal: spacing.md,
       paddingVertical: 8,
       borderRadius: borderRadius.full,
-      backgroundColor: theme.adapt('#191C1E', theme.surface),
+      backgroundColor: theme.surface,
       borderWidth: 1,
-      borderColor: theme.adapt('rgba(52, 211, 153, 0.22)', theme.border),
+      borderColor: theme.border,
     },
     filterChipActive: {
       backgroundColor: theme.secondary,
@@ -384,17 +384,17 @@ const createStyles = (theme, isMobile = false) =>
       fontWeight: '600',
     },
     filterChipTextActive: {
-      color: theme.adapt('#0B130E', theme.actionText),
+      color: theme.text,
       fontWeight: '800',
     },
     cardWrap: {
       marginBottom: spacing.md,
     },
     card: {
-      backgroundColor: theme.adapt('#191C1E', theme.surface),
+      backgroundColor: theme.surface,
       borderRadius: borderRadius.xl,
       borderWidth: 1,
-      borderColor: theme.adapt('rgba(52, 211, 153, 0.22)', theme.border),
+      borderColor: theme.border,
       overflow: 'hidden',
       ...Platform.select({
         web: {

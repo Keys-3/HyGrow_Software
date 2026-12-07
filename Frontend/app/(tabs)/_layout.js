@@ -69,6 +69,7 @@ export default function TabLayout() {
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors), [themeColors]);
   const showDesktopNavigation = width >= 768;
+  const showSidebarLabels = width >= 1200;
   const shell = navigation?.routes[navigation.index]?.state;
   const activeScreen = shell?.routes[shell.index];
   const isDrawerRoot = shell?.index === 0 && !hasStackHistory(shell)
@@ -115,7 +116,9 @@ export default function TabLayout() {
       paddingRight: insets.right,
     }]}>
       {showDesktopNavigation && isAuthenticated && (
-        <View style={styles.desktopSidebarRail}><Sidebar /></View>
+        <View style={[styles.desktopSidebarRail, showSidebarLabels && styles.desktopSidebarWide]}>
+          <Sidebar expanded={showSidebarLabels} />
+        </View>
       )}
       <AtmosphericBackground style={styles.content} decorations={route !== 'manage-devices' && !['/dashboard', '/settings'].includes(pathname)}>
         {canManageFarm && <><DeviceDirectoryBootstrap /><LiveSensorConnection /></>}
@@ -201,6 +204,7 @@ const createStyles = (colors) => StyleSheet.create({
     zIndex: 50,
     backgroundColor: colors.background,
   },
+  desktopSidebarWide: { width: 198 },
   content: {
     flex: 1,
     minWidth: 0,

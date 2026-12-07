@@ -23,12 +23,12 @@ export function AtmosphericBackground({ style, children, decorations = true }: A
       {decorations && (
         <>
           <View
-            style={[styles.blobSage, Platform.OS === 'web' && { backgroundImage: `radial-gradient(circle, ${theme.adapt('#383838', '#A9BD9B')} 0%, transparent 70%)` } as ViewStyle]}
+            style={[styles.blobSage, Platform.OS === 'web' && { backgroundImage: `radial-gradient(circle, ${theme.adapt('#383838', '#EFEFEF')} 0%, transparent 70%)` } as ViewStyle]}
             pointerEvents="none"
             {...({ className: 'hg-background-sage' } as any)}
           />
           <View
-            style={[styles.blobPurple, Platform.OS === 'web' && { backgroundImage: `radial-gradient(circle, ${theme.adapt('#505050', '#A855F7')} 0%, transparent 70%)` } as ViewStyle]}
+            style={[styles.blobPurple, Platform.OS === 'web' && { backgroundImage: `radial-gradient(circle, ${theme.adapt('#505050', '#EAEAEA')} 0%, transparent 70%)` } as ViewStyle]}
             pointerEvents="none"
             {...({ className: 'hg-background-purple' } as any)}
           />

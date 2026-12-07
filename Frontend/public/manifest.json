@@ -14,9 +14,9 @@
     }
   ],
   "start_url": "/",
-  "background_color": "#F0F1ED",
+  "background_color": "#FFFFFF",
   "display": "standalone",
   "scope": "/",
-  "theme_color": "#F0F1ED",
+  "theme_color": "#FFFFFF",
   "description": "Monitor hydroponic growing conditions, keep plant logs, and connect to your HyGrow devices."
 }

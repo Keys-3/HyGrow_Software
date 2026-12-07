@@ -564,7 +564,7 @@ function HomeScreen() {
 const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: themeColors.adapt('#121212', themeColors.background),
+    backgroundColor: themeColors.background,
   },
   scroller: {
     flex: 1,
@@ -1258,7 +1258,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
 
   // CAROUSEL SECTION
   carouselSection: {
-    backgroundColor: themeColors.adapt('#121212', themeColors.background),
+    backgroundColor: themeColors.background,
     paddingVertical: screenWidth < 600 ? 48 : 64,
     paddingHorizontal: screenWidth < 600 ? 16 : 24,
   },

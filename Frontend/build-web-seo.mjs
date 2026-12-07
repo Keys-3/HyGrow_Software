@@ -33,7 +33,7 @@ function render(path, page) {
         '</script>');
     }
     head.push('<style>.public-summary{box-sizing:border-box;width:100%;overflow:auto;padding:3rem max(1.5rem,8vw);' +
-      'background:#e5ebe1;color:#10261e;font:1rem/1.55 system-ui,sans-serif}.public-summary h1{font-size:clamp(2rem,6vw,4rem);line-height:1.1}' +
+      'background:#fff;color:#191919;font:1rem/1.55 system-ui,sans-serif}.public-summary h1{font-size:clamp(2rem,6vw,4rem);line-height:1.1}' +
       '.public-summary nav{display:flex;flex-wrap:wrap;gap:.5rem 1.25rem}.public-summary a{color:#0e4f3b}</style>');
   }
   let html = template.replace(/<meta\s+(?:name="description"|property="og:(?:title|url|description)")\s+[^>]+>\s*/g, '');

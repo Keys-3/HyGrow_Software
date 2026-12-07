@@ -59,10 +59,6 @@ export default function SensorCard({
   const statusColor = getStatusColor(status, theme);
   const IconComponent = SENSOR_ICONS[sensorKey] || Thermometer;
 
-  const cardGradient = (theme.isDarkMode ? theme.cardGradients?.default : theme.cardGradients?.[sensorKey]) || [
-    theme.surface,
-    theme.surfaceLight,
-  ];
   const statusBadge = (
     <StatusBadge
       label={switching ? 'Switching…' : provenance || (stale ? 'Stale' : health === 'failing' || health === 'error' ? 'Disconnected'
@@ -78,15 +74,10 @@ export default function SensorCard({
     <PressableScale onPress={onPress} accessibilityRole="button" accessibilityState={{ busy: switching }}
       testID={`dashboard-sensor-${sensorKey}`} style={styles.cardContainer}>
       <LinearGradient
-        colors={cardGradient}
+        colors={theme.cardGradients.default}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
-        style={[
-          styles.card,
-          {
-            borderColor: `${color}25`,
-          },
-        ]}
+        style={styles.card}
       >
         <LinearGradient
           colors={gradient || [color, `${color}40`]}
@@ -134,6 +125,7 @@ const createStyles = (theme, compact) =>
       borderRadius: borderRadius.lg,
       padding: compact ? spacing.sm : 12,
       borderWidth: 1,
+      borderColor: theme.border,
       overflow: 'hidden',
       position: 'relative',
       backgroundColor: theme.surface,
@@ -143,7 +135,7 @@ const createStyles = (theme, compact) =>
       top: 0,
       left: 0,
       right: 0,
-      height: 3,
+      height: 2,
     },
     watermarkContainer: {
       position: 'absolute',

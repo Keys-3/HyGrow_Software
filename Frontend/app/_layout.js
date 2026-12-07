@@ -17,7 +17,19 @@ export { ErrorBoundary } from 'expo-router';
 
 export default function RootLayout() {
   const themeColors = useThemeColors();
-  const { isDarkMode } = themeColors;
+  const { background, isDarkMode } = themeColors;
+  const baseNavigationTheme = isDarkMode ? DarkTheme : DefaultTheme;
+  const navigationTheme = {
+    ...baseNavigationTheme,
+    colors: {
+      ...baseNavigationTheme.colors,
+      primary: themeColors.accent,
+      background,
+      card: themeColors.surface,
+      text: themeColors.text,
+      border: themeColors.border,
+    },
+  };
   const reduceMotion = useReducedMotion();
   const isAuthenticated = useAppStore(state => state.isAuthenticated);
 
@@ -28,9 +40,9 @@ export default function RootLayout() {
       document.documentElement.dataset.theme = isDarkMode ? 'dark' : 'light';
       const favicon = document.querySelector('link[rel="icon"]');
       favicon?.setAttribute('href', isDarkMode ? '/icons/hygrow-dark-64.png' : '/icons/hygrow-192.png');
-      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', isDarkMode ? '#121212' : '#F0F1ED');
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', background);
     }
-  }, [isDarkMode]);
+  }, [background, isDarkMode]);
 
   return (
     <GestureHandlerRootView style={StyleSheet.absoluteFill}>
@@ -42,7 +54,7 @@ export default function RootLayout() {
         end={{ x: 1, y: 1 }}
       />
       <StatusBar style={isDarkMode ? 'light' : 'dark'} />
-      <ThemeProvider value={isDarkMode ? DarkTheme : DefaultTheme}>
+      <ThemeProvider value={navigationTheme}>
         <ScreenTransitionProvider>
           {Platform.OS === 'web' && <PublicPageSeo />}
           <Stack

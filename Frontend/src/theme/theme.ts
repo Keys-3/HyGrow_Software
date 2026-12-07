@@ -4,8 +4,8 @@
  * Visual Identity: Modern Nature-Tech SaaS
  * - Primary: Deep Forest Green (#0A4D3C) or Neutral Grey (#D2D2D2)
  * - Secondary: Sage Green (#4D7C6F) or Neutral Grey (#AAA)
- * - Background: Soft Sage (#E5EBE1) or Neutral Charcoal (#121212)
- * - Cards: Pure White with subtle nature-neutral hairline borders (#E1E8E2)
+ * - Background: White (#FFFFFF) or Charcoal Black (#101010)
+ * - Cards: Pure White with neutral dividers
  * - Typography: Inter / Geist aesthetic with tight negative tracking
  * - Clean minimal data visualization and enterprise component states
  */
@@ -39,15 +39,15 @@ export const darkColors = {
   info: '#38BDF8',
   
   // Charcoal backgrounds and translucent surfaces
-  globalBackground: ['#121212', '#121212', '#121212'] as const,
-  background: '#121212',
+  globalBackground: ['#101010', '#101010', '#101010'] as const,
+  background: '#101010',
   ambientGlow: 'rgba(0, 0, 0, 0)',
   
   // Elevated Surfaces
-  surface: '#1C1C1C',
+  surface: '#1A1A1A',
   surfaceLight: '#292929',
   surfaceMuted: '#222222',
-  surfaceGlass: 'rgba(28, 28, 28, 0.94)',
+  surfaceGlass: 'rgba(26, 26, 26, 0.94)',
   
   // Text
   text: '#F2F2F2',
@@ -58,10 +58,10 @@ export const darkColors = {
   border: '#363636',
   borderStrong: '#515151',
   borderActive: '#10B981',
-  card: '#1C1C1C',
-  cardBackground: '#1C1C1C',
+  card: '#1A1A1A',
+  cardBackground: '#1A1A1A',
   overlay: 'rgba(0, 0, 0, 0.75)',
-  tabBar: 'rgba(28, 28, 28, 0.93)',
+  tabBar: 'rgba(26, 26, 26, 0.93)',
   tabBarBorder: '#363636',
 
   // Sensor accent colors
@@ -79,8 +79,8 @@ export const darkColors = {
   
   // Refined Gradients
   gradients: {
-    primary: ['#121212', '#1C1C1C'],
-    primaryVertical: ['#1C1C1C', '#121212'],
+    primary: ['#101010', '#1A1A1A'],
+    primaryVertical: ['#1A1A1A', '#101010'],
     heroGlow: ['rgba(255, 255, 255, 0.06)', 'rgba(255, 255, 255, 0.02)', 'transparent'],
     temperature: ['#F97316', '#EA580C'],
     humidity: ['#06B6D4', '#0284C7'],
@@ -92,7 +92,7 @@ export const darkColors = {
     co2: ['#14B8A6', '#0F766E'],
   },
 
-  cardGradients: { default: ['#1C1C1C', '#121212'] },
+  cardGradients: { default: ['#1A1A1A', '#101010'] },
 
   successLight: 'rgba(210, 210, 210, 0.12)',
   warningLight: 'rgba(245, 158, 11, 0.15)',
@@ -107,9 +107,9 @@ export const darkColors = {
 
 export const lightColors = {
   leaf: '#2F9E6B',
-  sage: '#A9BD9B',
-  sage2: '#8FA881',
-  activeTint: '#D9E6E0',
+  sage: '#EAEAEA',
+  sage2: '#B5B5B5',
+  activeTint: '#EFEFEF',
   purple: '#A855F7',
   purpleTint: '#F1E4FD',
   // Brand accents: Deep Forest Green
@@ -119,44 +119,44 @@ export const lightColors = {
   primaryLight: '#2F9E6B',
   primaryGlow: 'rgba(14, 79, 59, 0.14)',
   
-  // Secondary: Sage Green
-  secondary: '#A9BD9B', // Sage panel tone from the AI Tools reference
-  secondaryDark: '#8FA881',
-  secondaryLight: '#8FA881',
+  // Neutral secondary controls
+  secondary: '#EAEAEA',
+  secondaryDark: '#B5B5B5',
+  secondaryLight: '#B5B5B5',
 
-  action: '#E8412C',
-  actionText: '#050D08',
+  action: '#0E4F3B',
+  actionText: '#FFFFFF',
 
   success: '#0A5C44',
   warning: '#D97706',
   danger: '#DC2626',
   info: '#0284C7',
   
-  // Backgrounds: Soft Off-White Nature Ceramic
-  globalBackground: ['#E5EBE1', '#E5EBE1'] as const,
-  background: '#E5EBE1',
-  ambientGlow: 'rgba(10, 77, 60, 0.06)',
+  // Backgrounds: White canvas
+  globalBackground: ['#FFFFFF', '#FFFFFF'] as const,
+  background: '#FFFFFF',
+  ambientGlow: 'transparent',
   
   // Elevated Surfaces
   surface: '#FFFFFF', // Pure white
-  surfaceLight: '#F0EFE8', // Warm tint derived from off-white
-  surfaceMuted: '#D9E6E0', // Pale sage surface
-  surfaceGlass: 'rgba(247, 245, 239, 0.96)',
+  surfaceLight: '#F6F6F6',
+  surfaceMuted: '#EEEEEE',
+  surfaceGlass: 'rgba(255, 255, 255, 0.96)',
   
   // Text
-  text: '#10241B', // Organic ink from the AI Tools reference
-  textSecondary: '#5D6B63',
-  textMuted: '#5D6B63',
+  text: '#191919',
+  textSecondary: '#575757',
+  textMuted: '#575757',
   
   // Borders & Dividers
-  border: '#E3E0D6', // Warm nature-neutral hairline border
-  borderStrong: '#BFC7B7',
+  border: '#E4E4E4',
+  borderStrong: '#BDBDBD',
   borderActive: '#0A4D3C',
   card: '#FFFFFF',
   cardBackground: '#FFFFFF',
   overlay: 'rgba(10, 25, 18, 0.45)',
   tabBar: 'rgba(255, 255, 255, 0.96)',
-  tabBarBorder: '#D9DDD2',
+  tabBarBorder: '#E4E4E4',
 
   sensor: {
     temperature: '#EA580C',
@@ -185,7 +185,7 @@ export const lightColors = {
   },
 
   cardGradients: {
-    default: ['#FFFFFF', '#F7F5EF'],
+    default: ['#FFFFFF', '#FAFAFA'],
     temperature: ['rgba(234, 88, 12, 0.06)', 'rgba(234, 88, 12, 0.01)'],
     humidity: ['rgba(2, 132, 199, 0.06)', 'rgba(2, 132, 199, 0.01)'],
     ph: ['rgba(124, 58, 237, 0.06)', 'rgba(124, 58, 237, 0.01)'],
@@ -224,8 +224,8 @@ export const borderRadius = {
   xs: 4,
   sm: 6,
   md: 10,
-  lg: 14,
-  xl: 18,
+  lg: 16,
+  xl: 20,
   xxl: 24,
   full: 9999,
 };

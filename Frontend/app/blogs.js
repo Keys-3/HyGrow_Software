@@ -325,7 +325,7 @@ const createStyles = (themeColors, width = 360) => {
   return StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: themeColors.adapt('#121212', themeColors.background),
+    backgroundColor: themeColors.background,
   },
   scrollContent: {
     flexGrow: 1,
