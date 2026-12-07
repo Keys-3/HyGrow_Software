@@ -8,7 +8,8 @@ export const settingsHref = '/settings';
 export function getDesktopSidebarMetrics(width: number) {
   const railWidth = width >= 1500 ? 96 : width >= 1100 ? 82 : 68;
   const itemSize = width >= 1500 ? 52 : width >= 1100 ? 48 : 44;
-  return { railWidth, itemSize, reservedWidth: railWidth + 20 };
+  const inset = width >= 1100 ? 20 : 16;
+  return { railWidth, itemSize, inset, reservedWidth: railWidth + inset + 10 };
 }
 
 const primaryNavigation = [

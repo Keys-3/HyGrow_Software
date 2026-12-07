@@ -73,7 +73,7 @@ export function Sidebar() {
   const pathname = usePathname();
   const navigateWithTransition = useNavigationTransition();
   const { width, height } = useWindowDimensions();
-  const { railWidth, itemSize } = getDesktopSidebarMetrics(width);
+  const { railWidth, itemSize, inset } = getDesktopSidebarMetrics(width);
   const tightHeight = height < 640;
   const tapSize = tightHeight ? 44 : itemSize;
   const iconSize = Math.round(tapSize * 0.46);
@@ -108,7 +108,7 @@ export function Sidebar() {
     };
   }, [pathname]);
 
-  const styles = useMemo(() => createStyles(themeColors, railWidth, tapSize, tightHeight), [themeColors, railWidth, tapSize, tightHeight]);
+  const styles = useMemo(() => createStyles(themeColors, railWidth, tapSize, tightHeight, inset), [themeColors, railWidth, tapSize, tightHeight, inset]);
 
   if (!user) {
     return null;
@@ -312,11 +312,11 @@ export function Sidebar() {
   );
 }
 
-const createStyles = (colors: any, railWidth: number, itemSize: number, tightHeight: boolean) =>
+const createStyles = (colors: any, railWidth: number, itemSize: number, tightHeight: boolean, inset: number) =>
   StyleSheet.create({
     floatingContainer: {
       position: Platform.OS === 'web' ? 'fixed' : 'absolute',
-      left: 10,
+      left: inset,
       top: 12,
       bottom: 12,
       width: railWidth,

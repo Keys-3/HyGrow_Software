@@ -116,10 +116,10 @@ export const lightColors = {
   sage2: '#B5B5B5',
   activeTint: '#E6F2EC',
   studioAccent: '#0E4F3B',
-  studioAction: '#0E4F3B',
+  studioAction: 'rgba(14, 79, 59, 0.86)',
   studioActionText: '#FFFFFF',
-  studioRail: ['#FFFFFF', '#F4F7FB', '#E3EAF3'] as const,
-  studioPanel: ['#FFFFFF', '#E9EFF7'] as const,
+  studioRail: ['rgba(255, 255, 255, 0.42)', 'rgba(255, 252, 244, 0.30)', 'rgba(222, 206, 177, 0.24)'] as const,
+  studioPanel: ['rgba(255, 255, 255, 0.40)', 'rgba(255, 248, 232, 0.22)'] as const,
   purple: '#A855F7',
   purpleTint: '#F1E4FD',
   // Brand accents: Deep Forest Green
@@ -134,7 +134,7 @@ export const lightColors = {
   secondaryDark: '#B5B5B5',
   secondaryLight: '#B5B5B5',
 
-  action: '#0E4F3B',
+  action: 'rgba(14, 79, 59, 0.86)',
   actionText: '#FFFFFF',
 
   success: '#0A5C44',
@@ -142,16 +142,16 @@ export const lightColors = {
   danger: '#DC2626',
   info: '#0284C7',
   
-  // Backgrounds: White canvas
-  globalBackground: ['#F8FAFD', '#D6DEE9', '#EEF3F8'] as const,
-  background: '#F6F7FA',
+  // Warm cream canvas
+  globalBackground: ['#FCF6EA', '#E8DCC6', '#F5EDDE'] as const,
+  background: '#F5EDDE',
   ambientGlow: 'transparent',
   
   // Elevated Surfaces
-  surface: '#FFFFFF', // Pure white
-  surfaceLight: '#F6F6F6',
-  surfaceMuted: '#EEEEEE',
-  surfaceGlass: 'rgba(255, 255, 255, 0.96)',
+  surface: 'rgba(255, 255, 255, 0.56)',
+  surfaceLight: 'rgba(255, 252, 244, 0.48)',
+  surfaceMuted: 'rgba(133, 113, 82, 0.09)',
+  surfaceGlass: 'rgba(255, 252, 244, 0.52)',
   
   // Text
   text: '#191919',
@@ -159,13 +159,13 @@ export const lightColors = {
   textMuted: '#575757',
   
   // Borders & Dividers
-  border: '#E4E4E4',
+  border: '#D9CEBB',
   borderStrong: '#BDBDBD',
   borderActive: '#0A4D3C',
-  card: '#FFFFFF',
-  cardBackground: '#FFFFFF',
+  card: 'rgba(255, 255, 255, 0.48)',
+  cardBackground: 'rgba(255, 255, 255, 0.48)',
   overlay: 'rgba(10, 25, 18, 0.45)',
-  tabBar: 'rgba(255, 255, 255, 0.96)',
+  tabBar: 'rgba(255, 252, 244, 0.62)',
   tabBarBorder: '#E4E4E4',
 
   sensor: {
@@ -195,7 +195,7 @@ export const lightColors = {
   },
 
   cardGradients: {
-    default: ['#FFFFFF', '#FAFAFA'],
+    default: ['rgba(255, 255, 255, 0.44)', 'rgba(255, 250, 238, 0.24)'],
     temperature: ['rgba(234, 88, 12, 0.06)', 'rgba(234, 88, 12, 0.01)'],
     humidity: ['rgba(2, 132, 199, 0.06)', 'rgba(2, 132, 199, 0.01)'],
     ph: ['rgba(124, 58, 237, 0.06)', 'rgba(124, 58, 237, 0.01)'],

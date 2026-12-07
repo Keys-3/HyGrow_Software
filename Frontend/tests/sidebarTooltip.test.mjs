@@ -135,7 +135,8 @@ test('the desktop rail gains room on wider screens while leaving labels collapse
     const sidebar = mountSidebar(width);
     const metrics = navigation.getDesktopSidebarMetrics(width);
     assert.equal(metrics.railWidth, railWidth);
-    assert.equal(metrics.reservedWidth, railWidth + 20);
+    assert.equal(metrics.inset, width >= 1100 ? 20 : 16);
+    assert.equal(metrics.reservedWidth, railWidth + metrics.inset + 10);
     assert.equal(sidebar.dashboard().trigger.style.width, itemSize);
     assert.equal(sidebar.dashboard().titleVisible, false);
     sidebar.dashboard().trigger.onHoverIn();
