@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { plantTrendPoints } from '../src/utils/plantTrendPoints.ts';
+import { createFarmDayStart, nextCalendarDay, plantLogWindow } from '../src/utils/plantLogWindow.ts';
 import { recentDashboardHistory } from '../src/utils/dashboardTelemetry.ts';
 import { dashboardSensorRows } from '../src/utils/dashboardLayout.ts';
 
@@ -44,6 +45,22 @@ test('Plant Logs uses measured within-day buckets and keeps older daily averages
   assert.deepEqual(points.map(point => point.breakBefore), [false, false, false, true]);
   assert.deepEqual(plantTrendPoints(logs, 'ph', false).map(point => point.value), [6.1, 6.2]);
   assert.equal(plantTrendPoints(logs, 'temperature', true).at(-1).value, 20);
+});
+
+test('crop chart grows from planting day, rolls forward, and honors an earlier anchor', () => {
+  assert.deepEqual(plantLogWindow('7d', '2026-12-01', '2026-12-01'), { from: '2026-12-01', to: '2026-12-01' });
+  assert.deepEqual(plantLogWindow('7d', '2026-12-03', '2026-12-01'), { from: '2026-12-01', to: '2026-12-03' });
+  assert.deepEqual(plantLogWindow('7d', '2026-12-10', '2026-12-01'), { from: '2026-12-04', to: '2026-12-10' });
+  assert.deepEqual(plantLogWindow('30d', '2026-12-08', '2026-11-15'), { from: '2026-11-15', to: '2026-12-08' });
+  assert.deepEqual(plantLogWindow('365d', '2026-12-08', '2025-10-01'), { from: '2025-10-01', to: '2026-12-08' });
+});
+
+test('crop chart places daily averages in the farm time zone and respects shorter daylight saving days', () => {
+  const india = createFarmDayStart('Asia/Kolkata');
+  const readings = [{ id: 'first', dateString: '2026-12-01', readings: { temperature: 20 } }];
+  assert.equal(plantTrendPoints(readings, 'temperature', false, india)[0].time, Date.parse('2026-11-30T18:30:00Z'));
+  const newYork = createFarmDayStart('America/New_York');
+  assert.equal(newYork(nextCalendarDay('2026-03-08')) - newYork('2026-03-08'), 23 * 3600_000);
 });
 import { buildSensorTrend, findTrendPointAtX, sensorTrendPath } from '../src/utils/sensorTrend.ts';
 

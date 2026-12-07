@@ -79,8 +79,8 @@ export function sensorAlertsForDelivery(device, latest, preferences, channel, no
 export function createSensorNotifications({ pool, getRedis, devices, senders = { email: configuredEmailSender() }, now = Date.now }) {
   const available = contactChannels.filter(channel => senders[channel]);
 
-  async function settings(account) {
-    const { rows } = await pool.query('SELECT channel, address, verified FROM hygrow_notification_contacts WHERE uid = $1', [account.uid]);
+  async function settings(account, queryable = pool) {
+    const { rows } = await queryable.query('SELECT channel, address, verified FROM hygrow_notification_contacts WHERE uid = $1', [account.uid]);
     return {
       preferences: notificationPreferences(account.preferences?.notifications),
       contacts: Object.fromEntries(contactChannels.map(channel => {

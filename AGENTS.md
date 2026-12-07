@@ -26,3 +26,4 @@
 - For backend changes, inspect `Backend/package.json` and the repository workflows for the relevant checks. Add targeted coverage when an existing suite would miss a regression.
 - In the handoff, distinguish what was implemented, tested, and deployed. State any limitations such as sample-data-only visual checks, skipped native checks, or unverified hardware.
 - Work and push on `main` in the existing primary checkout. Do not create a separate branch or worktree.
+- For a software release, use **Change software version** in `dev.ps1`. Web, native builds, and release workflows use `Frontend/app.json`. A source-only push runs verification without starting a release.

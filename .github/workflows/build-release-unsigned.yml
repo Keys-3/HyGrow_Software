@@ -10,17 +10,19 @@ name: Build Mobile Releases
 # The app lives in Frontend/, not the repo root.
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'Frontend/**'
-      - '!Frontend/**/*.md'
-      - 'scripts/release_version.py'
-      - 'scripts/ios_source.py'
-      - 'scripts/gradle_release.py'
-      - '.github/workflows/build-release-unsigned.yml'
-  workflow_dispatch:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+      config_hash:
+        required: true
+        type: string
+    secrets:
+      HYGROW_ANDROID_RELEASE_KEYSTORE:
+        required: true
+      HYGROW_ANDROID_RELEASE_PASSWORD:
+        required: true
 
 concurrency:
   group: mobile-release
@@ -32,40 +34,12 @@ permissions:
 env:
   APP_NAME: HyGrow
   FRONTEND_DIR: Frontend
+  RELEASE_TAG: ${{ inputs.tag }}
   EXPO_PUBLIC_BACKEND_URL: https://hygrow-india.duckdns.org
 
 jobs:
-  prepare:
-    name: Reserve next release version
-    if: github.ref == 'refs/heads/main'
-    permissions:
-      contents: write
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      tag: ${{ steps.version.outputs.tag }}
-      version: ${{ steps.version.outputs.version }}
-      build_number: ${{ steps.version.outputs.build_number }}
-      config_hash: ${{ steps.version.outputs.config_hash }}
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-          token: ${{ github.token }}
-      - name: Reserve unique version
-        id: version
-        run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          python3 scripts/release_version.py prepare
-
   build-android:
     name: Build Android APK
-    needs: prepare
-    env:
-      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
-      APP_VERSION: ${{ needs.prepare.outputs.version }}
-      BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -85,9 +59,6 @@ jobs:
       - name: Install dependencies
         working-directory: ${{ env.FRONTEND_DIR }}
         run: npm ci --prefer-offline --no-audit --no-fund
-
-      - name: Set Android release version
-        run: python3 scripts/release_version.py apply --version "$APP_VERSION" --build-number "$BUILD_NUMBER"
 
       - name: Expo prebuild
         working-directory: ${{ env.FRONTEND_DIR }}
@@ -162,11 +133,7 @@ jobs:
 
   build-ios:
     name: Build iOS IPA (unsigned)
-    needs: prepare
     env:
-      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
-      APP_VERSION: ${{ needs.prepare.outputs.version }}
-      BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
       EXPO_USE_PRECOMPILED_MODULES: '1'
       EXPO_PRECOMPILED_FLAVOR: release
     # The standard Intel pool still builds the arm64 iPhone artifact with the iPhoneOS SDK.
@@ -190,9 +157,6 @@ jobs:
         working-directory: ${{ env.FRONTEND_DIR }}
         timeout-minutes: 8
         run: npm ci --prefer-offline --no-audit --no-fund --fetch-retries=2 --fetch-timeout=45000
-
-      - name: Set iOS release version
-        run: python3 scripts/release_version.py apply --version "$APP_VERSION" --build-number "$BUILD_NUMBER"
 
       - name: Expo prebuild
         working-directory: ${{ env.FRONTEND_DIR }}
@@ -223,7 +187,7 @@ jobs:
           path: |
             ${{ env.FRONTEND_DIR }}/ios/Pods
             ~/Library/Caches/CocoaPods
-          key: ${{ runner.os }}-${{ runner.arch }}-pods-release-xcframeworks-${{ steps.xcode.outputs.version }}-${{ needs.prepare.outputs.config_hash }}-${{ hashFiles('Frontend/package-lock.json', 'Frontend/native/modules/**/*.podspec') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-pods-release-xcframeworks-${{ steps.xcode.outputs.version }}-${{ inputs.config_hash }}-${{ hashFiles('Frontend/package-lock.json', 'Frontend/native/modules/**/*.podspec') }}
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-pods-release-xcframeworks-${{ steps.xcode.outputs.version }}-
 
@@ -326,6 +290,9 @@ jobs:
               bundle = plistlib.load(file)
           if bundle.get('CFBundleIdentifier') != config['ios']['bundleIdentifier']:
               raise SystemExit('The iOS bundle identifier does not match the release configuration.')
+          if (bundle.get('CFBundleShortVersionString') != config['version']
+              or bundle.get('CFBundleVersion') != config['ios']['buildNumber']):
+              raise SystemExit('The iOS bundle version does not match the committed app manifest.')
           schemes = {scheme for entry in bundle.get('CFBundleURLTypes', []) for scheme in entry.get('CFBundleURLSchemes', [])}
           if 'hygrow-auth' not in schemes:
               raise SystemExit('The iOS bundle is missing the HyGrow sign-in callback scheme.')
@@ -352,11 +319,8 @@ jobs:
     permissions:
       contents: write
     needs:
-      - prepare
       - build-android
       - build-ios
-    env:
-      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -364,6 +328,7 @@ jobs:
       - name: Checkout source generator
         uses: actions/checkout@v5
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Download APK
@@ -404,21 +369,25 @@ jobs:
           IPA="release/${APP_NAME}-${{ env.RELEASE_TAG }}.ipa"
           SOURCE="release/apps.json"
 
-          if gh release view "${{ env.RELEASE_TAG }}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload "${{ env.RELEASE_TAG }}" \
-              --repo "${{ github.repository }}" \
+          if git show-ref --verify --quiet "refs/tags/$RELEASE_TAG" && [ "$(git rev-parse "$RELEASE_TAG^{commit}")" != "$GITHUB_SHA" ]; then
+            echo "::error::$RELEASE_TAG points to a different commit."
+            exit 1
+          fi
+
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" \
+              --repo "$GITHUB_REPOSITORY" \
               "$APK" "$IPA" "$SOURCE" \
               --clobber
-            gh release edit "${{ env.RELEASE_TAG }}" \
-              --repo "${{ github.repository }}" \
+            gh release edit "$RELEASE_TAG" \
+              --repo "$GITHUB_REPOSITORY" \
               --title "HyGrow $RELEASE_TAG" \
               --notes-file "$RUNNER_TEMP/release-notes.md" --latest
           else
-            # The prepare job already pushed the tag. Verify it without targeting a commit.
-            gh release create "${{ env.RELEASE_TAG }}" \
-              --repo "${{ github.repository }}" \
+            gh release create "$RELEASE_TAG" \
+              --repo "$GITHUB_REPOSITORY" \
               "$APK" "$IPA" "$SOURCE" \
-              --verify-tag \
+              --target "$GITHUB_SHA" \
               --title "HyGrow $RELEASE_TAG" \
               --notes-file "$RUNNER_TEMP/release-notes.md" --latest
           fi

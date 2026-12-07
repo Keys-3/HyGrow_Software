@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { canOpenMarketInventory, canOpenMarketOrders, getPrimaryNavigation, isPrimaryDestinationActive, isPrimarySectionRoot } from '../src/utils/appNavigation.ts';
+import { canOpenMarketInventory, canOpenMarketOrders, getPrimaryNavigation, hasStackHistory, isPrimaryDestinationActive, isPrimarySectionRoot } from '../src/utils/appNavigation.ts';
 
 const route = readFileSync(new URL('../app/(tabs)/_layout.js', import.meta.url), 'utf8');
 const transitionProvider = readFileSync(new URL('../src/components/transitions/ScreenTransitionProvider.tsx', import.meta.url), 'utf8');
@@ -17,7 +17,7 @@ const require = createRequire(import.meta.url);
 const { StackRouter } = require('../node_modules/expo-router/build/react-navigation/routers/StackRouter.js');
 const CommonActions = require('../node_modules/expo-router/build/react-navigation/routers/CommonActions.js');
 
-function mountTabs(platform, { width = 1200, pathname = '/dashboard', index = 0, params, focused = true } = {}) {
+function mountTabs(platform, { width = 1200, pathname = '/dashboard', index = 0, childIndex, params, focused = true, role = 'farmer' } = {}) {
   const jsx = (type, props) => ({ type, props });
   const Tabs = Object.assign(() => null, { Screen: 'Screen', Protected: 'Protected' });
   const Stack = Object.assign(() => null, { Screen: 'Screen', Protected: 'Protected' });
@@ -37,14 +37,16 @@ function mountTabs(platform, { width = 1200, pathname = '/dashboard', index = 0,
       Stack,
       useIsFocused: () => focused,
       usePathname: () => pathname,
-      useRootNavigationState: () => ({ index: 0, routes: [{ state: { index, routes: [{}, {}].map(() => ({ params })) } }] }),
+      useRootNavigationState: () => ({ index: 0, routes: [{ state: { index, routes: [{}, {}].map(() => ({
+        params, state: childIndex === undefined ? undefined : { index: childIndex, routes: [{}, {}] },
+      })) } }] }),
       useRouter: () => ({}),
     },
-    '../../src/hooks/useAuth': () => ({ user: { role: 'farmer' }, isAuthenticated: true, authInitialized: true }),
+    '../../src/hooks/useAuth': () => ({ user: { role }, isAuthenticated: true, authInitialized: true }),
     '../../src/store/useAppStore': () => () => {},
     '../../src/theme/theme': { useThemeColors: () => ({}), borderRadius: {} },
     '../../src/components/transitions/ScreenTransitionProvider': { useDetailScreenTransition: () => ({ animation: 'slide_from_right' }) },
-    '../../src/utils/appNavigation': { isPrimarySectionRoot },
+    '../../src/utils/appNavigation': { isPrimarySectionRoot, hasStackHistory },
   };
   const exports = {};
   runInNewContext(outputText, {
@@ -67,6 +69,7 @@ function mountTabs(platform, { width = 1200, pathname = '/dashboard', index = 0,
     nativeStack: navigator.type === Stack,
     drawerAvailable: rendered.props.enabled,
     canSwipeOpen: rendered.props.canSwipeOpen,
+    keepSectionOnBack: rendered.props.keepSectionOnBack,
     focus: (value) => { focused = value; },
   };
 }
@@ -100,7 +103,7 @@ test('native sections use a stack with platform back gestures and native scene h
 
 test('the compact drawer can swipe open on primary roots and leaves stacked screens to Back', () => {
   for (const platform of ['android', 'ios']) {
-    for (const pathname of ['/dashboard', '/ai', '/plants', '/market', '/settings']) {
+    for (const pathname of ['/dashboard', '/ai', '/plants', '/inventory/listed', '/settings']) {
       const root = mountTabs(platform, { width: 390, pathname });
       assert.equal(root.drawerAvailable, true);
       assert.equal(root.canSwipeOpen, true);
@@ -109,13 +112,19 @@ test('the compact drawer can swipe open on primary roots and leaves stacked scre
       { pathname: '/dashboard/temperature' },
       { pathname: '/settings', index: 1 },
       { pathname: '/settings', params: { section: 'account' } },
+      { pathname: '/plants', params: { view: 'trends' } },
+      { pathname: '/orders' }, // Farmer order management is reached through Inventory.
+      { pathname: '/market/cart', role: 'customer', childIndex: 1 },
     ]) {
       const detail = mountTabs(platform, { width: 390, ...input });
       assert.equal(detail.drawerAvailable, true);
       assert.equal(detail.canSwipeOpen, false);
     }
+    const cartRoot = mountTabs(platform, { width: 390, pathname: '/market/cart', role: 'customer', childIndex: 0 });
+    assert.equal(cartRoot.canSwipeOpen, true);
   }
   assert.equal(mountTabs('ios', { width: 1024 }).drawerAvailable, false);
+  assert.equal(mountTabs('android', { width: 1024 }).keepSectionOnBack, true);
   assert.equal(mountTabs('ios', { width: 390, focused: false }).drawerAvailable, false);
 });
 
@@ -158,6 +167,7 @@ function mountTransition(platform) {
     },
     'react-native': { Platform: { OS: platform } },
     'expo-router/react-navigation': { CommonActions },
+    '../../utils/appNavigation': { hasStackHistory },
     'expo-router': {
       useNavigationContainerRef: () => ({
         getRootState: () => ({ index: 0, routes: [{ name: '(tabs)', state: shell }] }),
@@ -195,6 +205,7 @@ function mountTransition(platform) {
     nestedRegion,
     back: () => apply(CommonActions.goBack()),
     routes: () => Array.from(shell.routes, ({ name, params }) => [name, params]),
+    nestedRouteNames: () => Array.from(shell.routes[shell.index].state?.routes ?? [], route => route.name),
     actions,
   };
 }
@@ -212,6 +223,26 @@ test('a native sidebar switch clears old details, while a pushed Settings detail
     assert.equal(navigation.back(), true);
     assert.deepEqual(navigation.routes(), [['settings', undefined]]);
   }
+});
+
+test('choosing Cart in the native sidebar leaves Cart as the only nested screen', () => {
+  const navigation = mountTransition('android');
+  navigation.focusPath('/market/cart');
+  navigation.navigate('/market/cart', 'Cart', 'sidebar');
+  assert.deepEqual(navigation.actions, ['RESET']);
+  assert.deepEqual(navigation.routes(), [['market', undefined]]);
+  assert.deepEqual(navigation.nestedRouteNames(), ['cart']);
+  assert.equal(navigation.back(), false);
+});
+
+test('native section shortcuts discard the previous stack while detail shortcuts push', () => {
+  const navigation = mountTransition('ios');
+  navigation.navigate('/settings', 'Settings', 'tab');
+  assert.deepEqual(navigation.routes(), [['settings', undefined]]);
+  navigation.focusPath('/settings')('/manage-devices', 'Manage devices', 'section');
+  assert.deepEqual(navigation.routes(), [['settings', undefined], ['manage-devices', {}]]);
+  assert.equal(navigation.back(), true);
+  assert.deepEqual(navigation.routes(), [['settings', undefined]]);
 });
 
 test('sidebar navigation on the web retains the normal browser history entry', () => {

@@ -29,6 +29,7 @@ function renderRoute(sensorId, preferences = {}, current = null, activeSet, targ
     '../../../src/utils/telemetry': { SENSOR_HEALTH_KEYS, sensorNote },
     '../../../src/utils/dashboardTelemetry': dashboardTelemetry,
     '../../../src/utils/plantThresholds': { targetStatus },
+    '../../../src/components/SensorTrend': 'SensorTrend',
     '../../../src/hooks/useMultiSensorSets': { useMultiSensorSets: () => ({
       activeSet, targetContext, activeTelemetry: current, source: current ? 'cloud' : 'unavailable', history: [],
     }) },
@@ -77,4 +78,11 @@ test('sensor detail uses the sample period and shows the matching critical statu
   const detail = JSON.stringify(route.type(route.props));
   assert.match(detail, /Night targets/);
   assert.match(detail, /Critical/);
+});
+
+test('sensor detail uses the same line chart component as dashboard cards', () => {
+  const route = renderRoute('temperature');
+  const detail = JSON.stringify(route.type(route.props));
+  assert.match(detail, /"type":"SensorTrend","props":\{"readings":\[\]/);
+  assert.match(detail, /"plotHeight":224/);
 });

@@ -4,6 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
 import { getVisibleSensorKeys } from '../src/utils/telemetry.ts';
+import { plantLogWindow } from '../src/utils/plantLogWindow.ts';
 
 const source = readFileSync(new URL('../src/components/DeviceCropWorkspace.js', import.meta.url), 'utf8');
 const { outputText } = ts.transpileModule(source, { compilerOptions: {
@@ -15,7 +16,7 @@ const activeDevice = { deviceId: 'board-b', name: 'Greenhouse', ownershipEpoch: 
 const earlier = { id: 'earlier', deviceId: 'board-a', deviceName: 'Former nursery', ownershipEpoch: 1, crop: 'Basil', status: 'harvested' };
 const active = { id: 'active', deviceId: 'board-b', deviceName: 'Former greenhouse', ownershipEpoch: 2, crop: 'Kale', status: 'active' };
 
-function mount({ params = {}, isDetail = false, devices = [inactiveDevice, activeDevice], cycles = [earlier, active], coolify = false, telemetry = {} } = {}) {
+function mount({ params = {}, isDetail = false, devices = [inactiveDevice, activeDevice], cycles = [earlier, active], coolify = false, telemetry = {}, period = '7d' } = {}) {
   let stateIndex = 0;
   const jsx = (type, props) => ({ type, props });
   const exports = {};
@@ -27,7 +28,8 @@ function mount({ params = {}, isDetail = false, devices = [inactiveDevice, activ
       useCallback: callback => callback, useEffect() {}, useMemo: callback => callback(), useRef: current => ({ current }),
       useState(initial) {
         const index = stateIndex++;
-        return [index === 0 ? { uid, settled: true, items: cycles } : initial, value => updates.push(value)];
+        const value = index === 0 ? { uid, settled: true, items: cycles } : initial === '7d' ? period : initial;
+        return [value, update => updates.push(update)];
       },
     },
     'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' },
@@ -38,7 +40,7 @@ function mount({ params = {}, isDetail = false, devices = [inactiveDevice, activ
     '../services/coolifyAccount': { usesCoolifyAccounts: coolify, getCoolifySessionUid: () => uid },
     '../store/useAppStore': { __esModule: true, default: select => select(state) },
     '../store/deviceDirectory': { useDeviceDirectory: () => ({ uid, devices, activeDeviceId: 'board-b' }), managedSetId: id => 'device:' + id },
-    '../utils/plantLogWindow': { plantLogsInWindow: records => records },
+    '../utils/plantLogWindow': { plantLogWindow },
     '../utils/plantThresholds': { getFarmDateString: () => '2026-11-30' },
     '../utils/cropStages': { estimateCropStage: () => ({ stage: 'Vegetative' }) },
     '../utils/sensorPreferences': { SENSOR_CHANNELS: {} },
@@ -140,10 +142,12 @@ test('a disabled board sensor is excluded from live charts while its historical 
   const params = { mode: 'paired', deviceId: 'board-b' };
   const telemetry = { current: { deviceId: 'board-b', sensorStatus: { dht: { enabled: false, state: 'disabled' } } } };
   const historical = mount({ isDetail: true, params, telemetry });
-  const live = mount({ isDetail: true, params: { ...params, view: 'trends' }, telemetry });
+  const trendRoute = mount({ isDetail: true, params: { ...params, view: 'trends' }, telemetry });
+  const live = mount({ isDetail: true, params, telemetry, period: 'live' });
   const hasTemperature = result => find(result.output, element => element.type === 'PlantEvidenceWorkspace')
     .props.metrics.some(metric => metric.key === 'temperature');
   assert.equal(hasTemperature(historical), true);
+  assert.equal(hasTemperature(trendRoute), true);
   assert.equal(hasTemperature(live), false);
 });
 

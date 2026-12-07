@@ -3,6 +3,7 @@ import { useGlobalSearchParams, useNavigationContainerRef, usePathname, useRoute
 import { CommonActions } from 'expo-router/react-navigation';
 import { Platform } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
+import { hasStackHistory } from '../../utils/appNavigation';
 
 export function useDetailScreenTransition() {
   const reduceMotion = useReducedMotion();
@@ -21,7 +22,8 @@ export function useOpenDeviceScreen() {
       if (deviceId && currentDeviceId !== deviceId) router.replace(href as Href);
       return;
     }
-    router.navigate(href as Href);
+    if (Platform.OS === 'web') router.navigate(href as Href);
+    else router.push(href as Href);
   };
 }
 export function useNavigationTransition() {
@@ -50,7 +52,7 @@ function scrollActiveWebSceneToTop() {
 export function ScreenTransitionProvider({ children }: React.PropsWithChildren) {
   const router = useRouter();
   const pathname = usePathname();
-  const { section } = useGlobalSearchParams();
+  const { section, view } = useGlobalSearchParams();
   const navigation = useNavigationContainerRef();
   const pendingScroll = useRef<string | null>(null);
 
@@ -67,15 +69,18 @@ export function ScreenTransitionProvider({ children }: React.PropsWithChildren) 
     if (!href) return;
     const destination = normalize(href);
     const samePath = destination === normalize(pathname);
-    if (mode === 'sidebar' && Platform.OS !== 'web') {
-      if (samePath && !(destination === '/settings' && section !== undefined)) return;
+    const sectionDetail = (destination === '/settings' && section !== undefined)
+      || (destination === '/plants' && view === 'trends');
+    if ((mode === 'sidebar' || mode === 'tab') && Platform.OS !== 'web') {
       const root = navigation.getRootState();
       const focused = root?.routes[root.index];
       const shell = focused?.name === '(tabs)' ? focused.state : undefined;
-      const name = destination.slice(1);
+      if (samePath && !hasStackHistory(shell) && !sectionDetail) return;
+      const [name, child] = destination.slice(1).split('/');
       if (shell?.stale === false && shell.type === 'stack' && shell.routeNames.includes(name)) {
-        // A sidebar choice starts the section at its root, without carrying any open detail routes.
-        navigation.dispatch({ ...CommonActions.reset({ ...shell, index: 0, routes: [{ name }] }), target: shell.key });
+        // Start the selected section at its root and discard the previous section's details.
+        const route = child ? { name, state: { index: 0, routes: [{ name: child }] } } : { name };
+        navigation.dispatch({ ...CommonActions.reset({ ...shell, index: 0, routes: [route] }), target: shell.key });
       } else {
         router.replace(href as Href);
       }
@@ -84,7 +89,7 @@ export function ScreenTransitionProvider({ children }: React.PropsWithChildren) 
     if (mode === 'sidebar') {
       if (samePath) {
         pendingScroll.current = null;
-        if (destination === '/settings' && section !== undefined) {
+        if (sectionDetail) {
           router.push(href as Href);
           return;
         }
@@ -98,6 +103,6 @@ export function ScreenTransitionProvider({ children }: React.PropsWithChildren) 
     if (samePath) return;
     if (replace) router.replace(href as Href);
     else router.push(href as Href);
-  }, [navigation, pathname, router, section]);
+  }, [navigation, pathname, router, section, view]);
   return <NavigationContext.Provider value={navigate}>{children}</NavigationContext.Provider>;
 }

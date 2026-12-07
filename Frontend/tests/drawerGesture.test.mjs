@@ -10,8 +10,9 @@ const { outputText } = ts.transpileModule(source, {
   compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS },
 });
 
-function mountDrawer(platform = 'ios') {
-  let presented = false;
+function mountDrawer(platform = 'ios', { canSwipeOpen = true, initiallyPresented = false } = {}) {
+  let presented = initiallyPresented;
+  let backHandler;
   let haptics = 0;
   let active = false;
   let rejected = false;
@@ -33,10 +34,12 @@ function mountDrawer(platform = 'ios') {
   const modules = {
     'react/jsx-runtime': { jsx, jsxs: jsx },
     react: {
-      useCallback: callback => callback, useMemo: callback => callback(), useEffect() {}, useLayoutEffect() {},
-      useRef: current => ({ current }), useState: value => [value, next => { presented = next; }],
+      createContext: () => ({ Provider: 'DrawerRootProvider' }),
+      useCallback: callback => callback, useMemo: callback => callback(), useEffect: callback => callback(), useLayoutEffect() {},
+      useRef: current => ({ current }), useState: () => [initiallyPresented, next => { presented = next; }],
     },
-    'react-native': { Platform: { OS: platform }, View: 'View', StyleSheet: { create: styles => styles }, useWindowDimensions: () => ({ width: 390 }) },
+    'react-native': { Platform: { OS: platform }, View: 'View', StyleSheet: { create: styles => styles }, useWindowDimensions: () => ({ width: 390 }),
+      BackHandler: { addEventListener: (_event, callback) => { backHandler = callback; return { remove() {} }; } } },
     'react-native-gesture-handler': {
       GestureDetector: 'GestureDetector',
       Gesture: { Pan: () => panBuilder },
@@ -53,7 +56,7 @@ function mountDrawer(platform = 'ios') {
   };
   const exports = {};
   runInNewContext(outputText, { exports, require: name => modules[name] });
-  const host = exports.MobileNavigationShell({ enabled: true, canSwipeOpen: true, children: () => null });
+  const host = exports.MobileNavigationShell({ enabled: true, canSwipeOpen, children: () => null });
   const overlay = host.props.children.props.children[1];
   const { progress } = overlay.props.children.props;
   const touch = (y) => ({ allTouches: [{ x, absoluteX: x, absoluteY: y }] });
@@ -75,8 +78,21 @@ function mountDrawer(platform = 'ios') {
     progress: () => progress.value,
     presented: () => presented,
     haptics: () => haptics,
+    pressBack: () => backHandler?.(),
   };
 }
+
+test('Android Back opens the drawer at a section root, closes an open drawer, and leaves details to the stack', () => {
+  const root = mountDrawer('android');
+  assert.equal(root.pressBack(), true);
+  assert.equal(root.presented(), true);
+  const open = mountDrawer('android', { initiallyPresented: true, canSwipeOpen: false });
+  assert.equal(open.pressBack(), true);
+  assert.equal(open.presented(), false);
+  const detail = mountDrawer('android', { canSwipeOpen: false });
+  assert.equal(detail.pressBack(), false);
+  assert.equal(detail.presented(), false);
+});
 
 test('the sidebar follows a drag before release, including a reversal', () => {
   const drawer = mountDrawer();

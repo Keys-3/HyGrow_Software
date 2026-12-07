@@ -230,7 +230,7 @@ export default function DashboardScreen() {
             </View>
 
             {showQuickActions && <View style={[styles.quickActions, !wideOverview && styles.inlineActions]}>
-              <PressableScale accessibilityRole="button" onPress={() => navigateWithTransition('/plants?view=trends', 'Plant logs', 'tab')} style={[styles.actionCard, !wideOverview && styles.inlineAction]} testID="dashboard-trends">
+              <PressableScale accessibilityRole="button" onPress={() => navigateWithTransition('/plant-log?view=trends', 'Plant logs', 'section')} style={[styles.actionCard, !wideOverview && styles.inlineAction]} testID="dashboard-trends">
                 <Activity size={21} color={theme.accent} />
                 <Text style={styles.actionLabel}>Sensor trends</Text>
                 <ArrowRight size={17} color={theme.textSecondary} />

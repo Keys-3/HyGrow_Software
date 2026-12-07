@@ -111,7 +111,7 @@ test('welcome links stay on the correct platform and return a signed-in user to 
   }
 });
 
-test('Settings opens focused sections and no longer exposes manual device assignments', async () => {
+test('Settings opens focused sections, shows the installed version, and hides manual device assignments', () => {
   const user = { id: 'local-test-farmer', role: 'farmer', name: 'Test farmer', hasPassword: true };
   const set = { id: 'saved-set', name: 'Verified test sensor set', crop: 'Lettuce', deviceId: 'test-board' };
   const state = { user, sensorSets: [set], activeSensorSetId: set.id };
@@ -120,21 +120,16 @@ test('Settings opens focused sections and no longer exposes manual device assign
   let width = 390;
   const platform = { ...native.Platform };
   const navigation = [];
-  let latestAppRelease;
-  let releaseResponse = { ok: true, json: async () => ({ tag_name: 'v3.4.5' }) };
-  const effects = [];
-  const releaseRequests = [];
   const Settings = loadRoute('(tabs)/settings.js', {
     react: {
-      useMemo: callback => callback(), useEffect: callback => effects.push(callback), useId: () => 'settings-id',
-      useState: value => value === undefined
-        ? [latestAppRelease, version => { latestAppRelease = version; }]
-        : [value, noop],
+      useMemo: callback => callback(), useEffect: noop, useId: () => 'settings-id',
+      useState: value => [value, noop],
     },
     'react-native': { ...native, Platform: platform, useWindowDimensions: () => ({ width, height: 800, fontScale: 1 }) },
     'expo-router': { useRouter: () => ({ push: path => navigation.push(path), replace: path => navigation.push(path) }),
       useLocalSearchParams: () => ({ section }) },
     'expo-application': { nativeApplicationVersion: '2.3.4' },
+    '../../app.json': { __esModule: true, default: { expo: { version: '3.4.5' } } },
     '../../src/store/useAppStore': { __esModule: true, default: store },
     '../../src/store/deviceDirectory': { useDeviceDirectory: select => select({ uid: user.id, devices: [], confirmed: true }) },
     '../../src/components/SettingsLayout': { SettingsPage: 'SettingsPage', SettingsRow: 'SettingsRow', SettingsCard: 'SettingsCard', SettingsGroup: 'SettingsGroup' },
@@ -149,11 +144,6 @@ test('Settings opens focused sections and no longer exposes manual device assign
     '../../src/components/transitions/ScreenTransitionProvider': { useNavigationTransition: () => noop },
     '../../src/utils/plantThresholds': { getPlantTargets },
     '../../src/utils/sensorSets': { SENSOR_METRIC_CONFIG },
-  }, 'default', {
-    fetch: async url => {
-      releaseRequests.push(url);
-      return releaseResponse;
-    },
   });
   const overview = Settings();
   assert.equal(collect(overview, node => node.testID === 'settings-sign-out').length, 1);
@@ -170,23 +160,10 @@ test('Settings opens focused sections and no longer exposes manual device assign
   assert.doesNotMatch(JSON.stringify(Settings()), /Edit Profile Information/);
 
   section = 'support';
-  const releaseRow = () => collect(Settings(), node => node.title === 'Latest app release')[0];
-  assert.equal(releaseRow().description, 'Checking…');
-  const checkRelease = effects[0];
-  const cancelCheck = checkRelease();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(releaseRequests, ['https://api.github.com/repos/Keys-3/HyGrow_Software/releases/latest']);
+  const releaseRow = () => collect(Settings(), node => node.title === 'Software version')[0];
   assert.equal(releaseRow().description, '3.4.5');
-  cancelCheck();
-  releaseResponse = { ok: false, status: 429 };
-  const cancelRetry = checkRelease();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(releaseRow().description, 'Unavailable');
-  cancelRetry();
   platform.OS = 'android';
-  checkRelease();
-  assert.equal(releaseRequests.length, 2);
-  assert.match(JSON.stringify(Settings()), /2\.3\.4/);
+  assert.equal(releaseRow().description, '2.3.4');
   platform.OS = 'web';
 
   section = 'legacy-devices';
@@ -273,9 +250,10 @@ test('device navigation keeps the current threshold screen and replaces it for a
   let path = '/device-thresholds';
   const useOpenDeviceScreen = loadRoute('../src/components/transitions/ScreenTransitionProvider.tsx', {
     react: { createContext: () => ({}) },
+    'react-native': { Platform: { OS: 'android' } },
     'expo-router': {
       usePathname: () => path, useGlobalSearchParams: () => ({ deviceId: 'board-1' }),
-      useRouter: () => ({ navigate: href => navigation.push(['navigate', href]), replace: href => navigation.push(['replace', href]) }),
+      useRouter: () => ({ push: href => navigation.push(['push', href]), replace: href => navigation.push(['replace', href]) }),
     },
   }, 'useOpenDeviceScreen');
   useOpenDeviceScreen()('/device-thresholds', 'board-1');
@@ -285,47 +263,104 @@ test('device navigation keeps the current threshold screen and replaces it for a
   assert.equal(navigation[0][1].params.deviceId, 'board-2');
   path = '/manage-devices';
   useOpenDeviceScreen()('/plant-log', 'board-2');
-  assert.equal(navigation[1][0], 'navigate');
+  assert.equal(navigation[1][0], 'push');
   assert.equal(navigation[1][1].pathname, '/plant-log');
 });
 
-test('the mobile disease scan fills the page and cycles flash beside capture and gallery', () => {
-  let stateIndex = 0;
-  let flash = 'auto';
-  const platform = { OS: 'android', select: options => options[platform.OS] };
+function mountDisease(OS, dimensions, focused = true) {
+  let cursor = 0;
+  const states = [];
   const Disease = loadRoute('(tabs)/ai/disease.js', {
     react: { useMemo: callback => callback(), useRef: current => ({ current }), useEffect: noop,
-      useCallback: callback => callback, useState: value => {
-        if (stateIndex++ === 6) return [true, noop];
-        if (value === 'loading') return ['ready', noop];
-        if (value === 'auto') return [flash, update => { flash = update(flash); }];
-        return [value, noop];
+      useState: initial => {
+        const index = cursor++;
+        if (!(index in states)) states[index] = initial === 'loading' ? 'ready' : initial;
+        return [states[index], next => { states[index] = typeof next === 'function' ? next(states[index]) : next; }];
       } },
-    'react-native': { ...native, Platform: platform,
-      useWindowDimensions: () => ({ width: 390, height: 844 }) },
-    'expo-router': { useRouter: () => ({}), useIsFocused: () => true },
+    'react-native': { ...native, Platform: { OS, select: options => options[OS] }, useWindowDimensions: () => dimensions },
+    'expo-router': { useRouter: () => ({}), useIsFocused: () => focused },
     '../../../src/components/ai/DiseaseCamera': { __esModule: true, default: 'DiseaseCamera' },
     '../../../src/store/useAppStore': { __esModule: true, default: select => select({ user: { id: 'owner' } }) },
-    '../../../src/store/deviceDirectory': { useDeviceDirectory: () => ({ uid: 'owner', devices: [
-      { deviceId: 'board', name: 'My board', activeCrop: 'Tomato (Tamatar)', activeCycleId: 'cycle' },
+    '../../../src/store/deviceDirectory': { useDeviceDirectory: () => ({ uid: 'owner', activeDeviceId: 'wrong', devices: [
+      { deviceId: 'wrong', name: 'Methi board', activeCrop: 'Fenugreek (Methi)' },
+      { deviceId: 'correct', name: 'Tomato board', activeCrop: 'Tomato (Tamatar)' },
     ] }) },
     '../../../src/theme/theme': { useThemeColors: () => theme, typography: {}, spacing: scale, borderRadius: scale },
   });
+  return () => { cursor = 0; return Disease(); };
+}
+
+test('the disease camera fills its screen, starts on focus and keeps three controls visible', () => {
+  const render = mountDisease('android', { width: 390, height: 844 });
   for (const expected of ['auto', 'on', 'off', 'auto']) {
-    stateIndex = 0;
-    const screen = Disease();
-    assert.ok([screen.contentContainerStyle].flat(2).filter(Boolean).some(style => style.flexGrow === 1));
-    const [frame] = collect(screen, node => node.testID === 'disease-photo-frame');
-    assert.equal(frame.style.flat().filter(Boolean).at(-1).flexGrow, 1);
-    assert.equal(collect(screen, node => node.type === 'DiseaseCamera')[0].flash, expected);
-    const controls = collect(screen, node => node.testID === 'disease-photo-actions')[0].children.filter(Boolean);
-    assert.deepEqual(Array.from(controls, node => node.accessibilityLabel), [`Flash ${expected}`, 'Take photo', 'Select from gallery']);
+    const screen = render();
+    assert.equal(screen.style.flex, 1);
+    assert.equal(collect(screen, node => node.testID === 'disease-photo-frame')[0].style.flex, 1);
+    const [camera] = collect(screen, node => node.type === 'DiseaseCamera');
+    assert.equal(camera.visible, true);
+    assert.equal(camera.flash, expected);
+    const controls = collect(screen, node => node.testID === 'disease-photo-actions')[0].children;
+    assert.deepEqual(Array.from(controls, node => node.accessibilityLabel), ['Flash ' + expected, 'Take photo', 'Select from gallery']);
+    assert.equal(controls[1].disabled, true);
     controls[0].onPress();
     assert.doesNotMatch(JSON.stringify(screen), /Photo tips|Close camera/);
   }
-  platform.OS = 'web';
-  stateIndex = 0;
-  assert.equal(collect(Disease(), node => node.testID === 'disease-photo-actions')[0].children.filter(Boolean).length, 2);
+
+  const wide = mountDisease('ios', { width: 1194, height: 834 })();
+  const aside = collect(wide, node => node.testID === 'disease-side-column')[0];
+  assert.equal(collect(aside, node => node.testID === 'disease-photo-guide').length, 1);
+  assert.equal(collect(aside, node => node.testID === 'disease-crop-selection').length, 1);
+  const web = mountDisease('web', { width: 1440, height: 900 }, false)();
+  assert.equal(collect(web, node => node.type === 'DiseaseCamera')[0].visible, false);
+  assert.equal(collect(web, node => node.accessibilityLabel === 'Flash unavailable')[0].disabled, true);
+});
+
+test('the device dialog disables unsupported crops and reveals manual crops only on request', () => {
+  const render = mountDisease('ios', { width: 390, height: 844 });
+  let screen = render();
+  assert.match(JSON.stringify(screen), /SELECT/);
+  assert.doesNotMatch(JSON.stringify(screen), /Potato \(Aloo\)/);
+  collect(screen, node => node.testID === 'disease-crop-selection')[0].onPress();
+  screen = render();
+  const [dialog] = collect(screen, node => node.testID === 'disease-device-dialog');
+  assert.equal(collect(dialog, node => node.accessibilityLabel?.startsWith('Methi board'))[0].disabled, true);
+  assert.equal(collect(dialog, node => node.accessibilityLabel?.startsWith('Tomato board'))[0].disabled, false);
+  collect(dialog, node => node.onPress && JSON.stringify(node.children).includes('Select supported crops'))[0].onPress();
+  screen = render();
+  const [crops] = collect(screen, node => node.testID === 'disease-device-dialog');
+  assert.equal(crops.title, 'Supported crops');
+  collect(crops, node => node.onPress && JSON.stringify(node.children).includes('Potato (Aloo)'))[0].onPress();
+  screen = render();
+  assert.equal(collect(screen, node => node.testID === 'disease-device-dialog').length, 0);
+  assert.equal(collect(screen, node => node.accessibilityLabel === 'Take photo')[0].disabled, false);
+  assert.equal(collect(screen, node => node.type === 'DiseaseCamera')[0].visible, true);
+});
+
+test('yield puts the estimate and device picker in a wide side column and keeps the CTA above readings on phones', () => {
+  for (const dimensions of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    const Yield = loadRoute('(tabs)/ai/yield.js', {
+      'react-native': { ...native, useWindowDimensions: () => dimensions },
+      'expo-router': { useRouter: () => ({}) },
+      '../../../src/store/useAppStore': { __esModule: true, default: select => select({ user: { id: 'owner' } }) },
+      '../../../src/store/deviceDirectory': { managedSetId: id => id, useDeviceDirectory: () => ({ uid: 'owner', devices: [
+        { deviceId: 'board', name: 'Grow room', activeCrop: 'Fenugreek (Methi)' },
+      ] }) },
+      '../../../src/hooks/useSensorData': { __esModule: true, default: () => ({}) },
+      '../../../src/services/growthPrediction': { GROWTH_SENSOR_FIELDS: [] },
+      '../../../src/utils/yieldInputs': { buildYieldReadings: () => ({ values: {}, sources: {} }) },
+      '../../../src/theme/theme': { useThemeColors: () => theme, typography: {}, spacing: scale, borderRadius: scale },
+    });
+    const screen = Yield();
+    const [estimate] = collect(screen, node => node.type?.name === 'YieldEstimate');
+    const workspace = estimate.type(estimate);
+    if (dimensions.width > 1000) {
+      const [aside] = collect(workspace, node => node.testID === 'yield-side-column');
+      assert.deepEqual(Array.from(aside.children, item => item.testID), ['yield-estimate-card', 'yield-device-card']);
+    } else {
+      assert.equal(collect(screen, node => node.testID === 'yield-device-trigger').length, 1);
+      assert.deepEqual(Array.from(workspace.children.children, item => item.testID), ['yield-estimate-card', 'yield-readings-card']);
+    }
+  }
 });
 
 test('Ask HyGrow measures the native route origin for iOS keyboard avoidance', () => {

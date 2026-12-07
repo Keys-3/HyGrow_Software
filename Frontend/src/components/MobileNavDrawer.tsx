@@ -123,7 +123,7 @@ export function MobileNavDrawer({ width, progress, closeButtonRef, onClose }: Mo
                 <PressableScale
                   key={item.name}
                   accessibilityRole="button"
-                  onPress={() => handleNavigate(item.href, item.name, item.key === 'cart' ? 'section' : 'sidebar')}
+                  onPress={() => handleNavigate(item.href, item.name, Platform.OS === 'web' && item.key === 'cart' ? 'section' : 'sidebar')}
                   onHoverIn={() => setHoveredItem(item.name)}
                   onHoverOut={() => setHoveredItem(null)}
                   activeScale={0.97}

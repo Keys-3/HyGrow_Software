@@ -10,7 +10,7 @@ import { managedSetId, refreshOwnedDevices, selectManagedDevice, useDeviceDirect
 import { createDeviceCycleObservation, harvestDeviceCycle, listAllDeviceCycles, listDeviceCycleLogs, listDeviceCycleObservations } from '../services/ownedDevices';
 import { readPhotoBase64 } from '../services/logPhotoFiles';
 import { PlantLogExportDialog } from './PlantLogExportDialog';
-import { plantLogsInWindow } from '../utils/plantLogWindow';
+import { plantLogWindow } from '../utils/plantLogWindow';
 import { getFarmDateString } from '../utils/plantThresholds';
 import { estimateCropStage, getCropStageNames } from '../utils/cropStages';
 import { SENSOR_CHANNELS } from '../utils/sensorPreferences';
@@ -48,7 +48,8 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
   const [records, setRecords] = useState({ scope: null, days: [], notes: [] });
   const [action, setAction] = useState(null);
   const [editing, setEditing] = useState(null);
-  const [period, setPeriod] = useState(view === 'trends' ? 'live' : '7d');
+  const [period, setPeriod] = useState('7d');
+  const [chartDay, setChartDay] = useState(null);
   const [notes, setNotes] = useState('');
   const [stage, setStage] = useState('');
   const [photo, setPhoto] = useState(null);
@@ -137,7 +138,8 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
   }, [uid, focused, refreshCycles]);
 
   useEffect(() => {
-    setPeriod(view === 'trends' ? 'live' : '7d');
+    setPeriod('7d');
+    setChartDay(null);
     observationAttempt.current = null;
     setAction(null);
     setEditing(null);
@@ -280,7 +282,20 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
   const actualPeriod = period === 'live' && !isCurrent ? '7d' : period;
   const chartKeys = actualPeriod === 'live' ? liveKeys : savedKeys;
   const visibleMetrics = metrics.filter(metric => chartKeys.includes(metric.key));
-  const filtered = plantLogsInWindow(allLogs, actualPeriod, getFarmDateString(reference, timeZone));
+  const latestDay = getFarmDateString(reference, timeZone);
+  const chartEnd = chartDay && chartDay < latestDay ? chartDay : latestDay;
+  const plantingDay = cycle?.plantingDate?.slice(0, 10);
+  const chartWindow = plantLogWindow(actualPeriod, chartEnd,
+    actualPeriod === '365d' ? allLogs.at(-1)?.dateString ?? plantingDay : plantingDay);
+  const chartLogs = chartWindow ? allLogs.filter(day => day.dateString >= chartWindow.from && day.dateString <= chartWindow.to) : [];
+  const changePeriod = next => {
+    if (next === 'live') setChartDay(null);
+    setPeriod(next);
+  };
+  const anchorChart = day => {
+    if (actualPeriod === 'live') setPeriod('7d');
+    setChartDay(day && day < latestDay ? day : null);
+  };
   const input = (label, value, onChangeText, options = {}) => <TextInput accessibilityLabel={label} placeholder={label}
     placeholderTextColor={theme.textMuted} value={value} onChangeText={onChangeText} style={styles.input} {...options} />;
   const Button = ({ label, onPress, disabled = false, selected, centered, grouped, primary }) => <PressableScale accessibilityRole="button"
@@ -434,7 +449,8 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
         timeZone, status: cycle.status, endedAt: cycle.endedAt } : null}
       sensorSet={{ id: managedSetId(selected.deviceId), name: selectedName,
         ...(cycle && { cropTargets: { crop: cycle.crop, timeZone, targets: cycle.targets, nightTargets: cycle.nightTargets } }) }}
-      logs={filtered} allLogs={allLogs} metrics={visibleMetrics} period={actualPeriod} onPeriod={setPeriod}
+      logs={allLogs} chartLogs={chartLogs} chartWindow={chartWindow} showingEarlierDates={chartEnd < latestDay}
+      onChartDay={anchorChart} metrics={visibleMetrics} period={actualPeriod} onPeriod={changePeriod}
       liveEnabled={isCurrent} trendsEnabled={trendsEnabled} canAdd={isCurrent} logOptions={logOptions}
       deviceOffline={Boolean(device && !telemetryLoading && stale)}
       onAdd={() => openLog(null)}
@@ -447,7 +463,7 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
         : 'Choose a crop to start tracking readings for this device.'}
     />
     {cycle && recordScope && exportScope === recordScope && <PlantLogExportDialog cropName={cycle.crop}
-      dates={allLogs.map(day => day.dateString)} currentDates={actualPeriod === 'live' ? [] : filtered.map(day => day.dateString)}
+      dates={allLogs.map(day => day.dateString)} currentDates={actualPeriod === 'live' ? [] : chartLogs.map(day => day.dateString)}
       onClose={() => setExportScope(null)} onExport={selection => exportRecords(allLogs, selection)} />}
   </ScrollView>;
 }

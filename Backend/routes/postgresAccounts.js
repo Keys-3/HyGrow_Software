@@ -38,6 +38,8 @@ export function createPostgresAccountsRouter({ accounts, authLimits, recovery, r
     const verificationLimit = recoveryLimits.verify ?? createRateLimit({ max: 15 });
     const contactLimit = recoveryLimits.contact ?? createRateLimit({ max: 15 });
     const confirmLimit = recoveryLimits.confirm ?? createRateLimit({ max: 15 });
+    const codeLimit = recoveryLimits.code ?? createRateLimit({ max: 15 });
+    const phoneVerificationLimit = recoveryLimits.phoneVerification ?? createRateLimit({ max: 20 });
     const resetLimits = recoveryLimits.reset ?? [createRateLimit({ max: 10 })];
     router.post('/recovery/request', ...resetLimits, (req, res) => {
       res.status(202).json({ success: true });
@@ -45,6 +47,14 @@ export function createPostgresAccountsRouter({ accounts, authLimits, recovery, r
     });
     router.post('/recovery/confirm', confirmLimit, async (req, res) =>
       res.json(await recovery.confirm(req.body)));
+    router.get('/password/reset-code', async (req, res) =>
+      res.json({ methods: await recovery.resetCodeMethods(bearer(req)) }));
+    router.post('/password/reset-code', codeLimit, async (req, res) => {
+      await recovery.requestResetCode(bearer(req), req.body);
+      res.status(202).json({ success: true });
+    });
+    router.post('/password/reset-code/confirm', confirmLimit, async (req, res) =>
+      res.json(await recovery.confirmResetCode(bearer(req), req.body)));
     router.post('/email/verify', verificationLimit, async (req, res) =>
       res.json(await recovery.requestVerification(bearer(req))));
     router.post('/email/change', contactLimit, async (req, res) => {
@@ -53,6 +63,9 @@ export function createPostgresAccountsRouter({ accounts, authLimits, recovery, r
     });
     router.patch('/phone', contactLimit, async (req, res) =>
       res.json({ user: await recovery.changePhone(bearer(req), req.body) }));
+    router.get('/phone/verify', async (req, res) => res.json({ contact: await recovery.phoneStatus(bearer(req)) }));
+    router.post('/phone/verify', phoneVerificationLimit, async (req, res) =>
+      res.json({ contact: await recovery.phoneStatus(bearer(req), req.body ?? {}) }));
   }
   return router;
 }

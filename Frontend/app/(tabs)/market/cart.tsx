@@ -1,15 +1,19 @@
 import { useRouter } from 'expo-router';
 import { ArrowLeft, ChevronRight } from 'lucide-react-native';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { PressableScale } from '../../../src/components/PressableScale';
 import { useMarketCart } from '../../../src/components/MarketCart';
+import { useOpenDrawerAtRoot } from '../../../src/components/MobileNavigationShell';
+import { useNavigationTransition } from '../../../src/components/transitions/ScreenTransitionProvider';
 import { borderRadius, spacing, typography, useThemeColors } from '../../../src/theme/theme';
 
 export default function MarketCartScreen() {
   const router = useRouter();
+  const openDrawerAtRoot = useOpenDrawerAtRoot();
+  const navigate = useNavigationTransition();
   const colors = useThemeColors();
   const { items, remove } = useMarketCart();
-  const goBack = () => router.canGoBack() ? router.back() : router.replace('/market');
+  const goBack = openDrawerAtRoot ?? (() => router.canGoBack() ? router.back() : router.replace('/market'));
 
   return (
     <ScrollView style={{ backgroundColor: colors.background }} contentContainerStyle={styles.content}>
@@ -21,7 +25,9 @@ export default function MarketCartScreen() {
       {items.length === 0 && <>
         <Text style={{ color: colors.textSecondary }}>Your cart is empty.</Text>
         <PressableScale accessibilityRole="button" style={[styles.button, { backgroundColor: colors.action }]}
-          onPress={() => router.navigate('/market')}>
+          onPress={() => Platform.OS === 'web'
+            ? router.navigate('/market')
+            : navigate('/market', 'Marketplace', 'sidebar')}>
           <Text style={[styles.checkoutLabel, { color: colors.actionText }]}>Browse marketplace</Text>
         </PressableScale>
       </>}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { BackHandler, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import {
@@ -16,14 +16,20 @@ const isWeb = Platform.OS === 'web';
 // Start just inside Android's system Back edge when gesture navigation owns that edge.
 const edgeWidth = Platform.OS === 'android' ? 56 : 32;
 const dragSlop = 10;
+const DrawerRootContext = createContext<(() => void) | null>(null);
+
+export function useOpenDrawerAtRoot() {
+  return useContext(DrawerRootContext);
+}
 
 interface MobileNavigationShellProps {
   enabled: boolean;
   canSwipeOpen: boolean;
+  keepSectionOnBack?: boolean;
   children: (openDrawer: () => void, expanded: boolean) => ReactNode;
 }
 
-export function MobileNavigationShell({ enabled, canSwipeOpen, children }: MobileNavigationShellProps) {
+export function MobileNavigationShell({ enabled, canSwipeOpen, keepSectionOnBack = false, children }: MobileNavigationShellProps) {
   const { width } = useWindowDimensions();
   const drawerWidth = Math.min(width * 0.84, 320);
   const [presented, setPresented] = useState(false);
@@ -78,13 +84,15 @@ export function MobileNavigationShell({ enabled, canSwipeOpen, children }: Mobil
   }, [enabled, progress, targetOpen, tracking]);
 
   useEffect(() => {
-    if (Platform.OS !== 'android' || !showingDrawer) return;
+    if (Platform.OS !== 'android' || (!enabled && !keepSectionOnBack)) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      closeDrawer();
+      if (showingDrawer) closeDrawer();
+      else if (enabled && canSwipeOpen) openDrawer();
+      else return keepSectionOnBack;
       return true;
     });
     return () => subscription.remove();
-  }, [showingDrawer, closeDrawer]);
+  }, [enabled, showingDrawer, canSwipeOpen, keepSectionOnBack, openDrawer, closeDrawer]);
 
   useLayoutEffect(() => {
     if (!isWeb || !showingDrawer) return;
@@ -175,7 +183,9 @@ export function MobileNavigationShell({ enabled, canSwipeOpen, children }: Mobil
       <View style={styles.shell} collapsable={false}>
         <View ref={screenRef} style={styles.screen} collapsable={false} accessibilityElementsHidden={showingDrawer}
           importantForAccessibility={showingDrawer ? 'no-hide-descendants' : 'auto'}>
-          {children(openDrawer, showingDrawer)}
+          <DrawerRootContext.Provider value={!isWeb && enabled && canSwipeOpen ? openDrawer : null}>
+            {children(openDrawer, showingDrawer)}
+          </DrawerRootContext.Provider>
         </View>
         {enabled && (
           <View ref={overlayRef} style={[styles.overlay, isWeb && !showingDrawer && styles.hidden]}

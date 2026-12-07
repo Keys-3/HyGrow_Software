@@ -20,7 +20,7 @@ import { useThemeColors, borderRadius } from '../../src/theme/theme';
 import useAppStore from '../../src/store/useAppStore';
 import { DeviceDirectoryBootstrap } from '../../src/store/deviceDirectory';
 import { useDetailScreenTransition, useOpenDeviceScreen } from '../../src/components/transitions/ScreenTransitionProvider';
-import { isPrimarySectionRoot } from '../../src/utils/appNavigation';
+import { hasStackHistory, isPrimarySectionRoot } from '../../src/utils/appNavigation';
 import { playSelectionHaptic } from '../../src/utils/touchFeedback';
 
 function LiveSensorConnection() {
@@ -71,7 +71,9 @@ export default function TabLayout() {
   const showDesktopNavigation = width >= 768;
   const shell = navigation?.routes[navigation.index]?.state;
   const activeScreen = shell?.routes[shell.index];
-  const canSwipeDrawer = shell?.index === 0 && isPrimarySectionRoot(pathname) && !activeScreen?.params?.section;
+  const isDrawerRoot = shell?.index === 0 && !hasStackHistory(shell)
+    && isPrimarySectionRoot(pathname, user?.role)
+    && !activeScreen?.params?.section && activeScreen?.params?.view !== 'trends';
   const route = pathname.split('/')[1];
 
   if (!authInitialized) {
@@ -177,7 +179,8 @@ export default function TabLayout() {
 
   return (
     <MarketCartProvider key={(isAuthenticated && user?.id) || 'guest'}>
-      <MobileNavigationShell enabled={!showDesktopNavigation && isAuthenticated && isFocused} canSwipeOpen={canSwipeDrawer}>
+      <MobileNavigationShell enabled={!showDesktopNavigation && isAuthenticated && isFocused} canSwipeOpen={isDrawerRoot}
+        keepSectionOnBack={showDesktopNavigation && isAuthenticated && isFocused && isDrawerRoot}>
         {renderShell}
       </MobileNavigationShell>
     </MarketCartProvider>

@@ -108,6 +108,16 @@ export function passwordResetEmail(resetUrl) {
   });
 }
 
+export function passwordResetCodeEmail(code) {
+  return renderEmail({
+    subject: 'Your HyGrow password reset code',
+    title: 'Reset your password',
+    paragraphs: ['Enter this code in HyGrow to reset your password. It expires in 10 minutes.'],
+    code,
+    note: 'If you did not request a password reset, you can ignore this email.',
+  });
+}
+
 export function accountEmailVerification(url) {
   return renderEmail({
     subject: 'Verify your HyGrow sign-in email',

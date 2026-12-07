@@ -6,7 +6,28 @@ on:
 permissions:
   contents: read
 jobs:
+  release-plan:
+    name: Check software version
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.version.outputs.release }}
+      tag: ${{ steps.version.outputs.tag }}
+      config_hash: ${{ steps.version.outputs.config_hash }}
+    steps:
+      - uses: actions/checkout@v5
+        if: github.event_name == 'push' && !github.event.deleted
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare the pushed software version
+        id: version
+        if: github.event_name == 'push' && !github.event.deleted
+        env:
+          BEFORE_REVISION: ${{ github.event.before }}
+        run: python3 scripts/release_version.py check-push "$BEFORE_REVISION" "$GITHUB_SHA"
+
   verify:
+    needs: release-plan
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest]
@@ -33,6 +54,7 @@ jobs:
       - run: python scripts/test_release_version.py
       - run: python scripts/test_gradle_release.py
       - run: npm --prefix Frontend run build:web
+        if: github.event_name == 'pull_request' || needs.release-plan.outputs.release == 'true'
         env:
           EXPO_PUBLIC_BACKEND_URL: https://example.invalid
   database-integration:
@@ -75,15 +97,28 @@ jobs:
         working-directory: Backend
 
   deploy-web:
-    needs: [verify, database-integration]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Keys-3/HyGrow_Software'
+    needs: [release-plan, verify, database-integration]
+    if: needs.release-plan.outputs.release == 'true' && github.repository == 'Keys-3/HyGrow_Software'
     uses: ./.github/workflows/deploy-coolify.yml
     secrets:
       HYGROW_COOLIFY_WEBHOOK_SECRET: ${{ secrets.HYGROW_COOLIFY_WEBHOOK_SECRET }}
 
   publish-ota:
-    needs: [verify, database-integration]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Keys-3/HyGrow_Software'
+    needs: [release-plan, verify, database-integration]
+    if: needs.release-plan.outputs.release == 'true' && github.repository == 'Keys-3/HyGrow_Software'
     uses: ./.github/workflows/eas-update.yml
     secrets:
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+
+  build-mobile:
+    needs: [release-plan, verify, database-integration]
+    if: needs.release-plan.outputs.release == 'true' && github.repository == 'Keys-3/HyGrow_Software'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/build-release-unsigned.yml
+    with:
+      tag: ${{ needs.release-plan.outputs.tag }}
+      config_hash: ${{ needs.release-plan.outputs.config_hash }}
+    secrets:
+      HYGROW_ANDROID_RELEASE_KEYSTORE: ${{ secrets.HYGROW_ANDROID_RELEASE_KEYSTORE }}
+      HYGROW_ANDROID_RELEASE_PASSWORD: ${{ secrets.HYGROW_ANDROID_RELEASE_PASSWORD }}

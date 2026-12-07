@@ -38,7 +38,7 @@ The production entry point is `server.js` and starts the Coolify API. Coolify re
 
 With SMTP configured, the API sends a welcome email after password or Google signup. Use port 465 for implicit TLS. Other ports require STARTTLS, including the default port 587. Set `HYGROW_ACCOUNT_EMAIL_WEB_ORIGIN` to the public HTTPS web origin to include a link to the app. Notification verification and sensor alerts use the same email transport.
 
-Account recovery uses the same SMTP configuration. Existing users can verify their sign-in email under **Settings → Sign-in and security**. A verified password account can request a one-time reset link valid for 20 minutes. Changing the sign-in email requires approval from both inboxes. Users choose their mobile calling code from a country list, and PostgreSQL stores the calling code and national number separately as contact information.
+Account recovery uses the same SMTP configuration. Manage or verify contact details under **Settings → Account**. A sign-in email change requires approval from both inboxes. **Forgot password** on the sign-in page sends a reset link valid for 20 minutes. Inside **Sign-in and security**, it sends a six-digit code to a verified contact. Codes expire in 10 minutes and are tied to the signed-in session. A successful reset revokes all sessions. Phone verification and phone recovery require an SMS sender. The current deployment configures email delivery only.
 
 `POST /api/contact` accepts `subject`, `text`, `replyTo`, and an optional inline image attachment. `SUPPORT_EMAIL` selects the destination. The form uses SMTP settings on the server. Keep SMTP, database, and provider credentials in backend configuration.
 

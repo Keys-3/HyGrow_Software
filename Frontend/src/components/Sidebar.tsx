@@ -179,7 +179,7 @@ export function Sidebar() {
                   accessibilityLabel={item.name}
                   accessibilityState={isWeb ? undefined : { selected: isActive }}
                   aria-current={isWeb && isActive ? 'page' : undefined}
-                  onPress={event => navigate(event, item.href, item.name, item.key === 'cart' ? 'section' : 'sidebar')}
+                  onPress={event => navigate(event, item.href, item.name, isWeb && item.key === 'cart' ? 'section' : 'sidebar')}
                   onHoverIn={() => setHoveredKey(item.name)}
                   onHoverOut={() => setHoveredKey((current) => current === item.name ? null : current)}
                   onFocus={(event) => {

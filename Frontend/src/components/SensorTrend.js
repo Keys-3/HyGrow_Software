@@ -8,7 +8,7 @@ const HEIGHT = 36;
 const INSET = 5;
 const numberFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 
-export default function SensorTrend({ readings, color, unit, compact = false }) {
+export default function SensorTrend({ readings, color, unit, compact = false, plotHeight }) {
   const theme = useThemeColors();
   const [plot, setPlot] = useState({ width: 0, height: 0 });
   const trend = useMemo(() => buildSensorTrend(readings), [readings]);
@@ -27,7 +27,7 @@ export default function SensorTrend({ readings, color, unit, compact = false }) 
 
   return (
     <View style={[styles.container, compact && styles.compact]}>
-      <View style={[styles.plot, { minHeight: compact ? 26 : HEIGHT }]} onLayout={event => {
+      <View style={[styles.plot, { minHeight: plotHeight ?? (compact ? 26 : HEIGHT), maxHeight: plotHeight ?? 104 }]} onLayout={event => {
         const { width, height } = event.nativeEvent.layout;
         setPlot({ width, height });
       }}>
@@ -54,7 +54,7 @@ export default function SensorTrend({ readings, color, unit, compact = false }) 
 const styles = StyleSheet.create({
   container: { flexGrow: 1, paddingTop: spacing.sm, zIndex: 1 },
   compact: { paddingTop: spacing.xs },
-  plot: { flexGrow: 1, maxHeight: 104 },
+  plot: { flexGrow: 1 },
   captionRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: spacing.sm },
   caption: { fontSize: 12, fontVariant: ['tabular-nums'] },
 });

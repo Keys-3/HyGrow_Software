@@ -10,9 +10,11 @@ Open `http://localhost:8081/readyz` to check the proxy. It should return JSON wi
 
 ## Deploy from GitHub
 
-GitHub Actions triggers deployment after verification passes on `main`. The reusable **Deploy HyGrow to Coolify** workflow signs the push payload and sends it to the existing Coolify manual GitHub endpoint for the HyGrow Backend and Frontend. Keep the repository’s `HYGROW_COOLIFY_WEBHOOK_SECRET` in sync with both Coolify apps. A GitHub repository webhook registration is unnecessary.
+To release software, open `dev.ps1`, choose **9. Change software version**, and enter a version higher than the current version and existing release tags. The menu updates `Frontend/app.json` with the chosen version and the next Android and iOS build number. Web, native builds, and GitHub Actions read version information from that manifest. Commit the manifest with the release changes and push to `main`.
 
-Check GitHub Actions for delivery and Coolify Deployment Logs for the matching commit and build result.
+GitHub Actions runs checks on every push. A push that increases the software version starts the Android and iOS release builds, publishes an Expo update, and triggers deployment after verification. The Coolify job signs the push payload and sends it to the manual GitHub endpoint for HyGrow Backend and Frontend. Keep `HYGROW_COOLIFY_WEBHOOK_SECRET` in sync with both Coolify apps.
+
+Check GitHub Actions and Coolify Deployment Logs for the matching commit. Keep that commit at the tip of `main` until the deployment and Expo update have been queued. To retry a failed release, rerun its GitHub Actions jobs.
 
 Coolify is the source of truth for production secrets. Back up the HyGrow runtime environment to the ignored `Backend/.env`, update the public `Frontend/.env` and optional root pgAdmin `.env` from their owning services, then run `dev.ps1 CheckEnv` and `dev.ps1 Encrypt` from the software root. Commit the `.env.age` outputs and templates. The executable backend reads injected settings or a separate `.env.local` for isolated development.
 

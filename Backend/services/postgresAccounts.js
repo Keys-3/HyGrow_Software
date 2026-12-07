@@ -66,6 +66,17 @@ export const postgresAccountsSchema = `
     UNIQUE (account_uid, purpose)
   );
   CREATE INDEX IF NOT EXISTS hygrow_account_email_links_expiry_idx ON hygrow_account_email_links (expires_at);
+  CREATE TABLE IF NOT EXISTS hygrow_password_reset_codes (
+    account_uid uuid PRIMARY KEY REFERENCES hygrow_accounts(uid) ON DELETE CASCADE,
+    session_hash varchar(64) NOT NULL REFERENCES hygrow_account_sessions(token_hash) ON DELETE CASCADE,
+    channel text NOT NULL CHECK (channel IN ('email', 'phone')),
+    destination text NOT NULL,
+    salt text NOT NULL,
+    code_hash text NOT NULL,
+    attempts integer NOT NULL DEFAULT 0,
+    created_at timestamptz NOT NULL,
+    expires_at timestamptz NOT NULL
+  );
 `;
 
 export function recentlyAuthenticated(account, now) {
@@ -299,22 +310,15 @@ export function createPostgresAccounts(pool, { now = () => new Date(), sessionLi
         name: 'hygrow-account-update',
         text: `UPDATE hygrow_accounts AS account
           SET name = CASE WHEN $3 THEN $4 ELSE account.name END,
-              phone = CASE WHEN $5 THEN $6 ELSE account.phone END,
-              phone_region = CASE WHEN $5 AND account.phone IS DISTINCT FROM $6 THEN NULL ELSE account.phone_region END,
-              phone_country_code = CASE WHEN $5 AND account.phone IS DISTINCT FROM $6 THEN NULL ELSE account.phone_country_code END,
-              phone_national_number = CASE WHEN $5 AND account.phone IS DISTINCT FROM $6 THEN NULL ELSE account.phone_national_number END,
               profile_details = jsonb_strip_nulls(account.profile_details || $7::jsonb)
           WHERE account.uid = (
             SELECT account_uid FROM hygrow_account_sessions WHERE token_hash = $1 AND expires_at > $2
-          ) AND (NOT $5 OR account.phone IS NOT DISTINCT FROM $6 OR EXISTS (
-            SELECT 1 FROM hygrow_account_sessions WHERE token_hash = $1
-              AND GREATEST(created_at, reauthenticated_at) > $2::timestamptz - INTERVAL '5 minutes'
-          )) RETURNING ${accountColumns}`,
+          ) AND (NOT $5 OR account.phone IS NOT DISTINCT FROM $6) RETURNING ${accountColumns}`,
         values: [tokenHash, now(), hasName, name, hasPhone, phone, JSON.stringify(details)],
       });
       if (!result.rows[0] && hasPhone) {
         const { rows } = await pool.query('SELECT 1 FROM hygrow_account_sessions WHERE token_hash = $1 AND expires_at > $2', [tokenHash, now()]);
-        if (rows.length) throw new HttpError(403, 'Change your phone in Sign-in and security.');
+        if (rows.length) throw new HttpError(403, 'Change your phone under Settings → Account.');
       }
       return signedInAccount(result.rows[0]);
     },

@@ -16,7 +16,12 @@ function fixture({ onRegistered } = {}) {
   const accounts = new Map();
   const sessions = new Map();
   const pool = {
-    async query({ name, values }) {
+    async query(statement, params) {
+      if (typeof statement === 'string') {
+        assert.match(statement, /SELECT 1 FROM hygrow_account_sessions/);
+        return { rows: sessions.get(params[0])?.expiresAt > params[1] ? [{ '?column?': 1 }] : [] };
+      }
+      const { name, values } = statement;
       let account;
       let session;
       const [first, second, third, fourth, fifth, sixth, seventh, eighth] = values;
@@ -40,8 +45,8 @@ function fixture({ onRegistered } = {}) {
           session = sessions.get(first);
           if (session?.expiresAt > second) account = [...accounts.values()].find(row => row.uid === session.uid);
           if (account && name === 'hygrow-account-update') {
+            if (fifth && account.phone !== sixth) return { rows: [] };
             if (third) account.name = fourth;
-            if (fifth) account.phone = sixth;
           }
           break;
         case 'hygrow-account-logout':
@@ -167,16 +172,18 @@ test('simultaneous device logins keep independent sessions and logging out affec
   }
 });
 
-test('account updates are scoped to the session with immutable email, UID, and role', async () => {
+test('generic profile updates cannot alter account identity or recovery contacts', async () => {
   const { send, service } = fixture();
   const { body: first } = await send('/register', defaultAccount);
   const { body: other } = await send('/register', { ...defaultAccount, email: 'buyer@example.test', role: 'customer' });
   const access = { method: 'PATCH', token: first.token };
   assert.equal((await send('/', { name: 'Move', role: 'customer', uid: other.user.uid }, access)).status, 400);
   assert.equal((await send('/', { email: 'changed@example.test' }, access)).status, 400);
-  const { status, body } = await send('/', { name: ' Renamed ', phone: null }, access);
+  assert.equal((await send('/', { name: 'Move', phone: null }, access)).status, 403);
+  assert.equal((await service.verifyToken(first.token)).name, first.user.name);
+  const { status, body } = await send('/', { name: ' Renamed ', phone: first.user.phone }, access);
   assert.equal(status, 200);
-  assert.deepEqual(body.user, { ...first.user, name: 'Renamed', phone: null });
+  assert.deepEqual(body.user, { ...first.user, name: 'Renamed' });
   assert.equal((await service.verifyToken(first.token)).name, 'Renamed');
   assert.deepEqual((await send('/', {}, { method: 'GET', token: other.token })).body.user, other.user);
 });

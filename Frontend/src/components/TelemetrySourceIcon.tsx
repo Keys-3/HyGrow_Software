@@ -1,4 +1,4 @@
-import { Cloud, CloudOff, History, LoaderCircle, Wifi } from 'lucide-react-native';
+import { Cloud, CloudOff, HardDrive, History, LoaderCircle } from 'lucide-react-native';
 import { useState } from 'react';
 import { ActivityIndicator, StyleSheet } from 'react-native';
 import IotConnectionModal from './IotConnectionModal';
@@ -9,7 +9,7 @@ import type { ConnectionMode } from '../store/slices/sensorSlice';
 
 const states = {
   cloud: { label: 'Cloud connected', Icon: Cloud },
-  local: { label: 'Direct connected', Icon: Wifi },
+  local: { label: 'Direct connected', Icon: HardDrive },
   saved: { label: 'Saved readings', Icon: History },
   loading: { label: 'Connecting', Icon: LoaderCircle },
   offline: { label: 'No data', Icon: CloudOff },

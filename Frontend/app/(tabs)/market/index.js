@@ -103,7 +103,7 @@ export default function MarketScreen() {
                 <Text style={styles.authBtnText}>Sign in</Text>
               </PressableScale>}
               {showOrders && <PressableScale accessibilityRole="button" style={styles.marketTool}
-                onPress={() => navigateWithTransition('/orders', 'Orders', 'section')}>
+                onPress={() => navigateWithTransition('/orders', 'Orders', user?.role === 'customer' ? 'tab' : 'section')}>
                 <PackageOpen size={17} color={themeColors.accent} />
                 <Text style={styles.authBtnText}>Orders</Text>
               </PressableScale>}

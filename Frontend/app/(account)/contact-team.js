@@ -1,10 +1,11 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { CircleHelp, FileText, Mail, Send, UsersRound } from 'lucide-react-native';
 import { BrandIcon } from '../../src/components/BrandIcon';
 import { SettingsCard, SettingsPage } from '../../src/components/SettingsLayout';
 import { sendContactMessage } from '../../src/services/contactMessages';
+import useAppStore from '../../src/store/useAppStore';
 import { borderRadius, spacing, typography, useThemeColors } from '../../src/theme/theme';
 
 const tabs = [
@@ -34,13 +35,26 @@ const terms = [
 const emptyForm = { name: '', email: '', subject: '', message: '' };
 
 export default function ContactTeamScreen() {
+  const { intent } = useLocalSearchParams();
+  const user = useAppStore(state => state.user);
+  const deletionRequest = intent === 'account-deletion';
+  const draft = deletionRequest && user?.id ? {
+    name: user.name || '',
+    email: user.email || '',
+    subject: 'Request to delete my HyGrow account',
+    message: `Hello HyGrow team,\n\nPlease delete my HyGrow account and associated personal data. My account ID is ${user.id}.\n\nPlease let me know if you need anything else to verify my request. Thank you.`,
+  } : emptyForm;
+  return <ContactTeamForm key={deletionRequest ? `deletion:${user?.id ?? ''}` : 'support'} draft={draft} deletionRequest={deletionRequest} />;
+}
+
+function ContactTeamForm({ draft, deletionRequest }) {
   const router = useRouter();
   const theme = useThemeColors();
   const { width, fontScale } = useWindowDimensions();
   const compact = width < 600 * Math.max(1, fontScale);
   const styles = useMemo(() => createStyles(theme, compact), [theme, compact]);
-  const [activeTab, setActiveTab] = useState('team');
-  const [form, setForm] = useState(emptyForm);
+  const [activeTab, setActiveTab] = useState(deletionRequest ? 'contact' : 'team');
+  const [form, setForm] = useState(draft);
   const [sending, setSending] = useState(false);
   const [status, setStatus] = useState(null);
   const sendingRef = useRef(false);
@@ -134,7 +148,8 @@ export default function ContactTeamScreen() {
       {activeTab === 'contact' && <>
         <View style={styles.intro}>
           <Text role="heading" aria-level={2} style={styles.heading}>Contact the team</Text>
-          <Text style={styles.body}>Tell us how we can help. We’ll reply to the email address you provide.</Text>
+          <Text style={styles.body}>{deletionRequest ? 'Review your account deletion request before sending it to the team.'
+            : 'Tell us how we can help. We’ll reply to the email address you provide.'}</Text>
         </View>
         <SettingsCard style={styles.form}>
           <View style={styles.fieldsRow}>

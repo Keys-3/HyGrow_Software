@@ -1,5 +1,6 @@
 import { useState, useEffect, useId, useMemo } from 'react';
 import { nativeApplicationVersion } from 'expo-application';
+import appManifest from '../../app.json';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   View,
@@ -8,7 +9,6 @@ import {
   Modal,
   TextInput,
   ActivityIndicator,
-  KeyboardAvoidingView,
   Linking,
   Platform,
   useWindowDimensions,
@@ -18,6 +18,7 @@ import {
   Cpu,
   Edit3,
   KeyRound,
+  RotateCcw,
   ShieldCheck,
   Bell,
   Info,
@@ -44,13 +45,13 @@ import SensorCustomization from '../../src/components/SensorCustomization';
 import CoolifyGoogleButton from '../../src/components/CoolifyGoogleButton';
 import { GoogleMark } from '../../src/components/GoogleMark';
 import { AccountContactSettings } from '../../src/components/AccountContactSettings';
+import PasswordResetDialog from '../../src/components/PasswordResetDialog';
+import SurfaceDialog from '../../src/components/SurfaceDialog';
 import { coolifyMinimumPasswordLength, saveCoolifyPassword, saveCoolifyPasswordWithMobileGoogle, updateCoolifyGoogle } from '../../src/services/coolifyAccount';
 import { coolifyGoogleMobileAvailable } from '../../src/services/coolifyGoogleMobile';
 import useAppStore from '../../src/store/useAppStore';
 import { useNavigationTransition } from '../../src/components/transitions/ScreenTransitionProvider';
 import { normalizeSensorPreferences } from '../../src/utils/sensorPreferences';
-
-const latestAppReleaseUrl = 'https://api.github.com/repos/Keys-3/HyGrow_Software/releases/latest';
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -65,7 +66,6 @@ export default function SettingsScreen() {
   const deviceListFailed = useDeviceDirectory(state => state.uid === user?.id && Boolean(state.error));
   const sensorPreferences = useAppStore(state => state.farmerFeatures?.sensors);
   const [permissionFeedback, setPermissionFeedback] = useState('');
-  const [latestAppRelease, setLatestAppRelease] = useState(undefined);
   const { width } = useWindowDimensions();
   const desktop = Platform.OS === 'web' && width >= 1024;
   const compact = width < 720;
@@ -84,7 +84,6 @@ export default function SettingsScreen() {
   const [showFarmFields, setShowFarmFields] = useState(false);
   const [editForm, setEditForm] = useState({
     name: user?.name || '',
-    phone: user?.phone || '',
     farm_name: user?.farm_name || '',
     farm_location: user?.farm_location || '',
     farm_size: user?.farm_size || '',
@@ -98,6 +97,7 @@ export default function SettingsScreen() {
   });
 
   const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [showPasswordReset, setShowPasswordReset] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
@@ -120,22 +120,6 @@ export default function SettingsScreen() {
     storage: false,
     notifications: false,
   });
-
-  useEffect(() => {
-    if (Platform.OS !== 'web') return;
-    const controller = new AbortController();
-    fetch(latestAppReleaseUrl, { signal: controller.signal })
-      .then(async response => {
-        if (!response.ok) throw new Error('Could not check the latest app release.');
-        const release = await response.json();
-        const version = /^v(\d+\.\d+\.\d+)$/.exec(release?.tag_name)?.[1];
-        if (!controller.signal.aborted) setLatestAppRelease(version ?? null);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setLatestAppRelease(null);
-      });
-    return () => controller.abort();
-  }, []);
 
   useEffect(() => {
     let active = true;
@@ -207,7 +191,7 @@ export default function SettingsScreen() {
     setIsSavingProfile(true);
     try {
       const details = Object.fromEntries(Object.entries(editForm)
-        .filter(([field, value]) => (field !== 'phone') && value.trim() !== (user[field] || ''))
+        .filter(([field, value]) => value.trim() !== (user[field] || ''))
         .map(([field, value]) => [field, value.trim()]));
       if (Object.keys(details).length) await updateProfile(details);
       setIsEditingProfile(false);
@@ -223,7 +207,6 @@ export default function SettingsScreen() {
     setShowFarmFields(false);
     setEditForm({
       name: user?.name || '',
-      phone: user?.phone || '',
       farm_name: user?.farm_name || '',
       farm_location: user?.farm_location || '',
       farm_size: user?.farm_size || '',
@@ -312,7 +295,7 @@ export default function SettingsScreen() {
     setPermissionFeedback('');
     router.push({ pathname: '/settings', params: { section: nextSection } });
   };
-  const appVersion = Platform.OS === 'web' ? latestAppRelease : nativeApplicationVersion;
+  const appVersion = (Platform.OS !== 'web' && nativeApplicationVersion) || appManifest.expo.version;
   const deviceSummary = pairedDeviceCount > 0
     ? `${pairedDeviceCount} paired ${pairedDeviceCount === 1 ? 'device' : 'devices'}`
     : deviceListFailed ? 'Device list unavailable'
@@ -445,10 +428,12 @@ export default function SettingsScreen() {
     <SettingsRow first title="Full name" style={styles.accountRow} stacked={isEditingProfile} description={isEditingProfile ? undefined : user?.name || 'Not set'}>
       {isEditingProfile && profileInput('name', 'Full name', { autoComplete: 'name', maxLength: 100 })}
     </SettingsRow>
-    <SettingsRow title="Phone" style={styles.accountRow} stacked={false}
-      onPress={!isEditingProfile ? () => router.replace('/settings?section=security') : undefined}
-      description={user?.phone || 'Not set'}>
-    </SettingsRow>
+    {user && <AccountContactSettings key={`${user.id}:${isEditingProfile}`} user={user} editingProfile={isEditingProfile}
+      rowStyle={styles.accountRow} onProfile={profile => {
+        if (useAppStore.getState().user?.id !== profile.id) return;
+        const { email, emailVerified, phone, phoneRegion, phoneCountryCode, phoneNationalNumber } = profile;
+        useAppStore.getState().updateUser({ email, emailVerified, phone, phoneRegion, phoneCountryCode, phoneNationalNumber });
+      }} />}
   </>;
   const locationDetails = [
     ...(isFarmer ? [
@@ -466,8 +451,7 @@ export default function SettingsScreen() {
     </SettingsRow>
   ));
   const accountInformation = <>
-    <SettingsRow first title="Email" style={styles.accountRow} description={user?.email || 'Unavailable'} />
-    <SettingsRow title="Role" style={styles.accountRow} description={roleLabel} />
+    <SettingsRow first title="Role" style={styles.accountRow} description={roleLabel} />
     <SettingsRow title="Member since" style={styles.accountRow} description={memberSince || 'Unavailable'} />
     <SettingsRow title="Account ID" style={styles.accountRow} stacked>
       <Text selectable style={styles.accountId}>{user?.id || 'Unavailable'}</Text>
@@ -522,16 +506,12 @@ export default function SettingsScreen() {
               <SettingsRow icon={KeyRound} title={hasPassword ? 'Change password' : 'Set a password'}
                 description={verifyGoogleForPassword ? (canOpenPassword ? 'Confirm your Google account to continue' : 'Set your password on the HyGrow website') : undefined}
                 onPress={googleBusy || !canOpenPassword ? undefined : openPassword} />
+              {hasPassword && <SettingsRow icon={RotateCcw} title="Forgot password?" description="Reset with a one-time code"
+                onPress={() => setShowPasswordReset(true)} />}
             </SettingsGroup>
-            {user && <AccountContactSettings key={user.id} user={user}
-              onProfile={profile => {
-                if (useAppStore.getState().user?.id !== profile.id) return;
-                useAppStore.getState().updateUser({ ...profile, phoneRegion: profile.phoneRegion,
-                  phoneCountryCode: profile.phoneCountryCode, phoneNationalNumber: profile.phoneNationalNumber });
-              }} />}
             <SettingsGroup title="Account management">
               <SettingsRow first icon={Trash2} title="Request account deletion" description="Contact support to delete your data"
-                onPress={() => router.push('/contact-team')} />
+                onPress={() => router.push({ pathname: '/contact-team', params: { intent: 'account-deletion' } })} />
             </SettingsGroup>
           </View>
           {accountFeedback && <Text accessibilityLiveRegion="polite" accessibilityRole={accountFeedback.error ? 'alert' : undefined}
@@ -558,8 +538,8 @@ export default function SettingsScreen() {
         <View style={styles.detailStack} testID="settings-support-groups">
           <SettingsGroup title="App information">
             <SettingsRow first icon={Info}
-              title={Platform.OS === 'web' ? 'Latest app release' : 'App version'}
-              description={appVersion ?? (Platform.OS === 'web' && appVersion === undefined ? 'Checking…' : 'Unavailable')} />
+              title="Software version"
+              description={appVersion} />
           </SettingsGroup>
           <SettingsGroup title="Help and resources">
             <SettingsRow first icon={LifeBuoy} title="Contact support" onPress={() => router.push('/contact-team')} />
@@ -579,7 +559,7 @@ export default function SettingsScreen() {
     <SettingsPage key={section || 'overview'} title={titles[section] || 'Settings'}
       testID="settings-page" keyboardAware={section === 'notifications' || section === 'security' || (section === 'account' && isEditingProfile)}
       contentContainerStyle={section ? styles.detailPage : desktop ? styles.desktopPage : undefined}
-      onBack={section ? () => router.replace('/settings') : undefined}>
+      onBack={section ? () => Platform.OS !== 'web' && router.canGoBack() ? router.back() : router.replace('/settings') : undefined}>
       {section ? details : desktop ? desktopOverview : mobileOverview}
       {!section && <PressableScale testID="settings-sign-out" accessibilityRole="button" style={styles.signOutFooter}
         onPress={openSignOut}>
@@ -633,34 +613,23 @@ export default function SettingsScreen() {
         </View>
       </Modal>
 
-      {/* Password Change Modal */}
-      <Modal
-        visible={showPasswordModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => { if (!isChangingPassword) closePassword(); }}
-      >
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.modalOverlay}>
-          <View style={styles.modalContent} accessibilityViewIsModal>
-            <Text style={styles.modalTitle}>{hasPassword ? 'Change password' : 'Set a password'}</Text>
+      {showPasswordModal && <SurfaceDialog title={hasPassword ? 'Change password' : 'Set a password'} testID="change-password-dialog"
+        onClose={() => { if (!isChangingPassword) closePassword(); }} keyboardAware>
+          <View style={styles.passwordForm}>
             {hasPassword ? (
-              <TextInput style={styles.modalInput} value={currentPassword} onChangeText={setCurrentPassword}
-                accessibilityLabel="Current password" placeholder="Current password" placeholderTextColor={themeColors.textMuted}
-                autoComplete="current-password" secureTextEntry />
-            ) : <Text style={styles.modalMessage}>{verifyGoogleForPassword
+              <View style={styles.passwordField}>
+                <Text style={styles.passwordLabel}>Current password</Text>
+                <TextInput style={styles.modalInput} value={currentPassword} onChangeText={setCurrentPassword}
+                  accessibilityLabel="Current password" autoComplete="current-password" secureTextEntry editable={!isChangingPassword} />
+              </View>
+            ) : <Text style={styles.passwordHelp}>{verifyGoogleForPassword
               ? `Enter at least ${minimumPasswordLength} characters, then confirm with Google.` : 'Confirm your Google sign-in to add a password.'}</Text>}
-            <TextInput
-              style={styles.modalInput}
-              value={newPassword}
-              onChangeText={setNewPassword}
-              secureTextEntry
-              accessibilityLabel="New password"
-              autoComplete="new-password"
-              placeholder="New password"
-              placeholderTextColor={themeColors.textMuted}
-              maxLength={128}
-              editable={!isChangingPassword}
-            />
+            <View style={styles.passwordField}>
+              <Text style={styles.passwordLabel}>New password</Text>
+              <TextInput style={styles.modalInput} value={newPassword} onChangeText={setNewPassword} secureTextEntry
+                accessibilityLabel="New password" autoComplete="new-password" maxLength={128} editable={!isChangingPassword} />
+              {hasPassword && <Text style={styles.passwordHelp}>Use at least {minimumPasswordLength} characters.</Text>}
+            </View>
             {passwordError ? <Text accessibilityRole="alert" style={{ color: themeColors.danger }}>{passwordError}</Text> : null}
             {verifyGoogleForPassword && !verifyPasswordOnMobile && (isChangingPassword
               ? <ActivityIndicator color={themeColors.accent} accessibilityLabel="Saving password" />
@@ -694,8 +663,14 @@ export default function SettingsScreen() {
               </PressableScale>}
             </View>
           </View>
-        </KeyboardAvoidingView>
-      </Modal>
+      </SurfaceDialog>}
+      {showPasswordReset && user && <PasswordResetDialog user={user} onClose={() => setShowPasswordReset(false)}
+        onContacts={() => { setShowPasswordReset(false); openSection('account'); }}
+        onReset={() => {
+          setShowPasswordReset(false);
+          useAppStore.getState().logout();
+          router.replace('/login');
+        }} />}
 
       <CustomAlert
         visible={confirmUnlinkGoogle}
@@ -845,6 +820,10 @@ const createStyles = (theme, compact) =>
       minWidth: 0,
       maxWidth: '100%'
     },
+    passwordForm: { gap: spacing.md },
+    passwordField: { gap: spacing.xs },
+    passwordLabel: { ...typography.bodySmall, color: theme.text, fontWeight: '700' },
+    passwordHelp: { ...typography.bodySmall, color: theme.textSecondary },
     modalInput: {
       backgroundColor: theme.surfaceLight,
       borderWidth: 1,
@@ -854,7 +833,7 @@ const createStyles = (theme, compact) =>
       paddingVertical: 10,
       color: theme.text,
       fontSize: 15,
-      marginBottom: spacing.lg,
+      minHeight: 48,
 
       flexShrink: 1,
       minWidth: 0,

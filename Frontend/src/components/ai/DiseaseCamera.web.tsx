@@ -43,23 +43,29 @@ export default function DiseaseCamera({ visible, ...props }: DiseaseCameraProps)
   return visible && focused ? <CameraPreview {...props} /> : null;
 }
 
-function CameraPreview({ onCapture, captureRef, fillPreview, onStatusChange }: Omit<DiseaseCameraProps, 'visible'>) {
+function CameraPreview({ onCapture, captureRef, fillPreview, flash, onStatusChange, onFlashAvailabilityChange }: Omit<DiseaseCameraProps, 'visible'>) {
   const theme = useThemeColors();
   const styles = useMemo(() => createStyles(theme), [theme]);
   const [state, setState] = useState<CameraState>({ phase: 'loading' });
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const generation = useRef(0);
+  const resumeOnFocus = useRef(false);
 
   const stopCamera = useCallback(() => {
     generation.current += 1;
     if (videoRef.current) videoRef.current.srcObject = null;
     streamRef.current?.getTracks().forEach(track => track.stop());
     streamRef.current = null;
-  }, []);
+    onFlashAvailabilityChange?.(false);
+  }, [onFlashAvailabilityChange]);
 
   const startCamera = useCallback(async () => {
-    if (document.hidden) { setState({ phase: 'paused' }); return; }
+    if (document.hidden) {
+      resumeOnFocus.current = true;
+      setState({ phase: 'paused' });
+      return;
+    }
     if (!window.isSecureContext) {
       setState({ phase: 'error', message: 'Open HyGrow over HTTPS to use your camera.', retry: false });
       return;
@@ -81,6 +87,12 @@ function CameraPreview({ onCapture, captureRef, fillPreview, onStatusChange }: O
         return;
       }
       streamRef.current = stream;
+      if (document.hidden) {
+        resumeOnFocus.current = true;
+        stopCamera();
+        setState({ phase: 'paused' });
+        return;
+      }
       stream.getVideoTracks().forEach(track => track.addEventListener('ended', () => {
         if (generation.current !== request) return;
         stopCamera();
@@ -88,28 +100,49 @@ function CameraPreview({ onCapture, captureRef, fillPreview, onStatusChange }: O
       }, { once: true }));
       video.srcObject = stream;
       await video.play();
-      if (generation.current === request) setState({ phase: 'ready' });
+      if (generation.current === request) {
+        const capabilities = stream.getVideoTracks()[0]?.getCapabilities?.() as (MediaTrackCapabilities & { torch?: boolean }) | undefined;
+        onFlashAvailabilityChange?.(capabilities?.torch === true);
+        setState({ phase: 'ready' });
+      }
     } catch (error) {
       if (generation.current !== request) return;
       stopCamera();
       setState(cameraError(error));
     }
-  }, [stopCamera]);
+  }, [onFlashAvailabilityChange, stopCamera]);
 
   useEffect(() => {
     const start = setTimeout(() => { void startCamera(); }, 0);
-    function pauseInBackground() {
-      if (!document.hidden) return;
-      stopCamera();
-      setState(current => current.phase === 'error' ? current : { phase: 'paused' });
+    function syncVisibility() {
+      if (document.hidden) {
+        if (!streamRef.current) return;
+        resumeOnFocus.current = true;
+        stopCamera();
+        setState({ phase: 'paused' });
+      } else if (resumeOnFocus.current) {
+        resumeOnFocus.current = false;
+        void startCamera();
+      }
     }
-    document.addEventListener('visibilitychange', pauseInBackground);
+    document.addEventListener('visibilitychange', syncVisibility);
     return () => {
       clearTimeout(start);
-      document.removeEventListener('visibilitychange', pauseInBackground);
+      document.removeEventListener('visibilitychange', syncVisibility);
       stopCamera();
     };
   }, [startCamera, stopCamera]);
+
+  useEffect(() => {
+    if (state.phase !== 'ready') return;
+    const track = streamRef.current?.getVideoTracks()[0];
+    const capabilities = track?.getCapabilities?.() as (MediaTrackCapabilities & { torch?: boolean }) | undefined;
+    if (!track || !capabilities?.torch) return;
+    const torch: MediaTrackConstraintSet & { torch: boolean } = { torch: flash === 'on' };
+    void track.applyConstraints({ advanced: [torch] }).catch(() => {
+      if (streamRef.current?.getVideoTracks()[0] === track) onFlashAvailabilityChange?.(false);
+    });
+  }, [flash, onFlashAvailabilityChange, state.phase]);
 
   const capture = useCallback(() => {
     if (state.phase !== 'ready' || document.hidden || !streamRef.current || !videoRef.current) return;
@@ -121,7 +154,6 @@ function CameraPreview({ onCapture, captureRef, fillPreview, onStatusChange }: O
       setState({ phase: 'error', message: 'The camera could not capture a photo.', retry: true });
       return;
     }
-    stopCamera();
     onCapture(asset);
   }, [state.phase, stopCamera, onCapture]);
 
@@ -130,7 +162,8 @@ function CameraPreview({ onCapture, captureRef, fillPreview, onStatusChange }: O
   const status = state.phase === 'error' ? state.message
     : state.phase === 'paused' ? 'Camera paused.' : 'Allow camera access to see the preview.';
 
-  useEffect(() => { onStatusChange?.(state.phase); }, [onStatusChange, state.phase]);
+  const phase = state.phase === 'error' && !state.retry ? 'unavailable' : state.phase;
+  useEffect(() => { onStatusChange?.(phase); }, [onStatusChange, phase]);
   useEffect(() => {
     captureRef.current = ready ? capture : retry ? () => { void startCamera(); } : null;
     return () => { captureRef.current = null; };

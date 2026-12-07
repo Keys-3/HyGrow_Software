@@ -689,7 +689,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
   </View>;
 
   const cropAction = onAssignCrop && <Button label={actionDevice.activeCycleId ? 'Change crop' : 'Assign crop'}
-    onPress={() => onAssignCrop(actionDevice)} icon={Sprout} stretch={stackActions} centered={!stackActions}
+    onPress={() => onAssignCrop(actionDevice)} icon={Sprout} stretch
     theme={theme} styles={styles} />;
 
   return <View testID="device-detail-content" style={[
@@ -701,20 +701,21 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
       description={actionsView === 'actions' ? undefined : actionDevice.name}
       onBack={goBack} backLabel={actionsView === 'actions' ? 'Manage devices' : initialBackLabel && actionsView === initialView ? initialBackLabel : actionDevice.name} />
     {pairingActive ? newDevices : <View style={[styles.section, wide && actionsView === 'actions' && styles.wideWorkspace]}>
-      {actionsView === 'actions' && <View style={[styles.card, wide && styles.wideDetailSummary]}>
+      {actionsView === 'actions' && <View testID="device-crop-card" style={[styles.card, wide && styles.wideDetailSummary]}>
         <View style={[styles.cropDetail, wide && styles.wideCropDetail]}>
           <CropPhoto crop={actionDevice.activeCrop} styles={styles} theme={theme} large={wide} />
           <View style={styles.cropSummary}>
             <View style={styles.cropSummaryCopy}>
               <Text style={styles.cropLabel}>Current crop</Text>
               <Text style={styles.itemTitle}>{actionDevice.activeCrop || 'No active crop'}</Text>
+            </View>
+            <View testID="device-crop-status" style={styles.cropStatus}>
               <PairedDeviceStatus deviceId={actionDevice.deviceId} direct={direct}
                 cloudStatus={reportStatus(actionDevice.deviceId, actionDevice.ownershipEpoch)} styles={styles} theme={theme} />
             </View>
-            {!stackActions && cropAction}
           </View>
         </View>
-        {stackActions && cropAction}
+        {cropAction}
       </View>}
       <View key={actionsView} style={[actionsView !== 'firmware' && styles.card, wide && actionsView === 'actions' && styles.detailMenu]}>
         {actionsView === 'actions' && <Text role="heading" aria-level={2} style={styles.title}>Device settings</Text>}
@@ -1542,8 +1543,9 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean, c
   cropDetail: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minWidth: 0 },
   wideCropDetail: { flexDirection: 'column', alignItems: 'stretch' },
   wideDetailSummary: { width: '32%' },
-  cropSummary: { minWidth: 0, flexGrow: 1, flexShrink: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
-  cropSummaryCopy: { minWidth: 0, flexBasis: 145, flexGrow: 1, flexShrink: 1, gap: spacing.xs },
+  cropSummary: { minWidth: 0, flexGrow: 1, flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  cropSummaryCopy: { minWidth: 0, flex: 1, gap: spacing.xs },
+  cropStatus: { flexShrink: 0 },
   detailMenu: { flex: 1, minWidth: 0, gap: spacing.sm },
   setupStage: { gap: spacing.md },
   scanHelp: { ...typography.bodySmall, color: theme.textSecondary, textAlign: 'center' },

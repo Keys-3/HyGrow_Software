@@ -14,9 +14,10 @@ export type DiseaseCameraProps = {
   flash?: 'auto' | 'on' | 'off';
   fillPreview?: boolean;
   onStatusChange?: (status: DiseaseCameraStatus) => void;
+  onFlashAvailabilityChange?: (available: boolean) => void;
 };
 
-export type DiseaseCameraStatus = 'loading' | 'ready' | 'paused' | 'error';
+export type DiseaseCameraStatus = 'loading' | 'ready' | 'paused' | 'error' | 'unavailable';
 
 export default function DiseaseCamera(_props: DiseaseCameraProps) {
   return null;

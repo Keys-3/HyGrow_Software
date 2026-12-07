@@ -1,93 +1,85 @@
-import importlib.util
+import copy
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
-from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+
+import release_version as versioning
 
 
 class ReleaseVersionTests(unittest.TestCase):
     def setUp(self):
-        spec = importlib.util.spec_from_file_location('release_version', Path(__file__).with_name('release_version.py'))
-        self.module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(self.module)
-        self.config = {'expo': {'version': '1.0.0', 'android': {'package': 'app.hygrow.mobile'}, 'ios': {'bundleIdentifier': 'com.hygrow.app'}}}
+        self.config = {'expo': {'version': '1.1.1', 'android': {'package': 'app.hygrow.mobile'},
+                               'ios': {'bundleIdentifier': 'com.hygrow.app'}}}
+        self.tags = {'1.4.8': 64}
 
-    def test_each_reserved_tag_gets_next_patch_and_build(self):
-        first = self.module.next_release(self.config, {})
-        self.assertEqual(first, ('1.0.1', 2))
-        # A failed build still reserved its tag, so its version is never reused.
-        second = self.module.next_release(self.config, {'v1.0.1': {'build_number': 2}})
-        self.assertEqual(second, ('1.0.2', 3))
+    def test_unchanged_configuration_skips_releases_even_before_the_first_manual_bump(self):
+        after = copy.deepcopy(self.config)
+        after['expo']['name'] = 'HyGrow'
+        self.assertFalse(versioning.release_decision(self.config, after, self.tags))
 
-    def test_rollover_keeps_platform_build_numbers_increasing(self):
-        tags = {'v1.1.8': {'build_number': 60}}
-        for version, build in [('1.1.9', 61), ('1.2.0', 62), ('1.2.1', 63)]:
-            self.assertEqual(self.module.next_release(self.config, tags), (version, build))
-            tags[f'v{version}'] = {'build_number': build}
-        self.assertEqual(self.module.next_release(self.config, {'v1.9.9': {}})[0], '1.10.0')
+    def test_native_numbers_cannot_change_on_their_own(self):
+        after = copy.deepcopy(self.config)
+        after['expo']['android']['versionCode'] = 12
+        with self.assertRaisesRegex(ValueError, 'changing native build numbers'):
+            versioning.release_decision(self.config, after, self.tags)
 
-    def test_old_multi_digit_patch_tags_advance_to_new_minor(self):
-        version, build = self.module.next_release(self.config, {
-            'v1.0.9': {'build_number': 20}, 'v1.0.10': {'build_number': 21},
-            'ios-source': {}, 'v1.0.2': {},
-        })
-        self.assertEqual((version, build), ('1.1.0', 22))
-
-    def test_manual_source_version_and_existing_build_are_respected(self):
-        self.config['expo']['version'] = '2.0.0'
-        self.config['expo']['android']['versionCode'] = 70
-        self.config['expo']['ios']['buildNumber'] = '80'
-        self.assertEqual(self.module.next_release(self.config, {'v1.9.9': {}}), ('2.0.0', 81))
-        self.assertEqual(self.module.next_release(self.config, {'v2.0.0': {'build_number': 81}}), ('2.0.1', 82))
-        self.config['expo']['version'] = '2.0.12'
-        self.assertEqual(self.module.next_release(self.config, {'v2.0.1': {'build_number': 82}}), ('2.1.0', 83))
-
-    def test_apply_updates_both_platforms_and_preserves_identity(self):
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / 'app.json'
-            path.write_text(json.dumps(self.config), encoding='utf-8')
-            self.module.apply_version(path, '1.0.2', 3)
-            expo = json.loads(path.read_text(encoding='utf-8'))['expo']
-        self.assertEqual(expo['version'], '1.0.2')
-        self.assertEqual(expo['ios']['buildNumber'], '3')
-        self.assertEqual(expo['android']['versionCode'], 3)
-        self.assertEqual(expo['ios']['bundleIdentifier'], 'com.hygrow.app')
-        self.assertEqual(expo['android']['package'], 'app.hygrow.mobile')
-
-    def test_reservation_pushes_unique_annotated_tags_on_same_commit(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            origin, checkout = root / 'origin.git', root / 'checkout'
-            def git(*args, cwd=root):
-                result = subprocess.run(['git', *args], cwd=cwd, text=True, capture_output=True)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                return result.stdout.strip()
-            git('init', '--bare', str(origin))
-            git('init', str(checkout))
-            git('config', 'user.name', 'Release test', cwd=checkout)
-            git('config', 'user.email', 'test@example.invalid', cwd=checkout)
-            app = checkout / 'Frontend/app.json'
-            app.parent.mkdir()
-            self.config['expo']['version'] = '1.0.8'
+    def test_chosen_version_must_exceed_existing_tags(self):
+        with tempfile.TemporaryDirectory() as root:
+            app = Path(root) / 'app.json'
             app.write_text(json.dumps(self.config), encoding='utf-8')
-            git('add', '.', cwd=checkout)
-            git('commit', '-m', 'Fixture', cwd=checkout)
-            git('remote', 'add', 'origin', str(origin), cwd=checkout)
-            sha = git('rev-parse', 'HEAD', cwd=checkout)
-            ci = SimpleNamespace(environ={'GITHUB_SHA': sha, 'GITHUB_RUN_ID': 'test'})
-            with patch.object(self.module, 'ROOT', checkout), patch.object(self.module, 'APP', app), patch.object(self.module, 'os', ci):
-                first = self.module.reserve_release()
-                second = self.module.reserve_release()
-            self.assertEqual(first['tag'], 'v1.0.9')
-            self.assertEqual(second['tag'], 'v1.1.0')
-            self.assertGreater(int(second['build_number']), int(first['build_number']))
-            self.assertEqual(first['config_hash'], second['config_hash'])
-            remote_tags = git('--git-dir', str(origin), 'for-each-ref',
-                              '--format=%(refname) %(objecttype) %(*objectname)', 'refs/tags').splitlines()
-            self.assertEqual(remote_tags, [f'refs/tags/v1.0.9 tag {sha}', f'refs/tags/v1.1.0 tag {sha}'])
+            for rejected in ['1.4.8', '1.2.0', 'v1.4.9', '1.04.9', '1.4.9-rc.1']:
+                with self.subTest(version=rejected), self.assertRaises(ValueError):
+                    versioning.change_version(app, rejected, self.tags)
+            self.assertEqual(json.loads(app.read_text()), self.config)
+
+    def test_manual_choice_updates_both_native_build_numbers_and_skips_cache_invalidation(self):
+        with tempfile.TemporaryDirectory() as root:
+            app = Path(root) / 'app.json'
+            app.write_text(json.dumps(self.config), encoding='utf-8')
+            self.assertEqual(versioning.change_version(app, '1.4.10', self.tags), 65)
+            updated = json.loads(app.read_text())
+        self.assertTrue(versioning.release_decision(self.config, updated, self.tags))
+        self.assertEqual(updated['expo']['version'], '1.4.10')
+        self.assertEqual(updated['expo']['android'], {'versionCode': 65, 'package': 'app.hygrow.mobile'})
+        self.assertEqual(updated['expo']['ios'], {'buildNumber': '65', 'bundleIdentifier': 'com.hygrow.app'})
+        self.assertEqual(versioning.configuration_hash(self.config), versioning.configuration_hash(updated))
+
+    def test_gate_only_releases_the_version_in_the_pushed_commits(self):
+        with tempfile.TemporaryDirectory() as root:
+            checkout = Path(root)
+            app = checkout / versioning.APP_PATH
+            output = checkout / 'github-output'
+            app.parent.mkdir()
+
+            def git(*args):
+                return subprocess.check_output(['git', *args], cwd=checkout, text=True).strip()
+
+            git('init', '--quiet')
+            git('config', 'user.name', 'Version check')
+            git('config', 'user.email', 'test@example.invalid')
+            app.write_text(json.dumps(self.config), encoding='utf-8')
+            git('add', str(app))
+            git('commit', '--quiet', '-m', 'Initial version')
+            before = git('rev-parse', 'HEAD')
+            git('tag', '-a', 'v1.4.8', '-m', json.dumps({'build_number': 64}))
+            with patch.object(versioning, 'ROOT', checkout), patch.dict(os.environ, {'GITHUB_OUTPUT': str(output)}):
+                versioning.check_push(before, before)
+                self.assertIn('release=false', output.read_text())
+                versioning.change_version(app, '1.4.9', versioning.release_tags())
+                git('commit', '--quiet', '-am', 'Release 1.4.9')
+                after = git('rev-parse', 'HEAD')
+                versioning.check_push(before, after)
+                self.assertIn('release=true\ntag=v1.4.9', output.read_text())
+                self.assertEqual(git('tag'), 'v1.4.8')
+                git('tag', 'v1.4.9', before)
+                with self.assertRaisesRegex(ValueError, 'different commit'):
+                    versioning.check_push(before, after)
+                git('tag', '--force', 'v1.4.9', after)
+                versioning.check_push(before, after)
 
 
 if __name__ == '__main__':

@@ -7,7 +7,7 @@ type DailyLog = {
   trend?: Array<{ timestamp: number; readings: Record<string, number | null> }>;
 };
 
-export function plantTrendPoints(logs: readonly DailyLog[], metric: string, useWithinDay: boolean) {
+export function plantTrendPoints(logs: readonly DailyLog[], metric: string, useWithinDay: boolean, dayStart = Date.parse) {
   const points = logs.flatMap(log => {
     const withinDay = useWithinDay ? (log.trend ?? []).filter(point => Number.isFinite(point.timestamp)) : [];
     if (withinDay.some(point => Number.isFinite(point.readings?.[metric]))) {
@@ -17,7 +17,7 @@ export function plantTrendPoints(logs: readonly DailyLog[], metric: string, useW
       }));
     }
     return [{
-      key: log.id, time: Date.parse(log.dateString), date: log.dateString,
+      key: log.id, time: dayStart(log.dateString), date: log.dateString,
       value: log.readings?.[metric], withinDay: false,
     }];
   }).filter(point => Number.isFinite(point.time)).sort((a, b) => a.time - b.time);

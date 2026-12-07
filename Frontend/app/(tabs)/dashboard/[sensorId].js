@@ -26,7 +26,7 @@ import {
 import { sensorNote, SENSOR_HEALTH_KEYS } from '../../../src/utils/telemetry';
 import { dashboardTrendPoints, recentDashboardHistory } from '../../../src/utils/dashboardTelemetry';
 import { canonicalSensorChannel, isSensorEnabled } from '../../../src/utils/sensorPreferences';
-import ChartWidget from '../../../src/components/ChartWidget';
+import SensorTrend from '../../../src/components/SensorTrend';
 import { useMultiSensorSets } from '../../../src/hooks/useMultiSensorSets';
 import { targetStatus } from '../../../src/utils/plantThresholds';
 import useAppStore from '../../../src/store/useAppStore';
@@ -85,8 +85,6 @@ function SensorDetail({ sensorId }) {
   const IconComponent = SENSOR_ICONS[sensorId] || Activity;
 
   const currentValue = current?.[sensorId] ?? null;
-  const lastPoint = recent.at(-1)?.point;
-  const chartEnd = Date.parse(lastPoint?.lastSensorTimestamp) || lastPoint?.observedAt;
 
   const validValues = points.flatMap(({ value }) => value === null ? [] : [value]);
   const stats = validValues.length
@@ -176,13 +174,9 @@ function SensorDetail({ sensorId }) {
 
   const chartCard = (
     <View style={styles.chartContainer} testID="sensor-detail-chart">
-      <ChartWidget
-        title={`${config.label} trend`}
-        points={points}
-        endTime={chartEnd}
-        color={config.color}
-        minHeight={compact ? 180 : 224}
-      />
+      <Text accessibilityRole="header" style={styles.sectionTitle}>{config.label} trend</Text>
+      <SensorTrend readings={points} color={config.color || themeColors.primary} unit={config.unit}
+        plotHeight={compact ? 180 : 224} />
     </View>
   );
 

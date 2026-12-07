@@ -106,7 +106,8 @@ test('Coolify restores and saves the customer delivery address through its serve
     async updateCoolifyProfile(accountUid, fields) {
       assert.equal(accountUid, uid);
       assert.equal(fields.profileDetails.address, '123 Market Road');
-      return { ...profile, name: fields.name, phone: fields.phone, ...fields.profileDetails };
+      assert.equal(Object.hasOwn(fields, 'phone'), false);
+      return { ...profile, name: fields.name, ...fields.profileDetails };
     },
     async logoutCoolifyAccount() { uid = null; },
     async requestCoolifyPasswordReset(email) { recoveryRequests.push(email); },

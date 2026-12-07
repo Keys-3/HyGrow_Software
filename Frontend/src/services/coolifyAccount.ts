@@ -24,7 +24,7 @@ type ProfileDetails = Pick<User, (typeof profileDetailKeys)[number]>;
 type Signup = Pick<User, 'name' | 'email' | 'phone' | 'role'> & {
   password: string; profileDetails?: ProfileDetails; phoneRegion?: string; phoneNumber?: string;
 };
-type ProfileUpdate = { name?: string; phone?: string | null; profileDetails?: ProfileDetails };
+type ProfileUpdate = { name?: string; profileDetails?: ProfileDetails };
 
 export function accountDetailsInput(user: Partial<User>): ProfileDetails | undefined {
   const fields = profileDetailKeys.filter(key => user[key] !== undefined);
@@ -242,6 +242,38 @@ export async function changeCoolifyEmail(email: string, currentPassword?: string
 export async function changeCoolifyPhone(phoneRegion: string, phoneNumber: string, currentPassword?: string) {
   return accountUser((await requestSignedInAccount('/phone', 'PATCH',
     { phoneRegion, phoneNumber, ...(currentPassword !== undefined && { currentPassword }) })).user);
+}
+
+export async function coolifyPhoneVerification(send = false, code?: string): Promise<NotificationContact> {
+  const response = await requestSignedInAccount('/phone/verify', send ? 'POST' : 'GET', send ? { code } : undefined);
+  const { configured, verified, address } = record(response.contact);
+  if (typeof configured !== 'boolean' || typeof verified !== 'boolean' || (address !== null && typeof address !== 'string')) {
+    throw new Error('The account service returned an invalid phone verification status.');
+  }
+  return { configured, verified, address };
+}
+
+export type PasswordResetChannel = 'email' | 'phone';
+
+export async function coolifyPasswordResetMethods(): Promise<Record<PasswordResetChannel, boolean>> {
+  const response = await requestSignedInAccount('/password/reset-code', 'GET');
+  const { email, phone } = record(response.methods);
+  if (typeof email !== 'boolean' || typeof phone !== 'boolean') {
+    throw new Error('The account service returned invalid recovery options.');
+  }
+  return { email, phone };
+}
+
+export async function requestCoolifyPasswordResetCode(channel: PasswordResetChannel) {
+  await requestSignedInAccount('/password/reset-code', 'POST', { channel });
+}
+
+export async function finishCoolifyPasswordResetCode(code: string, password: string) {
+  const current = activeSession;
+  if (!current) throw new Error('Sign in to reset your password.');
+  const { status } = await requestSignedInAccount('/password/reset-code/confirm', 'POST', { code, password }, current.token);
+  if (status !== 'password-reset') throw new Error('HyGrow could not confirm the password reset.');
+  await clearSession(false, current);
 }
 
 export async function verifyCoolifyGoogleAccount(proof: { credential: string; nonce: string } | CoolifyGoogleMobileCode) {

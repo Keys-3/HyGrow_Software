@@ -76,7 +76,6 @@ async function startCoolify() {
       }).catch(() => console.warn('Could not deliver the HyGrow welcome email.'));
     } : undefined;
     const accounts = createPostgresAccounts(runtime.pool, { onRegistered });
-    const recovery = createAccountRecovery({ pool: runtime.pool, sendEmail, publicOrigin: process.env.HYGROW_ACCOUNT_EMAIL_WEB_ORIGIN });
     const recoveryLimit = (scope, max, key) => createRedisRateLimit(runtime.getRedis, {
       scope, max, key, windowMs: 20 * 60_000,
     });
@@ -86,6 +85,8 @@ async function startCoolify() {
       confirm: recoveryLimit('account-link-confirm', 30),
       verify: recoveryLimit('sign-in-email-verification', 12),
       contact: recoveryLimit('account-contact-change', 18),
+      code: recoveryLimit('password-reset-code', 12),
+      phoneVerification: recoveryLimit('account-phone-verification', 20),
     };
     const { HYGROW_GOOGLE_CLIENT_ID: googleClientId } = process.env;
     const google = googleClientId ? createPostgresGoogleAccounts({
@@ -104,7 +105,16 @@ async function startCoolify() {
         return new Map(rows.map(({ uid, name }) => [uid, name]));
       },
     });
-    const notifications = createSensorNotifications({ pool: runtime.pool, getRedis: runtime.getRedis, devices, senders: { email: sendEmail } });
+    const senders = { email: sendEmail };
+    const notifications = createSensorNotifications({ pool: runtime.pool, getRedis: runtime.getRedis, devices, senders });
+    const recovery = createAccountRecovery({
+      pool: runtime.pool, sendEmail, sendSms: senders.sms, publicOrigin: process.env.HYGROW_ACCOUNT_EMAIL_WEB_ORIGIN,
+      phoneVerification: {
+        status: async (account, queryable) => (await notifications.settings(account, queryable)).contacts.sms,
+        verify: async (account, code) => (await notifications.verify(account, 'sms', code)).contacts.sms,
+        forget: (uid, queryable) => queryable.query("DELETE FROM hygrow_notification_contacts WHERE uid = $1 AND channel = 'sms'", [uid]),
+      },
+    });
     let delivering = false;
     notificationTimer = setInterval(async () => {
       if (delivering) return;
@@ -118,6 +128,8 @@ async function startCoolify() {
       void database.pruneExpiredCropPhotos().catch(() => console.warn('Could not prune expired crop photos.'));
       void runtime.pool.query('DELETE FROM hygrow_account_email_links WHERE expires_at <= now()')
         .catch(() => console.warn('Could not prune expired HyGrow account links.'));
+      void runtime.pool.query('DELETE FROM hygrow_password_reset_codes WHERE expires_at <= now()')
+        .catch(() => console.warn('Could not prune expired password reset codes.'));
     }
     pruneSamples = setInterval(pruneExpiredData, 15 * 60_000).unref();
     pruneExpiredData();

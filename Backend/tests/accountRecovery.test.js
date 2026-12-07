@@ -21,6 +21,27 @@ test('phone validation stores national digits and the selected calling code sepa
   assert.throws(() => normalizePhone('IN', '+919876543210'), { status: 400 });
 });
 
+test('reset code routes keep delivery and confirmation separate', async () => {
+  const calls = [];
+  const recovery = {
+    async resetCodeMethods(token) { calls.push(token); return { email: true, phone: false }; },
+    async requestResetCode(token, body) { calls.push([token, body]); },
+    async confirmResetCode(token, body) { calls.push([token, body]); return { status: 'password-reset' }; },
+  };
+  const app = express();
+  app.use(createPostgresAccountsRouter({ accounts: {}, recovery }));
+  app.use(errorHandler);
+  const token = 'r'.repeat(43);
+  const headers = { authorization: 'Bearer ' + token };
+  const send = (path, body) => request(app, path, body, { method: 'POST', headers });
+  assert.deepEqual((await request(app, '/password/reset-code', undefined, { method: 'GET', headers })).body,
+    { methods: { email: true, phone: false } });
+  assert.equal((await send('/password/reset-code', { channel: 'email' })).status, 202);
+  const credentials = { code: '000123', password: 'replacement123' };
+  assert.deepEqual((await send('/password/reset-code/confirm', credentials)).body, { status: 'password-reset' });
+  assert.deepEqual(calls, [token, [token, { channel: 'email' }], [token, credentials]]);
+});
+
 test('PostgreSQL recovery requires verified mail, consumes reset links, and confirms email changes from both inboxes', {
   skip: !process.env.HYGROW_TEST_POSTGRES_URL,
 }, async t => {
@@ -39,10 +60,18 @@ test('PostgreSQL recovery requires verified mail, consumes reset links, and conf
   let instant = new Date();
   const now = () => instant;
   const emails = [];
+  const messages = [];
+  let verifiedPhone;
   let delivered;
   const sendEmail = async (address, subject, text) => { emails.push({ address, subject, text }); delivered?.(); };
   const accounts = createPostgresAccounts(pool, { now });
-  const recovery = createAccountRecovery({ pool, sendEmail, now, publicOrigin: 'https://hygrow.example.test' });
+  const recovery = createAccountRecovery({ pool, sendEmail, now, publicOrigin: 'https://hygrow.example.test',
+    sendSms: async (address, subject, text) => messages.push({ address, subject, text }),
+    phoneVerification: {
+      status: account => ({ address: account.phone, configured: true, verified: !!account.phone && verifiedPhone === account.phone }),
+      forget: () => { verifiedPhone = undefined; },
+    },
+  });
   const app = express();
   app.use('/api/account', createPostgresAccountsRouter({ accounts, recovery }));
   app.use(errorHandler);
@@ -52,6 +81,8 @@ test('PostgreSQL recovery requires verified mail, consumes reset links, and conf
   const newPassword = 'after-abc12345';
   const account = await accounts.register({ email: startEmail, name: 'Test grower', role: 'farmer', password: oldPassword });
   const bearer = { authorization: 'Bearer ' + account.token };
+  assert.deepEqual(await recovery.resetCodeMethods(account.token), { email: false, phone: false });
+  await assert.rejects(recovery.requestResetCode(account.token, { channel: 'email' }), { status: 409 });
   const tokenFrom = email => {
     const url = new URL(email.text.match(/https:\/\/[^\s]+/)[0]);
     assert.equal(url.origin, 'https://hygrow.example.test');
@@ -114,4 +145,27 @@ test('PostgreSQL recovery requires verified mail, consumes reset links, and conf
   assert.equal(updated.user.emailVerified, true);
   assert.equal(updated.user.phoneRegion, 'IN');
   await assert.rejects(recovery.confirm({ token: newApproval }), { status: 400 });
+
+  assert.deepEqual(await recovery.resetCodeMethods(updated.token), { email: true, phone: false });
+  verifiedPhone = phone.phone;
+  assert.deepEqual(await recovery.resetCodeMethods(updated.token), { email: true, phone: true });
+  const nextSession = await accounts.login({ email: newEmail, password: newPassword });
+  await recovery.requestResetCode(updated.token, { channel: 'email' });
+  const emailCode = emails.at(-1).text.match(/\b\d{6}\b/)[0];
+  const resetPassword = 'after-code-98765';
+  await assert.rejects(recovery.confirmResetCode(nextSession.token, { code: emailCode, password: resetPassword }), { status: 400 });
+  await assert.rejects(recovery.requestResetCode(updated.token, { channel: 'phone' }), { status: 429 });
+  const wrongCode = String((Number(emailCode) + 1) % 1_000_000).padStart(6, '0');
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    await assert.rejects(recovery.confirmResetCode(updated.token, { code: wrongCode, password: resetPassword }), { status: 400 });
+  }
+  await assert.rejects(recovery.confirmResetCode(updated.token, { code: emailCode, password: resetPassword }), { status: 400 });
+  instant = new Date(instant.getTime() + 10 * 60_000);
+  await recovery.requestResetCode(updated.token, { channel: 'phone' });
+  assert.equal(messages.at(-1).address, phone.phone);
+  const phoneCode = messages.at(-1).text.match(/\b\d{6}\b/)[0];
+  assert.deepEqual(await recovery.confirmResetCode(updated.token, { code: phoneCode, password: resetPassword }), { status: 'password-reset' });
+  await assert.rejects(recovery.confirmResetCode(updated.token, { code: phoneCode, password: resetPassword }), { status: 401 });
+  await assert.rejects(accounts.verifyToken(nextSession.token), { status: 401 });
+  assert.equal((await accounts.login({ email: newEmail, password: resetPassword })).user.uid, updated.user.uid);
 });

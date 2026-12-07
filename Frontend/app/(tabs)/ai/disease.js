@@ -1,11 +1,11 @@
 import * as ImagePicker from 'expo-image-picker';
 import { useIsFocused, useRouter } from 'expo-router';
 import { ArrowLeft, Camera, Check, ChevronDown, CircleAlert, Cpu, Focus, ImagePlus, Leaf, ScanLine, Sun, Zap, ZapOff } from 'lucide-react-native';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
+import SurfaceDialog from '../../../src/components/SurfaceDialog';
 import DiseaseCamera from '../../../src/components/ai/DiseaseCamera';
-import { PageScrollView } from '../../../src/components/layout/PageScrollView';
 import { PressableScale } from '../../../src/components/PressableScale';
 import SafeImage from '../../../src/components/SafeImage';
 import { captureAuthSession } from '../../../src/services/authHeaders';
@@ -21,12 +21,12 @@ const tips = [
 ];
 
 const modelCrops = [
-  { key: 'tomato', name: 'Tomato (Tamatar)', match: /\b(?:tomatoes?|tomato|tamatar)\b/i },
-  { key: 'potato', name: 'Potato (Aloo)', match: /\b(?:potatoes?|potato|aloo|aaloo)\b/i },
-  { key: 'pepper', name: 'Bell Pepper (Shimla Mirch)', match: /\b(?:bell pepper|shimla mirch|capsicum)\b|^pepper$/i },
+  { key: 'tomato', name: 'Tomato (Tamatar)', match: /^(?:(?:cherry|roma|grape) )?(?:tomatoes|tomato|tamatar)\b/i },
+  { key: 'potato', name: 'Potato (Aloo)', match: /^(?:potatoes|potato|aloo|aaloo)\b/i },
+  { key: 'pepper', name: 'Bell Pepper (Shimla Mirch)', match: /^(?:bell pepper|shimla mirch|capsicum)\b|^pepper(?:\s*\(|$)/i },
 ];
 
-const modelCrop = crop => modelCrops.find(item => item.match.test(crop ?? ''));
+const modelCrop = crop => modelCrops.find(item => item.match.test((crop ?? '').trim()));
 const resultCrop = label => modelCrop(label.replace(/_/g, ' ').replace(/^pepper +bell\b/i, 'Bell Pepper'));
 
 const nextFlashMode = { auto: 'on', on: 'off', off: 'auto' };
@@ -35,84 +35,98 @@ export default function DiseaseScreen() {
   const router = useRouter();
   const focused = useIsFocused();
   const theme = useThemeColors();
-  const { width } = useWindowDimensions();
-  const desktop = Platform.OS === 'web' && width >= 768;
+  const { width, height, fontScale } = useWindowDimensions();
   const native = Platform.OS !== 'web';
-  const wide = desktop && width >= 1000;
-  const styles = useMemo(() => createStyles(theme, wide), [theme, wide]);
+  const short = height < 560;
+  const wide = !short && width >= 1000 && width >= height * 0.9 && width >= 920 * (fontScale ?? 1);
+  const styles = useMemo(() => createStyles(theme, wide, short), [theme, wide, short]);
   const uid = useAppStore(state => state.user?.id);
   const directory = useDeviceDirectory();
   const devices = directory.uid === uid ? directory.devices : [];
   const [selection, setSelection] = useState(null);
-  const [choosing, setChoosing] = useState(false);
-  const defaultDevice = devices.find(device => device.deviceId === directory.activeDeviceId && device.activeCrop) ?? devices.find(device => device.activeCrop);
+  const [dialog, setDialog] = useState(null);
+  const [showModelCrops, setShowModelCrops] = useState(false);
+  const defaultDevice = devices.find(device => device.deviceId === directory.activeDeviceId)
+    ?? devices.find(device => device.activeCrop) ?? devices[0];
   const chosenDevice = selection?.deviceId ? devices.find(device => device.deviceId === selection.deviceId) : selection ? undefined : defaultDevice;
   const chosenCrop = selection?.crop ?? chosenDevice?.activeCrop;
   const supported = modelCrop(chosenCrop);
   const analysisScope = JSON.stringify([uid, chosenDevice?.deviceId, chosenDevice?.activeCycleId, chosenCrop]);
   const currentScope = useRef(analysisScope);
   currentScope.current = analysisScope;
+  const mounted = useRef(true);
 
   const [photo, setPhoto] = useState(null);
   const [analysis, setAnalysis] = useState(null);
   const [pickerError, setPickerError] = useState('');
   const [picking, setPicking] = useState(false);
-  const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraStatus, setCameraStatus] = useState('loading');
-  const [flash, setFlash] = useState('auto');
+  const [flash, setFlash] = useState(native ? 'auto' : 'off');
+  const [webFlashAvailable, setWebFlashAvailable] = useState(false);
   const workPending = useRef(false);
-  const cameraSession = useRef(null);
   const captureRef = useRef(null);
   const loading = analysis?.status === 'loading';
   const results = analysis?.status === 'success' ? analysis.result : null;
   const analysisError = analysis?.status === 'error' ? analysis.message : '';
   const disabled = picking || loading || !supported;
-  const captureDisabled = disabled || (cameraOpen && cameraStatus === 'loading');
-  const flashDisabled = disabled || !cameraOpen || cameraStatus !== 'ready';
-  const captureLabel = cameraOpen && cameraStatus === 'error' ? 'Retry camera'
-    : cameraOpen && cameraStatus === 'paused' ? 'Resume camera' : 'Take photo';
+  const captureDisabled = cameraStatus === 'error' || cameraStatus === 'paused'
+    ? picking || loading
+    : disabled || cameraStatus !== 'ready';
+  const flashAvailable = native || webFlashAvailable;
+  const flashDisabled = !flashAvailable || cameraStatus !== 'ready' || picking || loading;
+  const captureLabel = cameraStatus === 'error' ? 'Retry camera'
+    : cameraStatus === 'paused' ? 'Resume camera' : 'Take photo';
+  const flashLabel = flashAvailable ? `Flash ${flash}` : 'Flash unavailable';
+  const nextFlash = native ? nextFlashMode[flash] : flash === 'on' ? 'off' : 'on';
   const FlashIcon = flash === 'off' ? ZapOff : Zap;
 
   useEffect(() => {
     setSelection(null);
-    setChoosing(false);
+    setDialog(null);
   }, [uid]);
 
   useEffect(() => {
-    cameraSession.current = null;
-    setCameraOpen(false);
     setPhoto(null);
     setAnalysis(null);
     setPickerError('');
     setPicking(false);
   }, [analysisScope]);
 
-  const openCamera = useCallback(() => {
-    const isCurrent = captureAuthSession(uid);
-    if (!supported || workPending.current || !isCurrent()) return;
-    setPickerError('');
-    cameraSession.current = isCurrent;
-    setCameraStatus('loading');
-    setCameraOpen(true);
-  }, [supported, uid]);
-
-  const closeCamera = useCallback(() => {
-    cameraSession.current = null;
-    setCameraOpen(false);
-  }, []);
+  useEffect(() => {
+    if (!focused) {
+      setCameraStatus('loading');
+      setWebFlashAvailable(false);
+      setDialog(null);
+    }
+  }, [focused]);
 
   useEffect(() => {
-    if (!focused) closeCamera();
-  }, [focused, closeCamera]);
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  function openDeviceDialog() {
+    setShowModelCrops(false);
+    setDialog('device');
+  }
+
+  function select(next) {
+    setSelection(next);
+    setDialog(null);
+  }
+
+  function currentAnalysis() {
+    const scope = analysisScope;
+    const isCurrent = captureAuthSession(uid);
+    return () => mounted.current && isCurrent() && currentScope.current === scope;
+  }
 
   async function analyzeImage(asset, isCurrent) {
-    if (!supported) return;
-    const scope = analysisScope;
-    const inScope = () => isCurrent() && currentScope.current === scope;
+    if (!supported || !isCurrent()) return;
     setAnalysis({ status: 'loading' });
     try {
-      const data = await uploadDiseaseImage(asset, inScope);
-      if (!inScope()) return;
+      const data = await uploadDiseaseImage(asset, isCurrent);
+      if (!isCurrent()) return;
       if (!data.success) {
         setAnalysis({ status: 'error', message: data.message });
         return;
@@ -126,12 +140,12 @@ export default function DiseaseScreen() {
       }
       setAnalysis({ status: 'success', result: data.result });
     } catch {
-      if (inScope()) setAnalysis({ status: 'error', message: 'Disease analysis is unavailable. Try again in a moment.' });
+      if (isCurrent()) setAnalysis({ status: 'error', message: 'Disease analysis is unavailable. Try again in a moment.' });
     }
   }
 
   async function selectPhoto() {
-    const isCurrent = captureAuthSession(uid);
+    const isCurrent = currentAnalysis();
     if (!supported || workPending.current || !isCurrent()) return;
     workPending.current = true;
     setPickerError('');
@@ -140,9 +154,9 @@ export default function DiseaseScreen() {
       const selection = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7, base64: true });
       const asset = selection.assets?.[0];
       if (selection.canceled || !asset || !isCurrent()) return;
-      closeCamera();
       setPhoto(asset);
       setPicking(false);
+      if (!wide) setDialog('photo');
       await analyzeImage(asset, isCurrent);
     } catch {
       if (isCurrent()) setPickerError('The photo picker could not open. Try again.');
@@ -152,17 +166,13 @@ export default function DiseaseScreen() {
     }
   }
 
-  function takePhoto() {
-    if (cameraOpen) { captureRef.current?.(); return; }
-    openCamera();
-  }
-
   async function acceptCameraPhoto(asset) {
-    const isCurrent = cameraSession.current;
-    closeCamera();
-    if (!asset || workPending.current || !isCurrent?.()) return;
+    const isCurrent = currentAnalysis();
+    if (!asset || !supported || workPending.current || !isCurrent()) return;
     workPending.current = true;
+    setPickerError('');
     setPhoto(asset);
+    if (!wide) setDialog('photo');
     try {
       await analyzeImage(asset, isCurrent);
     } finally {
@@ -171,8 +181,8 @@ export default function DiseaseScreen() {
   }
 
   async function retry() {
-    const isCurrent = captureAuthSession(uid);
-    if (!photo || workPending.current || !isCurrent()) return;
+    const isCurrent = currentAnalysis();
+    if (!photo || !supported || workPending.current || !isCurrent()) return;
     workPending.current = true;
     try {
       await analyzeImage(photo, isCurrent);
@@ -181,8 +191,49 @@ export default function DiseaseScreen() {
     }
   }
 
+  const closeDialog = () => setDialog(null);
+  const deviceTrigger = (
+    <PressableScale testID="disease-crop-selection" accessibilityRole="button"
+      accessibilityLabel={supported ? 'Change device or crop' : 'Select device or crop'}
+      accessibilityState={{ expanded: dialog === 'device', disabled: picking || loading }}
+      disabled={picking || loading} onPress={openDeviceDialog} style={[styles.action, styles.cropChoice, !wide && styles.compactChoice]}>
+      {chosenDevice ? <Cpu size={17} color={theme.info} /> : <Leaf size={17} color={theme.accent} />}
+      <View style={[styles.selectionCopy, styles.fullSelectionCopy]}>
+        <Text numberOfLines={1} style={styles.selectionLabel}>
+          {wide && chosenDevice ? chosenDevice.name : [chosenDevice?.name, chosenCrop].filter(Boolean).join(' · ') || 'Device or crop'}
+        </Text>
+        {wide && chosenDevice && <Text numberOfLines={1} style={styles.secondary}>{chosenCrop ?? 'No active crop'}</Text>}
+      </View>
+      {!supported && <Text style={styles.actionLabel}>SELECT</Text>}
+      <ChevronDown size={16} color={theme.accent} />
+    </PressableScale>
+  );
+
+  const photoReview = photo && (
+    <View style={styles.reviewBody}>
+      <View style={styles.reviewImageFrame}>
+        <SafeImage source={{ uri: photo.uri }} style={styles.image} useFallback={false}
+          resizeMode="contain" accessibilityLabel="Selected leaf photo" alt="Selected leaf photo" />
+      </View>
+      {loading && <View style={styles.feedbackCard} role="status" accessibilityLiveRegion="polite">
+        <ActivityIndicator color={theme.accent} />
+        <Text style={styles.secondary}>Analyzing photo…</Text>
+      </View>}
+      {analysisError ? <View style={[styles.feedbackCard, styles.errorCard]}>
+        <CircleAlert size={20} color={theme.dangerDark} />
+        <View style={styles.feedbackCopy}>
+          <Text accessibilityRole="alert" style={styles.errorText}>{analysisError}</Text>
+          <PressableScale accessibilityRole="button" disabled={disabled} onPress={retry} style={[styles.action, styles.retry]}>
+            <Text style={styles.actionLabel}>Try again</Text>
+          </PressableScale>
+        </View>
+      </View> : null}
+      {results && <AnalysisResult result={results} styles={styles} theme={theme} />}
+    </View>
+  );
+
   return (
-    <PageScrollView testID="disease-detection-page" contentContainerStyle={[styles.page, !desktop && styles.mobilePage]}>
+    <View testID="disease-detection-page" style={styles.page}>
       <View style={styles.intro}>
         <PressableScale accessibilityRole="button" accessibilityLabel="Back to AI Tools" style={styles.back}
           onPress={() => router.canGoBack() ? router.back() : router.replace('/ai')}>
@@ -190,108 +241,107 @@ export default function DiseaseScreen() {
           <Text style={styles.backLabel}>AI Tools</Text>
         </PressableScale>
         <Text role="heading" aria-level={1} style={styles.title}>Disease Detection</Text>
-        {desktop && <Text style={styles.subtitle}>Check a leaf for disease.</Text>}
+        {!wide && deviceTrigger}
       </View>
 
-      <View style={[styles.layout, !desktop && styles.fillAvailableSpace]} testID="disease-layout">
-        <View style={[styles.mainColumn, !desktop && styles.fillAvailableSpace]}>
-          <View style={styles.photoCard} testID="disease-crop-selection">
-            <Text role="heading" aria-level={2} style={styles.cardTitle}>Device or crop</Text>
-            <PressableScale accessibilityRole="button" accessibilityLabel="Select device or crop" accessibilityState={{ expanded: choosing }}
-              disabled={picking || loading} onPress={() => setChoosing(current => !current)} style={[styles.action, styles.cropChoice]}>
-              {chosenDevice ? <Cpu size={18} color={theme.info} /> : <Leaf size={18} color={theme.accent} />}
-              <View style={styles.feedbackCopy}>
-                <Text style={styles.actionLabel}>{chosenDevice?.name ?? chosenCrop ?? 'Choose a device or crop'}</Text>
-                {chosenDevice && <Text style={styles.secondary}>{chosenCrop ?? 'No active crop'}</Text>}
-              </View>
-              <ChevronDown size={17} color={theme.accent} />
+      <View style={styles.layout} testID="disease-layout">
+        <View style={styles.cameraCard} testID="disease-photo-card">
+          <View style={styles.imageFrame} testID="disease-photo-frame">
+            <DiseaseCamera visible={focused} captureRef={captureRef} onCapture={acceptCameraPhoto}
+              flash={flash} fillPreview onStatusChange={setCameraStatus} onFlashAvailabilityChange={setWebFlashAvailable} />
+          </View>
+          <View style={styles.actions} testID="disease-photo-actions">
+            <PressableScale accessibilityRole="button" accessibilityLabel={flashLabel}
+              accessibilityHint={flashAvailable ? 'Switches to flash ' + nextFlash : undefined}
+              accessibilityState={{ disabled: flashDisabled }} disabled={flashDisabled} onPress={() => setFlash(nextFlash)}
+              style={[styles.action, !wide && styles.compactAction, flashDisabled && styles.disabled]}>
+              <FlashIcon size={19} color={theme.accent} />
+              <Text style={styles.actionLabel}>{flashAvailable ? flashLabel : 'No flash'}</Text>
             </PressableScale>
-            {choosing && <View style={styles.cropOptions}>
-              {devices.map(device => <PressableScale key={device.deviceId} accessibilityRole="button"
-                accessibilityState={{ selected: chosenDevice?.deviceId === device.deviceId }}
-                onPress={() => { setSelection({ deviceId: device.deviceId }); setChoosing(false); }} style={[styles.action, styles.cropChoice]}>
-                <Cpu size={16} color={theme.info} />
-                <View style={styles.feedbackCopy}><Text style={styles.actionLabel}>{device.name}</Text>
-                  <Text style={styles.secondary}>{device.activeCrop ?? 'No active crop'}</Text></View>
-              </PressableScale>)}
-              <Text style={styles.secondary}>Check a crop without a device</Text>
-              {modelCrops.map(crop => <PressableScale key={crop.key} accessibilityRole="button"
-                accessibilityState={{ selected: selection?.crop === crop.name }}
-                onPress={() => { setSelection({ crop: crop.name }); setChoosing(false); }} style={[styles.action, styles.cropChoice]}>
-                <Leaf size={16} color={theme.accent} /><Text style={styles.actionLabel}>{crop.name}</Text>
-              </PressableScale>)}
-            </View>}
-            {!supported && <Text style={styles.secondary}>{chosenCrop
-              ? 'The photo model has no labels for this crop. Choose tomato, potato, or bell pepper to analyze a leaf.'
-              : 'Choose tomato, potato, or bell pepper to analyze a leaf.'}</Text>}
+            <PressableScale accessibilityRole="button" accessibilityLabel={captureLabel} disabled={captureDisabled}
+              accessibilityState={{ disabled: captureDisabled }} onPress={() => captureRef.current?.()}
+              style={[styles.action, !wide && styles.compactAction, styles.primaryAction, captureDisabled && styles.disabled]}>
+              <Camera size={20} color={theme.adapt('#111914', '#FFFFFF')} />
+              <Text style={[styles.actionLabel, styles.primaryActionLabel]}>{captureLabel}</Text>
+            </PressableScale>
+            <PressableScale accessibilityRole="button" accessibilityLabel="Select from gallery"
+              accessibilityState={{ disabled }} disabled={disabled} onPress={selectPhoto}
+              style={[styles.action, !wide && styles.compactAction, disabled && styles.disabled]}>
+              <ImagePlus size={19} color={theme.accent} />
+              <Text style={styles.actionLabel}>Gallery</Text>
+            </PressableScale>
           </View>
-          <View style={[styles.photoCard, !desktop && styles.fillAvailableSpace]} testID="disease-photo-card">
-            <View style={styles.cardHeader}>
-              <View style={styles.iconTile}><ImagePlus size={19} color={theme.accent} strokeWidth={1.8} /></View>
-              <Text role="heading" aria-level={2} style={styles.cardTitle}>Leaf photo</Text>
-            </View>
-            {(cameraOpen || photo) && <View style={[styles.imageFrame, cameraOpen && styles.cameraFrame,
-              desktop ? styles.desktopFrame : styles.mobileFrame]}
-              testID="disease-photo-frame">
-              {cameraOpen ? <DiseaseCamera visible={cameraOpen} captureRef={captureRef} onCapture={acceptCameraPhoto}
-                flash={flash} fillPreview={!desktop} onStatusChange={setCameraStatus} /> : photo ? <SafeImage source={{ uri: photo.uri }}
-                style={styles.image} useFallback={false} resizeMode="contain" accessibilityLabel="Selected leaf photo"
-                alt="Selected leaf photo" /> : null}
-            </View>}
-            <View style={styles.actions} testID="disease-photo-actions">
-              {native && <PressableScale accessibilityRole="button" accessibilityLabel={`Flash ${flash}`}
-                accessibilityHint={`Switches to flash ${nextFlashMode[flash]}`} accessibilityState={{ disabled: flashDisabled }}
-                disabled={flashDisabled} onPress={() => setFlash(current => nextFlashMode[current])}
-                style={[styles.action, styles.nativeAction, flashDisabled && styles.disabled]}>
-                <FlashIcon size={20} color={theme.accent} />
-                <Text style={[styles.actionLabel, styles.nativeActionLabel]}>Flash {flash}</Text>
-              </PressableScale>}
-              <PressableScale accessibilityRole="button" accessibilityLabel={captureLabel} disabled={captureDisabled}
-                accessibilityState={{ disabled: captureDisabled }} onPress={takePhoto}
-                style={[styles.action, native && styles.nativeAction, styles.primaryAction, captureDisabled && styles.disabled]}>
-                <Camera size={native ? 22 : 18} color={theme.adapt('#111914', '#FFFFFF')} />
-                <Text style={[styles.actionLabel, native && styles.nativeActionLabel, styles.primaryActionLabel]}>{captureLabel}</Text>
-              </PressableScale>
-              <PressableScale accessibilityRole="button" accessibilityLabel={native ? 'Select from gallery' : 'Upload from device'}
-                accessibilityState={{ disabled }} disabled={disabled} onPress={selectPhoto}
-                style={[styles.action, native && styles.nativeAction, disabled && styles.disabled]}>
-                <ImagePlus size={native ? 20 : 18} color={theme.accent} />
-                <Text style={[styles.actionLabel, native && styles.nativeActionLabel]}>{native ? 'Gallery' : 'Upload from device'}</Text>
-              </PressableScale>
-            </View>
-            {pickerError ? <Text accessibilityRole="alert" style={styles.errorText}>{pickerError}</Text> : null}
-          </View>
-
-          {loading && <View style={styles.feedbackCard} role="status" accessibilityLiveRegion="polite">
-            <ActivityIndicator color={theme.accent} />
-            <Text style={styles.secondary}>Analyzing photo…</Text>
-          </View>}
-          {analysisError ? <View style={[styles.feedbackCard, styles.errorCard]}>
-            <CircleAlert size={20} color={theme.dangerDark} />
-            <View style={styles.feedbackCopy}>
-              <Text accessibilityRole="alert" style={styles.errorText}>{analysisError}</Text>
-              <PressableScale accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled}
-                onPress={retry} style={[styles.action, styles.retry]}>
-                <Text style={styles.actionLabel}>Try again</Text>
-              </PressableScale>
-            </View>
-          </View> : null}
-          {results && <AnalysisResult result={results} styles={styles} theme={theme} />}
+          {pickerError ? <Text accessibilityRole="alert" style={styles.errorText}>{pickerError}</Text> : null}
         </View>
 
-        {desktop && <View style={styles.guide} testID="disease-photo-guide">
-          <View style={styles.cardHeader}>
-            <View style={styles.iconTile}><ScanLine size={19} color={theme.accent} strokeWidth={1.8} /></View>
-            <Text role="heading" aria-level={2} style={styles.cardTitle}>Photo tips</Text>
+        {wide && <View style={styles.aside} testID="disease-side-column">
+          <View style={[styles.sideCard, photo && styles.photoReviewCard]}>
+            <View style={styles.cardHeader}>
+              <View style={styles.iconTile}>{photo ? <ImagePlus size={19} color={theme.accent} />
+                : <ScanLine size={19} color={theme.accent} />}</View>
+              <Text role="heading" aria-level={2} style={styles.cardTitle}>{photo ? 'Leaf photo' : 'Photo tips'}</Text>
+            </View>
+            {photo ? <ScrollView style={styles.reviewScroll} showsVerticalScrollIndicator={false}>{photoReview}</ScrollView>
+              : <View testID="disease-photo-guide">{tips.map(({ icon: Icon, label }) => <View key={label} style={styles.tip}>
+                <Icon size={17} color={theme.accent} strokeWidth={1.8} />
+                <Text style={styles.tipLabel}>{label}</Text>
+              </View>)}</View>}
           </View>
-          {tips.map(({ icon: Icon, label }) => <View key={label} style={styles.tip}>
-            <Icon size={17} color={theme.accent} strokeWidth={1.8} />
-            <Text style={styles.tipLabel}>{label}</Text>
-          </View>)}
+          <View style={styles.sideCard}>
+            <Text role="heading" aria-level={2} style={styles.cardTitle}>Device or crop</Text>
+            {deviceTrigger}
+          </View>
         </View>}
       </View>
 
-    </PageScrollView>
+      {focused && dialog === 'device' && (
+        <SurfaceDialog title={showModelCrops ? 'Supported crops' : 'Select a device or crop'}
+          testID="disease-device-dialog" onClose={closeDialog}>
+          {showModelCrops ? <>
+            <PressableScale accessibilityRole="button" onPress={() => setShowModelCrops(false)} style={styles.back}>
+              <ArrowLeft size={16} color={theme.accent} />
+              <Text style={styles.backLabel}>Back to devices</Text>
+            </PressableScale>
+            {modelCrops.map(crop => (
+              <PressableScale key={crop.key} accessibilityRole="button" accessibilityState={{ selected: selection?.crop === crop.name }}
+                onPress={() => select({ crop: crop.name })} style={[styles.action, styles.option]}>
+                <Leaf size={17} color={theme.accent} />
+                <Text style={styles.selectionLabel}>{crop.name}</Text>
+                {selection?.crop === crop.name && <Check size={17} color={theme.accent} />}
+              </PressableScale>
+            ))}
+          </> : <>
+            {devices.length === 0 && <Text style={styles.secondary}>No paired devices.</Text>}
+            {devices.map(device => {
+              const available = Boolean(modelCrop(device.activeCrop));
+              return <PressableScale key={device.deviceId} accessibilityRole="button"
+                accessibilityLabel={device.name + ', ' + (device.activeCrop ?? 'No active crop') + (available ? '' : ', unavailable')}
+                accessibilityState={{ disabled: !available, selected: available && chosenDevice?.deviceId === device.deviceId }}
+                disabled={!available} onPress={() => select({ deviceId: device.deviceId })}
+                style={[styles.action, styles.option, !available && styles.unavailable]}>
+                <Cpu size={17} color={available ? theme.info : theme.textSecondary} />
+                <View style={[styles.selectionCopy, styles.fullSelectionCopy]}>
+                  <Text style={styles.selectionLabel}>{device.name}</Text>
+                  <Text style={styles.secondary}>{device.activeCrop ?? 'No active crop'}</Text>
+                  {!available && device.activeCrop && <Text style={styles.secondary}>Crop not supported</Text>}
+                </View>
+                {available && chosenDevice?.deviceId === device.deviceId && <Check size={17} color={theme.accent} />}
+              </PressableScale>;
+            })}
+            <PressableScale accessibilityRole="button" onPress={() => setShowModelCrops(true)} style={[styles.action, styles.option]}>
+              <Leaf size={17} color={theme.accent} />
+              <Text style={[styles.actionLabel, styles.selectionCopy]}>Select supported crops</Text>
+              <ChevronDown size={16} color={theme.accent} />
+            </PressableScale>
+          </>}
+        </SurfaceDialog>
+      )}
+      {focused && dialog === 'photo' && photo && (
+        <SurfaceDialog title="Leaf photo" testID="disease-photo-review" onClose={closeDialog}>
+          {photoReview}
+        </SurfaceDialog>
+      )}
+    </View>
   );
 }
 
@@ -317,46 +367,47 @@ function AnalysisResult({ result, styles, theme }) {
   </View>;
 }
 
-function createStyles(theme, wide) {
+function createStyles(theme, wide, short) {
   const card = { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.xl };
-  const mainGap = wide ? spacing.lg : spacing.md;
+  const mainGap = wide ? spacing.lg : spacing.sm;
   return StyleSheet.create({
-    page: { maxWidth: 1140, gap: mainGap, paddingTop: wide ? spacing.xl : spacing.md },
-    mobilePage: { flexGrow: 1, paddingBottom: spacing.sm },
-    fillAvailableSpace: { flexGrow: 1 },
-    intro: { gap: spacing.xs },
+    page: { flex: 1, minHeight: 0, width: '100%', maxWidth: 1480, alignSelf: 'center', gap: mainGap,
+      paddingHorizontal: wide ? spacing.lg : spacing.sm, paddingTop: wide ? spacing.md : spacing.xs, paddingBottom: spacing.sm },
+    intro: { gap: short ? 0 : spacing.xs },
     back: { minHeight: 44, flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: spacing.sm },
     backLabel: { ...typography.bodySmall, color: theme.accent, fontWeight: '700' },
     title: {
       fontFamily: Platform.select({ web: 'Fraunces, Georgia, serif', ios: 'Georgia', android: 'serif' }),
-      fontSize: wide ? 44 : 32, lineHeight: wide ? 52 : 39, color: theme.text, fontWeight: '700', letterSpacing: -0.75,
+      fontSize: wide ? 44 : short ? 26 : 32, lineHeight: wide ? 52 : short ? 31 : 39,
+      color: theme.text, fontWeight: '700', letterSpacing: -0.75,
     },
-    subtitle: { ...typography.body, color: theme.textSecondary },
-    layout: { flexDirection: wide ? 'row' : 'column', alignItems: wide ? 'flex-start' : 'stretch', gap: mainGap },
-    mainColumn: { ...(wide ? { flex: 1 } : {}), minWidth: 0, gap: spacing.md },
-    photoCard: { ...card, padding: wide ? spacing.lg : spacing.md, gap: spacing.md },
+    layout: { flex: 1, minHeight: 0, maxHeight: wide ? 800 : undefined, flexDirection: wide ? 'row' : 'column', gap: mainGap },
+    cameraCard: { ...card, flex: 1, minHeight: 0, minWidth: 0, padding: wide ? spacing.md : spacing.xs, gap: spacing.sm },
+    aside: { width: '31%', minWidth: 250, maxWidth: 340, minHeight: 0, gap: spacing.md },
+    sideCard: { ...card, gap: spacing.md, padding: spacing.md },
+    photoReviewCard: { flexShrink: 1, minHeight: 0 },
     cardHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     iconTile: { width: 38, height: 38, borderRadius: borderRadius.md, backgroundColor: theme.activeTint, alignItems: 'center', justifyContent: 'center' },
     cardTitle: { ...typography.h3, color: theme.text, fontWeight: '700', flexShrink: 1 },
     secondary: { ...typography.bodySmall, color: theme.textSecondary, lineHeight: 19, flexShrink: 1 },
-    imageFrame: { width: '100%', position: 'relative', borderRadius: borderRadius.lg,
-      overflow: 'hidden', backgroundColor: theme.surfaceLight },
-    cameraFrame: { backgroundColor: theme.surfaceMuted },
-    mobileFrame: { flexGrow: 1, minHeight: 180 },
-    desktopFrame: { aspectRatio: wide ? 2.1 : 1.8, backgroundColor: card.backgroundColor },
+    imageFrame: { flex: 1, minHeight: 0, position: 'relative', borderRadius: borderRadius.lg,
+      overflow: 'hidden', backgroundColor: theme.surfaceMuted },
+    reviewImageFrame: { width: '100%', aspectRatio: 4 / 3, borderRadius: borderRadius.md, overflow: 'hidden',
+      backgroundColor: theme.surfaceMuted },
     image: { width: '100%', height: '100%' },
+    reviewScroll: { minHeight: 0, flexShrink: 1 },
+    reviewBody: { gap: spacing.sm },
     actions: { flexDirection: 'row', gap: spacing.sm },
     action: { flex: 1, minWidth: 0, minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
       gap: spacing.sm, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, borderWidth: 1, borderColor: theme.borderStrong,
       backgroundColor: theme.surface, borderRadius: borderRadius.md },
-    nativeAction: { minHeight: 58, flexDirection: 'column', gap: spacing.xs, paddingHorizontal: spacing.xs },
+    compactAction: { minHeight: short ? 46 : 54, flexDirection: short ? 'row' : 'column', gap: spacing.xs,
+      paddingHorizontal: spacing.xs, paddingVertical: spacing.xs },
     primaryAction: { backgroundColor: theme.primary, borderColor: theme.primary },
     actionLabel: { ...typography.bodySmall, ...buttonLabelAlignment, fontWeight: '700', color: theme.accent, flexShrink: 1 },
-    nativeActionLabel: { ...typography.caption, fontWeight: '700' },
     primaryActionLabel: { color: theme.adapt('#111914', '#FFFFFF') },
     disabled: { opacity: 0.55 },
-    guide: { ...card, ...(wide ? { width: 286 } : {}), padding: wide ? spacing.lg : spacing.md, gap: spacing.md },
-    tip: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingTop: spacing.sm,
+    tip: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.sm,
       borderTopWidth: 1, borderTopColor: theme.border },
     tipLabel: { ...typography.bodySmall, color: theme.textSecondary, flex: 1 },
     tipTitle: { ...typography.bodySmall, color: theme.text, fontWeight: '700' },
@@ -364,8 +415,13 @@ function createStyles(theme, wide) {
     errorCard: { alignItems: 'flex-start', borderColor: theme.dangerBorder },
     feedbackCopy: { flex: 1, minWidth: 0, gap: spacing.sm },
     errorText: { ...typography.bodySmall, color: theme.dangerDark, lineHeight: 19, flexShrink: 1 },
-    cropChoice: { flex: 0, justifyContent: 'flex-start' },
-    cropOptions: { gap: spacing.xs },
+    cropChoice: { flexGrow: 0, flexBasis: 'auto', justifyContent: 'flex-start' },
+    compactChoice: { alignSelf: 'stretch', minHeight: 44, paddingVertical: spacing.xs },
+    option: { flex: 0, justifyContent: 'flex-start' },
+    unavailable: { opacity: 0.55, backgroundColor: theme.surfaceMuted },
+    selectionCopy: { flexShrink: 1, minWidth: 0 },
+    fullSelectionCopy: { flexGrow: 1 },
+    selectionLabel: { ...typography.bodySmall, fontWeight: '700', color: theme.text, flexShrink: 1 },
     retry: { flex: 0, alignSelf: 'flex-start', paddingHorizontal: spacing.md },
     resultCard: { ...card, padding: spacing.md, gap: spacing.sm },
     resultHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },

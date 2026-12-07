@@ -1,5 +1,6 @@
 import type { UserRole } from '../store/slices/authSlice';
 import type { SettingsSlice } from '../store/slices/settingsSlice';
+import type { NavigationState, PartialState } from 'expo-router/react-navigation';
 
 type Features = SettingsSlice['farmerFeatures'] | undefined;
 export const settingsHref = '/settings';
@@ -17,8 +18,15 @@ const primaryNavigation = [
 
 type PrimaryDestination = (typeof primaryNavigation)[number];
 
-export function isPrimarySectionRoot(pathname: string) {
-  return pathname === '/inventory/listed' || primaryNavigation.some(destination => destination.href === pathname);
+export function isPrimarySectionRoot(pathname: string, role?: UserRole) {
+  const destination = pathname === '/inventory/listed' ? '/inventory' : pathname;
+  return (role ? getPrimaryNavigation(role) : primaryNavigation).some(item => item.href === destination);
+}
+
+export function hasStackHistory(state?: NavigationState | PartialState<NavigationState>): boolean {
+  if (!state) return false;
+  const index = state.index ?? state.routes.length - 1;
+  return index > 0 || hasStackHistory(state.routes[index]?.state);
 }
 
 export function getPrimaryNavigation(role: UserRole, features?: Features) {

@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('Setup', 'SetupLocal', 'CheckEnv', 'Decrypt', 'Encrypt', 'Local', 'Hosted', 'PgAdmin')]
+    [ValidateSet('Setup', 'SetupLocal', 'CheckEnv', 'Decrypt', 'Encrypt', 'Local', 'Hosted', 'PgAdmin', 'ChangeVersion')]
     [string]$Action,
 
     # Public recipient for the existing HyGrow age backups.
@@ -44,6 +44,7 @@ function Select-DevAction {
         '6' = @('Local', 'Run with separately configured development databases')
         '7' = @('PgAdmin', 'Open HyGrow pgAdmin')
         '8' = @('SetupLocal', 'Create isolated local API settings')
+        '9' = @('ChangeVersion', 'Change software version')
     }
 
     Write-Host ''
@@ -72,6 +73,23 @@ function Get-DevApplication([string]$Name, [string]$InstallationHint) {
 
 function Get-DevNode {
     Get-DevApplication 'node' 'Install Node.js 22.13 or newer and reopen PowerShell.'
+}
+
+function Set-SoftwareVersion {
+    $git = Get-DevApplication 'git' 'Install Git and reopen PowerShell.'
+    $python = Get-DevApplication 'python' 'Install Python 3 and reopen PowerShell.'
+    & $git -C $PSScriptRoot fetch origin --tags
+    if ($LASTEXITCODE -ne 0) { throw 'Could not check the released versions on GitHub.' }
+
+    $versionTool = Join-Path $PSScriptRoot 'scripts/release_version.py'
+    & $python $versionTool current
+    if ($LASTEXITCODE -ne 0) { throw 'Could not read the current software version.' }
+
+    $version = Read-Host 'Enter the new software version (major.minor.patch), or press Enter to cancel'
+    if ([string]::IsNullOrWhiteSpace($version)) { return }
+    & $python $versionTool set $version.Trim()
+    if ($LASTEXITCODE -ne 0) { throw 'The software version was not changed.' }
+    Write-Host 'Review and commit Frontend/app.json before pushing to main.' -ForegroundColor Green
 }
 
 function Invoke-PackageNpm([string]$Directory, [string[]]$Arguments) {
@@ -498,6 +516,7 @@ switch ($selectedAction) {
     'SetupLocal' { Initialize-LocalBackend }
     'Local' { Start-HyGrow $true }
     'Hosted' { Start-HyGrow $false }
+    'ChangeVersion' { Set-SoftwareVersion }
     'PgAdmin' {
         $pgAdminEnv = Join-Path $PSScriptRoot '.env'
         $pgAdminUrl = 'https://pgadmin.hygrow-india.duckdns.org/'

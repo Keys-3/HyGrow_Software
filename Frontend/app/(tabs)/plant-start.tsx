@@ -40,12 +40,14 @@ function PairedCropStart({ uid, requestedDevice, returnToDevice, replaceCycleId 
     id: device.deviceId, name: device.name, timeZone: device.timeZone,
     occupied: Boolean(device.activeCycleId) && !(replacement?.available && device.deviceId === requestedDevice),
   }));
-  const returnToDetails = () => {
-    if (requestedDevice) router.navigate(`/manage-devices/${encodeURIComponent(requestedDevice)}` as Href);
+  const deviceDetails = `/manage-devices/${encodeURIComponent(requestedDevice ?? '')}` as Href;
+  const goBack = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace(returnToDevice ? deviceDetails : '/plants');
   };
   return <CropStartScreen devices={devices} initialDevice={directory.activeDeviceId} fixedDeviceId={requestedDevice}
     replacement={replacement} fromDevice={returnToDevice}
-    onBack={returnToDevice ? () => router.canGoBack() ? router.back() : returnToDetails() : undefined}
+    onBack={goBack}
     loading={directory.uid !== uid || directory.loading} onStart={async (device, draft) => {
       const state = useDeviceDirectory.getState();
       const owned = state.uid === uid && state.devices.find(item => item.deviceId === device.id);
@@ -58,8 +60,12 @@ function PairedCropStart({ uid, requestedDevice, returnToDevice, replaceCycleId 
       if ((getCoolifySessionUid()) !== uid) return;
       selectManagedDevice(owned.deviceId);
       if (!navigation.isFocused()) return;
-      if (returnToDevice) returnToDetails();
-      else router.navigate({ pathname: '/plants', params: { mode: 'paired', deviceId: owned.deviceId, cycleId: cycle.id } });
+      if (returnToDevice) goBack();
+      else {
+        const params = { mode: 'paired', deviceId: owned.deviceId, cycleId: cycle.id };
+        if (Platform.OS === 'web') router.navigate({ pathname: '/plants', params });
+        else router.dismissTo({ pathname: '/plant-log', params });
+      }
     }} />;
 }
 
@@ -70,7 +76,7 @@ function CropStartScreen({ devices, initialDevice, fixedDeviceId, loading = fals
   loading?: boolean;
   replacement?: { available: boolean; name?: string | null };
   fromDevice?: boolean;
-  onBack?: () => void;
+  onBack: () => void;
   onStart: (device: SetupDevice, values: CropStart) => Promise<void>;
 }) {
   const router = useRouter();
@@ -122,7 +128,7 @@ function CropStartScreen({ devices, initialDevice, fixedDeviceId, loading = fals
   }
 
   return <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" testID="plant-start-screen">
-    <PressableScale accessibilityRole="button" onPress={onBack ?? (() => router.navigate('/plants'))} disabled={busy} style={styles.back}>
+    <PressableScale accessibilityRole="button" onPress={onBack} disabled={busy} style={styles.back}>
       <ArrowLeft size={18} color={theme.accent} />
       <Text style={styles.backText}>{fromDevice ? 'Device details' : 'Plant Logs'}</Text>
     </PressableScale>

@@ -1,16 +1,21 @@
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { HttpError } from '../utils/errors.js';
 import { normalizePhone } from './accountPhone.js';
 import {
   accountColumns, checkedNewPassword, checkedPassword, hashPassword, normalizeEmail, publicAccount,
   recentlyAuthenticated, requireToken, validateFields, verifyPassword,
 } from './postgresAccounts.js';
-import { accountEmailChange, accountEmailVerification, passwordResetEmail, passwordResetNotice } from './transactionalEmails.js';
+import { accountEmailChange, accountEmailVerification, passwordResetCodeEmail, passwordResetEmail, passwordResetNotice } from './transactionalEmails.js';
 
 const linkLifetime = 20 * 60_000;
+const codeLifetime = 10 * 60_000;
+const codeResendDelay = 60_000;
+const codeAttempts = 5;
 const invalidLink = () => new HttpError(400, 'This link is invalid or expired. Request a new one.');
+const invalidCode = () => new HttpError(400, 'The code is incorrect or expired. Request a new code if needed.');
+const codeDigest = (token, salt, passwordHash, code) => createHmac('sha256', token).update(`${salt}:${passwordHash}:${code}`).digest();
 
-export function createAccountRecovery({ pool, sendEmail, publicOrigin, now = () => new Date() }) {
+export function createAccountRecovery({ pool, sendEmail, sendSms, phoneVerification, publicOrigin, now = () => new Date() }) {
   const origin = URL.parse(publicOrigin?.trim() || 'https://hygrow-india.duckdns.org');
   const available = Boolean(sendEmail && origin?.protocol === 'https:' && !origin.username && !origin.password);
 
@@ -86,6 +91,33 @@ export function createAccountRecovery({ pool, sendEmail, publicOrigin, now = () 
     if (!available) throw new HttpError(503, 'Account email is temporarily unavailable.');
   }
 
+  async function resetPassword(client, account, passwordHash) {
+    await client.query('UPDATE hygrow_accounts SET password_hash = $2 WHERE uid = $1', [account.uid, passwordHash]);
+    await client.query('DELETE FROM hygrow_account_sessions WHERE account_uid = $1', [account.uid]);
+    await client.query('DELETE FROM hygrow_account_email_links WHERE account_uid = $1', [account.uid]);
+  }
+
+  function notifyReset(email) {
+    if (email && available) void Promise.resolve().then(() => deliver(email, passwordResetNotice()))
+      .catch(() => console.warn('Could not deliver HyGrow’s password reset notice.'));
+  }
+
+  async function resetCodeDestinations(account, queryable = pool) {
+    if (!account?.password_hash) return {};
+    const email = available && account.email_verified_at ? account.email : undefined;
+    const phone = sendSms && phoneVerification ? await phoneVerification.status(account, queryable) : undefined;
+    return { email, phone: phone?.configured && phone.verified ? phone.address : undefined };
+  }
+
+  async function withSignedInAccount(token, work) {
+    const tokenHash = requireToken(token);
+    const { uid } = await signedIn(pool, tokenHash);
+    return forAccount(uid, async (client, account) => {
+      if (!account || (await signedIn(client, tokenHash)).uid !== uid) throw new HttpError(401, 'Sign in to continue.');
+      return work(client, account, tokenHash);
+    });
+  }
+
   return {
     available,
 
@@ -140,12 +172,86 @@ export function createAccountRecovery({ pool, sendEmail, publicOrigin, now = () 
       validateFields(body, ['phoneRegion', 'phoneNumber', 'currentPassword']);
       const phone = normalizePhone(body.phoneRegion, body.phoneNumber);
       return reauthenticated(token, body.currentPassword, async (client, account) => {
+        if (phone.international !== account.phone) {
+          await phoneVerification?.forget(account.uid, client);
+          await client.query("DELETE FROM hygrow_password_reset_codes WHERE account_uid = $1 AND channel = 'phone'", [account.uid]);
+        }
         const { rows: [updated] } = await client.query(`UPDATE hygrow_accounts SET
           phone = $2, phone_region = $3, phone_country_code = $4, phone_national_number = $5
           WHERE uid = $1 RETURNING ${accountColumns}`,
         [account.uid, phone.international, phone.region, phone.countryCode, phone.nationalNumber]);
         return publicAccount(updated);
       });
+    },
+
+    async phoneStatus(token, body) {
+      if (body !== undefined) validateFields(body, ['code']);
+      const { uid } = await signedIn(pool, requireToken(token));
+      const { rows: [account] } = await pool.query(`SELECT ${accountColumns} FROM hygrow_accounts WHERE uid = $1`, [uid]);
+      if (!account) throw new HttpError(401, 'Sign in to continue.');
+      if (!phoneVerification) return { address: account.phone, verified: false, configured: false };
+      return body === undefined ? phoneVerification.status(account) : phoneVerification.verify(account, body.code);
+    },
+
+    async resetCodeMethods(token) {
+      const { uid } = await signedIn(pool, requireToken(token));
+      const { rows: [account] } = await pool.query(`SELECT ${accountColumns} FROM hygrow_accounts WHERE uid = $1`, [uid]);
+      const destinations = await resetCodeDestinations(account);
+      return { email: Boolean(destinations.email), phone: Boolean(destinations.phone) };
+    },
+
+    async requestResetCode(token, body) {
+      validateFields(body, ['channel']);
+      const { channel } = body;
+      if (channel !== 'email' && channel !== 'phone') throw new HttpError(400, 'Choose email or phone.');
+      const code = String(randomInt(1_000_000)).padStart(6, '0');
+      const salt = randomBytes(24).toString('hex');
+      const destination = await withSignedInAccount(token, async (client, account, sessionHash) => {
+        const address = (await resetCodeDestinations(account, client))[channel];
+        if (!address) throw new HttpError(409, 'Choose a verified contact with delivery available.');
+        const sentAt = now();
+        const { rows: [previous] } = await client.query('SELECT created_at FROM hygrow_password_reset_codes WHERE account_uid = $1', [account.uid]);
+        if (previous && sentAt.getTime() - previous.created_at.getTime() < codeResendDelay) {
+          throw new HttpError(429, 'Wait a minute before requesting a new code.');
+        }
+        await client.query(`INSERT INTO hygrow_password_reset_codes
+          (account_uid, session_hash, channel, destination, salt, code_hash, created_at, expires_at)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+          ON CONFLICT (account_uid) DO UPDATE SET session_hash = EXCLUDED.session_hash, channel = EXCLUDED.channel,
+            destination = EXCLUDED.destination, salt = EXCLUDED.salt, code_hash = EXCLUDED.code_hash,
+            attempts = 0, created_at = EXCLUDED.created_at, expires_at = EXCLUDED.expires_at`,
+        [account.uid, sessionHash, channel, address, salt, codeDigest(token, salt, account.password_hash, code).toString('hex'),
+          sentAt, new Date(sentAt.getTime() + codeLifetime)]);
+        return address;
+      });
+      try {
+        if (channel === 'email') await deliver(destination, passwordResetCodeEmail(code));
+        else await sendSms(destination, 'HyGrow password reset', `Your HyGrow password reset code is ${code}. It expires in 10 minutes.`);
+      } catch {
+        throw new HttpError(503, 'Could not deliver the code. Wait a minute and try again.');
+      }
+    },
+
+    async confirmResetCode(token, body) {
+      validateFields(body, ['code', 'password']);
+      if (typeof body.code !== 'string' || !/^\d{6}$/.test(body.code)) throw new HttpError(400, 'Enter the six-digit code.');
+      const password = checkedNewPassword(body.password);
+      const result = await withSignedInAccount(token, async (client, account, sessionHash) => {
+        const { rows: [challenge] } = await client.query(`SELECT channel, destination, salt, code_hash FROM hygrow_password_reset_codes
+          WHERE account_uid = $1 AND session_hash = $2 AND expires_at > $3 AND attempts < $4`,
+        [account.uid, sessionHash, now(), codeAttempts]);
+        if (!challenge || (await resetCodeDestinations(account, client))[challenge.channel] !== challenge.destination) return null;
+        const digest = codeDigest(token, challenge.salt, account.password_hash, body.code);
+        if (!timingSafeEqual(digest, Buffer.from(challenge.code_hash, 'hex'))) {
+          await client.query('UPDATE hygrow_password_reset_codes SET attempts = attempts + 1 WHERE account_uid = $1', [account.uid]);
+          return null;
+        }
+        await resetPassword(client, account, await hashPassword(password));
+        return account;
+      });
+      if (!result) throw invalidCode();
+      notifyReset(result.email);
+      return { status: 'password-reset' };
     },
 
     async confirm(body) {
@@ -161,9 +267,7 @@ export function createAccountRecovery({ pool, sendEmail, publicOrigin, now = () 
         if (!link || !account || account.email !== link.current_email) throw invalidLink();
         if (link.purpose === 'reset') {
           if (!account.email_verified_at || !account.password_hash) throw invalidLink();
-          await client.query('UPDATE hygrow_accounts SET password_hash = $2 WHERE uid = $1', [account.uid, passwordHash]);
-          await client.query('DELETE FROM hygrow_account_sessions WHERE account_uid = $1', [account.uid]);
-          await client.query('DELETE FROM hygrow_account_email_links WHERE account_uid = $1', [account.uid]);
+          await resetPassword(client, account, passwordHash);
           return { status: 'password-reset', notify: account.email };
         }
         if (link.purpose === 'verify') {
@@ -186,10 +290,7 @@ export function createAccountRecovery({ pool, sendEmail, publicOrigin, now = () 
         await client.query('DELETE FROM hygrow_account_email_links WHERE account_uid = $1', [account.uid]);
         return { status: 'email-changed' };
       });
-      if (result.notify && available) {
-        void Promise.resolve().then(() => deliver(result.notify, passwordResetNotice()))
-          .catch(() => console.warn('Could not deliver HyGrow’s password reset notice.'));
-      }
+      notifyReset(result.notify);
       return { status: result.status };
     },
   };

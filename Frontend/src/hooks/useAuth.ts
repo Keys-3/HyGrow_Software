@@ -128,11 +128,11 @@ export default function useAuth() {
     if (!user || getCoolifySessionUid() !== user.id) throw new Error('Sign in to edit your profile.');
     try {
       const profile = await updateCoolifyProfile(user.id, {
-        name: updates.name, phone: updates.phone, profileDetails: accountDetailsInput(updates),
+        name: updates.name, profileDetails: accountDetailsInput(updates),
       });
       if (useAppStore.getState().user?.id === profile.id) {
-        const { name, phone, address, city, state, pincode, farm_name, farm_location } = profile;
-        useAppStore.getState().updateUser({ name, phone, address, city, state, pincode, farm_name, farm_location });
+        const { name, address, city, state, pincode, farm_name, farm_location } = profile;
+        useAppStore.getState().updateUser({ name, address, city, state, pincode, farm_name, farm_location });
       }
     } catch (error) {
       if (!getCoolifySessionUid() && useAppStore.getState().user?.id === user.id) useAppStore.getState().logout();
