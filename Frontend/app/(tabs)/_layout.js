@@ -70,7 +70,6 @@ export default function TabLayout() {
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors), [themeColors]);
   const showDesktopNavigation = width >= 768;
-  const showSidebarLabels = width >= 1024;
   const shell = navigation?.routes[navigation.index]?.state;
   const activeScreen = shell?.routes[shell.index];
   const isDrawerRoot = shell?.index === 0 && !hasStackHistory(shell)
@@ -132,8 +131,8 @@ export default function TabLayout() {
       paddingRight: insets.right,
     }]}>
       {showDesktopNavigation && isAuthenticated && (
-        <View style={[styles.desktopSidebarRail, showSidebarLabels && styles.desktopSidebarWide]}>
-          <Sidebar expanded={showSidebarLabels} />
+        <View style={styles.desktopSidebarRail}>
+          <Sidebar />
         </View>
       )}
       <View style={[styles.content, showDesktopNavigation && styles.desktopWorkspace]}>
@@ -220,7 +219,6 @@ const createStyles = (colors) => StyleSheet.create({
     position: 'relative',
     zIndex: 50,
   },
-  desktopSidebarWide: { width: 222 },
   desktopWorkspace: { marginVertical: 12, marginRight: 12, borderRadius: 24, borderWidth: 1, borderColor: colors.border },
   content: {
     flex: 1,

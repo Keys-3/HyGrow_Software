@@ -70,7 +70,7 @@ function FloatingTooltip({ visible, title, description, styles }: FloatingToolti
   );
 }
 
-export function Sidebar({ expanded = false }: { expanded?: boolean }) {
+export function Sidebar() {
   const pathname = usePathname();
   const navigateWithTransition = useNavigationTransition();
   const { height } = useWindowDimensions();
@@ -105,7 +105,7 @@ export function Sidebar({ expanded = false }: { expanded?: boolean }) {
     };
   }, [pathname]);
 
-  const styles = useMemo(() => createStyles(themeColors, expanded), [themeColors, expanded]);
+  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
 
   if (!user) {
     return null;
@@ -149,17 +149,16 @@ export function Sidebar({ expanded = false }: { expanded?: boolean }) {
             <View style={styles.logoOnlineDot} />
           </View>
 
-          {expanded && <Text aria-hidden style={styles.wordmark}>HyGrow</Text>}
-          {!expanded && <FloatingTooltip
+          <FloatingTooltip
             visible={hoveredKey === 'brand'}
             title="HYGROW OS"
             description="Automated Hydroponics Platform"
             styles={styles}
-          />}
+          />
         </Pressable>
       </View>
 
-      {/* Navigation labels are visible on wide screens */}
+      {/* Each icon reveals its own label on hover or focus. */}
       <View style={styles.navContainer}>
         <View
           style={[styles.navGroup, { gap: itemGap }]}
@@ -196,8 +195,6 @@ export function Sidebar({ expanded = false }: { expanded?: boolean }) {
                   onPressOut={() => setTouchFocusLabel(null)}
                   style={StyleSheet.flatten([
                     styles.navItem,
-                    expanded && isActive && styles.selectedRow,
-                    expanded && isTop && !isActive && styles.hoveredRow,
                     { zIndex: isTop ? 30 : 1 },
                   ])}
                   {...(isWeb && {
@@ -208,8 +205,8 @@ export function Sidebar({ expanded = false }: { expanded?: boolean }) {
                   <View
                     style={[
                       styles.iconWrap,
-                      !expanded && isTop && styles.iconWrapTop,
-                      !expanded && !isTop && isActive && styles.iconWrapActive,
+                      isTop && styles.iconWrapTop,
+                      !isTop && isActive && styles.iconWrapActive,
                       Platform.select({
                         web: {
                           boxShadow: 'none',
@@ -232,18 +229,13 @@ export function Sidebar({ expanded = false }: { expanded?: boolean }) {
                     />
                   </View>
 
-                  {expanded && (
-                    <Text aria-hidden numberOfLines={1} style={[styles.navLabel, isActive && styles.navLabelActive]}>
-                      {item.name}
-                    </Text>
-                  )}
-                  {!expanded && <View
+                  <View
                     aria-hidden
                     pointerEvents="none"
                     style={[
                       styles.magnifyLabel,
                       {
-                        left: 56,
+                        left: itemSize + 9,
                         opacity: isTop ? 1 : 0,
                         transform: [{ translateX: isTop ? 0 : -8 }],
                         zIndex: isTop ? 40 : 2,
@@ -253,7 +245,7 @@ export function Sidebar({ expanded = false }: { expanded?: boolean }) {
                   >
                     <View style={styles.magnifyLabelArrow} />
                     <Text style={styles.magnifyLabelText} numberOfLines={1}>{item.name}</Text>
-                  </View>}
+                  </View>
                 </Pressable>
             );
           })}
@@ -305,32 +297,26 @@ export function Sidebar({ expanded = false }: { expanded?: boolean }) {
             <View style={styles.userStatusDot} />
           </View>
 
-          {expanded && (
-            <View style={styles.profileCopy} aria-hidden>
-              <Text numberOfLines={1} style={styles.profileName}>{user.name || user.email || 'Account'}</Text>
-              <Text style={styles.profileLabel}>Profile & settings</Text>
-            </View>
-          )}
-          {!expanded && <FloatingTooltip
+          <FloatingTooltip
             visible={hoveredKey === 'user'}
             title={user.name || 'User Profile'}
             description="Open Settings"
             styles={styles}
-          />}
+          />
         </Pressable>
       </View>
     </View>
   );
 }
 
-const createStyles = (colors: any, expanded: boolean) =>
+const createStyles = (colors: any) =>
   StyleSheet.create({
     floatingContainer: {
       position: Platform.OS === 'web' ? 'fixed' : 'absolute',
       left: 10,
       top: 12,
       bottom: 12,
-      width: expanded ? 202 : 66,
+      width: 62,
       borderRadius: colors.isDarkMode ? 16 : 24,
       backgroundColor: colors.surface,
       borderWidth: 1,
@@ -353,7 +339,6 @@ const createStyles = (colors: any, expanded: boolean) =>
       }),
     },
     railFinish: { ...StyleSheet.absoluteFill, borderRadius: colors.isDarkMode ? 16 : 24 },
-    wordmark: { fontSize: 24, fontWeight: '800', letterSpacing: -0.8, color: colors.text },
     header: {
       width: '100%',
       alignItems: 'center',
@@ -365,12 +350,12 @@ const createStyles = (colors: any, expanded: boolean) =>
       overflow: 'visible',
     },
     logoBtn: {
-      width: expanded ? '86%' : itemSize,
+      width: itemSize,
       flexDirection: 'row',
       gap: 10,
       height: itemSize,
       alignItems: 'center',
-      justifyContent: expanded ? 'flex-start' : 'center',
+      justifyContent: 'center',
       position: 'relative',
       overflow: 'visible',
     },
@@ -395,7 +380,7 @@ const createStyles = (colors: any, expanded: boolean) =>
       width: '100%',
       paddingVertical: 12,
       alignItems: 'center',
-      justifyContent: expanded ? 'flex-start' : 'center',
+      justifyContent: 'center',
       position: 'relative',
       overflow: 'visible',
     },
@@ -406,11 +391,11 @@ const createStyles = (colors: any, expanded: boolean) =>
       overflow: 'visible',
     },
     navItem: {
-      width: expanded ? '88%' : itemSize,
+      width: itemSize,
       height: itemSize,
       borderRadius: colors.isDarkMode ? 8 : 12,
       flexDirection: 'row',
-      justifyContent: expanded ? 'flex-start' : 'center',
+      justifyContent: 'center',
       alignItems: 'center',
       position: 'relative',
       overflow: 'visible',
@@ -421,13 +406,11 @@ const createStyles = (colors: any, expanded: boolean) =>
         } as any,
       }),
     },
-    selectedRow: { backgroundColor: colors.isDarkMode ? colors.activeTint : '#FFFFFF' },
-    hoveredRow: { backgroundColor: colors.isDarkMode ? colors.surfaceMuted : colors.activeTint },
     iconWrap: {
       width: itemSize,
       height: itemSize,
       borderRadius: 11,
-      position: expanded ? 'relative' : 'absolute',
+      position: 'absolute',
       justifyContent: 'center',
       alignItems: 'center',
       backgroundColor: 'transparent',
@@ -442,22 +425,15 @@ const createStyles = (colors: any, expanded: boolean) =>
     iconWrapActive: {
       backgroundColor: colors.activeTint,
     },
-    navLabel: {
-      color: colors.textSecondary,
-      flex: 1,
-      paddingLeft: 6,
-      paddingRight: 8,
-      fontSize: 13,
-      fontWeight: '600',
-    },
-    navLabelActive: { color: colors.studioAccent, fontWeight: '700' },
     magnifyLabel: {
       position: 'absolute',
       top: 3,
       height: 38,
-      paddingHorizontal: 18,
-      borderRadius: 99,
-      backgroundColor: colors.surfaceLight,
+      paddingHorizontal: 14,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: colors.borderActive,
+      backgroundColor: colors.isDarkMode ? colors.surfaceLight : colors.activeTint,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
@@ -475,7 +451,7 @@ const createStyles = (colors: any, expanded: boolean) =>
       width: 10,
       height: 10,
       borderRadius: 2,
-      backgroundColor: colors.surfaceLight,
+      backgroundColor: colors.isDarkMode ? colors.surfaceLight : colors.activeTint,
       transform: [{ rotate: '45deg' }],
     },
     magnifyLabelText: {
@@ -521,15 +497,12 @@ const createStyles = (colors: any, expanded: boolean) =>
     themeButtonPressed: {
       opacity: 0.8,
     },
-    profileCopy: { flex: 1, minWidth: 0, gap: 2 },
-    profileName: { color: colors.text, fontSize: 13, fontWeight: '700' },
-    profileLabel: { color: colors.textSecondary, fontSize: 11 },
     userCard: {
-      width: expanded ? '86%' : itemSize,
+      width: itemSize,
       height: itemSize,
       flexDirection: 'row',
       gap: 8,
-      justifyContent: expanded ? 'flex-start' : 'center',
+      justifyContent: 'center',
       alignItems: 'center',
       position: 'relative',
       overflow: 'visible',

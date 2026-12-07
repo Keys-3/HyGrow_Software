@@ -47,7 +47,7 @@ export default function InventoryWorkspace({ section = 'available' }) {
   const [stockFilter, setStockFilter] = useState(section === 'available' ? 'in-stock' : 'all');
   const searchTerm = search.trim().toLowerCase();
   const { width } = useWindowDimensions();
-  const sidebarWidth = width >= 1024 ? 222 : width >= 768 ? 82 : 0;
+  const sidebarWidth = width >= 768 ? 82 : 0;
   const isMobile = width - sidebarWidth < 760;
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors, isMobile), [themeColors, isMobile]);

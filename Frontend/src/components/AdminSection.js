@@ -49,7 +49,12 @@ function useAdminRead(adminId, path) {
       try {
         const response = await fetchWithAuth('/api/account/admin' + path, { signal: controller.signal });
         const body = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(body.message || 'Could not load this admin view.');
+        if (!response.ok) {
+          const message = response.status === 404 && path.startsWith('/accounts?')
+            ? 'This backend does not expose the admin account directory yet.'
+            : body.message || 'Could not load this admin view.';
+          throw new Error(message);
+        }
         if (!controller.signal.aborted && stillSignedIn()) setRequest({ path, revision, data: body });
       } catch (error) {
         if (!controller.signal.aborted && stillSignedIn()) setRequest({ path, revision, error: error.message });
@@ -187,7 +192,7 @@ export function AdminSection({ adminId, section, selected, onSelect, children })
         accessibilityState={{ expanded: isChoosing }} {...glass} style={styles.control}
         onPress={() => { setSearch(''); setChoosing(true); }}>
         <Users size={17} color={theme.accent} />
-        <Text numberOfLines={1} style={styles.controlLabel}>{selected ? selected.name + ' · ' + roleLabel(selected.role) : 'Default view'}</Text>
+        <Text numberOfLines={1} style={styles.controlLabel}>{selected ? selected.name + ' · ' + roleLabel(selected.role) : 'Default view · Choose ' + filterLabel.toLowerCase()}</Text>
         <ChevronDown size={16} color={theme.textSecondary} />
       </PressableScale>
       {!!selected && <PressableScale accessibilityRole="button" onPress={() => choose(null)} style={styles.clear}>
@@ -222,14 +227,14 @@ export function AdminSection({ adminId, section, selected, onSelect, children })
           <TextInput accessibilityLabel="Search accounts" placeholder="Search name or email" placeholderTextColor={theme.textMuted}
             style={styles.input} value={search} onChangeText={setSearch} autoCapitalize="none" autoCorrect={false} maxLength={100} />
           <ScrollView keyboardShouldPersistTaps="handled" style={styles.accountList}>
-            <RecordCard styles={styles} title="Default view" selected={!selected} onPress={() => choose(null)} />
             {directory.loading && <ActivityIndicator color={theme.accent} accessibilityLabel="Loading accounts" />}
-            {!!directory.error && <RecordCard styles={styles} title="Retry account search" subtitle={directory.error} onPress={directory.retry} />}
+            {!!directory.error && <RecordCard styles={styles} title="Retry loading accounts" subtitle={directory.error} onPress={directory.retry} />}
             {directory.data?.accounts.map(account => <RecordCard key={account.uid} styles={styles} title={account.name}
               subtitle={detail(account.email, roleLabel(account.role))} selected={selected?.uid === account.uid} onPress={() => choose(account)} />)}
             {directory.data?.accounts.length === 0 && <Text style={styles.secondary}>No matching accounts.</Text>}
             {directory.data?.hasMore && <Text style={styles.secondary}>Showing the first 50 matches. Refine your search for more.</Text>}
           </ScrollView>
+          <RecordCard styles={styles} title="Default view" selected={!selected} onPress={() => choose(null)} />
         </View>
       </View>
     </Modal>
@@ -261,5 +266,5 @@ const createStyles = theme => StyleSheet.create({
   close: { height: 44, width: 44, alignItems: 'center', justifyContent: 'center' },
   input: { minHeight: 44, color: theme.text, backgroundColor: theme.surfaceLight, borderColor: theme.border, borderWidth: 1,
     borderRadius: borderRadius.md, paddingHorizontal: spacing.md },
-  accountList: { flexShrink: 1 },
+  accountList: { flexGrow: 0, flexShrink: 1, minHeight: 84 },
 });
