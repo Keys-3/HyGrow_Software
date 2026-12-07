@@ -16,6 +16,7 @@ import {
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, Sparkles } from 'lucide-react-native';
 import useInventory from '../../../src/hooks/useInventory';
+import { useAccountWorkspace } from '../../../src/components/AccountWorkspace';
 import useAppStore from '../../../src/store/useAppStore';
 import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment } from '../../../src/theme/theme';
 import { getProduceImageSource, getPublicProducePhotoUrl, PRODUCE_PRESETS } from '../../../src/utils/produceImages';
@@ -39,7 +40,8 @@ export default function EditInventoryScreen() {
     listItemToMarket,
     unlistInventoryItem,
   } = useInventory();
-  const user = useAppStore((state) => state.user);
+  const signedInUser = useAppStore((state) => state.user);
+  const user = useAccountWorkspace()?.account ?? signedInUser;
 
   const { width } = useWindowDimensions();
   const themeColors = useThemeColors();

@@ -4,6 +4,7 @@ import { View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator, Keybo
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import useCoolifyOrders, { coolifyOrderActions, type CoolifyOrder } from '../../../src/hooks/useCoolifyOrders';
+import { useAccountWorkspace } from '../../../src/components/AccountWorkspace';
 import useAppStore from '../../../src/store/useAppStore';
 import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment } from '../../../src/theme/theme';
 import { formatDate, formatTime } from '../../../src/utils/helpers';
@@ -51,7 +52,8 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
   const themeColors = useThemeColors();
   const styles = createStyles(themeColors);
   const { orders, loading: ordersLoading, error: orderError, fetchOrders, cancelOrder, updateOrderStatus } = ordersState;
-  const user = useAppStore((state) => state.user);
+  const signedInUser = useAppStore((state) => state.user);
+  const user = useAccountWorkspace()?.account ?? signedInUser;
   const [updating, setUpdating] = useState(false);
   const [customAlert, setCustomAlert] = useState({ visible: false, title: '', message: '', buttons: [] as any });
 

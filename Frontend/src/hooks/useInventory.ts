@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
+import { useAccountWorkspace } from '../components/AccountWorkspace';
 import useAppStore from '../store/useAppStore';
 import { getCoolifySessionUid } from '../services/coolifyAccount';
 import { requestCoolifyMarketplace } from '../services/coolifyMarketplace';
@@ -58,14 +59,19 @@ export default function useInventory() {
   const [listings, setListings] = useState<MarketListing[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const owner = useAppStore(state => state.isAuthenticated && state.user?.role === 'farmer' ? state.user.id : null);
+  const workspace = useAccountWorkspace();
+  const ownFarmer = useAppStore(state => state.isAuthenticated && state.user?.role === 'farmer' ? state.user.id : null);
+  const owner = workspace ? (workspace.account.role === 'farmer' ? workspace.account.id : null) : ownFarmer;
+  const actor = workspace?.actorId ?? owner;
+  const accountId = workspace?.account.id;
+  const listingOwner = workspace?.account.role === 'farmer' ? accountId : undefined;
   const loadedOwner = useRef<string | null>(null);
   const inventoryRequest = useRef<AbortController | null>(null);
   const marketRequest = useRef<AbortController | null>(null);
 
   const refreshInventory = useCallback(async () => {
     inventoryRequest.current?.abort();
-    if (!owner || getCoolifySessionUid() !== owner) {
+    if (!owner || getCoolifySessionUid() !== actor) {
       loadedOwner.current = null;
       setInventory([]);
       setLoading(false);
@@ -73,12 +79,12 @@ export default function useInventory() {
     }
     const controller = new AbortController();
     inventoryRequest.current = controller;
-    const isCurrent = () => !controller.signal.aborted && getCoolifySessionUid() === owner;
+    const isCurrent = () => !controller.signal.aborted && getCoolifySessionUid() === actor;
     setLoading(true);
     setError(null);
     try {
       const result = await requestCoolifyMarketplace<{ inventory: InventoryItem[] }>('/inventory', {
-        authenticated: true, signal: controller.signal,
+        authenticated: true, signal: controller.signal, accountId,
       });
       if (!isCurrent()) return;
       loadedOwner.current = owner;
@@ -89,7 +95,7 @@ export default function useInventory() {
       if (isCurrent()) setLoading(false);
       if (inventoryRequest.current === controller) inventoryRequest.current = null;
     }
-  }, [owner]);
+  }, [owner, actor, accountId]);
 
   const fetchInventory = useCallback(() => {
     void refreshInventory();
@@ -103,7 +109,9 @@ export default function useInventory() {
     setLoading(true);
     setError(null);
     try {
-      const result = await requestCoolifyMarketplace<{ listings: MarketListing[] }>('/listings', { signal: controller.signal });
+      const result = await requestCoolifyMarketplace<{ listings: MarketListing[] }>(listingOwner ? '/inventory/listings' : '/listings', {
+        signal: controller.signal, authenticated: Boolean(listingOwner), accountId: listingOwner,
+      });
       if (!controller.signal.aborted) setListings(result.listings.filter(listing => Number.isFinite(listing.stock) && listing.stock > 0));
     } catch (failure) {
       if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Could not load market listings.');
@@ -111,7 +119,7 @@ export default function useInventory() {
       if (!controller.signal.aborted) setLoading(false);
       if (marketRequest.current === controller) marketRequest.current = null;
     }
-  }, []);
+  }, [listingOwner]);
 
   const subscribeToMarketListings = useCallback(() => {
     void fetchMarketListings();
@@ -119,8 +127,8 @@ export default function useInventory() {
   }, [fetchMarketListings]);
 
   function write<T>(path: string, method: 'POST' | 'PATCH' | 'DELETE', body?: unknown) {
-    if (!owner || getCoolifySessionUid() !== owner) throw new Error('Your sign-in session changed.');
-    return requestCoolifyMarketplace<T>(path, { method, authenticated: true, body });
+    if (!owner || getCoolifySessionUid() !== actor) throw new Error('Your sign-in session changed.');
+    return requestCoolifyMarketplace<T>(path, { method, authenticated: true, body, accountId });
   }
 
   async function addInventoryItem(data: CreateInventoryData) {

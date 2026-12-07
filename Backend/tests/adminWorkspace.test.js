@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import express from 'express';
+import { createAdminWorkspaceAccess } from '../middleware/adminWorkspace.js';
+import { createPostgresMarketplaceRouter } from '../routes/postgresMarketplace.js';
+import { createDeviceSetupRouter } from '../routes/deviceSetup.js';
+import { HttpError, errorHandler } from '../utils/errors.js';
+import { request } from './helpers.js';
+
+const farmer = '11111111-1111-4111-8111-111111111111';
+const another = '22222222-2222-4222-8222-222222222222';
+const buyer = '33333333-3333-4333-8333-333333333333';
+const owners = new Map([[farmer, 'farmer'], [another, 'farmer'], [buyer, 'customer']]);
+
+function fixture() {
+  const stock = new Map([[farmer, [{ id: 'item-a', quantity: 1 }]], [another, [{ id: 'item-b', quantity: 3 }]]]);
+  const order = { id: 'order-a', seller_id: farmer, customer_id: buyer, status: 'pending' };
+  const logs = [];
+  const pool = { async query(_sql, [uid, roles]) {
+    const role = owners.get(uid);
+    return { rows: roles.includes(role) ? [{ uid, role }] : [] };
+  } };
+  function authenticate(req, res, next) {
+    const authorization = req.get('Authorization');
+    if (!authorization) return res.status(401).json({ message: 'Sign in.' });
+    req.user = authorization === 'admin' ? { uid: 'administrator', role: 'admin' }
+      : { uid: authorization, role: owners.get(authorization) };
+    next();
+  }
+  const app = express();
+  app.use('/market', createPostgresMarketplaceRouter({
+    authenticate, writeLimits: [], workspaceAccess: createAdminWorkspaceAccess(pool, 'market'),
+    marketplace: {
+      async inventory(account) { return stock.get(account.uid) ?? []; },
+      async updateInventory(account, id, changes) {
+        const item = stock.get(account.uid)?.find(row => row.id === id);
+        if (!item) throw new HttpError(404, 'Item not found.');
+        Object.assign(item, changes);
+        return item;
+      },
+      async orders(account) { return [farmer, buyer].includes(account.uid) ? [order] : []; },
+      async updateOrderStatus(account, id, changes) {
+        if (account.uid !== order.seller_id || id !== order.id) throw new HttpError(404, 'Order not found.');
+        Object.assign(order, changes);
+        return order;
+      },
+    },
+  }));
+  app.use('/devices', createDeviceSetupRouter({
+    database: async () => ({}), authenticate, workspaceAccess: createAdminWorkspaceAccess(pool, 'devices'),
+    service: () => ({
+      async devices(uid) {
+        return uid === farmer ? [{ deviceId: 'b1', name: 'Board', lanKey: 'private', firebaseUid: 'device-identity' }] : [];
+      },
+      async saveLatestReadings(uid, device, cycle) {
+        if (uid !== farmer || device !== 'b1' || cycle !== 'herbs') throw new HttpError(404, 'Crop cycle not found.');
+        const dateString = '2026-12-07';
+        logs.push({ uid, dateString });
+        return { dateString };
+      },
+      async logs(uid) { return logs.filter(day => day.uid === uid); },
+    }),
+  }));
+  app.use(errorHandler);
+  const send = (method, path, { actor = 'admin', target, body } = {}) => request(app, path, body, {
+    method, headers: { authorization: actor, ...(target && { 'x-hygrow-account': target }) },
+  });
+  return { send };
+}
+
+test('admin inventory and order changes persist for the selected account only', async () => {
+  const { send } = fixture();
+  const updated = await send('PATCH', '/market/inventory/item-a', { target: farmer, body: { quantity: 11 } });
+  assert.equal(updated.status, 200);
+  assert.equal((await send('GET', '/market/inventory', { actor: farmer })).body.inventory[0].quantity, 11);
+  assert.equal((await send('GET', '/market/inventory', { actor: another })).body.inventory[0].quantity, 3);
+  assert.equal((await send('PATCH', '/market/inventory/item-b', { target: farmer, body: { quantity: 99 } })).status, 404);
+  assert.equal((await send('PATCH', '/market/inventory/item-a', { actor: another, target: farmer, body: { quantity: 99 } })).status, 403);
+  assert.equal((await send('PATCH', '/market/orders/order-a/status', { target: farmer, body: { status: 'confirmed' } })).status, 200);
+  assert.equal((await send('GET', '/market/orders', { actor: buyer })).body.orders[0].status, 'confirmed');
+  assert.equal((await send('POST', '/market/orders', { target: buyer })).status, 403);
+});
+
+test('admin log writes use the selected device owner and cannot access credentials or pairing', async () => {
+  const { send } = fixture();
+  const devices = await send('GET', '/devices/devices', { target: farmer });
+  assert.deepEqual(devices.body.devices, [{ deviceId: 'b1', name: 'Board' }]);
+  assert.equal((await send('POST', '/devices/devices/b1/cycles/herbs/logs/snapshot', { target: another })).status, 404);
+  assert.equal((await send('POST', '/devices/devices/b1/cycles/herbs/logs/snapshot', { target: farmer })).status, 200);
+  assert.deepEqual((await send('GET', '/devices/devices/b1/cycles/herbs/logs', { actor: farmer })).body.logs,
+    [{ uid: farmer, dateString: '2026-12-07' }]);
+  assert.equal((await send('POST', '/devices/devices/b1/owners/transfer', { target: farmer })).status, 403);
+  assert.equal((await send('POST', '/devices/claim', { target: farmer })).status, 403);
+});

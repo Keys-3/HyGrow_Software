@@ -30,6 +30,7 @@ function renderRoute(sensorId, preferences = {}, current = null, activeSet, targ
     '../../../src/utils/dashboardTelemetry': dashboardTelemetry,
     '../../../src/utils/plantThresholds': { targetStatus },
     '../../../src/components/SensorTrend': 'SensorTrend',
+    '../../../src/components/AccountWorkspace': { useAccountWorkspace: () => null },
     '../../../src/hooks/useMultiSensorSets': { useMultiSensorSets: () => ({
       activeSet, targetContext, activeTelemetry: current, source: current ? 'cloud' : 'unavailable', history: [],
     }) },

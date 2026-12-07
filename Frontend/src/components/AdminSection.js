@@ -1,16 +1,16 @@
 import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Modal, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { ChevronDown, RefreshCw, Users, X } from 'lucide-react-native';
 import { fetchWithAuth, captureAuthSession } from '../services/authHeaders';
-import { SENSOR_CHANNELS } from '../utils/sensorPreferences';
-import { SENSOR_CONFIG } from '../utils/constants';
-import { formatSensorValue } from '../utils/helpers';
 import { borderRadius, spacing, typography, useThemeColors } from '../theme/theme';
 import { CommercePageHeader, CommerceToolbar } from './CommercePage';
 import { PageScrollView } from './layout/PageScrollView';
+import { AccountWorkspaceContext } from './AccountWorkspace';
 import { PressableScale } from './PressableScale';
-import SensorCard from './SensorCard';
+import { normalizeSensorPreferences, SENSOR_CHANNELS } from '../utils/sensorPreferences';
+import { SettingsGroup, SettingsRow } from './SettingsLayout';
+import { renameOwnedDevice } from '../services/ownedDevices';
 
 const sectionInfo = {
   dashboard: ['Dashboard', 'Choose a farmer to view their devices and latest readings.', 'Farmer'],
@@ -79,11 +79,6 @@ const roleLabel = role => role === 'farmer' ? 'Farmer' : 'Customer';
 const money = value => Number.isFinite(value) ? '₹' + value.toFixed(2) : '';
 const detail = (...items) => items.filter(Boolean).join(' · ');
 
-function readingText(readings) {
-  return Object.entries(readings ?? {}).flatMap(([sensor, value]) =>
-    Object.hasOwn(SENSOR_CHANNELS, sensor) && Number.isFinite(value) ? [SENSOR_CHANNELS[sensor] + ' ' + Number(value.toFixed(2))] : []).join(' · ');
-}
-
 function RecordCard({ styles, title, subtitle, children, onPress, selected }) {
   const content = <><Text style={styles.recordTitle}>{title}</Text>
     {!!subtitle && <Text style={styles.secondary}>{subtitle}</Text>}{children}</>;
@@ -109,25 +104,134 @@ function OrderRecords({ orders, styles }) {
   </>;
 }
 
-function DashboardReadings({ reading, styles }) {
-  const measurements = Object.entries(reading?.readings ?? {})
-    .filter(([key, value]) => Object.hasOwn(SENSOR_CHANNELS, key) && Number.isFinite(value));
+const profileFields = [
+  ['address', 'Street address', 500], ['city', 'City', 100], ['state', 'State', 100], ['pincode', 'Postal code', 20],
+];
+const farmFields = [['farm_name', 'Farm name', 100], ['farm_location', 'Farm location', 200]];
+
+function ProfileEditor({ data, workspace, styles, onSaved }) {
+  const { account } = data;
+  const fields = account.role === 'farmer' ? [...farmFields, ...profileFields] : profileFields;
+  const [profile, setProfile] = useState(data);
+  const farmer = account.role === 'farmer';
+  const [draft, setDraft] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState(null);
+  const beginEdit = () => {
+    setMessage(null);
+    setDraft({ name: profile.account.name, ...profile.profileDetails, preferences: {
+      ...(typeof profile.preferences?.isDarkMode === 'boolean' && { isDarkMode: profile.preferences.isDarkMode }),
+      ...(farmer && { sensors: normalizeSensorPreferences(profile.preferences?.sensors) }),
+    } });
+  };
+  const save = async () => {
+    if (saving || !draft) return;
+    const current = captureAuthSession(workspace.actorId);
+    setSaving(true);
+    setMessage(null);
+    try {
+      const details = Object.fromEntries(fields.map(([key]) => [key, draft[key] ?? '']));
+      const response = await fetchWithAuth('/api/account/admin/accounts/' + encodeURIComponent(workspace.account.id) + '/settings', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: draft.name.trim(), profileDetails: details, preferences: draft.preferences }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.message || 'Could not save profile details.');
+      if (!current() || body.account?.uid !== workspace.account.id) throw new Error('Your account session changed.');
+      setProfile(body);
+      onSaved({ ...body.account, sensors: body.preferences?.sensors });
+      setDraft(null);
+      setMessage({ text: 'Profile saved.', error: false });
+    } catch (error) {
+      setMessage({ text: error.message, error: true });
+    } finally {
+      setSaving(false);
+    }
+  };
+  const field = (key, label, maxLength) => <TextInput accessibilityLabel={label} style={styles.input}
+    value={draft?.[key] ?? ''} maxLength={maxLength} editable={!saving}
+    onChangeText={value => setDraft(previous => ({ ...previous, [key]: value }))} />;
   return <>
-    <Text accessibilityRole="header" style={styles.recordTitle}>Latest saved readings</Text>
-    <Text style={styles.secondary}>{measurements.length ? dateLabel(reading.timestamp) : 'No saved readings for this device.'}</Text>
-    <View style={styles.sensorGrid}>
-      {measurements.map(([key, value]) => {
-        const config = SENSOR_CONFIG[key];
-        return <View key={key} style={styles.sensorTile}>
-          <SensorCard sensorKey={key} label={SENSOR_CHANNELS[key]} value={value} displayValue={formatSensorValue(key, value)}
-            color={config.color} unit={config.unit} provenance="Saved" compact />
-        </View>;
-      })}
+    <SettingsGroup title="Profile">
+      <SettingsRow first title="Full name" description={draft ? undefined : profile.account.name} stacked={Boolean(draft)}>
+        {draft ? field('name', 'Full name', 100) : null}
+      </SettingsRow>
+      <SettingsRow title="Email address" description={account.email} />
+      <SettingsRow title="Role" description={roleLabel(account.role)} />
+    </SettingsGroup>
+    <SettingsGroup title={account.role === 'farmer' ? 'Address and location' : 'Delivery details'}>
+      {fields.map(([key, label, maxLength], index) => (
+        <SettingsRow key={key} first={index === 0} title={label}
+          description={draft ? undefined : profile.profileDetails?.[key] || 'Not set'} stacked={Boolean(draft)}>
+          {draft ? field(key, label, maxLength) : null}
+        </SettingsRow>
+      ))}
+    </SettingsGroup>
+    <SettingsGroup title="Preferences">
+      <SettingsRow first title="Dark mode" description={draft ? undefined : profile.preferences?.isDarkMode ? 'On' : 'Off'}>
+        {draft ? <Switch accessibilityLabel="Dark mode" value={Boolean(draft.preferences.isDarkMode)} disabled={saving}
+          onValueChange={isDarkMode => setDraft(previous => ({ ...previous, preferences: { ...previous.preferences, isDarkMode } }))} /> : null}
+      </SettingsRow>
+      {farmer && Object.entries(SENSOR_CHANNELS).map(([key, label]) => <SettingsRow key={key} title={label}
+        description={draft ? undefined : normalizeSensorPreferences(profile.preferences?.sensors)[key] ? 'Visible' : 'Hidden'}>
+        {draft ? <Switch accessibilityLabel={'Show ' + label} value={draft.preferences.sensors[key]} disabled={saving}
+          onValueChange={value => setDraft(previous => ({ ...previous, preferences: { ...previous.preferences,
+            sensors: { ...previous.preferences.sensors, [key]: value } } }))} /> : null}
+      </SettingsRow>)}
+    </SettingsGroup>
+    <View style={styles.editActions}>
+      {draft ? <>
+        <PressableScale accessibilityRole="button" style={styles.clear} disabled={saving} onPress={() => setDraft(null)}>
+          <Text style={styles.clearText}>Cancel</Text>
+        </PressableScale>
+        <PressableScale accessibilityRole="button" style={styles.control} disabled={saving || !draft.name.trim()} onPress={save}>
+          <Text style={styles.controlLabel}>{saving ? 'Saving…' : 'Save changes'}</Text>
+        </PressableScale>
+      </> : <PressableScale accessibilityRole="button" style={styles.control} onPress={beginEdit}>
+        <Text style={styles.controlLabel}>Edit profile</Text>
+      </PressableScale>}
     </View>
+    {!!message && <Text accessibilityRole={message.error ? 'alert' : 'status'} style={message.error ? styles.error : styles.secondary}>{message.text}</Text>}
   </>;
 }
 
-function SectionRecords({ section, data, styles, device, cycle, setDevice, setCycle }) {
+function DeviceRecord({ item, workspace, styles, router }) {
+  const [name, setName] = useState(item.name);
+  const [draft, setDraft] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const save = async () => {
+    if (saving || !draft?.trim()) return;
+    setSaving(true);
+    setError('');
+    try {
+      const { device } = await renameOwnedDevice(item.deviceId, draft.trim(), workspace);
+      setName(device.name);
+      setDraft(null);
+    } catch (error) {
+      setError(error.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return <RecordCard styles={styles} title={name} subtitle={detail(item.activeCrop, item.lastSeenAt ? 'Last seen ' + dateLabel(item.lastSeenAt) : 'No device reports')}>
+    {draft !== null && <TextInput accessibilityLabel="Device name" value={draft} onChangeText={setDraft} style={styles.input} maxLength={60} editable={!saving} />}
+    <View style={styles.editActions}>
+      {draft !== null ? <>
+        <PressableScale accessibilityRole="button" style={styles.clear} disabled={saving} onPress={() => setDraft(null)}><Text style={styles.clearText}>Cancel</Text></PressableScale>
+        <PressableScale accessibilityRole="button" style={styles.control} disabled={saving || !draft.trim()} onPress={save}><Text style={styles.controlLabel}>{saving ? 'Saving…' : 'Save name'}</Text></PressableScale>
+      </> : <>
+        <PressableScale accessibilityRole="button" style={styles.control} onPress={() => { setError(''); setDraft(name); }}><Text style={styles.controlLabel}>Rename</Text></PressableScale>
+        {item.activeCrop && <PressableScale accessibilityRole="button" style={styles.control}
+          onPress={() => router.push({ pathname: '/device-thresholds', params: { deviceId: item.deviceId } })}>
+          <Text style={styles.controlLabel}>Adjust thresholds</Text>
+        </PressableScale>}
+      </>}
+    </View>
+    {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+  </RecordCard>;
+}
+
+function SectionRecords({ section, data, styles, workspace, router, onSaved }) {
   if (data.orders) return <OrderRecords orders={data.orders} styles={styles} />;
   if (data.inventory) return <>
     {!data.inventory.length && <Text style={styles.secondary}>{section === 'market' ? 'No published listings.' : 'No inventory batches.'}</Text>}
@@ -136,51 +240,32 @@ function SectionRecords({ section, data, styles, device, cycle, setDevice, setCy
   </>;
   if (data.devices) return <>
     {!data.devices.length && <Text style={styles.secondary}>No paired devices.</Text>}
-    {data.devices.map(item => <RecordCard key={item.deviceId} styles={styles} title={item.name}
-      subtitle={detail(item.activeCrop, item.lastSeenAt ? 'Last seen ' + dateLabel(item.lastSeenAt) : 'No device reports')}
-      selected={section === 'dashboard' && (device || data.deviceId) === item.deviceId}
-      onPress={section === 'dashboard' ? () => setDevice(item.deviceId) : undefined} />)}
-    {section === 'dashboard' && data.devices.length > 0 && <DashboardReadings reading={data.reading} styles={styles} />}
-  </>;
-  if (data.cycles) return <>
-    {!data.cycles.length && <Text style={styles.secondary}>No crop cycles.</Text>}
-    {data.cycles.map(item => <RecordCard key={item.id} styles={styles} title={item.crop}
-      subtitle={detail(item.status, dateLabel(item.plantingDate))} selected={cycle === item.id}
-      onPress={() => setCycle(cycle === item.id ? null : item.id)} />)}
-    {cycle && !data.logs?.length && !data.observations?.length && <Text style={styles.secondary}>No saved logs for this crop cycle.</Text>}
-    {data.logs?.map(log => <RecordCard key={'log-' + log.dateString} styles={styles} title={log.dateString}
-      subtitle={detail(log.stage, log.sampleCount ? log.sampleCount + ' samples' : '', readingText(log.readings))} />)}
-    {data.observations?.map(note => <RecordCard key={'note-' + note.id} styles={styles} title={(note.dateString || '') + ' · Observation'}
-      subtitle={detail(note.stage, note.hasPhoto ? 'Photo attached' : '')}>
-      {!!note.notes && <Text style={styles.secondary}>{note.notes}</Text>}
-    </RecordCard>)}
+    {data.devices.map(item => <DeviceRecord key={item.deviceId} item={item} styles={styles} workspace={workspace} router={router} />)}
   </>;
   if (data.conversations) return <>
     {!data.conversations.length && <Text style={styles.secondary}>No saved AI conversations.</Text>}
     {data.conversations.map(item => <RecordCard key={item.id} styles={styles} title={item.title} subtitle={dateLabel(item.updatedAt)} />)}
   </>;
-  return <RecordCard styles={styles} title={data.account.name} subtitle={detail(data.account.email, roleLabel(data.account.role))}>
-    <Text style={styles.secondary}>Joined {dateLabel(data.account.created_at)}</Text>
-  </RecordCard>;
+  return <ProfileEditor data={data} workspace={workspace} styles={styles} onSaved={onSaved} />;
 }
 
-export function AdminSection({ adminId, section, selected, onSelect, children }) {
+export function AdminSection({ adminId, section, screenName, selected, onSelect, children }) {
   const theme = useThemeColors();
   const router = useRouter();
   const styles = createStyles(theme);
   const [isChoosing, setChoosing] = useState(false);
   const [search, setSearch] = useState('');
-  const [device, setDevice] = useState(null);
-  const [cycle, setCycle] = useState(null);
   const [title, description, filterLabel] = sectionInfo[section];
   const directory = useAdminRead(adminId, isChoosing ? '/accounts?section=' + section + '&search=' + encodeURIComponent(search) : null);
-  const detailPath = selected ? '/accounts/' + encodeURIComponent(selected.uid) + '/' + section +
-    (device ? '?device=' + encodeURIComponent(device) : cycle ? '?cycle=' + encodeURIComponent(cycle) : '') : null;
+  const workspace = useMemo(() => selected ? {
+    actorId: adminId, account: { id: selected.uid, name: selected.name, email: selected.email, role: selected.role, sensors: selected.sensors },
+  } : null, [adminId, selected]);
+  const editableView = Boolean(workspace && (screenName === 'device-thresholds' || section === 'dashboard' ||
+    section === 'inventory' || section === 'orders' || section === 'plants' || section === 'market'));
+  const detailPath = selected && !editableView ? '/accounts/' + encodeURIComponent(selected.uid) + '/' + section : null;
   const result = useAdminRead(adminId, detailPath);
 
   const choose = account => {
-    setDevice(null);
-    setCycle(null);
     onSelect(account);
     setChoosing(false);
   };
@@ -199,9 +284,14 @@ export function AdminSection({ adminId, section, selected, onSelect, children })
         <Text style={styles.clearText}>Clear filter</Text>
       </PressableScale>}
     </View>
-    {useDefault ? children : <PageScrollView contentContainerStyle={styles.content} testID={'admin-section-' + section}>
+    {editableView ? (
+      <AccountWorkspaceContext.Provider key={adminId + ':' + selected.uid}
+        value={workspace}>
+        {children}
+      </AccountWorkspaceContext.Provider>
+    ) : useDefault ? children : <PageScrollView contentContainerStyle={styles.content} testID={'admin-section-' + section}>
       <CommercePageHeader title={title} subtitle={selected ? selected.email : description}
-        meta={selected ? roleLabel(selected.role) + ' · View only' : undefined}
+        meta={selected ? roleLabel(selected.role) + (section === 'market' || section === 'ai' ? ' · View only' : '') : undefined}
         actionLabel={selected ? 'Refresh' : undefined} onAction={result.retry}
         busy={result.loading} actionIcon={<RefreshCw size={16} color={theme.accent} />}>
         {section === 'dashboard' && <PressableScale accessibilityRole="button" style={styles.control} {...glass}
@@ -213,7 +303,7 @@ export function AdminSection({ adminId, section, selected, onSelect, children })
       {!!result.error && <Text accessibilityRole="alert" style={styles.error}>{result.error}</Text>}
       {!selected && section === 'orders' && <OrderRecords orders={[]} styles={styles} />}
       {!!result.data && <SectionRecords key={selected.uid} section={section} data={result.data}
-        styles={styles} device={device} cycle={cycle} setDevice={setDevice} setCycle={setCycle} />}
+        styles={styles} workspace={workspace} router={router} onSaved={onSelect} />}
     </PageScrollView>}
     <Modal visible={isChoosing} transparent animationType="fade" onRequestClose={() => setChoosing(false)}>
       <View style={styles.overlay}>
@@ -251,8 +341,7 @@ const createStyles = theme => StyleSheet.create({
   clear: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.sm },
   clearText: { color: theme.accent, fontWeight: '600' },
   content: { gap: spacing.sm },
-  sensorGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  sensorTile: { flexGrow: 1, flexBasis: 170, minWidth: 0, maxWidth: 320 },
+  editActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   record: { gap: spacing.xs, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.lg,
     backgroundColor: theme.surface, padding: spacing.md },
   selected: { borderColor: theme.borderActive, backgroundColor: theme.activeTint },

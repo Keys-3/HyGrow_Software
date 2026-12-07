@@ -1,4 +1,5 @@
-import { Router } from 'express';
+import { json, Router } from 'express';
+import { checkedPreferences, checkedProfileDetails, checkedText, validateFields } from '../services/postgresAccounts.js';
 import { latestTelemetrySample } from '../services/deviceTelemetry.js';
 import { HttpError } from '../utils/errors.js';
 
@@ -38,7 +39,7 @@ export function createAdminAccountsRouter({ pool, authenticate, devices, marketp
     const roles = rolesFor(req.query.section);
     const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase().slice(0, 100) : '';
     const { rows } = await pool.query(
-      `SELECT uid, name, email, role FROM hygrow_accounts
+      `SELECT uid, name, email, role, preferences #> '{farmerFeatures,sensors}' AS sensors FROM hygrow_accounts
        WHERE role = ANY($1::text[]) AND ($2 = '' OR strpos(lower(name), $2) > 0 OR strpos(lower(email), $2) > 0)
        ORDER BY lower(name), uid LIMIT 51`, [roles, search]);
     res.json({ accounts: rows.slice(0, 50), hasMore: rows.length > 50 });
@@ -48,11 +49,16 @@ export function createAdminAccountsRouter({ pool, authenticate, devices, marketp
     const { section, accountId: uid } = req.params;
     const roles = rolesFor(section);
     if (!accountId.test(uid)) throw new HttpError(404, 'Account not found for this section.');
-    const { rows: [account] } = await pool.query(
-      'SELECT uid, name, email, role, created_at FROM hygrow_accounts WHERE uid = $1 AND role = ANY($2::text[])',
+    const { rows: [row] } = await pool.query(
+      'SELECT uid, name, email, role, created_at, profile_details, preferences FROM hygrow_accounts WHERE uid = $1 AND role = ANY($2::text[])',
       [uid, roles]);
-    if (!account) throw new HttpError(404, 'Account not found for this section.');
+    if (!row) throw new HttpError(404, 'Account not found for this section.');
+    const { profile_details, preferences, ...account } = row;
     const result = { account };
+    if (section === 'settings') {
+      result.profileDetails = profile_details ?? {};
+      result.preferences = { isDarkMode: preferences?.isDarkMode, sensors: preferences?.farmerFeatures?.sensors };
+    }
 
     switch (section) {
       case 'dashboard':
@@ -100,6 +106,29 @@ export function createAdminAccountsRouter({ pool, authenticate, devices, marketp
         break;
     }
     res.json(result);
+  });
+  router.patch('/accounts/:accountId/settings', json({ limit: '8kb', strict: true }), async (req, res) => {
+    const uid = req.params.accountId;
+    if (!accountId.test(uid)) throw new HttpError(404, 'Account not found for this section.');
+    validateFields(req.body, ['name', 'profileDetails', 'preferences']);
+    const name = Object.hasOwn(req.body, 'name') ? checkedText(req.body.name, 'name', 100) : null;
+    const details = checkedProfileDetails(req.body.profileDetails);
+    const { theme, flags } = checkedPreferences(req.body.preferences ?? {});
+    if (name === null && !Object.keys(details).length && theme === null && !Object.keys(flags).length) throw new HttpError(400, 'Provide profile details to update.');
+    const { rows: [profile] } = await pool.query(
+      `UPDATE hygrow_accounts
+         SET name = COALESCE($2, name), profile_details = jsonb_strip_nulls(profile_details || $3::jsonb),
+             preferences = preferences
+               || CASE WHEN $4::boolean IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('isDarkMode', $4::boolean) END
+               || CASE WHEN $5::jsonb = '{}'::jsonb THEN '{}'::jsonb ELSE jsonb_build_object(
+                    'farmerFeatures', COALESCE(preferences->'farmerFeatures', '{}'::jsonb) || jsonb_build_object(
+                      'sensors', COALESCE(preferences #> '{farmerFeatures,sensors}', '{}'::jsonb) || $5::jsonb)) END
+         WHERE uid = $1 AND role IN ('farmer', 'customer') AND ($5::jsonb = '{}'::jsonb OR role = 'farmer')
+         RETURNING uid, name, email, role, created_at, profile_details, preferences`,
+      [uid, name, JSON.stringify(details), theme, JSON.stringify(flags)]);
+    if (!profile) throw new HttpError(404, 'Account not found for this section.');
+    const { profile_details: profileDetails, preferences, ...account } = profile;
+    res.json({ account, profileDetails, preferences: { isDarkMode: preferences?.isDarkMode, sensors: preferences?.farmerFeatures?.sensors } });
   });
   return router;
 }

@@ -2,6 +2,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { captureAuthSession } from '../services/authHeaders';
 import { requestCoolifyMarketplace } from '../services/coolifyMarketplace';
+import { useAccountWorkspace } from '../components/AccountWorkspace';
 import useAppStore from '../store/useAppStore';
 import type { Order, OrderItem, OrderTracking } from './useOrders';
 
@@ -23,8 +24,11 @@ export function coolifyOrderActions(order: CoolifyOrder, user: { id: string; rol
 }
 
 export default function useCoolifyOrders(orderId?: string | null) {
-  const uid = useAppStore(state => state.user?.id);
-  const scope = JSON.stringify([uid, orderId]);
+  const actor = useAppStore(state => state.user?.id);
+  const workspace = useAccountWorkspace();
+  const accountId = workspace?.account.id;
+  const uid = accountId ?? actor;
+  const scope = JSON.stringify([actor, uid, orderId]);
   const revision = useRef(0);
   const currentScope = useRef(scope);
   currentScope.current = scope;
@@ -32,7 +36,7 @@ export default function useCoolifyOrders(orderId?: string | null) {
   const visible = snapshot?.scope === scope ? snapshot : undefined;
 
   const fetchOrders = useCallback(async () => {
-    const current = captureAuthSession(uid);
+    const current = captureAuthSession(actor);
     if (!current()) return;
     if (orderId === null) {
       setSnapshot({ scope, orders: [], loading: false, error: 'Order not found.' });
@@ -43,7 +47,7 @@ export default function useCoolifyOrders(orderId?: string | null) {
     setSnapshot(previous => ({ scope, orders: previous?.scope === scope ? previous.orders : [], loading: true, error: null }));
     try {
       const path = orderId ? `/orders/${encodeURIComponent(orderId)}` : '/orders';
-      const result = await requestCoolifyMarketplace<{ orders?: CoolifyOrder[]; order?: CoolifyOrder }>(path, { authenticated: true });
+      const result = await requestCoolifyMarketplace<{ orders?: CoolifyOrder[]; order?: CoolifyOrder }>(path, { authenticated: true, accountId });
       if (!isCurrent()) return;
       const orders = orderId ? (result.order ? [result.order] : []) : result.orders;
       if (!orders) throw new Error('Could not load orders. Try again.');
@@ -56,7 +60,7 @@ export default function useCoolifyOrders(orderId?: string | null) {
         }));
       }
     }
-  }, [orderId, scope, uid]);
+  }, [orderId, scope, actor, accountId]);
 
   useFocusEffect(useCallback(() => {
     void fetchOrders();
@@ -64,11 +68,11 @@ export default function useCoolifyOrders(orderId?: string | null) {
   }, [fetchOrders]));
 
   const updateOrderStatus = async (id: string, status: Order['status'], notes?: string) => {
-    const current = captureAuthSession(uid);
+    const current = captureAuthSession(actor);
     if (!current() || id !== orderId) throw new Error('This order is no longer open.');
     revision.current++;
     const result = await requestCoolifyMarketplace<{ order?: CoolifyOrder }>(`/orders/${encodeURIComponent(id)}/status`, {
-      method: 'PATCH', body: { status, notes: notes?.trim() || undefined }, authenticated: true,
+      method: 'PATCH', body: { status, notes: notes?.trim() || undefined }, authenticated: true, accountId,
     });
     if (!current() || currentScope.current !== scope) throw new Error('Your sign-in session changed.');
     if (result.order?.id !== id) throw new Error('Could not update the order. Refresh and try again.');

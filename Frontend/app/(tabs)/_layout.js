@@ -96,13 +96,18 @@ export default function TabLayout() {
   const AppNavigator = isWeb ? Tabs : Stack;
   const selectedAccounts = adminFilters?.owner === user?.id ? adminFilters?.sections : undefined;
   const renderScene = ({ children, route: screen }) => {
-    const section = isAdmin ? adminSections[screen?.name] : undefined;
+    const section = isAdmin ? (screen?.name === 'device-thresholds' && screen.params?.returnTo === 'dashboard'
+      ? 'dashboard' : adminSections[screen?.name]) : undefined;
     const content = section ? (
-      <AdminSection key={user.id + ':' + section} adminId={user.id} section={section}
+      <AdminSection key={user.id + ':' + section} adminId={user.id} section={section} screenName={screen.name}
         selected={selectedAccounts?.[section]}
         onSelect={account => setAdminFilters(current => ({
           owner: user.id,
-          sections: { ...(current?.owner === user.id && current.sections), [section]: account },
+          sections: {
+            ...Object.fromEntries(Object.entries(current?.owner === user.id ? current.sections : {}).map(([name, previous]) =>
+              [name, account && previous?.uid === account.uid ? { ...previous, ...account } : previous])),
+            [section]: account,
+          },
         }))}>{children}</AdminSection>
     ) : children;
     return isWeb ? <WebTabScene>{content}</WebTabScene> : content;

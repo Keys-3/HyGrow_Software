@@ -1,3 +1,4 @@
+import type { AccountWorkspace } from '../components/AccountWorkspace';
 import { getBackendUrl } from '../utils/apiConfig';
 import { requireBackendUrl } from '../utils/securityPolicy';
 import { getCoolifySessionUid, getCoolifyToken } from './coolifyAccount';
@@ -90,10 +91,11 @@ export interface SealedDeviceData {
   tag: string;
 }
 
-async function request<T>(path: string, method = 'GET', payload?: unknown, signal?: AbortSignal, timeoutMs = 12000): Promise<T> {
+async function request<T>(path: string, method = 'GET', payload?: unknown, signal?: AbortSignal, timeoutMs = 12000, workspace?: AccountWorkspace): Promise<T> {
   const currentUid = () => getCoolifySessionUid();
   const uid = currentUid();
-  if (!uid) throw new Error('Sign in to manage your devices.');
+  if (!uid || (workspace && workspace.actorId !== uid)) throw new Error('Sign in to manage your devices.');
+  const actorToken = workspace ? getCoolifyToken() : null;
   const origin = requireBackendUrl(getBackendUrl(), __DEV__).replace(/\/$/, '');
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -104,10 +106,10 @@ async function request<T>(path: string, method = 'GET', payload?: unknown, signa
     if (controller.signal.aborted) throw new Error('The device request was cancelled.');
     const token = getCoolifyToken();
     if (controller.signal.aborted) throw new Error('The device request was cancelled.');
-    if (!token || currentUid() !== uid) throw new Error('Your sign-in session changed.');
+    if (!token || currentUid() !== uid || (workspace && getCoolifyToken() !== actorToken)) throw new Error('Your sign-in session changed.');
     return fetch(origin + '/api/device-setup' + path, {
       method,
-      headers: { Authorization: 'Bearer ' + token, ...(payload !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+      headers: { Authorization: 'Bearer ' + token, ...(workspace && { 'X-HyGrow-Account': workspace.account.id }), ...(payload !== undefined ? { 'Content-Type': 'application/json' } : {}) },
       ...(payload !== undefined ? { body: JSON.stringify(payload) } : {}),
       cache: 'no-store',
       redirect: 'error',
@@ -118,7 +120,7 @@ async function request<T>(path: string, method = 'GET', payload?: unknown, signa
     const response = await send();
 
     const data = await response.json().catch(() => null);
-    if (currentUid() !== uid) throw new Error('Your sign-in session changed.');
+    if (currentUid() !== uid || (workspace && getCoolifyToken() !== actorToken)) throw new Error('Your sign-in session changed.');
     if (response.status === 401) throw Object.assign(
       new Error('The device service could not verify your sign-in. Try signing out and back in.'), { status: 401 },
     );
@@ -131,17 +133,17 @@ async function request<T>(path: string, method = 'GET', payload?: unknown, signa
 }
 
 export const beginDeviceClaim = (proof: PairingProof) => request<{ claimId: string; pairingKey: string; sealed: SealedDeviceData }>('/claim', 'POST', proof);
-export const fetchOwnedDevices = () => request<{ devices: Array<OwnedDevice & { lanKey?: string }> }>('/devices');
+export const fetchOwnedDevices = (workspace?: AccountWorkspace) => request<{ devices: Array<OwnedDevice & { lanKey?: string }> }>('/devices', 'GET', undefined, undefined, undefined, workspace);
 export const fetchOwnedDevicePresence = (signal?: AbortSignal) => request<{
   devices: Array<{ deviceId: string; ownershipEpoch: number; remainingMs: number }>;
 }>('/devices/presence', 'GET', undefined, signal);
 
 const devicePath = (id: string) => '/devices/' + encodeURIComponent(id);
-export const fetchOwnedDeviceLatest = (id: string, signal?: AbortSignal, includeRecent = false) =>
+export const fetchOwnedDeviceLatest = (id: string, signal?: AbortSignal, includeRecent = false, workspace?: AccountWorkspace) =>
   request<{ latest: Record<string, unknown> | null; serverTimeMs?: number; recent?: ArchivedTelemetry[] }>(
-    devicePath(id) + '/latest' + (includeRecent ? '?recent=1' : ''), 'GET', undefined, signal,
+    devicePath(id) + '/latest' + (includeRecent ? '?recent=1' : ''), 'GET', undefined, signal, undefined, workspace,
   );
-export const renameOwnedDevice = (id: string, name: string) => request<{ device: OwnedDevice }>(devicePath(id), 'PATCH', { name });
+export const renameOwnedDevice = (id: string, name: string, workspace?: AccountWorkspace) => request<{ device: OwnedDevice }>(devicePath(id), 'PATCH', { name }, undefined, undefined, workspace);
 export const releaseOwnedDevice = (id: string) => request<{ released: boolean }>(devicePath(id), 'DELETE');
 export const fetchDeviceOwners = (id: string, signal?: AbortSignal) =>
   request<{ owners: DeviceOwner[] }>(devicePath(id) + '/owners', 'GET', undefined, signal);
@@ -158,14 +160,14 @@ export const removeDeviceOwner = (id: string, accountId: string) =>
 export const transferDeviceOwnership = (id: string, accountId: string, ownershipEpoch: number) =>
   request<{ transferred: boolean }>(devicePath(id) + '/owners/transfer', 'POST', { accountId, ownershipEpoch });
 export const listDeviceCycles = (id: string) => request<{ cycles: DeviceCycle[] }>(devicePath(id) + '/cycles');
-export const listAllDeviceCycles = () => request<{ cycles: DeviceCycle[] }>('/cycles');
-export const startDeviceCycle = (id: string, payload: Pick<DeviceCycle, 'crop' | 'plantingDate' | 'expectedDays' | 'timeZone' | 'targets' | 'nightTargets'> & { replaceCycleId?: string }) =>
-  request<{ cycle: DeviceCycle }>(devicePath(id) + '/cycles', 'POST', payload);
-export const harvestDeviceCycle = (id: string, cycleId: string) =>
-  request<{ cycle: DeviceCycle }>(devicePath(id) + '/cycles/' + encodeURIComponent(cycleId) + '/harvest', 'POST');
-export const updateDeviceCycleTargets = (id: string, cycleId: string, ownershipEpoch: number, targets: TargetRanges, nightTargets?: TargetRanges) =>
-  request<{ cycle: DeviceCycle }>(devicePath(id) + '/cycles/' + encodeURIComponent(cycleId) + '/targets', 'PATCH', { ownershipEpoch, targets, nightTargets });
-export const listDeviceCycleLogs = (id: string, cycleId: string) =>
+export const listAllDeviceCycles = (workspace?: AccountWorkspace) => request<{ cycles: DeviceCycle[] }>('/cycles', 'GET', undefined, undefined, undefined, workspace);
+export const startDeviceCycle = (id: string, payload: Pick<DeviceCycle, 'crop' | 'plantingDate' | 'expectedDays' | 'timeZone' | 'targets' | 'nightTargets'> & { replaceCycleId?: string }, workspace?: AccountWorkspace) =>
+  request<{ cycle: DeviceCycle }>(devicePath(id) + '/cycles', 'POST', payload, undefined, undefined, workspace);
+export const harvestDeviceCycle = (id: string, cycleId: string, workspace?: AccountWorkspace) =>
+  request<{ cycle: DeviceCycle }>(devicePath(id) + '/cycles/' + encodeURIComponent(cycleId) + '/harvest', 'POST', undefined, undefined, undefined, workspace);
+export const updateDeviceCycleTargets = (id: string, cycleId: string, ownershipEpoch: number, targets: TargetRanges, nightTargets?: TargetRanges, workspace?: AccountWorkspace) =>
+  request<{ cycle: DeviceCycle }>(devicePath(id) + '/cycles/' + encodeURIComponent(cycleId) + '/targets', 'PATCH', { ownershipEpoch, targets, nightTargets }, undefined, undefined, workspace);
+export const listDeviceCycleLogs = (id: string, cycleId: string, workspace?: AccountWorkspace) =>
   request<{ logs: Array<{
     id: string;
     dateString: string;
@@ -176,26 +178,26 @@ export const listDeviceCycleLogs = (id: string, cycleId: string) =>
     stageDay?: number;
     trend?: Array<{ timestamp: number; readings: Record<string, number> }>;
   }> }>(
-    devicePath(id) + '/cycles/' + encodeURIComponent(cycleId) + '/logs',
+    devicePath(id) + '/cycles/' + encodeURIComponent(cycleId) + '/logs', 'GET', undefined, undefined, undefined, workspace,
   );
 const observationsPath = (id: string, cycleId: string) => devicePath(id) + '/cycles/' + encodeURIComponent(cycleId) + '/observations';
-export const listDeviceCycleObservations = (id: string, cycleId: string) =>
-  request<{ observations: CycleObservation[] }>(observationsPath(id, cycleId));
+export const listDeviceCycleObservations = (id: string, cycleId: string, workspace?: AccountWorkspace) =>
+  request<{ observations: CycleObservation[] }>(observationsPath(id, cycleId), 'GET', undefined, undefined, undefined, workspace);
 export const createDeviceCycleObservation = (id: string, cycleId: string,
-  observation: Pick<CycleObservation, 'id' | 'notes' | 'stage'> & { imageBase64?: string; permanentPhoto?: boolean; dateString?: string }) =>
+  observation: Pick<CycleObservation, 'id' | 'notes' | 'stage'> & { imageBase64?: string; permanentPhoto?: boolean; dateString?: string }, workspace?: AccountWorkspace) =>
   request<{ observation: CycleObservation }>(observationsPath(id, cycleId), 'POST', observation, undefined,
-    observation.imageBase64 ? 30000 : undefined);
-export const fetchDeviceCyclePhoto = (id: string, cycleId: string, observationId: string) =>
+    observation.imageBase64 ? 30000 : undefined, workspace);
+export const fetchDeviceCyclePhoto = (id: string, cycleId: string, observationId: string, workspace?: AccountWorkspace) =>
   request<{ mimeType: string; imageBase64: string }>(observationsPath(id, cycleId) + '/' + encodeURIComponent(observationId) + '/photo',
-    'GET', undefined, undefined, 30000);
+    'GET', undefined, undefined, 30000, workspace);
 export const updateDeviceCycleObservation = (id: string, cycleId: string, observationId: string,
-  observation: Pick<CycleObservation, 'notes' | 'stage'> & { imageBase64?: string | null }) =>
+  observation: Pick<CycleObservation, 'notes' | 'stage'> & { imageBase64?: string | null }, workspace?: AccountWorkspace) =>
   request<{ observation: CycleObservation }>(observationsPath(id, cycleId) + '/' + encodeURIComponent(observationId),
-    'PATCH', observation, undefined, observation.imageBase64 ? 30000 : undefined);
+    'PATCH', observation, undefined, observation.imageBase64 ? 30000 : undefined, workspace);
 export const deleteDeviceCycleObservation = (id: string, cycleId: string, observationId: string) =>
   request<{ success: boolean }>(observationsPath(id, cycleId) + '/' + encodeURIComponent(observationId), 'DELETE');
 const cycleLogsPath = (id: string, cycleId: string) => devicePath(id) + '/cycles/' + encodeURIComponent(cycleId) + '/logs';
-export const saveLatestDeviceReadings = (id: string, cycleId: string) =>
-  request<{ dateString: string }>(cycleLogsPath(id, cycleId) + '/snapshot', 'POST');
-export const deleteDeviceLogDay = (id: string, cycleId: string, date: string) =>
-  request<{ success: boolean }>(cycleLogsPath(id, cycleId) + '/' + encodeURIComponent(date), 'DELETE');
+export const saveLatestDeviceReadings = (id: string, cycleId: string, workspace?: AccountWorkspace) =>
+  request<{ dateString: string }>(cycleLogsPath(id, cycleId) + '/snapshot', 'POST', undefined, undefined, undefined, workspace);
+export const deleteDeviceLogDay = (id: string, cycleId: string, date: string, workspace?: AccountWorkspace) =>
+  request<{ success: boolean }>(cycleLogsPath(id, cycleId) + '/' + encodeURIComponent(date), 'DELETE', undefined, undefined, undefined, workspace);

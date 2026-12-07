@@ -1,7 +1,11 @@
 import { useMemo } from 'react';
+import { useIsFocused } from 'expo-router';
+import { useAccountWorkspace } from '../components/AccountWorkspace';
+import { useWorkspaceDevices } from './useWorkspaceDevices';
+import { useWorkspaceTelemetry } from './useWorkspaceTelemetry';
 import useAppStore from '../store/useAppStore';
-import { managedSetId, selectManagedDevice, useDeviceDirectory } from '../store/deviceDirectory';
-import { getVisibleSensorKeys, alertEligible } from '../utils/telemetry';
+import { managedSetId } from '../store/deviceDirectory';
+import { getVisibleSensorKeys, alertEligible, freshness } from '../utils/telemetry';
 import useEffectiveSensorData from './useEffectiveSensorData';
 import { deviceCropTargetsAt } from '../utils/plantThresholds';
 import {
@@ -10,14 +14,15 @@ import {
   evaluateSetAlerts,
 } from '../utils/sensorSets';
 
-export function useMultiSensorSets() {
-  const uid = useAppStore((state) => state.user?.id);
-  const directoryUid = useDeviceDirectory(state => state.uid);
-  const ownedDevices = useDeviceDirectory(state => state.devices);
-  const directoryLoading = useDeviceDirectory(state => state.loading);
-  const directoryConfirmed = useDeviceDirectory(state => state.confirmed);
-  const directoryError = useDeviceDirectory(state => state.error);
-  const activeDeviceId = useDeviceDirectory(state => state.activeDeviceId);
+export function useMultiSensorSets(requestedDeviceId?: string) {
+  const actor = useAppStore((state) => state.user?.id);
+  const workspace = useAccountWorkspace();
+  const focused = useIsFocused();
+  const uid = workspace?.account.id ?? actor;
+  const { directory, refresh, select } = useWorkspaceDevices(workspace, focused);
+  const { uid: directoryUid, devices: ownedDevices, loading: directoryLoading, error: directoryError, activeDeviceId: savedDeviceId } = directory;
+  const activeDeviceId = workspace && requestedDeviceId ? ownedDevices.find(device => device.deviceId === requestedDeviceId)?.deviceId : savedDeviceId;
+  const directoryConfirmed = 'confirmed' in directory ? directory.confirmed : !directoryLoading && !directoryError;
   const targetDevice = ownedDevices.find(device => device.deviceId === activeDeviceId);
   const sensorSets = useMemo<SensorSet[]>(() => uid && directoryUid === uid ? ownedDevices.map(device => ({
     id: managedSetId(device.deviceId),
@@ -32,9 +37,18 @@ export function useMultiSensorSets() {
     } }),
   })) : [], [ownedDevices, directoryUid, uid]);
 
-  const sensorPreferences = useAppStore((state) => state.farmerFeatures?.sensors);
+  const ownPreferences = useAppStore((state) => state.farmerFeatures?.sensors);
+  const sensorPreferences = workspace ? workspace.account.sensors : ownPreferences;
   const effectiveSensorData = useEffectiveSensorData();
-  const { deviceId, localError, cloudError, current, source, history: deviceHistory, loading, mode, switchingTo, error, stale, isOffline, isLastKnown } = effectiveSensorData;
+  const scopedTelemetry = useWorkspaceTelemetry(workspace, activeDeviceId, focused);
+  const quality = scopedTelemetry.current ? freshness(scopedTelemetry.current) : null;
+  const { deviceId, localError, cloudError, current, source, history: deviceHistory, loading, mode, switchingTo, error, stale, isOffline, isLastKnown } =
+    workspace ? {
+      deviceId: activeDeviceId, localError: null, cloudError: scopedTelemetry.error, current: scopedTelemetry.current,
+      source: scopedTelemetry.current ? 'cloud' as const : 'unavailable' as const, history: scopedTelemetry.history,
+      loading: scopedTelemetry.loading, mode: 'cloud' as const, switchingTo: null, error: scopedTelemetry.error,
+      stale: quality?.stale ?? true, isOffline: !quality?.reachable, isLastKnown: Boolean(quality?.stale),
+    } : effectiveSensorData;
   const baseCurrent = source === 'unavailable' ? null : current;
 
   // Active sensor set
@@ -87,7 +101,7 @@ export function useMultiSensorSets() {
     isOffline,
     stale,
     isLastKnown: Boolean(activeSet && isLastKnown),
-    selectDevice: selectManagedDevice,
-    refresh: effectiveSensorData.refresh,
+    selectDevice: select,
+    refresh: workspace ? refresh : effectiveSensorData.refresh,
   };
 }

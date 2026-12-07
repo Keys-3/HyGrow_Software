@@ -10,6 +10,7 @@ import { ShoppingBag, Plus, Lock, PackageOpen, ChevronRight } from 'lucide-react
 import useInventory from '../../hooks/useInventory';
 import { CommercePageHeader, CommerceToolbar } from '../CommercePage';
 import { FloatingNotice } from '../FloatingNotice';
+import { useAccountWorkspace } from '../AccountWorkspace';
 import useAppStore from '../../store/useAppStore';
 import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment } from '../../theme/theme';
 import PressableScale from '../PressableScale';
@@ -40,7 +41,8 @@ export default function InventoryWorkspace({ section = 'available' }) {
   const router = useRouter();
   const { inventory, loading, error, fetchInventory, refreshInventory } = useInventory();
 
-  const user = useAppStore((state) => state.user);
+  const signedInUser = useAppStore((state) => state.user);
+  const user = useAccountWorkspace()?.account ?? signedInUser;
 
   const [dismissedError, setDismissedError] = useState('');
   const [search, setSearch] = useState('');

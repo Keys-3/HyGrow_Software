@@ -6,10 +6,10 @@ import ts from 'typescript';
 import { isInventoryMarketListing } from '../src/utils/marketListings.ts';
 const source = fs.readFileSync(new URL('../src/hooks/useInventory.ts', import.meta.url), 'utf8');
 const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-function harness({ coolify = false, api = async () => { throw new Error('Unexpected Marketplace API call'); } } = {}) {
+function harness({ coolify = false, workspace = null, api = async () => { throw new Error('Unexpected Marketplace API call'); } } = {}) {
   const values = [], writes = []; let index = 0, listener, docs = [], missingInventory = false;
   const farmer = { id: 'farmer', role: 'farmer', name: 'Farm' };
-  let activeUser = farmer.id;
+  let activeUser = workspace?.actorId ?? farmer.id;
   const snapshot = () => ({ docs: docs.map((data, index) => ({ id: 'listing-' + index, ref: 'market_listings/listing-' + index, data: () => data })) });
   const canonical = { id: 'stock', farmer_id: 'farmer', name: 'Real harvest', description: '', category: 'Herbs', price_per_unit: 30, quantity: 5, unit: 'kg' };
   const modules = {
@@ -21,6 +21,7 @@ function harness({ coolify = false, api = async () => { throw new Error('Unexpec
       getDoc: async () => ({ exists: () => !missingInventory, id: 'stock', data: () => canonical }),
       writeBatch: () => { const changes = []; return { set: (...args) => changes.push(['set', ...args]), update: (...args) => changes.push(['update', ...args]), delete: (...args) => changes.push(['delete', ...args]), commit: async () => writes.push(changes) }; } },
     '../../firebase': { db: {}, auth: { currentUser: { uid: 'farmer' } } },
+    '../components/AccountWorkspace': { useAccountWorkspace: () => workspace },
     '../store/useAppStore': { __esModule: true, default: (selector) => selector({ user: farmer, isAuthenticated: true }) },
     '../services/coolifyAccount': { usesCoolifyAccounts: coolify, getCoolifySessionUid: () => activeUser },
     '../services/coolifyMarketplace': { requestCoolifyMarketplace: api },
@@ -68,4 +69,20 @@ test('Coolify lists produce publicly and manages inventory with only authenticat
   await assert.rejects(h.hook.deleteInventoryItem(item.id), /session changed/);
   assert.equal(requests.length, 8);
   assert.deepEqual(h.writes, []);
+});
+
+test('inventory requests use the selected farmer while retaining the admin session', async () => {
+  const requests = [];
+  const workspace = { actorId: 'admin', account: { id: 'selected-farmer', role: 'farmer' } };
+  const h = harness({ workspace, api: async (path, options) => {
+    requests.push({ path, ...options });
+    return { inventory: [], item: { id: 'item' } };
+  } });
+  await h.hook.refreshInventory();
+  await h.hook.updateInventoryItem('item', { quantity: 7 });
+  assert.deepEqual(requests.map(({ accountId, authenticated }) => [accountId, authenticated]),
+    [['selected-farmer', true], ['selected-farmer', true]]);
+  h.switchAccount('other-session');
+  await assert.rejects(h.hook.updateInventoryItem('item', { quantity: 8 }), /session changed/);
+  assert.equal(requests.length, 2);
 });

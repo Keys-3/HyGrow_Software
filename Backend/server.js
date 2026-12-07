@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { configDotenv } from 'dotenv';
 import { coolifyAuthLimits, createCoolifyApp } from './coolifyApp.js';
+import { createAdminWorkspaceAccess } from './middleware/adminWorkspace.js';
 import { createRequireAuth } from './middleware/auth.js';
 import { createDeviceSetupRouter } from './routes/deviceSetup.js';
 import { createAdminAccountsRouter } from './routes/adminAccounts.js';
@@ -148,13 +149,14 @@ async function startCoolify() {
           actions: createChatActions({ getRedis: runtime.getRedis, devices, marketplace, accounts }),
           seasonAdvice: createCropSeasonAdvice(), fallbackModel: 'gemini-flash-lite-latest' } },
       }),
-      marketplaceRouter: createPostgresMarketplaceRouter({ marketplace, authenticate: authenticateAccount }),
+      marketplaceRouter: createPostgresMarketplaceRouter({ marketplace, authenticate: authenticateAccount, workspaceAccess: createAdminWorkspaceAccess(runtime.pool, 'market') }),
       contactRouter: createPostgresContactRouter({ getRedis: runtime.getRedis }),
       notificationRouter: createSensorNotificationsRouter({ authenticate: authenticateAccount, notifications, getRedis: runtime.getRedis }),
       deviceRouter: createDeviceSetupRouter({
         database: async () => database,
         authenticate,
         service: () => devices,
+        workspaceAccess: createAdminWorkspaceAccess(runtime.pool, 'devices'),
       }),
     });
   } catch {

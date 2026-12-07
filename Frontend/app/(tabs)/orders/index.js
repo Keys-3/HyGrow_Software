@@ -6,6 +6,7 @@ import { Lock, ShoppingBag, ChevronRight, RefreshCw, AlertCircle, ClipboardList 
 
 import useCoolifyOrders from '../../../src/hooks/useCoolifyOrders';
 import { useNavigationTransition } from '../../../src/components/transitions/ScreenTransitionProvider';
+import { useAccountWorkspace } from '../../../src/components/AccountWorkspace';
 import useAppStore from '../../../src/store/useAppStore';
 import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment } from '../../../src/theme/theme';
 import { formatDate } from '../../../src/utils/helpers';
@@ -78,7 +79,8 @@ function OrdersScreen({ ordersState }) {
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors, isMobile), [themeColors, isMobile]);
   const { orders, loading, error, fetchOrders } = ordersState;
-  const user = useAppStore((state) => state.user);
+  const signedInUser = useAppStore((state) => state.user);
+  const user = useAccountWorkspace()?.account ?? signedInUser;
   const [search, setSearch] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('all');
   const searchTerm = search.trim().toLowerCase();

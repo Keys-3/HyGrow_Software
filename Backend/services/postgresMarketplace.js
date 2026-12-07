@@ -197,6 +197,13 @@ export function createPostgresMarketplace(pool) {
       return rows.map(marketListing);
     },
 
+    async listingsForFarmer(user) {
+      const { rows } = await pool.query(
+        activeListings + ' AND item.farmer_id = $1 ORDER BY listed_at DESC, listing_id LIMIT 100',
+        [userId(user, 'farmer')]);
+      return rows.map(marketListing);
+    },
+
     async listing(id) {
       const { rows } = await pool.query(`${activeListings} AND item.listing_id = $1`, [uuid(id, 'listing ID')]);
       return marketListing(requireRow(rows[0], 'Listing'));

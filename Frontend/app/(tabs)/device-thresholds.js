@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard, Platform, StyleSheet, Switch, Text, TextInput, View, useWindowDimensions } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { Check, Moon, SlidersHorizontal, Sun } from 'lucide-react-native';
 import { PressableScale } from '../../src/components/PressableScale';
 import SensorRangeSlider from '../../src/components/SensorRangeSlider';
@@ -8,7 +8,12 @@ import { deviceCropTargetsAt, getPlantTargets, LIGHT_SENSOR_MAX } from '../../sr
 import useSensorData from '../../src/hooks/useSensorData';
 import { SettingsCard, SettingsPage } from '../../src/components/SettingsLayout';
 import { useOpenDeviceScreen } from '../../src/components/transitions/ScreenTransitionProvider';
-import { managedSetId, refreshOwnedDevices, saveOwnedDeviceTargets, useDeviceDirectory } from '../../src/store/deviceDirectory';
+import { managedSetId, saveOwnedDeviceTargets } from '../../src/store/deviceDirectory';
+import { useAccountWorkspace } from '../../src/components/AccountWorkspace';
+import { useWorkspaceDevices } from '../../src/hooks/useWorkspaceDevices';
+import { useWorkspaceTelemetry } from '../../src/hooks/useWorkspaceTelemetry';
+import { freshness } from '../../src/utils/telemetry';
+import { updateDeviceCycleTargets } from '../../src/services/ownedDevices';
 import { borderRadius, buttonLabelAlignment, spacing, typography, useThemeColors } from '../../src/theme/theme';
 import { SENSOR_CONFIG } from '../../src/utils/constants';
 import { readSensorHardware } from '../../src/utils/sensorHardware';
@@ -75,7 +80,11 @@ export default function DeviceThresholdsScreen() {
   const { deviceId, returnTo } = useLocalSearchParams();
   const theme = useThemeColors();
   const styles = createStyles(theme);
-  const { uid, devices, loading, confirmed, error } = useDeviceDirectory();
+  const workspace = useAccountWorkspace();
+  const focused = useIsFocused();
+  const { directory, refresh } = useWorkspaceDevices(workspace, focused);
+  const { uid, devices, loading, error } = directory;
+  const confirmed = directory.confirmed ?? (!loading && !error);
   const device = typeof deviceId === 'string' ? devices.find(device => device.deviceId === deviceId) : undefined;
   const waiting = typeof deviceId === 'string' && !device && (loading || (!confirmed && !error));
   const fromDashboard = returnTo === 'dashboard';
@@ -95,7 +104,7 @@ export default function DeviceThresholdsScreen() {
         <Text style={styles.manageBoardText}>Manage sensors</Text>
       </PressableScale>
     </SettingsCard>}
-    {device?.activeCycleId ? <ThresholdForm key={`${uid}:${device.deviceId}:${device.ownershipEpoch}:${device.activeCycleId}`} device={device} /> : (
+    {device?.activeCycleId ? <ThresholdForm key={`${uid}:${device.deviceId}:${device.ownershipEpoch}:${device.activeCycleId}`} device={device} refresh={refresh} workspace={workspace} focused={focused} /> : (
       <SettingsCard style={styles.notice}>
         {waiting ? <ActivityIndicator color={theme.accent} accessibilityLabel="Loading device" /> : (
           <>
@@ -103,7 +112,7 @@ export default function DeviceThresholdsScreen() {
             <Text style={styles.secondary}>{device ? 'Start a crop on this device to set its sensor alert ranges.'
               : error ?? 'This device could not be found in your account.'}</Text>
             {(device || error) && <PressableScale accessibilityRole="button" style={styles.button}
-              onPress={() => device ? openDeviceScreen('/plant-log', device.deviceId) : void refreshOwnedDevices()}>
+              onPress={() => device ? openDeviceScreen('/plant-log', device.deviceId) : void refresh()}>
               <Text style={styles.buttonText}>{device ? 'Choose crop' : 'Retry'}</Text>
             </PressableScale>}
           </>
@@ -113,12 +122,14 @@ export default function DeviceThresholdsScreen() {
   </SettingsPage>;
 }
 
-function ThresholdForm({ device }) {
+function ThresholdForm({ device, refresh, workspace, focused }) {
   const theme = useThemeColors();
   const styles = createStyles(theme);
   const { width } = useWindowDimensions();
-  const { current, stale } = useSensorData(managedSetId(device.deviceId));
-  const reading = current?.deviceId === device.deviceId ? current : null;
+  const { current, stale: ownStale } = useSensorData(workspace ? null : managedSetId(device.deviceId));
+  const scoped = useWorkspaceTelemetry(workspace, device.deviceId, focused);
+  const reading = workspace ? scoped.current : current?.deviceId === device.deviceId ? current : null;
+  const stale = workspace ? !reading || freshness(reading).stale : ownStale;
   const compactControls = width < 600;
   const preset = getPlantTargets({ crop: device.activeCrop });
   const saved = useMemo(() => initialRanges(device), [device.activeCrop, device.timeZone, device.activeTargets, device.activeNightTargets]);
@@ -157,12 +168,17 @@ function ThresholdForm({ device }) {
     setSaving(true);
     setStatus(null);
     try {
-      await saveOwnedDeviceTargets(device.deviceId, device.activeCycleId, device.ownershipEpoch, day.targets, night.targets);
+      if (workspace) {
+        await updateDeviceCycleTargets(device.deviceId, device.activeCycleId, device.ownershipEpoch, day.targets, night.targets, workspace);
+        await refresh();
+      } else {
+        await saveOwnedDeviceTargets(device.deviceId, device.activeCycleId, device.ownershipEpoch, day.targets, night.targets);
+      }
       setDraft(null);
       setStatus({ text: 'Thresholds saved.' });
     } catch (error) {
       setStatus({ text: error instanceof Error ? error.message : 'Could not save thresholds. Try again.', error: true });
-      if (error?.status === 409 || error?.status === 404) void refreshOwnedDevices();
+      if (error?.status === 409 || error?.status === 404) void refresh();
     } finally {
       sending.current = false;
       setSaving(false);

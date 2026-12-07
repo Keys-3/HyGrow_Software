@@ -1,6 +1,7 @@
 import { buildPlantLogCsv } from '../utils/plantLogCsv';
 import { buildPlantLogExport, buildPlantLogJson, selectPlantLogRange } from '../utils/plantLogExport';
 import { CROP_PHOTO_PREFIX, isStoredLogPhoto } from '../utils/logPhotoData';
+import type { AccountWorkspace } from '../components/AccountWorkspace';
 import { captureAuthSession } from './authHeaders';
 import { downloadLogArchive, downloadLogCsv, downloadLogJson } from './logCsvDownload';
 import { exportLogPhotoDataUri } from './plantLogPhotos';
@@ -8,9 +9,9 @@ import { exportLogPhotoDataUri } from './plantLogPhotos';
 export type PlantLogExportSelection = { format: 'csv' | 'json' | 'zip'; from: string; to: string };
 
 export async function downloadPlantLog(uid: string, crop: { id: string; name: string; plantingDate?: string; timeZone?: string },
-  records: any[], sensorKeys: readonly string[], selection: PlantLogExportSelection) {
-  const currentSession = captureAuthSession(uid);
-  if (!currentSession()) throw new Error('Sign in again to export these records.');
+  records: any[], sensorKeys: readonly string[], selection: PlantLogExportSelection, workspace?: AccountWorkspace) {
+  const currentSession = captureAuthSession(workspace?.actorId ?? uid);
+  if ((workspace && workspace.account.id !== uid) || !currentSession()) throw new Error('Sign in again to export these records.');
   const { format, from, to } = selection;
   const days = selectPlantLogRange(records, from, to);
   if (!days.length) throw new Error('There are no saved records in this date range.');
@@ -25,7 +26,7 @@ export async function downloadPlantLog(uid: string, crop: { id: string; name: st
   for (const day of days) for (const photo of day.photos ?? []) {
     const reference = photo.imageUrl;
     if (!isStoredLogPhoto(reference) || photoData[reference] || expired.has(reference)) continue;
-    try { photoData[reference] = await exportLogPhotoDataUri(reference); }
+    try { photoData[reference] = await exportLogPhotoDataUri(reference, workspace); }
     catch (error) {
       if (!reference.startsWith(CROP_PHOTO_PREFIX) || (error as { status?: number })?.status !== 404) throw error;
       expired.add(reference);

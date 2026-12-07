@@ -16,6 +16,7 @@ import SkeletonLoader from '../../../src/components/SkeletonLoader';
 import { playSelectionHaptic } from '../../../src/utils/touchFeedback';
 import StatusBadge from '../../../src/components/StatusBadge';
 import { useNavigationTransition, useOpenDeviceScreen } from '../../../src/components/transitions/ScreenTransitionProvider';
+import { useAccountWorkspace } from '../../../src/components/AccountWorkspace';
 import { useMultiSensorSets } from '../../../src/hooks/useMultiSensorSets';
 import { refreshOwnedDevices } from '../../../src/store/deviceDirectory';
 import { borderRadius, buttonLabelAlignment, spacing, typography, useThemeColors } from '../../../src/theme/theme';
@@ -51,6 +52,7 @@ function ReadingTimestamp({ reading, style }) {
 export default function DashboardScreen() {
   const router = useRouter();
   const focused = useIsFocused();
+  const workspace = useAccountWorkspace();
   const navigateWithTransition = useNavigationTransition();
   const openDeviceScreen = useOpenDeviceScreen();
   const theme = useThemeColors();
@@ -293,7 +295,7 @@ export default function DashboardScreen() {
                     color={config.color}
                     gradient={theme.gradients[key] || [config.color, config.color]}
                     recentReadings={points}
-                    onPress={() => router.push({ pathname: '/dashboard/[sensorId]', params: { sensorId: key } })}
+                    onPress={() => router.push({ pathname: '/dashboard/[sensorId]', params: { sensorId: key, ...(workspace && activeSet?.deviceId && { deviceId: activeSet.deviceId }) } })}
                   />
                 </View>)}
               </View>)}

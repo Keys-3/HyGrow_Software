@@ -27,6 +27,7 @@ import { sensorNote, SENSOR_HEALTH_KEYS } from '../../../src/utils/telemetry';
 import { dashboardTrendPoints, recentDashboardHistory } from '../../../src/utils/dashboardTelemetry';
 import { canonicalSensorChannel, isSensorEnabled } from '../../../src/utils/sensorPreferences';
 import SensorTrend from '../../../src/components/SensorTrend';
+import { useAccountWorkspace } from '../../../src/components/AccountWorkspace';
 import { useMultiSensorSets } from '../../../src/hooks/useMultiSensorSets';
 import { targetStatus } from '../../../src/utils/plantThresholds';
 import useAppStore from '../../../src/store/useAppStore';
@@ -56,16 +57,18 @@ const SENSOR_ICONS = {
 };
 
 export default function SensorDetailScreen() {
-  const { sensorId } = useLocalSearchParams();
-  const sensorPreferences = useAppStore((state) => state.farmerFeatures?.sensors);
+  const { sensorId, deviceId } = useLocalSearchParams();
+  const workspace = useAccountWorkspace();
+  const ownPreferences = useAppStore((state) => state.farmerFeatures?.sensors);
+  const sensorPreferences = workspace ? workspace.account.sensors : ownPreferences;
   const channel = typeof sensorId === 'string' ? canonicalSensorChannel(sensorId) : undefined;
   if (!channel || !isSensorEnabled(channel, sensorPreferences)) {
     return <Redirect href="/dashboard" />;
   }
-  return <SensorDetail sensorId={channel} />;
+  return <SensorDetail sensorId={channel} deviceId={typeof deviceId === 'string' ? deviceId : undefined} />;
 }
 
-function SensorDetail({ sensorId }) {
+function SensorDetail({ sensorId, deviceId }) {
   const router = useRouter();
   const themeColors = useThemeColors();
   const { width, fontScale } = useWindowDimensions();
@@ -74,7 +77,7 @@ function SensorDetail({ sensorId }) {
   const stackStats = width < 340 * Math.max(1, fontScale);
   const styles = useMemo(() => createStyles(themeColors, wide, compact, stackStats), [themeColors, wide, compact, stackStats]);
 
-  const { activeSet, activeTelemetry: current, history, stale, error, loading, isLastKnown, source, targetContext } = useMultiSensorSets();
+  const { activeSet, activeTelemetry: current, history, stale, error, loading, isLastKnown, source, targetContext } = useMultiSensorSets(deviceId);
   const recent = useMemo(() => recentDashboardHistory(history), [history]);
   const points = useMemo(() => dashboardTrendPoints(recent, sensorId), [recent, sensorId]);
 

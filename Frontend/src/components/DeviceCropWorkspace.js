@@ -7,7 +7,10 @@ import { randomUUID } from 'expo-crypto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getCoolifySessionUid } from '../services/coolifyAccount';
 import useAppStore from '../store/useAppStore';
-import { managedSetId, refreshOwnedDevices, selectManagedDevice, useDeviceDirectory } from '../store/deviceDirectory';
+import { managedSetId } from '../store/deviceDirectory';
+import { useAccountWorkspace } from './AccountWorkspace';
+import { useWorkspaceDevices } from '../hooks/useWorkspaceDevices';
+import { useWorkspaceTelemetry } from '../hooks/useWorkspaceTelemetry';
 import { createDeviceCycleObservation, deleteDeviceLogDay, harvestDeviceCycle, listAllDeviceCycles, listDeviceCycleLogs, listDeviceCycleObservations, saveLatestDeviceReadings, updateDeviceCycleObservation } from '../services/ownedDevices';
 import { readPhotoBase64 } from '../services/logPhotoFiles';
 import { PlantLogExportDialog } from './PlantLogExportDialog';
@@ -15,7 +18,7 @@ import { plantLogWindow } from '../utils/plantLogWindow';
 import { getFarmDateString } from '../utils/plantThresholds';
 import { estimateCropStage, getCropStageNames } from '../utils/cropStages';
 import { SENSOR_CHANNELS } from '../utils/sensorPreferences';
-import { getVisibleSensorKeys } from '../utils/telemetry';
+import { getVisibleSensorKeys, freshness } from '../utils/telemetry';
 import useSensorData from '../hooks/useSensorData';
 import { borderRadius, buttonLabelAlignment, spacing, typography, useThemeColors } from '../theme/theme';
 import PlantEvidenceWorkspace from './PlantEvidenceWorkspace';
@@ -32,11 +35,16 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
   const { view, mode, plantId, deviceId: requestedDeviceId, cycleId: requestedCycleId } = useLocalSearchParams();
   const router = useRouter();
   const focused = useIsFocused();
-  const uid = useAppStore(state => state.user?.id);
-  const role = useAppStore(state => state.user?.role);
-  const visibility = useAppStore(state => state.farmerFeatures.sensors);
+  const workspace = useAccountWorkspace();
+  const actor = useAppStore(state => state.user);
+  const uid = workspace?.account.id ?? actor?.id;
+  const role = workspace?.account.role ?? actor?.role;
+  const actorId = workspace?.actorId ?? actor?.id;
+  const sessionMatches = useCallback(() => currentDeviceOwner() === actorId && useAppStore.getState().user?.id === actorId, [actorId]);
+  const ownVisibility = useAppStore(state => state.farmerFeatures.sensors);
+  const visibility = workspace ? workspace.account.sensors ?? {} : ownVisibility;
   const trendsEnabled = useAppStore(state => state.user?.role === 'admin' || state.farmerFeatures.analytics.enabled);
-  const directory = useDeviceDirectory();
+  const { directory, refresh: refreshDirectory, select: selectDirectoryDevice } = useWorkspaceDevices(workspace, focused);
   const devices = directory.uid === uid ? directory.devices : [];
   const activeDeviceId = directory.uid === uid ? directory.activeDeviceId : null;
   const theme = useThemeColors();
@@ -108,6 +116,7 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
     ? JSON.stringify([uid, cycle.deviceId, cycle.ownershipEpoch, cycle.id]) : null;
   const currentScope = useRef(recordScope);
   currentScope.current = recordScope;
+  useEffect(() => () => { currentScope.current = null; }, []);
   const timeZone = cycle?.timeZone || device?.timeZone || 'Asia/Kolkata';
   const reference = new Date(cycle?.endedAt ?? now);
   const autoStage = cycle && estimateCropStage({
@@ -115,25 +124,28 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
     date: editing?.dateString || entryDate || getFarmDateString(reference, timeZone),
     expectedDays: cycle.expectedDays,
   });
-  const { current, loading: telemetryLoading, stale } = useSensorData(device ? managedSetId(device.deviceId) : null);
-  const hardware = device && current?.deviceId === device.deviceId ? current : null;
+  const { current, loading, stale: ownStale } = useSensorData(!workspace && device ? managedSetId(device.deviceId) : null);
+  const scopedTelemetry = useWorkspaceTelemetry(workspace, device?.deviceId, focused);
+  const hardware = workspace ? scopedTelemetry.current : device && current?.deviceId === device.deviceId ? current : null;
+  const telemetryLoading = workspace ? scopedTelemetry.loading : loading;
+  const stale = workspace ? !hardware || freshness(hardware, now).stale : ownStale;
   const savedKeys = getVisibleSensorKeys(null, visibility);
   const liveKeys = getVisibleSensorKeys(hardware, visibility);
 
   const refreshCycles = useCallback(async () => {
     if (!uid) return;
-    const response = await listAllDeviceCycles();
-    if (currentDeviceOwner() !== uid || useAppStore.getState().user?.id !== uid) return;
+    const response = await listAllDeviceCycles(workspace ?? undefined);
+    if (!sessionMatches()) return;
     setCatalog({ uid, items: response.cycles, settled: true });
-    void AsyncStorage.setItem('hygrow-crop-cycles:' + uid, JSON.stringify(response.cycles)).catch(() => {});
-  }, [uid]);
+    if (!workspace) void AsyncStorage.setItem('hygrow-crop-cycles:' + uid, JSON.stringify(response.cycles)).catch(() => {});
+  }, [uid, workspace, sessionMatches]);
 
   useEffect(() => {
     if (!uid || !focused) return;
     let active = true;
     let fetched = false;
-    const currentAccount = () => active && currentDeviceOwner() === uid && useAppStore.getState().user?.id === uid;
-    const cached = AsyncStorage.getItem('hygrow-crop-cycles:' + uid).then(value => {
+    const currentAccount = () => active && sessionMatches();
+    const cached = workspace ? Promise.resolve() : AsyncStorage.getItem('hygrow-crop-cycles:' + uid).then(value => {
       if (!value || !currentAccount() || fetched) return;
       const items = JSON.parse(value);
       if (Array.isArray(items)) setCatalog({ uid, items, settled: false });
@@ -143,7 +155,7 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
       if (currentAccount()) setCatalog(previous => ({ uid, items: previous.uid === uid ? previous.items : [], settled: true }));
     });
     return () => { active = false; };
-  }, [uid, focused, refreshCycles]);
+  }, [uid, focused, refreshCycles, workspace, sessionMatches]);
 
   useEffect(() => {
     setPeriod('7d');
@@ -166,37 +178,37 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
     let active = true;
     let fetched = false;
     const update = change => {
-      if (active && currentDeviceOwner() === uid && useAppStore.getState().user?.id === uid) setRecords(previous => ({
+      if (active && sessionMatches()) setRecords(previous => ({
         ...(previous.scope === recordScope ? previous : { scope: recordScope, days: [], notes: [] }), ...change,
       }));
     };
     let notesFetched = false;
     setSyncStatus({ scope: recordScope, loading: true });
 
-    if (records.scope !== recordScope) {
+    if (!workspace && records.scope !== recordScope) {
       void AsyncStorage.getItem(noteCache).then(value => { if (!notesFetched && value) update({ notes: JSON.parse(value) }); }).catch(() => {});
       void AsyncStorage.getItem(cache).then(value => { if (!fetched && value) update({ days: JSON.parse(value) }); }).catch(() => {});
     }
-    const fetchNotes = () => listDeviceCycleObservations(cycle.deviceId, cycleId).then(({ observations }) => {
-      if (!active || currentDeviceOwner() !== uid) return;
+    const fetchNotes = () => listDeviceCycleObservations(cycle.deviceId, cycleId, workspace ?? undefined).then(({ observations }) => {
+      if (!active || !sessionMatches()) return;
       notesFetched = true;
       update({ notes: observations });
-      void AsyncStorage.setItem(noteCache, JSON.stringify(observations)).catch(() => {});
+      if (!workspace) void AsyncStorage.setItem(noteCache, JSON.stringify(observations)).catch(() => {});
     });
-    const fetchDays = () => listDeviceCycleLogs(cycle.deviceId, cycleId).then(({ logs }) => {
+    const fetchDays = () => listDeviceCycleLogs(cycle.deviceId, cycleId, workspace ?? undefined).then(({ logs }) => {
       fetched = true;
       update({ days: logs });
-      if (active && currentDeviceOwner() === uid) void AsyncStorage.setItem(cache, JSON.stringify(logs)).catch(() => {});
+      if (!workspace && active && sessionMatches()) void AsyncStorage.setItem(cache, JSON.stringify(logs)).catch(() => {});
     });
     void Promise.allSettled([fetchDays(), fetchNotes()]).then(results => {
-      if (active && currentDeviceOwner() === uid) setSyncStatus({ scope: recordScope,
+      if (active && sessionMatches()) setSyncStatus({ scope: recordScope,
         error: results.some(result => result.status === 'rejected') });
     });
     const timer = setInterval(() => {
       void Promise.allSettled([fetchDays(), fetchNotes()]);
     }, 30_000);
     return () => { active = false; clearInterval(timer); };
-  }, [uid, focused, recordScope, cycle?.id, cycle?.deviceId, cycle?.ownershipEpoch, notesRevision]);
+  }, [uid, focused, recordScope, cycle?.id, cycle?.deviceId, cycle?.ownershipEpoch, notesRevision, workspace, sessionMatches]);
 
   const allLogs = useMemo(() => {
     if (!recordScope || records.scope !== recordScope) return [];
@@ -278,7 +290,7 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
 
   function saveLog() {
     return work(async () => {
-      if ((!isCurrent && !editing && !entryDate) || currentDeviceOwner() !== uid) throw new Error('Open your active crop to add a log.');
+      if ((!isCurrent && !editing && !entryDate) || !sessionMatches()) throw new Error('Open your active crop to add a log.');
       const text = notes.trim();
       const key = JSON.stringify([recordScope, entryDate, text, stage]);
       if (observationAttempt.current?.key !== key || observationAttempt.current?.photo !== photo) {
@@ -286,13 +298,13 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
       }
       const attempt = observationAttempt.current;
       const imageBase64 = photo ? photo.base64 || await readPhotoBase64(photo.uri) : undefined;
-      if (currentDeviceOwner() !== uid || currentScope.current !== recordScope || observationAttempt.current !== attempt) return;
+      if (!sessionMatches() || currentScope.current !== recordScope || observationAttempt.current !== attempt) return;
       const observation = { notes: text, stage, ...(photo && { imageBase64 }) };
-      if (editing) await updateDeviceCycleObservation(cycle.deviceId, cycle.id, editing.id, observation);
+      if (editing) await updateDeviceCycleObservation(cycle.deviceId, cycle.id, editing.id, observation, workspace ?? undefined);
       else await createDeviceCycleObservation(cycle.deviceId, cycle.id, { id: attempt.id, ...observation,
         ...(entryDate && { dateString: entryDate }),
-        ...(photo && { permanentPhoto: true }) });
-      if (currentDeviceOwner() !== uid || currentScope.current !== recordScope || observationAttempt.current !== attempt) return;
+        ...(photo && { permanentPhoto: true }) }, workspace ?? undefined);
+      if (!sessionMatches() || currentScope.current !== recordScope || observationAttempt.current !== attempt) return;
       observationAttempt.current = null;
       refreshNotes(revision => revision + 1);
       setAction(null);
@@ -303,7 +315,7 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
   async function exportRecords(recordsToExport, selection) {
     const { downloadPlantLog } = await import('../services/downloadPlantLog');
     await downloadPlantLog(uid, { id: cycle.id, name: cycle.crop, plantingDate: cycle.plantingDate, timeZone },
-      recordsToExport, savedKeys, selection);
+      recordsToExport, savedKeys, selection, workspace ?? undefined);
   }
 
   const actualPeriod = period === 'live' && !isCurrent ? '7d' : period;
@@ -389,7 +401,7 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
       onManageCrop: manageCrop,
       emptyMessage: directory.error || 'Add a device to start tracking a crop.',
       emptyAction: { label: directory.error ? 'Retry devices' : 'Add device',
-        onPress: directory.error ? () => void refreshOwnedDevices(uid) : pairDevice },
+        onPress: directory.error ? () => void refreshDirectory(uid) : pairDevice },
       addDeviceAction: !devices.length && cycles.length && !directory.error ? pairDevice : undefined,
       loading: catalogLoading || (!devices.length && !!directory.loading),
     } });
@@ -406,7 +418,7 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
     return { id: 'device:' + owned.deviceId, label: owned.name + ' · ' + (current?.crop || owned.activeCrop || 'No crop'),
       selected: current ? cycle?.id === current.id : !cycle && selected.deviceId === owned.deviceId,
       onPress: () => {
-        selectManagedDevice(owned.deviceId);
+        selectDirectoryDevice(owned.deviceId);
         router.replace(cropHref(current ?? owned, true));
       } };
   });
@@ -434,13 +446,13 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
       <View style={styles.formActions}>
         <Button label="Cancel" grouped onPress={closePanel} disabled={busy} />
         <Button label="Confirm harvest" grouped primary disabled={busy} onPress={() => work(async () => {
-          const { cycle: harvested } = await harvestDeviceCycle(selected.deviceId, cycle.id);
-          if (currentDeviceOwner() !== uid) return;
+          const { cycle: harvested } = await harvestDeviceCycle(selected.deviceId, cycle.id, workspace ?? undefined);
+          if (!sessionMatches()) return;
           setCatalog(previous => previous.uid === uid
             ? { ...previous, items: previous.items.map(item => item.id === harvested.id ? harvested : item) } : previous);
           setAction(null);
           router.replace(cropHref(harvested, true));
-          void Promise.allSettled([refreshCycles(), refreshOwnedDevices()]);
+          void Promise.allSettled([refreshCycles(), refreshDirectory()]);
         })} />
       </View>
     </View>}
@@ -483,9 +495,9 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
       <Text style={styles.metricValue}>{Number(readings[metric.key].toFixed(2))} {metric.unit}</Text>
     </View>);
   const applyDayChange = async task => {
-    if (currentDeviceOwner() !== uid || currentScope.current !== recordScope) return;
+    if (!sessionMatches() || currentScope.current !== recordScope) return;
     const result = await task();
-    if (currentDeviceOwner() !== uid || currentScope.current !== recordScope) return;
+    if (!sessionMatches() || currentScope.current !== recordScope) return;
     setDeleteTarget(null);
     closePanel();
     if (result?.dateString) setExpandedDay(result.dateString);
@@ -506,7 +518,7 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
         <View style={styles.actions}>
           {isCurrent && <Button icon={Plus} label="Add manual log" onPress={() => openLog(null)} disabled={busy} />}
           {isCurrent && <Button icon={Activity} label="Save current readings" primary disabled={busy}
-            onPress={() => work(() => applyDayChange(() => saveLatestDeviceReadings(cycle.deviceId, cycle.id)))} />}
+            onPress={() => work(() => applyDayChange(() => saveLatestDeviceReadings(cycle.deviceId, cycle.id, workspace ?? undefined)))} />}
           <Button icon={RefreshCw} label={currentSync?.loading ? 'Syncing…' : 'Sync latest records'} disabled={busy || currentSync?.loading}
             onPress={() => refreshNotes(revision => revision + 1)} />
           <Button icon={Download} label="Export logs" disabled={!allLogs.length || busy} onPress={() => setExportScope(recordScope)} />
@@ -549,7 +561,7 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
                 <Button icon={Trash2} label="Confirm photo removal" danger disabled={busy} onPress={() => work(() => applyDayChange(() =>
                   updateDeviceCycleObservation(cycle.deviceId, cycle.id, log.id, {
                     notes: log.notes ?? '', stage: log.stageSource === 'estimated' ? '' : log.stage ?? '', imageBase64: null,
-                  })))} />
+                  }, workspace ?? undefined)))} />
               </View> : <View style={styles.actions}>
                 <Button icon={Pencil} label={log.imageUrl ? 'Edit notes or photo' : 'Edit entry'} onPress={() => openLog(log, date)} disabled={busy} />
                 {log.imageUrl && <Button icon={Trash2} label="Remove photo…" onPress={() => setDeleteTarget('photo:' + log.id)} disabled={busy} />}
@@ -560,7 +572,7 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
               <View style={styles.actions}>
                 <Button label="Cancel" onPress={() => setDeleteTarget(null)} disabled={busy} />
                 <PressableScale accessibilityRole="button" style={[styles.button, styles.deleteButton]} disabled={busy}
-                  onPress={() => work(() => applyDayChange(() => deleteDeviceLogDay(cycle.deviceId, cycle.id, date)))}>
+                  onPress={() => work(() => applyDayChange(() => deleteDeviceLogDay(cycle.deviceId, cycle.id, date, workspace ?? undefined)))}>
                   <Text style={styles.error}>Delete day log</Text>
                 </PressableScale>
               </View>
@@ -579,6 +591,7 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
       sensorSet={{ id: managedSetId(selected.deviceId), name: selectedName,
         ...(cycle && { cropTargets: { crop: cycle.crop, timeZone, targets: cycle.targets, nightTargets: cycle.nightTargets } }) }}
       logs={allLogs} chartLogs={chartLogs} chartWindow={chartWindow} showingEarlierDates={chartEnd < latestDay}
+      workspaceTelemetry={workspace ? { ...scopedTelemetry, deviceId: boardId } : undefined}
       onChartDay={anchorChart} metrics={visibleMetrics} period={actualPeriod} onPeriod={changePeriod}
       liveEnabled={isCurrent} trendsEnabled={trendsEnabled} canAdd={isCurrent} logOptions={logOptions}
       deviceOffline={Boolean(device && !telemetryLoading && stale)}

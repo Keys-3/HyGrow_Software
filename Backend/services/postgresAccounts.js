@@ -127,7 +127,7 @@ export function checkedText(value, field, maxLength, optional = false) {
   return result;
 }
 
-function checkedProfileDetails(details) {
+export function checkedProfileDetails(details) {
   if (details === undefined) return {};
   validateFields(details, Object.keys(detailLimits));
   return Object.fromEntries(Object.entries(details).map(([field, value]) => [
@@ -146,6 +146,16 @@ function isValidRegistrationEmail(address) {
   return address.length <= 254 && extra === undefined && local.length <= 64 &&
     /^[^\s<>@(),:;\\"\[\]]+$/u.test(local) && !local.startsWith('.') && !local.endsWith('.') && !local.includes('..') &&
     /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])$/iu.test(domain ?? '');
+}
+
+export function checkedPreferences(body) {
+  validateFields(body, ['isDarkMode', 'sensors']);
+  const theme = Object.hasOwn(body, 'isDarkMode') ? body.isDarkMode : null;
+  if (Object.hasOwn(body, 'isDarkMode') && typeof theme !== 'boolean') throw new HttpError(400, 'Invalid appearance preference.');
+  const flags = body.sensors ?? {};
+  validateFields(flags, [...sensorFlags]);
+  if (Object.values(flags).some(value => typeof value !== 'boolean')) throw new HttpError(400, 'Invalid sensor visibility preference.');
+  return { theme, flags };
 }
 
 export function checkedPassword(password, minimum = 1) {
@@ -354,12 +364,7 @@ export function createPostgresAccounts(pool, { now = () => new Date(), sessionLi
 
     async updatePreferences(token, body) {
       const tokenHash = requireToken(token);
-      validateFields(body, ['isDarkMode', 'sensors']);
-      const theme = Object.hasOwn(body, 'isDarkMode') ? body.isDarkMode : null;
-      if (Object.hasOwn(body, 'isDarkMode') && typeof theme !== 'boolean') throw new HttpError(400, 'Invalid appearance preference.');
-      const flags = body.sensors ?? {};
-      validateFields(flags, [...sensorFlags]);
-      if (Object.values(flags).some(value => typeof value !== 'boolean')) throw new HttpError(400, 'Invalid sensor visibility preference.');
+      const { theme, flags } = checkedPreferences(body);
       const result = await pool.query({
         name: 'hygrow-account-preferences',
         text: `UPDATE hygrow_accounts AS account

@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, FlatList, RefreshControl, Platform, useWindowDi
 import { Link, useFocusEffect, useRouter } from 'expo-router';
 import { AlertCircle, RefreshCw, PackageOpen, LogIn } from 'lucide-react-native';
 import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment } from '../../../src/theme/theme';
+import { useAccountWorkspace } from '../../../src/components/AccountWorkspace';
 import MarketListingCard from '../../../src/components/MarketListingCard';
 import SkeletonLoader from '../../../src/components/SkeletonLoader';
 import { PressableScale } from '../../../src/components/PressableScale';
@@ -25,6 +26,7 @@ export default function MarketScreen() {
   const { listings, loading, error, subscribeToMarketListings, fetchMarketListings } = useInventory();
 
   const user = useAppStore((state) => state.user);
+  const workspace = useAccountWorkspace();
   const isAuthenticated = useAppStore((state) => state.isAuthenticated);
   const canBrowse = true;
   const canPublish = isAuthenticated && canOpenMarketInventory(user?.role);
@@ -91,7 +93,7 @@ export default function MarketScreen() {
         style={styles.list}
         ListHeaderComponent={(
           <View style={styles.webListHeader}>
-            <CommercePageHeader title="Marketplace" subtitle="Browse fresh produce available from growers." actionLabel={canBrowse ? 'Refresh' : 'Sign in'} onAction={canBrowse ? onRefresh : () => navigateWithTransition('/login', 'Sign In', 'section')} busy={refreshing} actionIcon={canBrowse ? <RefreshCw size={16} color={themeColors.accent} /> : undefined}>
+            <CommercePageHeader title="Marketplace" subtitle={workspace?.account.role === 'farmer' ? 'Published listings for this farmer.' : 'Browse fresh produce available from growers.'} actionLabel={canBrowse ? 'Refresh' : 'Sign in'} onAction={canBrowse ? onRefresh : () => navigateWithTransition('/login', 'Sign In', 'section')} busy={refreshing} actionIcon={canBrowse ? <RefreshCw size={16} color={themeColors.accent} /> : undefined}>
               {!isAuthenticated && !isMobile && <Link href="/" asChild>
                 <PressableScale accessibilityRole="link" style={styles.marketTool}>
                   <Text style={styles.authBtnText}>{Platform.OS === 'web' ? 'HyGrow website' : 'Back to welcome'}</Text>

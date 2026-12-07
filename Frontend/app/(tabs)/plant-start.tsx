@@ -6,7 +6,9 @@ import { getCoolifySessionUid } from '../../src/services/coolifyAccount';
 import CropPicker, { type CropChoice } from '../../src/components/CropPicker';
 import { PressableScale } from '../../src/components/PressableScale';
 import { startDeviceCycle } from '../../src/services/ownedDevices';
-import { refreshOwnedDevices, selectManagedDevice, useDeviceDirectory } from '../../src/store/deviceDirectory';
+import { useAccountWorkspace } from '../../src/components/AccountWorkspace';
+import { useWorkspaceDevices } from '../../src/hooks/useWorkspaceDevices';
+import { useDeviceDirectory } from '../../src/store/deviceDirectory';
 import useAppStore from '../../src/store/useAppStore';
 import { borderRadius, spacing, typography, useThemeColors } from '../../src/theme/theme';
 import { getExpectedCropDays } from '../../src/utils/cropStages';
@@ -20,7 +22,9 @@ type CropStart = { crop: string; plantingDate: string; expectedDays: number; tim
 export default function PlantStartRoute() {
   const { mode, deviceId, replaceCycleId, returnTo } = useLocalSearchParams();
   const focused = useIsFocused();
-  const uid = useAppStore(state => state.user?.id);
+  const workspace = useAccountWorkspace();
+  const actorId = useAppStore(state => state.user?.id);
+  const uid = workspace?.account.id ?? actorId;
   if (!focused || !uid) return null;
   const requestedDevice = typeof deviceId === 'string' ? deviceId : undefined;
   return <PairedCropStart key={uid} uid={uid} requestedDevice={requestedDevice} returnToDevice={Boolean(requestedDevice && returnTo === 'device')}
@@ -32,7 +36,9 @@ function PairedCropStart({ uid, requestedDevice, returnToDevice, replaceCycleId 
 }) {
   const router = useRouter();
   const navigation = useNavigation();
-  const directory = useDeviceDirectory();
+  const workspace = useAccountWorkspace();
+  const focused = useIsFocused();
+  const { directory, refresh, select } = useWorkspaceDevices(workspace, focused);
   const ownedDevices = directory.uid === uid ? directory.devices : [];
   const requested = ownedDevices.find(device => device.deviceId === requestedDevice);
   const replacement = replaceCycleId ? { available: requested?.activeCycleId === replaceCycleId, name: requested?.activeCrop } : undefined;
@@ -49,16 +55,16 @@ function PairedCropStart({ uid, requestedDevice, returnToDevice, replaceCycleId 
     replacement={replacement} fromDevice={returnToDevice}
     onBack={goBack}
     loading={directory.uid !== uid || directory.loading} onStart={async (device, draft) => {
-      const state = useDeviceDirectory.getState();
+      const state = workspace ? directory : useDeviceDirectory.getState();
       const owned = state.uid === uid && state.devices.find(item => item.deviceId === device.id);
       if (!owned) throw new Error('Choose a device from your account.');
       if (replaceCycleId && owned.activeCycleId !== replaceCycleId) throw new Error('The active crop changed. Reopen the device or crop log and try again.');
       if (!replaceCycleId && owned.activeCycleId) throw new Error('This device already has an active crop.');
       const { day, night } = getPlantTargets({ crop: draft.crop });
-      const { cycle } = await startDeviceCycle(owned.deviceId, { ...draft, targets: day, nightTargets: night, ...(replaceCycleId && { replaceCycleId }) });
-      await refreshOwnedDevices(uid);
-      if ((getCoolifySessionUid()) !== uid) return;
-      selectManagedDevice(owned.deviceId);
+      const { cycle } = await startDeviceCycle(owned.deviceId, { ...draft, targets: day, nightTargets: night, ...(replaceCycleId && { replaceCycleId }) }, workspace ?? undefined);
+      await refresh(uid);
+      if (getCoolifySessionUid() !== (workspace?.actorId ?? uid)) return;
+      select(owned.deviceId);
       if (!navigation.isFocused()) return;
       if (returnToDevice) goBack();
       else {

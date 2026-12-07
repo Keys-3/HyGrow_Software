@@ -344,9 +344,10 @@ function ReactAxis({ position, value, xStart, xEnd, theme }) {
   </>;
 }
 
-function RecentDeviceChart({ sensorSet, metric, date, onDate, timeZone }) {
+function RecentDeviceChart({ sensorSet, metric, date, onDate, timeZone, workspaceTelemetry }) {
   const theme = useThemeColors();
-  const { history, deviceId, loading } = useSensorData(sensorSet.id);
+  const telemetry = useSensorData(workspaceTelemetry ? null : sensorSet.id);
+  const { history, deviceId, loading } = workspaceTelemetry ?? telemetry;
   const points = useMemo(() => {
     const samples = history.filter(point => point.deviceId === deviceId).slice(-50);
     return samples.map((point, index) => ({
@@ -367,7 +368,7 @@ export default function PlantEvidenceWorkspace({
   plant, sensorSet, logs, chartLogs, chartWindow, showingEarlierDates, onChartDay,
   metrics, period, onPeriod, trendsEnabled, logOptions = [],
   onAdd, onMarkHarvested, harvestDisabled, onExport, onInspectPhoto, onDownload, onBack,
-  exporting, savedDate, controls, renderDayActions,
+  exporting, savedDate, controls, renderDayActions, workspaceTelemetry,
   canAdd = true, liveEnabled = true, emptyMessage, showPhotoEmpty = true, deviceOffline,
 }) {
   const theme = useThemeColors();
@@ -641,7 +642,7 @@ export default function PlantEvidenceWorkspace({
             {phone && periodSelector}
           </View>
         </View>
-        {period === 'live' && sensorSet ? <RecentDeviceChart sensorSet={sensorSet} metric={metric} date={selectedLog?.dateString} onDate={selectDate} timeZone={timeZone} />
+        {period === 'live' && sensorSet ? <RecentDeviceChart sensorSet={sensorSet} metric={metric} date={selectedLog?.dateString} onDate={selectDate} timeZone={timeZone} workspaceTelemetry={workspaceTelemetry} />
           : <TrendChart key={metric.key + period + chartWindow?.to} points={points} metric={metric} selectedDate={selectedLog?.dateString} onDate={selectDate}
               target={showTarget ? target : null} cropTargets={sensorSet?.cropTargets} window={domain} />}
         {showTarget && points.some(point => Number.isFinite(point.value)) && <Text style={styles.secondary}>

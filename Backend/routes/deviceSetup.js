@@ -1,5 +1,6 @@
 import { json, Router } from 'express';
 import { pipeline } from 'node:stream/promises';
+import { workspaceAccount } from '../middleware/adminWorkspace.js';
 import { requireAccount } from '../middleware/auth.js';
 import { createRateLimit } from '../middleware/rateLimit.js';
 import { createDeviceSetupService } from '../services/deviceSetup.js';
@@ -8,7 +9,7 @@ import { identifier } from '../services/deviceCycles.js';
 import { HttpError } from '../utils/errors.js';
 
 export function createDeviceSetupRouter({
-  database, authenticate, service = createDeviceSetupService,
+  database, authenticate, workspaceAccess = (_req, _res, next) => next(), service = createDeviceSetupService,
   firmwareService = createDeviceFirmwareService, downloadFirmwareImage = fetchFirmwareImage,
 } = {}) {
   const router = Router();
@@ -59,25 +60,28 @@ export function createDeviceSetupRouter({
   router.post('/telemetry', authenticate, createRateLimit({ max: 120 }), route(async (devices, req, res) =>
     res.json(await devices.telemetry(req.user, req.body))));
 
-  router.use(authenticate, requireAccount, humanLimit);
+  router.use(authenticate, requireAccount, humanLimit, workspaceAccess);
   router.use((req, _res, next) => {
-    if (req.user.role !== 'farmer') throw new HttpError(403, 'A farmer account is required to manage devices.');
+    if (workspaceAccount(req).role !== 'farmer') throw new HttpError(403, 'A farmer account is required to manage devices.');
     next();
   });
   router.get('/devices/:deviceId/firmware', firmwareRoute(async (firmware, req, res) => {
-    res.json(await firmware.info(req.user.uid, req.params.deviceId));
+    res.json(await firmware.info(workspaceAccount(req).uid, req.params.deviceId));
   }));
   router.get('/devices/:deviceId/firmware/releases', firmwareRoute(async (firmware, req, res) => {
-    res.json(await firmware.releases(req.user.uid, req.params.deviceId));
+    res.json(await firmware.releases(workspaceAccount(req).uid, req.params.deviceId));
   }));
   router.post('/devices/:deviceId/firmware', firmwareRoute(async (firmware, req, res) => {
-    res.json(await firmware.install(req.user.uid, req.params.deviceId, req.body));
+    res.json(await firmware.install(workspaceAccount(req).uid, req.params.deviceId, req.body));
   }));
-  router.post('/claim', route(async (devices, req, res) => res.json(await devices.claim(req.user.uid, req.body))));
-  router.get('/devices', route(async (devices, req, res) => res.json({ devices: await devices.devices(req.user.uid) })));
-  router.get('/devices/presence', route(async (devices, req, res) => res.json({ devices: await devices.presence(req.user.uid) })));
+  router.post('/claim', route(async (devices, req, res) => res.json(await devices.claim(workspaceAccount(req).uid, req.body))));
+  router.get('/devices', route(async (devices, req, res) => {
+    const list = await devices.devices(workspaceAccount(req).uid);
+    res.json({ devices: req.workspaceAccount ? list.map(({ lanKey, firebaseUid, ...device }) => device) : list });
+  }));
+  router.get('/devices/presence', route(async (devices, req, res) => res.json({ devices: await devices.presence(workspaceAccount(req).uid) })));
   router.get('/devices/:deviceId/latest', route(async (devices, req, res) => {
-    const { uid } = req.user;
+    const { uid } = workspaceAccount(req);
     const { deviceId } = req.params;
     const telemetry = req.query.recent === '1'
       ? await devices.latestWithHistory(uid, deviceId)
@@ -85,47 +89,51 @@ export function createDeviceSetupRouter({
     res.json({ ...telemetry, serverTimeMs: Date.now() });
   }));
   router.get('/devices/:deviceId/owners', route(async (devices, req, res) =>
-    res.json({ owners: await devices.owners(req.user.uid, req.params.deviceId) })));
+    res.json({ owners: await devices.owners(workspaceAccount(req).uid, req.params.deviceId) })));
   router.post('/devices/:deviceId/owners/transfer', route(async (devices, req, res) =>
-    res.json(await devices.transferOwnership(req.user.uid, req.params.deviceId, req.body))));
+    res.json(await devices.transferOwnership(workspaceAccount(req).uid, req.params.deviceId, req.body))));
   router.delete('/devices/:deviceId/owners/:accountId', route(async (devices, req, res) =>
-    res.json(await devices.release(req.user.uid, req.params.deviceId, identifier(req.params.accountId, 'Account ID')))));
-  router.patch('/devices/:deviceId', route(async (devices, req, res) =>
-    res.json({ device: await devices.rename(req.user.uid, req.params.deviceId, req.body) })));
+    res.json(await devices.release(workspaceAccount(req).uid, req.params.deviceId, identifier(req.params.accountId, 'Account ID')))));
+  router.patch('/devices/:deviceId', route(async (devices, req, res) => {
+    const device = await devices.rename(workspaceAccount(req).uid, req.params.deviceId, req.body);
+    if (!req.workspaceAccount) return res.json({ device });
+    const { lanKey, firebaseUid, ...publicDevice } = device;
+    res.json({ device: publicDevice });
+  }));
   router.delete('/devices/:deviceId', route(async (devices, req, res) =>
-    res.json(await devices.release(req.user.uid, req.params.deviceId))));
+    res.json(await devices.release(workspaceAccount(req).uid, req.params.deviceId))));
 
   router.get('/cycles', route(async (devices, req, res) =>
-    res.json({ cycles: await devices.listAllCycles(req.user.uid) })));
+    res.json({ cycles: await devices.listAllCycles(workspaceAccount(req).uid) })));
   router.get('/devices/:deviceId/cycles', route(async (devices, req, res) =>
-    res.json({ cycles: await devices.listCycles(req.user.uid, req.params.deviceId) })));
+    res.json({ cycles: await devices.listCycles(workspaceAccount(req).uid, req.params.deviceId) })));
   router.post('/devices/:deviceId/cycles', route(async (devices, req, res) =>
-    res.status(201).json({ cycle: await devices.startCycle(req.user.uid, req.params.deviceId, req.body) })));
+    res.status(201).json({ cycle: await devices.startCycle(workspaceAccount(req).uid, req.params.deviceId, req.body) })));
   router.patch('/devices/:deviceId/cycles/:cycleId/targets', async (req, res) => {
     const db = await database();
-    const cycle = await service(db).updateCycleTargets(req.user.uid, req.params.deviceId, req.params.cycleId, req.body);
+    const cycle = await service(db).updateCycleTargets(workspaceAccount(req).uid, req.params.deviceId, req.params.cycleId, req.body);
     res.json({ cycle });
   });
   router.post('/devices/:deviceId/cycles/:cycleId/harvest', route(async (devices, req, res) =>
-    res.json({ cycle: await devices.harvestCycle(req.user.uid, req.params.deviceId, req.params.cycleId) })));
+    res.json({ cycle: await devices.harvestCycle(workspaceAccount(req).uid, req.params.deviceId, req.params.cycleId) })));
   router.get('/devices/:deviceId/cycles/:cycleId/logs', route(async (devices, req, res) =>
-    res.json({ logs: await devices.logs(req.user.uid, req.params.deviceId, req.params.cycleId) })));
+    res.json({ logs: await devices.logs(workspaceAccount(req).uid, req.params.deviceId, req.params.cycleId) })));
   router.post('/devices/:deviceId/cycles/:cycleId/logs/snapshot', route(async (devices, req, res) =>
-    res.json(await devices.saveLatestReadings(req.user.uid, req.params.deviceId, req.params.cycleId))));
+    res.json(await devices.saveLatestReadings(workspaceAccount(req).uid, req.params.deviceId, req.params.cycleId))));
   router.delete('/devices/:deviceId/cycles/:cycleId/logs/:date', route(async (devices, req, res) => {
-    await devices.deleteLogDay(req.user.uid, req.params.deviceId, req.params.cycleId, req.params.date);
+    await devices.deleteLogDay(workspaceAccount(req).uid, req.params.deviceId, req.params.cycleId, req.params.date);
     res.json({ success: true });
   }));
   router.get('/devices/:deviceId/cycles/:cycleId/observations', route(async (devices, req, res) =>
-    res.json({ observations: await devices.listObservations(req.user.uid, req.params.deviceId, req.params.cycleId) })));
+    res.json({ observations: await devices.listObservations(workspaceAccount(req).uid, req.params.deviceId, req.params.cycleId) })));
   router.get('/devices/:deviceId/cycles/:cycleId/observations/:observationId/photo', route(async (devices, req, res) =>
-    res.json(await devices.observationPhoto(req.user.uid, req.params.deviceId, req.params.cycleId, req.params.observationId))));
+    res.json(await devices.observationPhoto(workspaceAccount(req).uid, req.params.deviceId, req.params.cycleId, req.params.observationId))));
   router.post('/devices/:deviceId/cycles/:cycleId/observations', json({ limit: '7mb', strict: true }), route(async (devices, req, res) =>
-    res.status(201).json({ observation: await devices.createObservation(req.user.uid, req.params.deviceId, req.params.cycleId, req.body) })));
+    res.status(201).json({ observation: await devices.createObservation(workspaceAccount(req).uid, req.params.deviceId, req.params.cycleId, req.body) })));
   router.patch('/devices/:deviceId/cycles/:cycleId/observations/:observationId', json({ limit: '7mb', strict: true }), route(async (devices, req, res) =>
-    res.json({ observation: await devices.changeObservation(req.user.uid, req.params.deviceId, req.params.cycleId, req.params.observationId, req.body ?? null) })));
+    res.json({ observation: await devices.changeObservation(workspaceAccount(req).uid, req.params.deviceId, req.params.cycleId, req.params.observationId, req.body ?? null) })));
   router.delete('/devices/:deviceId/cycles/:cycleId/observations/:observationId', route(async (devices, req, res) => {
-    await devices.changeObservation(req.user.uid, req.params.deviceId, req.params.cycleId, req.params.observationId);
+    await devices.changeObservation(workspaceAccount(req).uid, req.params.deviceId, req.params.cycleId, req.params.observationId);
     res.json({ success: true });
   }));
   return router;

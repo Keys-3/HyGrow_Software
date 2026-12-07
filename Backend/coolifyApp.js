@@ -15,7 +15,7 @@ export function createCoolifyApp(runtime, {
   if (behindCoolifyProxy) app.set('trust proxy', 2);
   app.use(cors({
     origin(origin, callback) { callback(null, !origin || allowedOrigins.has(origin)); },
-    allowedHeaders: ['Authorization', 'Content-Type'],
+    allowedHeaders: ['Authorization', 'Content-Type', 'X-HyGrow-Account'],
     methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
   }));
   app.use((_req, res, next) => {
