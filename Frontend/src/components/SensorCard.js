@@ -1,6 +1,6 @@
 import { targetStatus } from '../utils/plantThresholds';
 import { useMemo } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, Platform } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   Thermometer,
@@ -78,6 +78,7 @@ export default function SensorCard({
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         style={styles.card}
+        {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}
       >
         <LinearGradient
           colors={gradient || [color, `${color}40`]}

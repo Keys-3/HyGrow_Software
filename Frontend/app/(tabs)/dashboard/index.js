@@ -164,7 +164,8 @@ export default function DashboardScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.sections} onLayout={event => setContentWidth(event.nativeEvent.layout.width)} testID="dashboard-content">
-          <View style={styles.heading}>
+          <View style={styles.heading}
+            {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
             <Text accessibilityRole="header" style={styles.title}>Dashboard</Text>
             {!noDevices && desktop && windowHeight >= 650 && <Text style={styles.subtitle}>View the latest readings from your growing operation.</Text>}
           </View>
@@ -180,7 +181,8 @@ export default function DashboardScreen() {
             </PressableScale>
           </View>}
           {showDeviceDashboard && <View style={[styles.overview, wideOverview && styles.horizontalOverview]}>
-            <View style={[styles.deviceCard, wideOverview && styles.deviceWide]} testID="dashboard-device">
+            <View style={[styles.deviceCard, wideOverview && styles.deviceWide]} testID="dashboard-device"
+              {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
               <View style={styles.deviceBody}>
                 <View style={styles.deviceCopy}>
                   <View style={styles.deviceLabelRow}>
@@ -350,7 +352,7 @@ function createStyles(theme, desktop, inset, cardGap, safeBottom) {
     scroll: { flex: 1, minWidth: 0 },
     content: { flexGrow: 1, width: '100%', alignSelf: 'center', maxWidth: MAX_CONTENT_WIDTH, paddingHorizontal: inset, paddingTop: desktop ? spacing.sm : 0, paddingBottom: Math.max(desktop ? spacing.sm : spacing.md, safeBottom) },
     sections: { flexGrow: 1, gap: desktop ? spacing.md : 12 },
-    heading: { gap: spacing.xs },
+    heading: { ...surface, borderColor: theme.border, gap: spacing.xs, padding: desktop ? spacing.lg : spacing.md },
     title: { color: theme.text, fontFamily: serif, fontSize: desktop ? 48 : 36, lineHeight: desktop ? 54 : 42, fontWeight: '700', letterSpacing: desktop ? -1.5 : -0.8 },
     subtitle: { ...typography.body, color: theme.textSecondary },
     overview: { gap: desktop ? spacing.md : spacing.sm },

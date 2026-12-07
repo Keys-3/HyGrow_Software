@@ -18,6 +18,11 @@ export const darkColors = {
   sage: '#333333',
   sage2: '#292929',
   activeTint: '#2D2D2D',
+  studioAccent: '#F0ABBE',
+  studioAction: '#EAB0C1',
+  studioActionText: '#341922',
+  studioRail: ['#272727', '#191919', '#141414'] as const,
+  studioPanel: ['#232323', '#191919'] as const,
   purple: '#A855F7',
   purpleTint: '#2A1B3B',
   // Accent is for foreground icons, links and data marks. Surface fills use neutral tokens.
@@ -110,6 +115,11 @@ export const lightColors = {
   sage: '#EAEAEA',
   sage2: '#B5B5B5',
   activeTint: '#EFEFEF',
+  studioAccent: '#853750',
+  studioAction: '#78364D',
+  studioActionText: '#FFFFFF',
+  studioRail: ['#FFFCFD', '#F7EFF2', '#F0E6EA'] as const,
+  studioPanel: ['#FFFFFF', '#FAF4F6'] as const,
   purple: '#A855F7',
   purpleTint: '#F1E4FD',
   // Brand accents: Deep Forest Green

@@ -12,6 +12,7 @@ import {
   Moon,
   Camera,
 } from 'lucide-react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
 import { useEffect, useMemo, useState } from 'react';
 
@@ -112,7 +113,7 @@ export function Sidebar({ expanded = false }: { expanded?: boolean }) {
 
   const navItems = getPrimaryNavigation(user.role, farmerFeatures);
   const activeIndex = navItems.findIndex(item => isPrimaryDestinationActive(item, pathname, user.role));
-  const itemGap = isWeb && height <= 700 ? 4 : 8;
+  const itemGap = height <= 720 ? 2 : 6;
   const home = navItems[0];
   const userInitial = (user.name || user.email || 'H').charAt(0).toUpperCase();
   const magnifierLabel = touchFocusLabel ?? hoveredKey ?? keyboardFocusLabel;
@@ -128,6 +129,8 @@ export function Sidebar({ expanded = false }: { expanded?: boolean }) {
 
   return (
     <View style={styles.floatingContainer} {...(isWeb && { dataSet: { hygrowRail: 'true' } })}>
+      {themeColors.studioRail && <LinearGradient pointerEvents="none" colors={themeColors.studioRail}
+        style={styles.railFinish} />}
       {/* Brand Header */}
       <View style={styles.header}>
         <Pressable
@@ -146,12 +149,13 @@ export function Sidebar({ expanded = false }: { expanded?: boolean }) {
             <View style={styles.logoOnlineDot} />
           </View>
 
-          <FloatingTooltip
+          {expanded && <Text aria-hidden style={styles.wordmark}>HyGrow</Text>}
+          {!expanded && <FloatingTooltip
             visible={hoveredKey === 'brand'}
             title="HYGROW OS"
             description="Automated Hydroponics Platform"
             styles={styles}
-          />
+          />}
         </Pressable>
       </View>
 
@@ -192,6 +196,8 @@ export function Sidebar({ expanded = false }: { expanded?: boolean }) {
                   onPressOut={() => setTouchFocusLabel(null)}
                   style={StyleSheet.flatten([
                     styles.navItem,
+                    expanded && isActive && styles.selectedRow,
+                    expanded && isTop && !isActive && styles.hoveredRow,
                     { zIndex: isTop ? 30 : 1 },
                   ])}
                   {...(isWeb && {
@@ -202,8 +208,8 @@ export function Sidebar({ expanded = false }: { expanded?: boolean }) {
                   <View
                     style={[
                       styles.iconWrap,
-                      isTop && styles.iconWrapTop,
-                      !isTop && isActive && styles.iconWrapActive,
+                      !expanded && isTop && styles.iconWrapTop,
+                      !expanded && !isTop && isActive && styles.iconWrapActive,
                       Platform.select({
                         web: {
                           boxShadow: 'none',
@@ -219,7 +225,7 @@ export function Sidebar({ expanded = false }: { expanded?: boolean }) {
                       height={20}
                       color={
                         isWeb ? 'currentColor' : isTop || isActive
-                          ? themeColors.accent
+                          ? themeColors.studioAccent
                           : themeColors.textSecondary
                       }
                       strokeWidth={isTop || isActive ? 2.4 : 1.9}
@@ -299,12 +305,18 @@ export function Sidebar({ expanded = false }: { expanded?: boolean }) {
             <View style={styles.userStatusDot} />
           </View>
 
-          <FloatingTooltip
+          {expanded && (
+            <View style={styles.profileCopy} aria-hidden>
+              <Text numberOfLines={1} style={styles.profileName}>{user.name || user.email || 'Account'}</Text>
+              <Text style={styles.profileLabel}>Profile & settings</Text>
+            </View>
+          )}
+          {!expanded && <FloatingTooltip
             visible={hoveredKey === 'user'}
             title={user.name || 'User Profile'}
             description="Open Settings"
             styles={styles}
-          />
+          />}
         </Pressable>
       </View>
     </View>
@@ -315,10 +327,10 @@ const createStyles = (colors: any, expanded: boolean) =>
   StyleSheet.create({
     floatingContainer: {
       position: Platform.OS === 'web' ? 'fixed' : 'absolute',
-      left: 14,
-      top: 20,
-      bottom: 20,
-      width: expanded ? 184 : 68,
+      left: 10,
+      top: 12,
+      bottom: 12,
+      width: expanded ? 202 : 66,
       borderRadius: 24,
       backgroundColor: colors.surface,
       borderWidth: 1,
@@ -340,21 +352,25 @@ const createStyles = (colors: any, expanded: boolean) =>
         },
       }),
     },
+    railFinish: { ...StyleSheet.absoluteFillObject, borderRadius: 24 },
+    wordmark: { fontSize: 24, fontWeight: '800', letterSpacing: -0.8, color: colors.text },
     header: {
       width: '100%',
       alignItems: 'center',
-      paddingTop: 8,
-      paddingBottom: 8,
+      paddingTop: 12,
+      paddingBottom: 12,
       borderBottomWidth: 1,
       borderBottomColor: colors.border,
       position: 'relative',
       overflow: 'visible',
     },
     logoBtn: {
-      width: itemSize,
+      width: expanded ? '86%' : itemSize,
+      flexDirection: 'row',
+      gap: 10,
       height: itemSize,
       alignItems: 'center',
-      justifyContent: 'center',
+      justifyContent: expanded ? 'flex-start' : 'center',
       position: 'relative',
       overflow: 'visible',
     },
@@ -377,9 +393,9 @@ const createStyles = (colors: any, expanded: boolean) =>
     navContainer: {
       flex: 1,
       width: '100%',
-      paddingVertical: 4,
+      paddingVertical: 12,
       alignItems: 'center',
-      justifyContent: 'center',
+      justifyContent: expanded ? 'flex-start' : 'center',
       position: 'relative',
       overflow: 'visible',
     },
@@ -405,6 +421,8 @@ const createStyles = (colors: any, expanded: boolean) =>
         } as any,
       }),
     },
+    selectedRow: { backgroundColor: colors.isDarkMode ? colors.surfaceLight : '#FFFFFF' },
+    hoveredRow: { backgroundColor: colors.isDarkMode ? colors.surfaceMuted : '#FAF5F7' },
     iconWrap: {
       width: itemSize,
       height: itemSize,
@@ -432,7 +450,7 @@ const createStyles = (colors: any, expanded: boolean) =>
       fontSize: 13,
       fontWeight: '600',
     },
-    navLabelActive: { color: colors.accent, fontWeight: '700' },
+    navLabelActive: { color: colors.studioAccent, fontWeight: '700' },
     magnifyLabel: {
       position: 'absolute',
       top: 3,
@@ -503,10 +521,15 @@ const createStyles = (colors: any, expanded: boolean) =>
     themeButtonPressed: {
       opacity: 0.8,
     },
+    profileCopy: { flex: 1, minWidth: 0, gap: 2 },
+    profileName: { color: colors.text, fontSize: 13, fontWeight: '700' },
+    profileLabel: { color: colors.textSecondary, fontSize: 11 },
     userCard: {
-      width: itemSize,
+      width: expanded ? '86%' : itemSize,
       height: itemSize,
-      justifyContent: 'center',
+      flexDirection: 'row',
+      gap: 8,
+      justifyContent: expanded ? 'flex-start' : 'center',
       alignItems: 'center',
       position: 'relative',
       overflow: 'visible',
@@ -520,13 +543,13 @@ const createStyles = (colors: any, expanded: boolean) =>
       width: 36,
       height: 36,
       borderRadius: 18,
-      backgroundColor: colors.primary,
+      backgroundColor: colors.studioAction,
       justifyContent: 'center',
       alignItems: 'center',
       position: 'relative',
     },
     avatarText: {
-      color: colors.isDarkMode ? '#151515' : '#FFFFFF',
+      color: colors.studioActionText,
       fontWeight: '800',
       fontSize: 15,
     },

@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Search, X, Boxes, ShoppingBag, ClipboardList } from 'lucide-react-native';
 import { PressableScale } from './PressableScale';
 import { borderRadius, spacing, useThemeColors } from '../theme/theme';
@@ -11,11 +12,13 @@ export function CommercePageHeader({ title, subtitle, actionLabel, onAction, act
   const { width, fontScale = 1 } = useWindowDimensions();
   const compact = width / fontScale < 720;
   const HeaderIcon = title === 'Inventory' ? Boxes : title === 'Orders' ? ClipboardList : ShoppingBag;
-  return <View style={[styles.header, { borderTopColor: colors.primary }]}>
+  return <View style={[styles.header, compact && styles.headerCompact]}
+    {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
+    {Platform.OS !== 'web' && <LinearGradient pointerEvents="none" colors={colors.studioPanel} style={StyleSheet.absoluteFill} />}
     <View style={[styles.headerTop, compact && styles.headerStack]}>
       <View style={styles.copy}>
         <View style={styles.titleRow}>
-          <View style={styles.iconTile}><HeaderIcon size={24} color={colors.accent} /></View>
+          <View style={styles.iconTile}><HeaderIcon size={24} color={colors.studioAccent} /></View>
           <Text accessibilityRole="header" aria-level={1} style={styles.title}>{title}</Text>
         </View>
         <Text style={styles.subtitle}>{subtitle}</Text>
@@ -24,9 +27,9 @@ export function CommercePageHeader({ title, subtitle, actionLabel, onAction, act
       {(children || (actionLabel && onAction)) && <View style={[styles.actions, compact && styles.actionsCompact]}>
         {children}
         {actionLabel && onAction && <PressableScale accessibilityRole="button" accessibilityLabel={actionLabel} disabled={busy} onPress={onAction}
-          style={[styles.action, compact && primary && styles.actionFull, primary && { backgroundColor: colors.action, borderColor: colors.action }]}>
-          {busy ? <ActivityIndicator size="small" color={primary ? colors.actionText : colors.accent} /> : actionIcon}
-          <Text style={[styles.actionText, primary && { color: colors.actionText }]}>{actionLabel}</Text>
+          style={[styles.action, compact && primary && styles.actionFull, primary && { backgroundColor: colors.studioAction, borderColor: colors.studioAction }]}>
+          {busy ? <ActivityIndicator size="small" color={primary ? colors.studioActionText : colors.studioAccent} /> : actionIcon}
+          <Text style={[styles.actionText, primary && { color: colors.studioActionText }]}>{actionLabel}</Text>
         </PressableScale>}
       </View>}
     </View>
@@ -51,21 +54,22 @@ export function CommerceToolbar({ search, onSearch, searchLabel, filters, select
     </View>
     {rows.map(row => <View key={row[0].key} style={styles.filters}>
       {row.map(filter => <PressableScale key={filter.key} accessibilityRole="button" accessibilityLabel={filter.label + (filter.count === undefined ? '' : ', ' + filter.count)} accessibilityState={{ selected: selected === filter.key }} {...(Platform.OS === 'web' ? { 'aria-pressed': selected === filter.key } : {})} onPress={() => onSelect(filter.key)} style={[styles.filter, compact && styles.filterCompact, selected === filter.key && styles.selectedFilter]}>
-        <Text style={[styles.filterText, selected === filter.key && { color: colors.actionText }]}>{filter.label}{filter.count === undefined ? '' : ' (' + filter.count + ')'}</Text>
+        <Text style={[styles.filterText, selected === filter.key && { color: colors.studioActionText }]}>{filter.label}{filter.count === undefined ? '' : ' (' + filter.count + ')'}</Text>
       </PressableScale>)}
     </View>)}
     <Text accessibilityLiveRegion="polite" style={styles.results}>{resultLabel}</Text>
   </View>;
 }
 const createStyles = (colors: any) => StyleSheet.create({
-  header: { backgroundColor: colors.surface, borderWidth: 1, borderTopWidth: 3, borderColor: colors.border, borderRadius: borderRadius.lg, padding: spacing.md, marginBottom: spacing.lg, minWidth: 0, maxWidth: '100%', gap: spacing.md },
-  headerTop: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md, minWidth: 0 },
+  header: { backgroundColor: colors.surface, borderWidth: 1, overflow: 'hidden', borderColor: colors.border, borderRadius: borderRadius.xxl, padding: spacing.xl, marginBottom: spacing.lg, minWidth: 0, maxWidth: '100%', gap: spacing.md },
+  headerCompact: { padding: spacing.md },
+  headerTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minWidth: 0 },
   headerStack: { flexDirection: 'column', alignItems: 'stretch' },
   copy: { flexShrink: 1, flexGrow: 1, minWidth: 0, gap: spacing.sm },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minWidth: 0 },
   iconTile: { width: 48, height: 48, borderRadius: 14, backgroundColor: colors.surfaceLight, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
-  meta: { alignSelf: 'flex-start', fontSize: 12, lineHeight: 18, fontWeight: '600', color: colors.accent, backgroundColor: colors.surfaceLight, paddingHorizontal: 10, paddingVertical: 5, borderRadius: borderRadius.full, overflow: 'hidden' },
-  title: { fontSize: 28, lineHeight: 34, fontWeight: '800', letterSpacing: -0.6, color: colors.text, flexShrink: 1 },
+  meta: { alignSelf: 'flex-start', fontSize: 12, lineHeight: 18, fontWeight: '600', color: colors.studioAccent, backgroundColor: colors.surfaceLight, paddingHorizontal: 10, paddingVertical: 5, borderRadius: borderRadius.full, overflow: 'hidden' },
+  title: { fontSize: 34, lineHeight: 42, fontWeight: '800', letterSpacing: -1.2, color: colors.text, flexShrink: 1 },
   subtitle: { fontSize: 14, lineHeight: 21, color: colors.textSecondary },
   actions: { flexDirection: 'row', alignItems: 'stretch', justifyContent: 'flex-end', gap: spacing.sm, minWidth: 0, maxWidth: '100%' },
   actionsCompact: { justifyContent: 'flex-start' },
@@ -79,7 +83,7 @@ const createStyles = (colors: any) => StyleSheet.create({
   filters: { flexDirection: 'row', minWidth: 0, gap: spacing.sm },
   filter: { minHeight: 44, minWidth: 0, flexShrink: 1, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 10, borderWidth: 1, borderColor: colors.border, borderRadius: borderRadius.md, backgroundColor: colors.surface },
   filterCompact: { flex: 1, paddingHorizontal: 6 },
-  selectedFilter: { borderColor: colors.action, backgroundColor: colors.action },
+  selectedFilter: { borderColor: colors.studioAction, backgroundColor: colors.studioAction },
   filterText: { fontSize: 13, fontWeight: '600', textAlign: 'center', color: colors.textSecondary },
   results: { color: colors.textMuted, fontSize: 12, lineHeight: 18 },
 });

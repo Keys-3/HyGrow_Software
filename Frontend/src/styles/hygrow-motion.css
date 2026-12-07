@@ -8,7 +8,62 @@
 html, body { min-height:100%; margin:0; background:var(--hg-bg); color:var(--hg-ink); font-family:Manrope,"Segoe UI",system-ui,sans-serif; transition:background-color .15s,color .15s; }
 * { box-sizing:border-box; }
 
-:root[data-theme="dark"] { --hg-rail-icon-active:#6ee7b7; --hg-rail-marker:#6ee7b7; }
+/* Shared workspace finishes. Keep decoration outside content and hit targets. */
+:root {
+  --hg-rail-icon-active: #853750;
+  --hg-rail-marker: #9b4560;
+  --hg-grain: rgba(87, 52, 66, .10);
+  --hg-workspace-light: rgba(206, 159, 175, .34);
+  --hg-workspace-edge: #f5edf0;
+  --hg-panel-edge: #faf4f6;
+  --hg-panel-shadow: 0 12px 32px rgba(81, 41, 56, .09), 0 1px 2px rgba(81, 41, 56, .06);
+}
+:root[data-theme="dark"] {
+  --hg-rail-icon-active: #f0abbe;
+  --hg-rail-marker: #f0abbe;
+  --hg-grain: rgba(255, 255, 255, .10);
+  --hg-workspace-light: rgba(255, 255, 255, .09);
+  --hg-workspace-edge: #141414;
+  --hg-panel-edge: #1b1b1b;
+  --hg-panel-shadow: 0 14px 30px rgba(0, 0, 0, .28), inset 0 1px rgba(255, 255, 255, .05);
+}
+[data-hygrow-workspace] {
+  background-image:
+    radial-gradient(circle at .5px .5px, var(--hg-grain) .45px, transparent .6px),
+    radial-gradient(ellipse at 88% 0%, var(--hg-workspace-light), transparent 70%),
+    linear-gradient(155deg, var(--hg-bg), var(--hg-workspace-edge));
+  background-size: 4px 4px, 100% 100%, 100% 100%;
+}
+[data-hygrow-rail]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background-image: radial-gradient(circle at .5px .5px, var(--hg-grain) .45px, transparent .6px);
+  background-size: 4px 4px;
+  z-index: 0;
+}
+[data-hygrow-panel] {
+  background-image: linear-gradient(135deg, var(--hg-card), var(--hg-panel-edge)) !important;
+  box-shadow: var(--hg-panel-shadow);
+}
+[data-hygrow-rail-item]:focus-visible {
+  outline: 2px solid var(--hg-rail-marker);
+  outline-offset: 1px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-hygrow-rail-item] {
+    transition: background-color .18s ease, box-shadow .18s ease;
+  }
+  [data-hygrow-panel] {
+    animation: hg-panel-enter .25s ease-out both;
+  }
+  @keyframes hg-panel-enter {
+    from { opacity: .85; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
 
 /* Animate the icon layer while the link keeps a steady hit area. */
 [data-hygrow-rail-item] { text-decoration:none; }

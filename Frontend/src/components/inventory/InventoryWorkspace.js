@@ -19,7 +19,7 @@ function InventoryCard({ item, onPress, themeColors, styles }) {
   const inStock = Number(item.quantity) > 0;
   const state = !inStock ? 'Out of stock' : item.is_listed ? 'Listed' : 'Unlisted';
   return <PressableScale accessibilityRole="button" accessibilityLabel={'Manage inventory item ' + (item.name || item.title)} style={styles.cardWrap} onPress={onPress}>
-    <View style={styles.stockCard}>
+    <View style={styles.stockCard} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
       <View style={styles.stockTop}>
         <SafeImage source={getProduceImageSource(item.name || item.title, item.category, item.image_url)} style={styles.stockThumb} resizeMode="cover" />
         <View style={styles.stockCopy}><Text style={styles.stockTitle} numberOfLines={2}>{item.name || item.title || 'Untitled produce'}</Text><Text style={styles.stockCaption} numberOfLines={1}>{[item.category || 'Produce', item.farmer_name].filter(Boolean).join(' · ')}</Text></View>
@@ -47,7 +47,8 @@ export default function InventoryWorkspace({ section = 'available' }) {
   const [stockFilter, setStockFilter] = useState(section === 'available' ? 'in-stock' : 'all');
   const searchTerm = search.trim().toLowerCase();
   const { width } = useWindowDimensions();
-  const isMobile = width < 768;
+  const sidebarWidth = width >= 1024 ? 222 : width >= 768 ? 82 : 0;
+  const isMobile = width - sidebarWidth < 760;
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors, isMobile), [themeColors, isMobile]);
 
@@ -100,7 +101,7 @@ export default function InventoryWorkspace({ section = 'available' }) {
           <>
             <CommercePageHeader title="Inventory" subtitle={section === 'listed' ? 'Manage produce published on Marketplace.' : 'Prepare unlisted harvests for Marketplace.'}
               meta={section === 'listed' ? listedCount + ' published batches' : availableCount + ' unlisted batches'}
-              actionLabel="Add stock" onAction={() => navigateToEdit()} actionIcon={<Plus size={16} color={themeColors.actionText} />} primary>
+              actionLabel="Add stock" onAction={() => navigateToEdit()} actionIcon={<Plus size={16} color={themeColors.studioActionText} />} primary>
               {canOpenMarketOrders(user?.role) && <PressableScale accessibilityRole="button"
                 style={styles.ordersShortcut} onPress={() => router.push('/orders')}>
                 <ShoppingBag size={16} color={themeColors.accent} />
@@ -167,9 +168,9 @@ export default function InventoryWorkspace({ section = 'available' }) {
 
 const createStyles = (theme, isMobile = false) =>
   StyleSheet.create({
-    stockCard: { flexDirection: isMobile ? 'column' : 'row', alignItems: isMobile ? 'stretch' : 'center', gap: 16, padding: spacing.md, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.lg, backgroundColor: theme.surface, minWidth: 0, maxWidth: '100%' },
+    stockCard: { flexDirection: isMobile ? 'column' : 'row', alignItems: isMobile ? 'stretch' : 'center', gap: 16, padding: spacing.md, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.xl, backgroundColor: theme.surface, minWidth: 0, maxWidth: '100%' },
     stockTop: { flexDirection: 'row', alignItems: 'center', gap: 12, minWidth: 0, flex: isMobile ? undefined : 1 },
-    stockThumb: { width: 64, height: 64, borderRadius: borderRadius.sm, backgroundColor: theme.surfaceLight },
+    stockThumb: { width: 64, height: 64, borderRadius: borderRadius.md, backgroundColor: theme.surfaceLight },
     stockCopy: { flex: 1, minWidth: 0, gap: 5 },
     stockTitle: { fontSize: 16, lineHeight: 22, fontWeight: '600', color: theme.text, flexShrink: 1 },
     stockCaption: { fontSize: 12, lineHeight: 18, color: theme.textSecondary, flexShrink: 1 },
@@ -179,14 +180,13 @@ const createStyles = (theme, isMobile = false) =>
     stockFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, minWidth: 0, flexBasis: isMobile ? 'auto' : 200, borderTopWidth: isMobile ? 1 : 0, borderTopColor: theme.border, paddingTop: isMobile ? 12 : 0 },
     stockState: { fontSize: 12, fontWeight: '600', flexShrink: 1, backgroundColor: theme.surfaceLight, paddingHorizontal: 10, paddingVertical: 6, borderRadius: borderRadius.full, overflow: 'hidden' },
     stockManage: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, paddingHorizontal: 10, borderRadius: borderRadius.md, backgroundColor: theme.surfaceLight },
-    stockManageText: { fontSize: 13, fontWeight: '600', color: theme.accent },
+    stockManageText: { fontSize: 13, fontWeight: '600', color: theme.studioAccent },
     ordersShortcut: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm, minHeight: 44,
       flexShrink: 1, minWidth: 0, paddingHorizontal: spacing.md, paddingVertical: 10, borderRadius: borderRadius.md,
       backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border },
-    ordersShortcutLabel: { color: theme.accent, fontSize: 14, fontWeight: '600', textAlign: 'center', flexShrink: 1 },
+    ordersShortcutLabel: { color: theme.studioAccent, fontSize: 14, fontWeight: '600', textAlign: 'center', flexShrink: 1 },
     container: {
       flex: 1,
-      backgroundColor: theme.background,
     },
     listContent: {
       paddingHorizontal: isMobile ? 16 : spacing.lg,

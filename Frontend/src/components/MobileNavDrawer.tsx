@@ -146,7 +146,7 @@ export function MobileNavDrawer({ width, progress, closeButtonRef, onClose }: Mo
                       size={20}
                       color={
                         isActive
-                          ? themeColors.adapt(themeColors.accent, '#FFFFFF')
+                          ? themeColors.studioAccent
                           : isHovered
                           ? themeColors.accent
                           : themeColors.textSecondary
@@ -342,7 +342,7 @@ const createStyles = (colors: ReturnType<typeof useThemeColors>, drawerWidth: nu
       }),
     },
     navItemActive: {
-      backgroundColor: colors.isDarkMode ? colors.surfaceLight : '#0E4F3B',
+      backgroundColor: colors.isDarkMode ? colors.surfaceLight : '#F4E8ED',
     },
     navItemHovered: {
       backgroundColor: colors.isDarkMode ? 'rgba(255, 255, 255, 0.07)' : 'rgba(14, 79, 59, 0.08)',
@@ -356,7 +356,7 @@ const createStyles = (colors: ReturnType<typeof useThemeColors>, drawerWidth: nu
       backgroundColor: colors.isDarkMode ? 'rgba(255, 255, 255, 0.04)' : 'rgba(14, 79, 59, 0.05)',
     },
     iconWrapActive: {
-      backgroundColor: colors.isDarkMode ? colors.surfaceMuted : '#0B3E2F',
+      backgroundColor: colors.isDarkMode ? colors.surfaceMuted : '#FFFFFF',
     },
     iconWrapHovered: {
       backgroundColor: colors.isDarkMode ? colors.surfaceLight : 'rgba(14, 79, 59, 0.15)',
@@ -369,7 +369,7 @@ const createStyles = (colors: ReturnType<typeof useThemeColors>, drawerWidth: nu
       flex: 1,
     },
     navTextActive: {
-      color: colors.isDarkMode ? colors.accent : '#FFFFFF',
+      color: colors.studioAccent,
       fontWeight: '700',
     },
     navTextHovered: {

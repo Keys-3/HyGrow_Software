@@ -7,20 +7,22 @@ interface AtmosphericBackgroundProps {
   style?: StyleProp<ViewStyle>;
   children?: React.ReactNode;
   decorations?: boolean;
+  workspace?: boolean;
 }
 
-export function AtmosphericBackground({ style, children, decorations = true }: AtmosphericBackgroundProps) {
+export function AtmosphericBackground({ style, children, decorations = true, workspace = false }: AtmosphericBackgroundProps) {
   const theme = useThemeColors();
   return (
-    <View style={[styles.container, { backgroundColor: theme.background }, style]}>
-      <LinearGradient
-        colors={theme.globalBackground}
+    <View style={[styles.container, { backgroundColor: theme.background }, style]}
+      {...(Platform.OS === 'web' && workspace && { dataSet: { hygrowWorkspace: 'true' } })}>
+      {(!workspace || Platform.OS !== 'web') && <LinearGradient
+        colors={workspace ? theme.studioPanel : theme.globalBackground}
         style={StyleSheet.absoluteFill}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
-      />
+      />}
 
-      {decorations && (
+      {decorations && !workspace && (
         <>
           <View
             style={[styles.blobSage, Platform.OS === 'web' && { backgroundImage: `radial-gradient(circle, ${theme.adapt('#383838', '#EFEFEF')} 0%, transparent 70%)` } as ViewStyle]}

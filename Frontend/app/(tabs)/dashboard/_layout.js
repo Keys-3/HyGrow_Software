@@ -3,6 +3,7 @@
  */
 
 import { Stack } from 'expo-router';
+import { Platform } from 'react-native';
 import { useThemeColors } from '../../../src/theme/theme';
 import { useDetailScreenTransition } from '../../../src/components/transitions/ScreenTransitionProvider';
 
@@ -14,7 +15,7 @@ export default function DashboardLayout() {
     <Stack
       screenOptions={{
         headerShown: false,
-        contentStyle: { backgroundColor: themeColors.background },
+        contentStyle: { backgroundColor: Platform.OS === 'web' ? 'transparent' : themeColors.background },
         ...transition,
       }}
     />
