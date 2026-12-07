@@ -8,14 +8,10 @@
   "installCommand": "",
   "buildCommand": "",
   "outputDirectory": "Frontend/public",
-  "rewrites": [
+  "routes": [
     {
-      "source": "/",
-      "destination": "https://hygrow-india.duckdns.org/"
-    },
-    {
-      "source": "/:path*",
-      "destination": "https://hygrow-india.duckdns.org/:path*"
+      "src": "/(.*)",
+      "dest": "https://hygrow-india.duckdns.org/$1"
     }
   ]
 }

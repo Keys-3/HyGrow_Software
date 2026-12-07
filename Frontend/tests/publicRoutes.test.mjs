@@ -12,10 +12,9 @@ const traverse = require('@babel/traverse').default;
 test('both Vercel project roots route API traffic to Coolify and keep app deep links', () => {
   const root = JSON.parse(readFileSync(new URL('../../vercel.json', import.meta.url), 'utf8'));
   const frontend = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
-  assert.deepEqual(root.rewrites, frontend.rewrites);
-  assert.deepEqual(root.rewrites, [
-    { source: '/', destination: 'https://hygrow-india.duckdns.org/' },
-    { source: '/:path*', destination: 'https://hygrow-india.duckdns.org/:path*' },
+  assert.deepEqual(root.routes, frontend.routes);
+  assert.deepEqual(root.routes, [
+    { src: '/(.*)', dest: 'https://hygrow-india.duckdns.org/$1' },
   ]);
 });
 
