@@ -130,6 +130,8 @@ export function computeAgronomicGrowthFallback(data = {}) {
 export async function predictGrowth(data) {
   const input = buildGrowthInput(data?.crop, data);
   if (!input) return { success: false };
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8_000);
   try {
     const response = await fetchWithAuth(
       '/growth',
@@ -139,6 +141,7 @@ export async function predictGrowth(data) {
           "Content-Type": "application/json",
         },
         body: JSON.stringify(input),
+        signal: controller.signal,
       }
     );
 
@@ -154,5 +157,7 @@ export async function predictGrowth(data) {
   } catch (err) {
     console.warn('[predictGrowth] Error during prediction request:', err.message, 'Falling back to agronomic calculation.');
     return computeAgronomicGrowthFallback(input);
+  } finally {
+    clearTimeout(timeout);
   }
 }

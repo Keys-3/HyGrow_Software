@@ -161,6 +161,21 @@ test('Coolify opens the existing log editor on an active cycle to add an observa
   assert.equal(result.updates.at(-1), 'log');
 });
 
+test('an overview opens a separate detailed logs page scoped to the same crop', () => {
+  const result = mount({ isDetail: true, params: { mode: 'paired', deviceId: 'board-b' } });
+  const overview = find(result.output, element => element.type === 'PlantEvidenceWorkspace');
+  find(overview.props.controls, element => element.props?.label === 'Detailed logs').props.onPress();
+  const [destination] = result.navigations;
+  assert.equal(destination.pathname, '/plant-log');
+  assert.equal(destination.params.deviceId, active.deviceId);
+  assert.equal(destination.params.cycleId, active.id);
+  assert.equal(destination.params.view, 'logs');
+  const details = mount({ isDetail: true, params: destination.params });
+  assert.equal(find(details.output, element => element.type === 'PlantEvidenceWorkspace'), undefined);
+  assert.ok(find(details.output, element => element.props?.label === 'Sync latest records'));
+  assert.ok(find(details.output, element => element.props?.label === 'Add log'));
+});
+
 test('the active crop exposes harvest in the workspace toolbar and opens confirmation', () => {
   const result = mount({ isDetail: true, params: { mode: 'paired', deviceId: 'board-b' }, coolify: true });
   const workspace = find(result.output, element => element.type === 'PlantEvidenceWorkspace');

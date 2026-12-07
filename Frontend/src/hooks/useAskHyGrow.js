@@ -21,13 +21,24 @@ const toMessages = turns => turns.flatMap(({ id, question, reply }) => [
 ]);
 
 async function request(path, options) {
-  const res = await fetchWithAuth('/api/chat' + path, options);
-  if (!res.ok) {
-    const error = new Error('Ask HyGrow request failed.');
-    error.status = res.status;
-    throw error;
+  const controller = new AbortController();
+  const parentSignal = options?.signal;
+  const abort = () => controller.abort();
+  if (parentSignal?.aborted) abort();
+  else parentSignal?.addEventListener('abort', abort, { once: true });
+  const timeout = setTimeout(abort, options?.method === 'POST' ? 32_000 : 10_000);
+  try {
+    const res = await fetchWithAuth('/api/chat' + path, { ...options, signal: controller.signal });
+    if (!res.ok) {
+      const error = new Error('Ask HyGrow request failed.');
+      error.status = res.status;
+      throw error;
+    }
+    if (res.status !== 204) return await res.json();
+  } finally {
+    clearTimeout(timeout);
+    parentSignal?.removeEventListener('abort', abort);
   }
-  if (res.status !== 204) return res.json();
 }
 
 export function useAskHyGrow(uid) {
@@ -171,7 +182,7 @@ export function useAskHyGrow(uid) {
     retry.current = attempt;
     const controller = new AbortController();
     controllers.current.send = controller;
-    const timeout = setTimeout(() => controller.abort(), 52_000);
+    const timeout = setTimeout(() => controller.abort(), 32_000);
     const message = userMessage(attempt.requestId, question);
     const currentTitle = archive?.uid === uid ? archive.conversations.find(thread => thread.id === attempt.id)?.title : null;
     const title = currentTitle ?? current?.title ?? chatTitle(question);

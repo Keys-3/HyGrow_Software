@@ -334,5 +334,6 @@ export function createDeviceSetupService(db, { now = Date.now, deviceCredentials
     listObservations: cycles.listObservations,
     observationPhoto: cycles.observationPhoto,
     createObservation: cycles.createObservation,
+    changeObservation: cycles.changeObservation,
   };
 }

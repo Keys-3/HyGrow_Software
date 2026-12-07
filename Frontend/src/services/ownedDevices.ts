@@ -181,9 +181,15 @@ const observationsPath = (id: string, cycleId: string) => devicePath(id) + '/cyc
 export const listDeviceCycleObservations = (id: string, cycleId: string) =>
   request<{ observations: CycleObservation[] }>(observationsPath(id, cycleId));
 export const createDeviceCycleObservation = (id: string, cycleId: string,
-  observation: Pick<CycleObservation, 'id' | 'notes' | 'stage'> & { imageBase64?: string }) =>
+  observation: Pick<CycleObservation, 'id' | 'notes' | 'stage'> & { imageBase64?: string; permanentPhoto?: boolean }) =>
   request<{ observation: CycleObservation }>(observationsPath(id, cycleId), 'POST', observation, undefined,
     observation.imageBase64 ? 30000 : undefined);
 export const fetchDeviceCyclePhoto = (id: string, cycleId: string, observationId: string) =>
   request<{ mimeType: string; imageBase64: string }>(observationsPath(id, cycleId) + '/' + encodeURIComponent(observationId) + '/photo',
     'GET', undefined, undefined, 30000);
+export const updateDeviceCycleObservation = (id: string, cycleId: string, observationId: string,
+  observation: Pick<CycleObservation, 'notes' | 'stage'> & { imageBase64?: string }) =>
+  request<{ observation: CycleObservation }>(observationsPath(id, cycleId) + '/' + encodeURIComponent(observationId),
+    'PATCH', observation, undefined, observation.imageBase64 ? 30000 : undefined);
+export const deleteDeviceCycleObservation = (id: string, cycleId: string, observationId: string) =>
+  request<{ success: boolean }>(observationsPath(id, cycleId) + '/' + encodeURIComponent(observationId), 'DELETE');

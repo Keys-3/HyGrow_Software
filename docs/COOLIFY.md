@@ -80,7 +80,7 @@ ORDER BY created_at DESC
 LIMIT 20;
 ```
 
-Photos expire three calendar months after upload. The API stops serving them at expiry, and the backend deletes expired bytes in batches at startup and every 15 minutes. Log notes, stages, and readings stay available. Database backups follow their own retention schedule.
+New photos saved in Plant Logs and replacements for older photos stay with the observation until it is deleted. Photos uploaded under the previous three-month policy retain their original expiry. The backend prunes expired photo bytes at startup and every 15 minutes. Deleting an observation removes its notes and photo. Independently recorded sensor readings remain in the crop history.
 
 ## Research measurements
 

@@ -222,6 +222,17 @@ test('PostgreSQL preserves concurrent writes, dedupe expiry, and the enrolled de
     assert.equal((await pool.query('SELECT count(*)::int AS count FROM hygrow_crop_photos')).rows[0].count, 0);
 
     assert.equal((await service.harvestCycle(owner, deviceId, cycle.id)).status, 'harvested');
+    const edited = await service.changeObservation(owner, deviceId, cycle.id, note.id, {
+      notes: 'Updated after harvest', stage: '', imageBase64: tinyPng.toString('base64'),
+    });
+    assert.equal(edited.dateString, note.dateString);
+    assert.equal(edited.notes, 'Updated after harvest');
+    assert.equal(edited.photoExpiresAt, undefined);
+    assert.notEqual(edited.imageUrl, note.imageUrl);
+    assert.equal(await db.pruneExpiredCropPhotos(new Date(clock + 365 * 86_400_000)), 0);
+    await service.changeObservation(owner, deviceId, cycle.id, note.id);
+    assert.deepEqual(await service.listObservations(owner, deviceId, cycle.id), []);
+    await assert.rejects(service.observationPhoto(owner, deviceId, cycle.id, note.id), { status: 404 });
     await assert.rejects(service.updateCycleTargets(owner, deviceId, cycle.id, { ownershipEpoch, targets }), { status: 409 });
     const active = await service.startCycle(owner, deviceId, { crop: 'Lettuce', plantingDate: '2026-11-30' });
     clock += 1000;

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { HttpError } from '../utils/errors.js';
 import { decodeImage, imageType } from '../utils/tempFile.js';
 import { emptyCrop, requireDeviceMember, updateDeviceMember } from './deviceAccess.js';
@@ -148,11 +148,11 @@ export function createCycleService(db, { now = Date.now } = {}) {
   }
 
   function publicObservation(uid, note, expiresAt) {
-    const { photoHash, ...observation } = note;
-    return expiresAt ? {
+    const { photoHash, photoVersion, ...observation } = note;
+    return expiresAt !== undefined ? {
       ...observation,
-      imageUrl: 'hygrow-crop-photo:' + [uid, note.deviceId, note.cycleId, note.id].join('/'),
-      photoExpiresAt: expiresAt,
+      imageUrl: 'hygrow-crop-photo:' + [uid, note.deviceId, note.cycleId, note.id, ...(photoVersion ? [photoVersion] : [])].join('/'),
+      ...(expiresAt && { photoExpiresAt: expiresAt }),
     } : observation;
   }
 
@@ -296,7 +296,8 @@ export function createCycleService(db, { now = Date.now } = {}) {
       const deviceId = identifier(id);
       const ref = cycleRef(uid, cycleId);
       if (!input || typeof input !== 'object' || Array.isArray(input) ||
-          Object.keys(input).some(key => !['id', 'notes', 'stage', 'imageBase64'].includes(key)) ||
+          Object.keys(input).some(key => !['id', 'notes', 'stage', 'imageBase64', 'permanentPhoto'].includes(key)) ||
+          (input.permanentPhoto !== undefined && typeof input.permanentPhoto !== 'boolean') ||
           typeof input.id !== 'string' || !observationIdPattern.test(input.id)) {
         throw new HttpError(400, 'Invalid crop observation.');
       }
@@ -333,7 +334,7 @@ export function createCycleService(db, { now = Date.now } = {}) {
           transaction.create(noteRef, observation);
           if (bytes) transaction.createCropPhoto({
             uid, deviceId, cycleId: ref.id, observationId: observation.id, mimeType: 'image/' + imageType(bytes),
-            bytes, createdAt: new Date(time),
+            bytes, createdAt: new Date(time), permanent: input.permanentPhoto === true,
           });
           return observation;
         });
@@ -345,6 +346,43 @@ export function createCycleService(db, { now = Date.now } = {}) {
         const dates = bytes ? await db.cropPhotoDates(uid, deviceId, ref.id, [note.id], new Date(now())) : new Map();
         return publicObservation(uid, note, dates.get(note.id));
       }
+    },
+
+    async changeObservation(uid, id, cycleId, observationId, input) {
+      const deviceId = identifier(id);
+      const ref = cycleRef(uid, cycleId);
+      if (typeof observationId !== 'string' || !observationIdPattern.test(observationId)) throw new HttpError(404, 'Log not found.');
+      const noteRef = ref.collection('observations').doc(observationId.toLowerCase());
+      const deleting = input === undefined;
+      if (!deleting && (!input || Array.isArray(input) || typeof input !== 'object' ||
+        Object.keys(input).some(key => !['notes', 'stage', 'imageBase64'].includes(key)))) throw new HttpError(400, 'Invalid crop observation.');
+      const bytes = !deleting && Object.hasOwn(input, 'imageBase64') ? decodeImage(input.imageBase64) : null;
+      const note = await db.runTransaction(async transaction => {
+        const cycle = requireDeviceCycle((await transaction.get(ref)).data(), deviceId);
+        const saved = (await transaction.get(noteRef)).data();
+        if (!saved) {
+          if (deleting) return null;
+          throw new HttpError(404, 'Log not found.');
+        }
+        if (deleting) {
+          transaction.delete(noteRef);
+          transaction.deleteCropPhoto(uid, deviceId, ref.id, noteRef.id);
+          return null;
+        }
+        const notes = input.notes === '' ? '' : requiredText(input.notes, 'Notes', 2000);
+        const stage = input.stage === '' ? '' : requiredText(input.stage, 'Stage', 60);
+        if (!notes && !bytes && !saved.photoHash) throw new HttpError(400, 'Add notes or a photo.');
+        const { stageSource, stageDay, ...record } = saved;
+        const updated = { ...record, notes, stage, ...(stage ? {} : estimateStageFields(cycle, saved.dateString)),
+          ...(bytes && { photoHash: createHash('sha256').update(bytes).digest('hex'), photoVersion: randomUUID() }) };
+        transaction.set(noteRef, updated);
+        if (bytes) transaction.createCropPhoto({ uid, deviceId, cycleId: ref.id, observationId: noteRef.id,
+          bytes, mimeType: 'image/' + imageType(bytes), createdAt: new Date(now()), permanent: true });
+        return updated;
+      });
+      if (!note) return null;
+      const dates = note.photoHash ? await db.cropPhotoDates(uid, deviceId, ref.id, [note.id], new Date(now())) : new Map();
+      return publicObservation(uid, note, dates.get(note.id));
     },
   };
 }

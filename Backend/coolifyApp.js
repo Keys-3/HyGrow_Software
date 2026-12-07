@@ -34,7 +34,8 @@ export function createCoolifyApp(runtime, {
     const deviceJson = express.json({ limit: '64kb', strict: true });
     app.use('/api/device-setup', (req, res, next) => {
       // The observation route authenticates the account before accepting a larger photo body.
-      if (req.method === 'POST' && /^\/devices\/[^/]+\/cycles\/[^/]+\/observations\/?$/i.test(req.path)) return next();
+      if ((req.method === 'POST' && /^\/devices\/[^/]+\/cycles\/[^/]+\/observations\/?$/i.test(req.path)) ||
+          (req.method === 'PATCH' && /^\/devices\/[^/]+\/cycles\/[^/]+\/observations\/[^/]+\/?$/i.test(req.path))) return next();
       return deviceJson(req, res, next);
     }, deviceRouter);
   }

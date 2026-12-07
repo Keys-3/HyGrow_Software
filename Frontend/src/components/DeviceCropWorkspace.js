@@ -7,7 +7,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getCoolifySessionUid } from '../services/coolifyAccount';
 import useAppStore from '../store/useAppStore';
 import { managedSetId, refreshOwnedDevices, selectManagedDevice, useDeviceDirectory } from '../store/deviceDirectory';
-import { createDeviceCycleObservation, harvestDeviceCycle, listAllDeviceCycles, listDeviceCycleLogs, listDeviceCycleObservations } from '../services/ownedDevices';
+import { createDeviceCycleObservation, deleteDeviceCycleObservation, harvestDeviceCycle, listAllDeviceCycles, listDeviceCycleLogs, listDeviceCycleObservations, updateDeviceCycleObservation } from '../services/ownedDevices';
 import { readPhotoBase64 } from '../services/logPhotoFiles';
 import { PlantLogExportDialog } from './PlantLogExportDialog';
 import { plantLogWindow } from '../utils/plantLogWindow';
@@ -58,6 +58,9 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
   const [error, setError] = useState('');
   const [exportScope, setExportScope] = useState(null);
   const [notesRevision, refreshNotes] = useState(0);
+  const [syncStatus, setSyncStatus] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const detailedLogs = view === 'logs';
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -100,6 +103,8 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
   const isCurrent = cycle?.status === 'active' && device?.activeCycleId === cycle.id;
   const recordScope = wantsDetail && cycle && uid
     ? JSON.stringify([uid, cycle.deviceId, cycle.ownershipEpoch, cycle.id]) : null;
+  const currentScope = useRef(recordScope);
+  currentScope.current = recordScope;
   const timeZone = cycle?.timeZone || device?.timeZone || 'Asia/Kolkata';
   const reference = new Date(cycle?.endedAt ?? now);
   const autoStage = cycle && estimateCropStage({
@@ -145,6 +150,7 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
     setEditing(null);
     setPhoto(null);
     setError('');
+    setDeleteTarget(null);
   }, [view, recordScope]);
 
   useEffect(() => {
@@ -160,25 +166,29 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
       }));
     };
     let notesFetched = false;
+    setSyncStatus({ scope: recordScope, loading: true });
 
-    void AsyncStorage.getItem(noteCache).then(value => { if (!notesFetched && value) update({ notes: JSON.parse(value) }); }).catch(() => {});
+    if (records.scope !== recordScope) {
+      void AsyncStorage.getItem(noteCache).then(value => { if (!notesFetched && value) update({ notes: JSON.parse(value) }); }).catch(() => {});
+      void AsyncStorage.getItem(cache).then(value => { if (!fetched && value) update({ days: JSON.parse(value) }); }).catch(() => {});
+    }
     const fetchNotes = () => listDeviceCycleObservations(cycle.deviceId, cycleId).then(({ observations }) => {
       if (!active || currentDeviceOwner() !== uid) return;
       notesFetched = true;
       update({ notes: observations });
       void AsyncStorage.setItem(noteCache, JSON.stringify(observations)).catch(() => {});
-    }).catch(() => {});
+    });
     const fetchDays = () => listDeviceCycleLogs(cycle.deviceId, cycleId).then(({ logs }) => {
       fetched = true;
       update({ days: logs });
       if (active && currentDeviceOwner() === uid) void AsyncStorage.setItem(cache, JSON.stringify(logs)).catch(() => {});
-    }).catch(() => {});
-    void AsyncStorage.getItem(cache).then(value => { if (!fetched && value) update({ days: JSON.parse(value) }); }).catch(() => {});
-    void fetchDays();
-    void fetchNotes();
+    });
+    void Promise.allSettled([fetchDays(), fetchNotes()]).then(results => {
+      if (active && currentDeviceOwner() === uid) setSyncStatus({ scope: recordScope,
+        error: results.some(result => result.status === 'rejected') });
+    });
     const timer = setInterval(() => {
-      void fetchDays();
-      void fetchNotes();
+      void Promise.allSettled([fetchDays(), fetchNotes()]);
     }, 30_000);
     return () => { active = false; clearInterval(timer); };
   }, [uid, focused, recordScope, cycle?.id, cycle?.deviceId, cycle?.ownershipEpoch, notesRevision]);
@@ -246,15 +256,23 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
     observationAttempt.current = null;
     setEditing(existing);
     setNotes(existing?.notes ?? '');
-    setStage(existing?.stage ?? '');
+    setStage(existing?.stageSource === 'estimated' ? '' : existing?.stage ?? '');
     setPhoto(null);
     setError('');
-    setAction(existing ? 'photo' : 'log');
+    setAction('log');
+    if (detailedLogs) scrollRef.current?.scrollTo({ y: 0, animated: true });
+  }
+
+  function inspectPhoto(log) {
+    setEditing(log);
+    setError('');
+    setAction('photo');
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
   }
 
   function saveLog() {
     return work(async () => {
-      if (!isCurrent || currentDeviceOwner() !== uid) throw new Error('Open your active crop to add a log.');
+      if ((!isCurrent && !editing) || currentDeviceOwner() !== uid) throw new Error('Open your active crop to add a log.');
       const text = notes.trim();
       const key = JSON.stringify([recordScope, text, stage]);
       if (observationAttempt.current?.key !== key || observationAttempt.current?.photo !== photo) {
@@ -262,10 +280,12 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
       }
       const attempt = observationAttempt.current;
       const imageBase64 = photo ? photo.base64 || await readPhotoBase64(photo.uri) : undefined;
-      if (currentDeviceOwner() !== uid || observationAttempt.current !== attempt) return;
-      await createDeviceCycleObservation(cycle.deviceId, cycle.id, {
-        id: attempt.id, notes: text, stage, ...(photo && { imageBase64 }),
-      });
+      if (currentDeviceOwner() !== uid || currentScope.current !== recordScope || observationAttempt.current !== attempt) return;
+      const observation = { notes: text, stage, ...(photo && { imageBase64 }) };
+      if (editing) await updateDeviceCycleObservation(cycle.deviceId, cycle.id, editing.id, observation);
+      else await createDeviceCycleObservation(cycle.deviceId, cycle.id, { id: attempt.id, ...observation,
+        ...(photo && { permanentPhoto: true }) });
+      if (currentDeviceOwner() !== uid || currentScope.current !== recordScope || observationAttempt.current !== attempt) return;
       observationAttempt.current = null;
       refreshNotes(revision => revision + 1);
       setAction(null);
@@ -311,6 +331,8 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
     mode: 'paired', deviceId: item.deviceId, ...(item.id && { cycleId: item.id }),
     ...(keepView && view === 'trends' && { view }),
   } });
+  const showDetailedLogs = () => router.push({ pathname: '/plant-log',
+    params: { mode: 'paired', deviceId: cycle.deviceId, cycleId: cycle.id, view: 'logs' } });
   const manageCrop = owned => router.push({ pathname: '/plant-start', params: {
     deviceId: owned.deviceId, ...(owned.activeCycleId && { replaceCycleId: owned.activeCycleId }),
   } });
@@ -389,6 +411,7 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
   }
 
   const controls = <>
+    {cycle && !detailedLogs && <Button label="Detailed logs" onPress={showDetailedLogs} />}
     {!cycle && <View style={styles.emptyActions}>
       {device && !device.activeCycleId && <Button label="Choose a crop" onPress={() => manageCrop(device)} disabled={busy} />}
     </View>}
@@ -423,10 +446,10 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
       </View>
       {(photo?.uri || editing?.imageUrl) && <SafeImage useFallback={false} source={{ uri: photo?.uri || editing.imageUrl }} style={styles.photo} resizeMode="cover" />}
       <View style={styles.photoActions}>
-        <Button label="Choose photo" grouped onPress={() => choosePhoto(false)} disabled={busy} />
+        <Button label={editing?.imageUrl ? 'Replace photo' : 'Choose photo'} grouped onPress={() => choosePhoto(false)} disabled={busy} />
         {Platform.OS !== 'web' && <Button label="Take photo" grouped onPress={() => choosePhoto(true)} disabled={busy} />}
       </View>
-      {photo && <Text style={styles.secondary}>Photos are kept for three months.</Text>}
+      {photo && <Text style={styles.secondary}>The photo is saved with this log.</Text>}
       <View style={styles.formActions}>
         <Button label="Cancel" grouped onPress={closePanel} disabled={busy} />
         <Button label="Save log" grouped primary onPress={saveLog} disabled={busy || (!notes.trim() && !photo && !editing)} />
@@ -442,8 +465,57 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
     {busy && <ActivityIndicator color={theme.accent} />}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
   </>;
+  const currentSync = syncStatus?.scope === recordScope ? syncStatus : null;
+  const observations = records.scope === recordScope ? records.notes : [];
+  const openOverview = () => router.replace(cropHref(cycle));
   return <ScrollView ref={scrollRef} style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" testID="device-crop-logs">
-    <PlantEvidenceWorkspace
+    {detailedLogs && cycle ? <>
+      <Button label="Back to crop overview" onPress={openOverview} />
+      <Text accessibilityRole="header" style={styles.heading}>{cycle.crop} · Detailed logs</Text>
+      <View style={styles.actions}>
+        {isCurrent && <Button label="Add log" primary onPress={() => openLog(null)} disabled={busy} />}
+        <Button label={currentSync?.loading ? 'Syncing…' : 'Sync latest records'} disabled={busy || currentSync?.loading}
+          onPress={() => refreshNotes(revision => revision + 1)} />
+      </View>
+      {!currentSync || currentSync.loading ? <Text role="status" style={styles.secondary}>Loading saved records…</Text>
+        : currentSync.error ? <Text accessibilityRole="alert" style={styles.error}>Could not sync all records. Saved records may be out of date.</Text>
+        : <Text role="status" style={styles.secondary}>Synced with the database.</Text>}
+      {controls}
+      <Text accessibilityRole="header" style={styles.heading}>Observations</Text>
+      {!observations.length && currentSync && !currentSync.loading && !currentSync.error && <Text style={styles.secondary}>No observations saved yet.</Text>}
+      {observations.map(log => <View key={log.id} style={styles.card}>
+        <Text style={styles.heading}>{log.dateString}</Text>
+        {log.stage ? <Text style={styles.secondary}>{log.stage}</Text> : null}
+        {log.notes ? <Text style={styles.secondary}>{log.notes}</Text> : null}
+        {deleteTarget === log.id ? <>
+          <Text style={styles.secondary}>Delete this observation and its photo?</Text>
+          <View style={styles.actions}>
+            <Button label="Cancel" onPress={() => setDeleteTarget(null)} disabled={busy} />
+            <PressableScale accessibilityRole="button" style={[styles.button, styles.deleteButton]} disabled={busy}
+              onPress={() => work(async () => {
+                if (currentDeviceOwner() !== uid || currentScope.current !== recordScope) return;
+                await deleteDeviceCycleObservation(cycle.deviceId, cycle.id, log.id);
+                if (currentDeviceOwner() !== uid || currentScope.current !== recordScope) return;
+                setRecords(previous => previous.scope === recordScope
+                  ? { ...previous, notes: previous.notes.filter(note => note.id !== log.id) } : previous);
+                setDeleteTarget(null);
+                closePanel();
+                refreshNotes(revision => revision + 1);
+              })}><Text style={styles.error}>Delete log</Text></PressableScale>
+          </View>
+        </> : <View style={styles.actions}>
+          {log.imageUrl && <Button label="View photo" onPress={() => inspectPhoto(log)} disabled={busy} />}
+          <Button label="Edit log or photo" onPress={() => openLog(log)} disabled={busy} />
+          <Button label="Delete…" onPress={() => setDeleteTarget(log.id)} disabled={busy} />
+        </View>}
+      </View>)}
+      <Text accessibilityRole="header" style={styles.heading}>Saved sensor readings</Text>
+      {records.scope === recordScope && records.days.length > 0 ? records.days.map(day => <View key={day.dateString} style={styles.card}>
+        <Text style={styles.heading}>{day.dateString}</Text>
+        {metrics.filter(metric => savedKeys.includes(metric.key) && Number.isFinite(day.readings?.[metric.key])).map(metric =>
+          <Text key={metric.key} style={styles.secondary}>{metric.short} · {day.readings[metric.key]} {metric.unit}</Text>)}
+      </View>) : currentSync && !currentSync.loading && !currentSync.error ? <Text style={styles.secondary}>No sensor readings saved yet.</Text> : null}
+    </> : <PlantEvidenceWorkspace
       key={cycle?.id ?? selected.deviceId}
       plant={cycle ? { name: cycle.crop, plantingDate: cycle.plantingDate, expectedDays: cycle.expectedDays,
         timeZone, status: cycle.status, endedAt: cycle.endedAt } : null}
@@ -456,12 +528,12 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
       onAdd={() => openLog(null)}
       onMarkHarvested={isCurrent ? () => changePanel('harvest') : undefined} harvestDisabled={busy}
       onExport={() => setExportScope(recordScope)}
-      onInspectPhoto={openLog} onDownload={day => work(() => exportRecords([day], { format: 'zip', from: day.dateString, to: day.dateString }))} exporting={busy}
+      onInspectPhoto={inspectPhoto} onDownload={day => work(() => exportRecords([day], { format: 'zip', from: day.dateString, to: day.dateString }))} exporting={busy}
       controls={controls} onBack={() => router.canGoBack() ? router.back() : backToCatalog()}
       emptyMessage={cycle ? undefined : device?.activeCycleId
         ? (catalogLoading ? 'Loading the active crop…' : 'The active crop is unavailable. Reconnect to load it.')
         : 'Choose a crop to start tracking readings for this device.'}
-    />
+    />}
     {cycle && recordScope && exportScope === recordScope && <PlantLogExportDialog cropName={cycle.crop}
       dates={allLogs.map(day => day.dateString)} currentDates={actualPeriod === 'live' ? [] : chartLogs.map(day => day.dateString)}
       onClose={() => setExportScope(null)} onExport={selection => exportRecords(allLogs, selection)} />}
@@ -476,6 +548,7 @@ function createStyles(theme) {
     heading: { ...typography.h3, color: theme.text },
     secondary: { ...typography.bodySmall, color: theme.textSecondary },
     error: { ...typography.bodySmall, color: theme.danger },
+    deleteButton: { borderColor: theme.danger },
     actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
     emptyActions: { gap: spacing.sm },
     photoActions: { flexDirection: 'row', gap: spacing.sm },

@@ -36,6 +36,7 @@ export const postgresCropPhotoSchema = `
     PRIMARY KEY (account_uid, device_id, cycle_id, observation_id)
   );
   CREATE INDEX IF NOT EXISTS hygrow_crop_photos_expiry_idx ON hygrow_crop_photos (expires_at);
+  ALTER TABLE hygrow_crop_photos ALTER COLUMN expires_at DROP NOT NULL;
 `;
 
 const deviceCollections = /^(?:devices|deviceRegistry(?:\/[^/]+\/deviceSamples)?|users\/[^/]+\/deviceCycles(?:\/[^/]+\/(?:days|observations))?)$/;
@@ -162,11 +163,21 @@ export function createPostgresDeviceStore(pool, { archiveTelemetry = false } = {
       await client.query(queueTelemetrySql, parameters);
       return;
     }
+    if (operation === 'delete') {
+      await client.query('DELETE FROM hygrow_device_records WHERE collection_path=$1 AND document_id=$2', parameters);
+      return;
+    }
+    if (operation === 'deleteCropPhoto') {
+      await client.query('DELETE FROM hygrow_crop_photos WHERE account_uid=$1 AND device_id=$2 AND cycle_id=$3 AND observation_id=$4', parameters);
+      return;
+    }
     if (operation === 'createCropPhoto') {
       await client.query(`INSERT INTO hygrow_crop_photos
         (account_uid, device_id, cycle_id, observation_id, mime_type, image_bytes, created_at, expires_at)
         VALUES ($1,$2,$3,$4,$5,$6,$7::timestamptz,
-          (($7::timestamptz AT TIME ZONE 'UTC') + interval '3 months') AT TIME ZONE 'UTC')`, parameters);
+          CASE WHEN $8 THEN NULL ELSE (($7::timestamptz AT TIME ZONE 'UTC') + interval '3 months') AT TIME ZONE 'UTC' END)
+        ON CONFLICT (account_uid, device_id, cycle_id, observation_id) DO UPDATE SET
+          mime_type=EXCLUDED.mime_type, image_bytes=EXCLUDED.image_bytes, created_at=EXCLUDED.created_at, expires_at=EXCLUDED.expires_at`, parameters);
       return;
     }
     if (operation === 'update') {
@@ -235,13 +246,20 @@ export function createPostgresDeviceStore(pool, { archiveTelemetry = false } = {
             create(ref, value) { writes.push(prepareWrite('create', ref, value)); },
             set(ref, value) { writes.push(prepareWrite('set', ref, value)); },
             update(ref, value) { writes.push(prepareWrite('update', ref, value)); },
+            delete(ref) {
+              const { path, id } = checkedReference(ref);
+              writes.push({ operation: 'delete', parameters: [path, id] });
+            },
+            deleteCropPhoto(uid, deviceId, cycleId, observationId) {
+              writes.push({ operation: 'deleteCropPhoto', parameters: [uid, deviceId, cycleId, observationId] });
+            },
             ...(archiveTelemetry && {
               archiveTelemetry(sample) {
                 writes.push({ operation: 'archiveTelemetry', parameters: [sample.sampleId, JSON.stringify(sample), sample.expiresAt] });
               },
             }),
-            createCropPhoto({ uid, deviceId, cycleId, observationId, mimeType, bytes, createdAt }) {
-              writes.push({ operation: 'createCropPhoto', parameters: [uid, deviceId, cycleId, observationId, mimeType, bytes, createdAt] });
+            createCropPhoto({ uid, deviceId, cycleId, observationId, mimeType, bytes, createdAt, permanent = false }) {
+              writes.push({ operation: 'createCropPhoto', parameters: [uid, deviceId, cycleId, observationId, mimeType, bytes, createdAt, permanent] });
             },
           };
           const result = await callback(transaction);
@@ -271,15 +289,15 @@ export function createPostgresDeviceStore(pool, { archiveTelemetry = false } = {
   async function cropPhotoDates(uid, deviceId, cycleId, ids, now) {
     await initialize();
     const { rows } = await pool.query(`SELECT observation_id, expires_at FROM hygrow_crop_photos
-      WHERE account_uid=$1 AND device_id=$2 AND cycle_id=$3 AND observation_id=ANY($4::uuid[]) AND expires_at>$5`,
+      WHERE account_uid=$1 AND device_id=$2 AND cycle_id=$3 AND observation_id=ANY($4::uuid[]) AND (expires_at IS NULL OR expires_at>$5)`,
     [uid, deviceId, cycleId, ids, now]);
-    return new Map(rows.map(row => [row.observation_id, row.expires_at.toISOString()]));
+    return new Map(rows.map(row => [row.observation_id, row.expires_at?.toISOString() ?? null]));
   }
 
   async function cropPhoto(uid, deviceId, cycleId, observationId, now) {
     await initialize();
     const { rows } = await pool.query(`SELECT mime_type, image_bytes FROM hygrow_crop_photos
-      WHERE account_uid=$1 AND device_id=$2 AND cycle_id=$3 AND observation_id=$4 AND expires_at>$5`,
+      WHERE account_uid=$1 AND device_id=$2 AND cycle_id=$3 AND observation_id=$4 AND (expires_at IS NULL OR expires_at>$5)`,
     [uid, deviceId, cycleId, observationId, now]);
     return rows[0];
   }

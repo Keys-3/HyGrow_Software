@@ -116,5 +116,11 @@ export function createDeviceSetupRouter({
     res.json(await devices.observationPhoto(req.user.uid, req.params.deviceId, req.params.cycleId, req.params.observationId))));
   router.post('/devices/:deviceId/cycles/:cycleId/observations', json({ limit: '7mb', strict: true }), route(async (devices, req, res) =>
     res.status(201).json({ observation: await devices.createObservation(req.user.uid, req.params.deviceId, req.params.cycleId, req.body) })));
+  router.patch('/devices/:deviceId/cycles/:cycleId/observations/:observationId', json({ limit: '7mb', strict: true }), route(async (devices, req, res) =>
+    res.json({ observation: await devices.changeObservation(req.user.uid, req.params.deviceId, req.params.cycleId, req.params.observationId, req.body ?? null) })));
+  router.delete('/devices/:deviceId/cycles/:cycleId/observations/:observationId', route(async (devices, req, res) => {
+    await devices.changeObservation(req.user.uid, req.params.deviceId, req.params.cycleId, req.params.observationId);
+    res.json({ success: true });
+  }));
   return router;
 }
