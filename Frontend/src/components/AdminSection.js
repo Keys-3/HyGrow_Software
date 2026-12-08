@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
 import { Component, useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { ChevronDown, RefreshCw, Users, X } from 'lucide-react-native';
@@ -335,6 +335,7 @@ export function AdminSection({ adminId, section, screenName, selected, deviceSel
   const theme = useThemeColors();
   const router = useRouter();
   const styles = createStyles(theme);
+  const pathname = usePathname();
   const [isChoosing, setChoosing] = useState(false);
   const [search, setSearch] = useState('');
   const [notice, setNotice] = useState('');
@@ -347,6 +348,10 @@ export function AdminSection({ adminId, section, screenName, selected, deviceSel
     section === 'ai'));
   const detailPath = selected && (!editableView || section === 'ai') ? '/accounts/' + encodeURIComponent(selected.uid) + '/' + section : null;
   const result = useAdminRead(adminId, detailPath);
+  const retryDetails = result.retry;
+  useEffect(() => {
+    if (section === 'ai' && selected && pathname === '/ai') retryDetails();
+  }, [section, selected, pathname, retryDetails]);
   const workspace = useMemo(() => selected ? {
     actorId: adminId, deviceSelections, account: { id: selected.uid, name: selected.name, email: selected.email, role: selected.role, sensors: selected.sensors },
     ...(section === 'ai' && { aiHistory: {

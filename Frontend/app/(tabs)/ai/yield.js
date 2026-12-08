@@ -1,14 +1,19 @@
-import { useRef, useState } from 'react';
-import { useRouter } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
+import { useIsFocused, useRouter } from 'expo-router';
 import { ArrowLeft, Check, ChevronDown, Cpu, Sprout } from 'lucide-react-native';
 import { ActivityIndicator, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import SurfaceDialog from '../../../src/components/SurfaceDialog';
 import { PageScrollView } from '../../../src/components/layout/PageScrollView';
 import { PressableScale } from '../../../src/components/PressableScale';
+import { useAccountWorkspace } from '../../../src/components/AccountWorkspace';
+import { useWorkspaceDevices } from '../../../src/hooks/useWorkspaceDevices';
+import { useWorkspaceTelemetry } from '../../../src/hooks/useWorkspaceTelemetry';
+import { freshness } from '../../../src/utils/telemetry';
+import { warmAiModel } from '../../../src/services/warmAiModel';
 import useSensorData from '../../../src/hooks/useSensorData';
 import { captureAuthSession } from '../../../src/services/authHeaders';
 import { buildGrowthInput, GROWTH_SENSOR_FIELDS, predictGrowth } from '../../../src/services/growthPrediction';
-import { managedSetId, refreshOwnedDevices, useDeviceDirectory } from '../../../src/store/deviceDirectory';
+import { managedSetId } from '../../../src/store/deviceDirectory';
 import useAppStore from '../../../src/store/useAppStore';
 import { borderRadius, buttonLabelAlignment, spacing, typography, useThemeColors } from '../../../src/theme/theme';
 import { buildYieldReadings } from '../../../src/utils/yieldInputs';
@@ -17,8 +22,12 @@ const sourceLabels = { device: 'Live reading', target: 'Device target', crop: 'C
 
 export default function YieldScreen() {
   const router = useRouter();
-  const uid = useAppStore(state => state.user?.id);
-  const directory = useDeviceDirectory();
+  const focused = useIsFocused();
+  const workspace = useAccountWorkspace();
+  const actorId = useAppStore(state => state.user?.id);
+  const uid = workspace?.account.id ?? actorId;
+  const { directory, refresh } = useWorkspaceDevices(workspace, focused);
+  useEffect(() => { if (focused) warmAiModel('growth'); }, [focused]);
   const devices = directory.uid === uid ? directory.devices : [];
   const [selection, setSelection] = useState(null);
   const [choosing, setChoosing] = useState(false);
@@ -29,7 +38,7 @@ export default function YieldScreen() {
   const wide = width >= 1000 && width >= height * 0.9 && width >= 920 * fontScale;
   const roomyGrid = wide && width >= 1200 * fontScale;
   const styles = makeStyles(theme, wide);
-  const loading = !device && (!directory.error && (!directory.confirmed || directory.loading));
+  const loading = !device && (!directory.error && (directory.loading || (!workspace && directory.uid !== uid)));
 
   const dismissPicker = () => setChoosing(false);
   const deviceTrigger = device && (
@@ -65,11 +74,11 @@ export default function YieldScreen() {
           {directory.error || 'Pair a device to estimate a harvest.'}
         </Text>
         <Action label={directory.error ? 'Retry device list' : 'Manage devices'} styles={styles}
-          onPress={() => directory.error ? refreshOwnedDevices() : router.push('/manage-devices')} />
+          onPress={() => directory.error ? refresh() : router.push('/manage-devices')} />
       </>}
     </View> : device.activeCrop ? (
       <YieldEstimate key={`${uid}:${device.deviceId}:${device.ownershipEpoch}:${device.activeCycleId}:${device.activeCrop}`}
-        device={device} uid={uid} styles={styles} theme={theme} deviceCard={deviceCard} wide={wide} roomyGrid={roomyGrid} />
+        device={device} actorId={actorId} workspace={workspace} focused={focused} styles={styles} theme={theme} deviceCard={deviceCard} wide={wide} roomyGrid={roomyGrid} />
     ) : <View style={styles.workspace}>
       <View style={[styles.card, styles.readingsCard]}>
         <Text role="heading" aria-level={2} style={styles.heading}>Start a crop</Text>
@@ -96,14 +105,16 @@ export default function YieldScreen() {
   </PageScrollView>;
 }
 
-function YieldEstimate({ device, uid, styles, theme, deviceCard, wide, roomyGrid }) {
+function YieldEstimate({ device, actorId, workspace, focused, styles, theme, deviceCard, wide, roomyGrid }) {
   const [edited, setEdited] = useState({});
   const [editing, setEditing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   const running = useRef(false);
-  const readings = useSensorData(managedSetId(device.deviceId));
+  const ownReadings = useSensorData(workspace ? null : managedSetId(device.deviceId));
+  const scoped = useWorkspaceTelemetry(workspace, device.deviceId, focused);
+  const readings = workspace ? { current: scoped.current, stale: !scoped.current || freshness(scoped.current).stale } : ownReadings;
   const { values, sources } = buildYieldReadings(GROWTH_SENSOR_FIELDS, device, device.activeCrop, readings, edited);
   const modelFields = GROWTH_SENSOR_FIELDS.filter(field => field.requiredRange);
   const fields = GROWTH_SENSOR_FIELDS.filter(field => field.requiredRange || values[field.key] !== undefined);
@@ -114,7 +125,7 @@ function YieldEstimate({ device, uid, styles, theme, deviceCard, wide, roomyGrid
   const summary = assumed ? `${assumed} ${assumed === 1 ? 'sensor uses a reference value' : 'sensors use reference values'}.` : 'Required readings are available.';
 
   async function estimate() {
-    const isCurrent = captureAuthSession(uid);
+    const isCurrent = captureAuthSession(actorId);
     if (running.current || !isCurrent()) return;
     setResult(null);
     setError('');

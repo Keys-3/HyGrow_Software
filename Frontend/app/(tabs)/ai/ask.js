@@ -21,7 +21,7 @@ import {
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowUp, ArrowUpRight, ClipboardList, MessageSquare, PanelLeft, PanelLeftClose, Plus, Sparkles, Sprout, Trash2, X } from 'lucide-react-native';
+import { ArrowLeft, ArrowUp, ArrowUpRight, ClipboardList, MessageSquare, PanelLeft, PanelLeftClose, Plus, Pencil, Sparkles, Sprout, Trash2, X } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Markdown from 'react-native-markdown-display';
 import { useReducedMotion } from 'react-native-reanimated';
@@ -30,6 +30,7 @@ import useAppStore from '../../../src/store/useAppStore';
 import { useAskHyGrow } from '../../../src/hooks/useAskHyGrow';
 import { AskObservationDraft, observationDraftText } from '../../../src/components/ai/AskObservationDraft';
 import { AskFlowchart } from '../../../src/components/ai/AskFlowchart';
+import SurfaceDialog from '../../../src/components/SurfaceDialog';
 import CustomAlert from '../../../src/components/CustomAlert';
 
 const markdownRules = {
@@ -82,7 +83,7 @@ function TypingDots({ color, styles }) {
 export default function AskAIScreen() {
   const router = useRouter();
   const focused = useIsFocused();
-  const { compose } = useLocalSearchParams();
+  const { compose, conversation } = useLocalSearchParams();
   const { width, height, fontScale = 1 } = useWindowDimensions();
   const wideSidebar = width >= 1024 * Math.max(1, fontScale) && height <= width;
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -107,6 +108,8 @@ export default function AskAIScreen() {
   const [inputText, setInputText] = useState('');
   const [composerFocused, setComposerFocused] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [renameTarget, setRenameTarget] = useState(null);
+  const [renaming, setRenaming] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const deletion = deleteTarget?.uid === uid ? deleteTarget : null;
   const [draft, setDraft] = useState(null);
@@ -118,6 +121,7 @@ export default function AskAIScreen() {
   const lastScroll = useRef({ offset: 0, contentHeight: 0 });
   const inputRef = useRef(null);
   const openedComposer = useRef(false);
+  const openedLink = useRef(null);
   const currentUid = useRef(uid);
   currentUid.current = uid;
 
@@ -178,6 +182,14 @@ export default function AskAIScreen() {
     });
     return () => cancelAnimationFrame(frame);
   }, [compose, focused, keyboardOffset, uid]);
+
+  useEffect(() => {
+    if (!focused || !uid || typeof conversation !== 'string' || chat.isBusy) return;
+    const key = uid + ':' + conversation;
+    if (openedLink.current === key) return;
+    openedLink.current = key;
+    void chat.open(conversation);
+  }, [focused, uid, conversation, chat.isBusy, chat.open]);
 
   const lastMessageId = chat.messages.at(-1)?.id;
   const scrollToLatest = useCallback(() => {
@@ -240,9 +252,21 @@ export default function AskAIScreen() {
   };
 
   function requestDelete(item) {
-    if (workspace || chat.isBusy) return;
+    if (chat.isBusy) return;
     Keyboard.dismiss();
     setDeleteTarget({ ...item, uid });
+  }
+
+  async function confirmRename() {
+    if (renaming || !renameTarget?.title.trim()) return;
+    setRenaming(true);
+    try {
+      if (await chat.rename(renameTarget.id, renameTarget.title.trim())) setRenameTarget(null);
+    } catch {
+      setRenameTarget(previous => ({ ...previous, error: 'Could not rename this conversation. Try again.' }));
+    } finally {
+      setRenaming(false);
+    }
   }
 
   async function confirmDelete() {
@@ -311,11 +335,15 @@ export default function AskAIScreen() {
               <MessageSquare size={16} color={themeColors.accent} />
               <Text numberOfLines={2} style={styles.historyLabel}>{item.title}</Text>
             </Pressable>
-            {!workspace && <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${item.title}`}
+            {item.id !== 'saved-on-this-device' && <Pressable accessibilityRole="button" accessibilityLabel={`Rename ${item.title}`}
+              disabled={chat.isBusy} style={styles.historyDelete} onPress={() => { setHistoryOpen(false); setRenameTarget(item); }}>
+              <Pencil size={15} color={themeColors.accent} />
+            </Pressable>}
+            <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${item.title}`}
               onPress={() => requestDelete(item)} disabled={chat.isBusy}
               style={({ pressed }) => [styles.historyDelete, pressed && styles.selectedHistory]}>
               <Trash2 size={15} color={themeColors.textMuted} />
-            </Pressable>}
+            </Pressable>
           </View>;
         })}
         {chat.archiveError ? <TouchableOpacity accessibilityRole="button" onPress={chat.refresh} style={styles.historyRow}>
@@ -361,6 +389,10 @@ export default function AskAIScreen() {
       onLayout={Platform.OS === 'ios' ? measureKeyboardFrame : undefined}>
       <KeyboardAvoidingView style={styles.container} enabled={focused && Platform.OS === 'ios'}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={keyboardOffset ?? 0}>
+        <View style={styles.backBar}><TouchableOpacity accessibilityRole="button" accessibilityLabel="Back to AI Tools"
+          style={styles.backLink} onPress={() => router.dismissTo('/ai')}>
+          <ArrowLeft size={18} color={themeColors.accent} /><Text style={styles.historyLabel}>AI Tools</Text>
+        </TouchableOpacity></View>
         <View style={styles.workspace} testID="ask-hygrow-workspace">
           {showSidebar && <>
             <View nativeID="ask-hygrow-history-rail" style={[styles.historyRail, { width: historyWidth }]}>{historyPanel}</View>
@@ -510,6 +542,14 @@ export default function AskAIScreen() {
             <View accessibilityViewIsModal style={styles.historySheet}>{historyPanel}</View>
           </View>}
         </Modal>
+        {!!renameTarget && <SurfaceDialog title="Rename conversation" onClose={() => { if (!renaming) setRenameTarget(null); }}>
+          <TextInput accessibilityLabel="Conversation title" style={styles.renameInput} maxLength={80} editable={!renaming}
+            value={renameTarget.title} onChangeText={title => setRenameTarget(previous => ({ ...previous, title, error: null }))}
+            onSubmitEditing={() => void confirmRename()} />
+          {!!renameTarget.error && <Text accessibilityRole="alert" style={styles.historyLabel}>{renameTarget.error}</Text>}
+          <TouchableOpacity accessibilityRole="button" disabled={renaming || !renameTarget.title.trim()}
+            style={styles.backLink} onPress={confirmRename}><Text style={styles.promptText}>{renaming ? 'Saving…' : 'Save name'}</Text></TouchableOpacity>
+        </SurfaceDialog>}
         {draft?.uid === uid && draft && <AskObservationDraft uid={uid} target={draft.target} initialText={draft.text}
           onClose={() => setDraft(null)} onSaved={target => {
             setDraft(null);
@@ -647,7 +687,11 @@ const createStyles = (theme, compact, showSidebar) => StyleSheet.create({
     paddingVertical: spacing.sm, paddingLeft: spacing.sm, borderRadius: borderRadius.md, userSelect: 'none' },
   historyDelete: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: borderRadius.md },
   selectedHistory: { backgroundColor: theme.activeTint },
-  historyLabel: { ...typography.bodySmall, color: theme.text, flex: 1, minWidth: 0 },
+  backBar: { paddingHorizontal: spacing.md, borderBottomWidth: 1, borderBottomColor: theme.border },
+  backLink: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, alignSelf: 'flex-start', minHeight: 44 },
+  renameInput: { color: theme.text, backgroundColor: theme.surfaceLight, borderWidth: 1, borderColor: theme.border,
+    borderRadius: borderRadius.md, paddingHorizontal: spacing.md, minHeight: 44 },
+  historyLabel: { ...typography.bodySmall, color: theme.accent, flex: 1, minWidth: 0 },
   historyEmpty: { ...typography.bodySmall, padding: spacing.sm, color: theme.textSecondary },
   historyOverlay: { flex: 1, justifyContent: 'flex-end', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.4)' },
   historySheet: { backgroundColor: theme.surface, width: '100%', maxWidth: 520, maxHeight: '76%', minHeight: 178,

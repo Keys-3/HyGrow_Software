@@ -8,6 +8,7 @@ const rules = {
   chat: [
     [['GET'], /^\/api\/chat\/workspace\/(?:conversations(?:\/[a-z0-9-]+)?|suggestions)$/i, ['farmer']],
     [['POST'], /^\/api\/chat\/workspace$/i, ['farmer']],
+    [['PATCH', 'DELETE'], /^\/api\/chat\/workspace\/conversations\/[a-z0-9-]+$/i, ['farmer']],
   ],
   market: [
     [['GET', 'POST'], /^\/inventory$/i, ['farmer']],

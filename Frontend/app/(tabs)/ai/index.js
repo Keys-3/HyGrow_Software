@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { useRouter } from 'expo-router';
+import { Link, useRouter } from 'expo-router';
 import { ArrowRight, ArrowUpRight, Sparkles } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { CropToolArt, cropToolPalettes } from '../../../src/components/CropToolArt';
@@ -47,7 +47,8 @@ export default function AIToolsScreen() {
       </PressableScale>}
       {!workspace.aiHistory.loading && !workspace.aiHistory.error && !workspace.aiHistory.conversations.length &&
         <Text style={styles.question}>No saved conversations.</Text>}
-      {workspace.aiHistory.conversations.map(conversation => <Text key={conversation.id} style={styles.question}>{conversation.title}</Text>)}
+      {workspace.aiHistory.conversations.map(conversation => <Link key={conversation.id}
+        href={{ pathname: '/ai/ask', params: { conversation: conversation.id } }} style={styles.savedLink}>{conversation.title}</Link>)}
     </View>}
 
     {visibleTools.length > 0 && <View style={styles.grid} testID="crop-tools-panels">
@@ -57,7 +58,6 @@ export default function AIToolsScreen() {
         const textColor = Platform.OS === 'web' ? theme.text : lightText ? '#F2FAF3' : '#17392A';
         const detailColor = Platform.OS === 'web' ? theme.textSecondary : lightText ? '#DFEDE0' : '#345141';
         return <PressableScale key={tool.kind} accessibilityRole="button" accessibilityLabel={tool.title}
-          disabled={Boolean(workspace)} accessibilityState={{ disabled: Boolean(workspace) }}
           accessibilityHint={tool.description} testID={`crop-tool-${tool.kind}`} activeScale={0.988}
           style={[styles.card, { backgroundColor: palette.start }]}
           {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })} onPress={() => router.push(tool.route)}>
@@ -83,6 +83,7 @@ const createStyles = (theme, wide, tablet, tabletPortrait) => StyleSheet.create(
     paddingBottom: wide || tablet ? spacing.lg : spacing.md,
     gap: wide ? spacing.lg : spacing.md },
   intro: { gap: spacing.md },
+  savedLink: { ...typography.body, color: theme.accent, textDecorationLine: 'underline', paddingVertical: spacing.sm },
   history: { gap: spacing.sm, padding: spacing.md, backgroundColor: theme.surface,
     borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.lg },
   title: { fontFamily: Platform.select({ web: 'Fraunces, Georgia, serif', ios: 'Georgia', android: 'serif' }),

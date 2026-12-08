@@ -34,13 +34,22 @@ function fixture() {
     authenticate, workspaceAccess: createAdminWorkspaceAccess(pool, 'chat'),
     getRedis: async () => ({ withAbortSignal: () => ({ eval: async () => 1 }) }),
     providers: { chat: { archive: {
-      async list(uid) { return chats.has(uid) ? [{ id: chats.get(uid).conversationId, title: 'Saved chat' }] : []; },
+      async list(uid) { return chats.has(uid) ? [{ id: chats.get(uid).conversationId, title: chats.get(uid).title ?? 'Saved chat' }] : []; },
       async turns(uid, id) { return chats.get(uid)?.conversationId === id ? [chats.get(uid)] : []; },
       async findTurn() { return null; },
       async saveTurn(uid, conversationId, id, question, reply) {
         const turn = { id, conversationId, question, reply };
         chats.set(uid, turn);
         return turn;
+      },
+      async rename(uid, id, title) {
+        const thread = chats.get(uid);
+        if (thread?.conversationId !== id) throw new HttpError(404, 'Conversation was not found.');
+        thread.title = title;
+        return { id, title };
+      },
+      async remove(uid, id) {
+        if (chats.get(uid)?.conversationId === id) chats.delete(uid);
       },
     } } },
   }));
@@ -120,4 +129,12 @@ test('the admin chatbot opens and saves only the selected farmer’s conversatio
   assert.equal((await send('GET', '/api/chat/workspace/conversations/' + farmer, { target: another })).status, 404);
   assert.equal((await send('GET', '/api/chat/conversations/' + farmer, { actor: farmer })).status, 200);
   assert.deepEqual((await send('GET', '/api/chat/conversations')).body.conversations, []);
+  const url = '/api/chat/workspace/conversations/' + farmer;
+  assert.equal((await send('PATCH', url, { target: another, body: { title: 'Wrong owner' } })).status, 404);
+  assert.equal((await send('PATCH', url, { target: farmer, body: { title: 'Nutrient plan' } })).body.conversation.title, 'Nutrient plan');
+  assert.equal((await send('GET', '/api/chat/conversations', { actor: farmer })).body.conversations[0].title, 'Nutrient plan');
+  assert.equal((await send('DELETE', url, { target: another })).status, 204);
+  assert.equal((await send('GET', url, { target: farmer })).status, 200);
+  assert.equal((await send('DELETE', url, { target: farmer })).status, 204);
+  assert.equal((await send('GET', url, { target: farmer })).status, 404);
 });

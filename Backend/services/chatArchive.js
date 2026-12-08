@@ -17,6 +17,12 @@ export const chatArchiveSchema = `
     conversation_id uuid NOT NULL,
     PRIMARY KEY (uid, conversation_id)
   );
+  CREATE TABLE IF NOT EXISTS hygrow_chat_titles (
+    uid uuid NOT NULL REFERENCES hygrow_accounts(uid) ON DELETE CASCADE,
+    conversation_id uuid NOT NULL,
+    title varchar(80) NOT NULL,
+    PRIMARY KEY (uid, conversation_id)
+  );
 `;
 
 export function chatId(id) {
@@ -56,7 +62,7 @@ export function createChatArchive(pool) {
   return {
     async list(uid) {
       const { rows } = await pool.query(`
-        SELECT recent.conversation_id AS id, first_turn.question, recent.updated_at AS "updatedAt"
+        SELECT recent.conversation_id AS id, first_turn.question, custom.title, recent.updated_at AS "updatedAt"
         FROM (
           SELECT conversation_id, MAX(created_at) AS updated_at
           FROM hygrow_chat_turns WHERE uid = $1 GROUP BY conversation_id
@@ -67,9 +73,10 @@ export function createChatArchive(pool) {
           WHERE uid = $1 AND conversation_id = recent.conversation_id
           ORDER BY created_at, request_id LIMIT 1
         ) AS first_turn
+        LEFT JOIN hygrow_chat_titles AS custom ON custom.uid = $1 AND custom.conversation_id = recent.conversation_id
         ORDER BY recent.updated_at DESC, recent.conversation_id
       `, [uid]);
-      return rows.map(({ question, ...row }) => ({ ...row, title: chatTitle(question) }));
+      return rows.map(({ question, title, ...row }) => ({ ...row, title: title ?? chatTitle(question) }));
     },
     async turns(uid, conversationId, limit = 50) {
       const { rows } = await pool.query(`
@@ -85,10 +92,23 @@ export function createChatArchive(pool) {
       `, [uid, chatId(conversationId), chatId(requestId)]);
       return rows[0];
     },
+    rename(uid, conversationId, title) {
+      return changeConversation(uid, conversationId, async (client, id) => {
+        const { rowCount } = await client.query(`
+          INSERT INTO hygrow_chat_titles (uid, conversation_id, title)
+          SELECT $1::uuid, $2::uuid, $3::text WHERE EXISTS (
+            SELECT 1 FROM hygrow_chat_turns WHERE uid = $1 AND conversation_id = $2
+          ) ON CONFLICT (uid, conversation_id) DO UPDATE SET title = EXCLUDED.title
+        `, [uid, id, title]);
+        if (!rowCount) throw new HttpError(404, 'Conversation was not found.');
+        return { id, title };
+      });
+    },
     remove(uid, conversationId) {
       return changeConversation(uid, conversationId, async (client, id) => {
         const { rowCount } = await client.query('DELETE FROM hygrow_chat_turns WHERE uid = $1 AND conversation_id = $2', [uid, id]);
         if (rowCount) {
+          await client.query('DELETE FROM hygrow_chat_titles WHERE uid = $1 AND conversation_id = $2', [uid, id]);
           await client.query(`
             INSERT INTO hygrow_deleted_chat_conversations (uid, conversation_id) VALUES ($1, $2) ON CONFLICT DO NOTHING
           `, [uid, id]);

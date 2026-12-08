@@ -124,7 +124,7 @@ const createStyles = (theme, compact) =>
     card: {
       flex: 1,
       borderRadius: borderRadius.lg,
-      minHeight: compact ? 148 : 192,
+      minHeight: compact ? 176 : 232,
       padding: compact ? 12 : spacing.md,
       borderWidth: 1,
       borderColor: theme.border,
@@ -190,7 +190,7 @@ const createStyles = (theme, compact) =>
     },
     value: {
       color: theme.text,
-      fontSize: compact ? 27 : 34,
+      fontSize: compact ? 30 : 38,
       fontWeight: '800',
       letterSpacing: -0.8,
     },

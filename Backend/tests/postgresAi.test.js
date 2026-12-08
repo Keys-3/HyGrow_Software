@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import express from 'express';
 import { createRequireAuth } from '../middleware/auth.js';
@@ -7,7 +8,41 @@ import { createPostgresAiRouter } from '../routes/postgresAi.js';
 import { errorHandler } from '../utils/errors.js';
 import { request } from './helpers.js';
 import { createChatGrounding } from '../services/chatGrounding.js';
-import { chatTitle } from '../services/chatArchive.js';
+import { chatArchiveSchema, chatTitle, createChatArchive } from '../services/chatArchive.js';
+import { postgresAccountsSchema } from '../services/postgresAccounts.js';
+
+test('PostgreSQL persists scoped chat titles and removes them with the conversation', {
+  skip: !process.env.HYGROW_TEST_POSTGRES_URL,
+}, async () => {
+  const { Pool } = await import('pg');
+  const connectionString = process.env.HYGROW_TEST_POSTGRES_URL;
+  const schema = 'chat_test_' + randomUUID().replaceAll('-', '');
+  const admin = new Pool({ connectionString });
+  const pool = new Pool({ connectionString, options: '-c search_path=' + schema });
+  try {
+    await admin.query('CREATE SCHEMA ' + schema);
+    await pool.query(postgresAccountsSchema);
+    await pool.query(chatArchiveSchema);
+    const [farmer, other, id, requestId] = Array.from({ length: 4 }, () => randomUUID());
+    await pool.query(`INSERT INTO hygrow_accounts (uid, email, name, role, password_hash, created_at)
+      VALUES ($1, 'chat-one@example.test', 'Farmer One', 'farmer', 'fixture', now()),
+             ($2, 'chat-two@example.test', 'Farmer Two', 'farmer', 'fixture', now())`, [farmer, other]);
+    const chat = createChatArchive(pool);
+    await chat.saveTurn(farmer, id, requestId, 'How do I measure pH?', 'Use a calibrated meter.');
+    await assert.rejects(chat.rename(other, id, 'Wrong owner'), { status: 404 });
+    await chat.rename(farmer, id, 'Water chemistry');
+    assert.equal((await chat.list(farmer))[0].title, 'Water chemistry');
+    assert.equal((await chat.turns(farmer, id))[0].question, 'How do I measure pH?');
+    await chat.remove(farmer, id);
+    assert.deepEqual(await chat.list(farmer), []);
+    const titles = await pool.query('SELECT title FROM hygrow_chat_titles WHERE uid = $1', [farmer]);
+    assert.equal(titles.rowCount, 0);
+  } finally {
+    await pool.end();
+    try { await admin.query('DROP SCHEMA IF EXISTS ' + schema + ' CASCADE'); }
+    finally { await admin.end(); }
+  }
+});
 
 const requests = [
   ['/api/disease-detect', { imageBase64: 'iVBORw0KGgo=' }],

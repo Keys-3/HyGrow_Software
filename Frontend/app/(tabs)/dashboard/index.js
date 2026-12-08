@@ -277,7 +277,7 @@ export default function DashboardScreen() {
             {firstLoad && sensors.length > 0 ? <View style={styles.grid} accessibilityState={{ busy: true }}>
               {sensorRows.map(row => <View key={row[0].key} style={styles.sensorRow}>
                 {row.map(({ key }) => <View key={key} style={styles.gridItem}>
-                  <SkeletonLoader height={compactCards ? 148 : 192} radius={borderRadius.lg} />
+                  <SkeletonLoader height={compactCards ? 176 : 232} radius={borderRadius.lg} />
                 </View>)}
               </View>)}
             </View> : null}

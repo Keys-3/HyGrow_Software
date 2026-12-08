@@ -1,13 +1,13 @@
 import { fetchWithAuth } from './authHeaders';
 import { Platform } from 'react-native';
 
-async function readImage(asset) {
+async function readImage(asset, signal) {
   if (asset.base64) return asset.base64;
   const uri = asset.uri;
   if (!uri) return '';
   if (uri.startsWith('data:')) return uri.split(',')[1] || '';
   if (Platform.OS === 'web') {
-    const response = await fetch(uri);
+    const response = await fetch(uri, { signal });
     if (!response.ok) return '';
     const blob = await response.blob();
     return new Promise((resolve, reject) => {
@@ -22,17 +22,21 @@ async function readImage(asset) {
 }
 
 export async function uploadDiseaseImage(asset, isCurrent = () => true) {
+  const controller = new AbortController();
   let imageBase64;
+  let readTimeout;
   try {
-    if (asset) imageBase64 = await readImage(asset);
+    if (asset) imageBase64 = await Promise.race([
+      readImage(asset, controller.signal),
+      new Promise((_, reject) => { readTimeout = setTimeout(() => { controller.abort(); reject(new Error('Photo load timed out.')); }, 4_000); }),
+    ]);
   } catch {
     return { success: false, message: 'This photo could not be opened. Choose another photo.' };
-  }
+  } finally { clearTimeout(readTimeout); }
   if (!imageBase64) return { success: false, message: 'Choose or take a leaf photo first.' };
   if (!isCurrent()) return { success: false, message: 'Your sign-in session changed.' };
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 30000);
+  const timeout = setTimeout(() => controller.abort(), 18_000);
   try {
     const response = await fetchWithAuth('/api/disease-detect', {
       method: 'POST',
@@ -47,6 +51,10 @@ export async function uploadDiseaseImage(asset, isCurrent = () => true) {
     if (response.ok) {
       const result = await response.json();
       if (result?.success && result.result?.disease) return result;
+    }
+    if (response.status === 503) {
+      const body = await response.json().catch(() => null);
+      return { success: false, message: body?.message || 'The disease model is temporarily unavailable. Try again shortly.' };
     }
     if (response.status === 413) return { success: false, message: 'Choose a smaller photo and try again.' };
     if (response.status === 401) return { success: false, message: 'Sign in again to analyze a photo.' };

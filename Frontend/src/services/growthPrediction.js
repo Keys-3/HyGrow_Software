@@ -131,7 +131,7 @@ export async function predictGrowth(data) {
   const input = buildGrowthInput(data?.crop, data);
   if (!input) return { success: false };
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8_000);
+  const timeout = setTimeout(() => controller.abort(), 7_000);
   try {
     const response = await fetchWithAuth(
       '/growth',

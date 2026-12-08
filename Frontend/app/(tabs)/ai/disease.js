@@ -10,7 +10,9 @@ import { PressableScale } from '../../../src/components/PressableScale';
 import SafeImage from '../../../src/components/SafeImage';
 import { captureAuthSession } from '../../../src/services/authHeaders';
 import { uploadDiseaseImage } from '../../../src/services/diseaseApi';
-import { useDeviceDirectory } from '../../../src/store/deviceDirectory';
+import { useAccountWorkspace } from '../../../src/components/AccountWorkspace';
+import { useWorkspaceDevices } from '../../../src/hooks/useWorkspaceDevices';
+import { warmAiModel } from '../../../src/services/warmAiModel';
 import useAppStore from '../../../src/store/useAppStore';
 import { borderRadius, buttonLabelAlignment, spacing, typography, useThemeColors } from '../../../src/theme/theme';
 
@@ -40,8 +42,11 @@ export default function DiseaseScreen() {
   const short = height < 560;
   const wide = !short && width >= 1000 && width >= height * 0.9 && width >= 920 * (fontScale ?? 1);
   const styles = useMemo(() => createStyles(theme, wide, short), [theme, wide, short]);
-  const uid = useAppStore(state => state.user?.id);
-  const directory = useDeviceDirectory();
+  const workspace = useAccountWorkspace();
+  const actorId = useAppStore(state => state.user?.id);
+  const uid = workspace?.account.id ?? actorId;
+  const { directory } = useWorkspaceDevices(workspace, focused);
+  useEffect(() => { if (focused) warmAiModel('disease'); }, [focused]);
   const devices = directory.uid === uid ? directory.devices : [];
   const [selection, setSelection] = useState(null);
   const [dialog, setDialog] = useState(null);
@@ -117,7 +122,7 @@ export default function DiseaseScreen() {
 
   function currentAnalysis() {
     const scope = analysisScope;
-    const isCurrent = captureAuthSession(uid);
+    const isCurrent = captureAuthSession(actorId);
     return () => mounted.current && isCurrent() && currentScope.current === scope;
   }
 

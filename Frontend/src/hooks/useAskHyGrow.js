@@ -158,7 +158,7 @@ export function useAskHyGrow(uid, workspace, selectedDevice) {
 
   async function remove(id) {
     const isCurrent = captureAuthSession(actorId);
-    if (workspace || !uid || !isCurrent() || controllers.current.remove || controllers.current.send || controllers.current.open) return false;
+    if (!uid || !isCurrent() || controllers.current.remove || controllers.current.send || controllers.current.open) return false;
     const controller = new AbortController();
     controllers.current.remove = controller;
     setDeletingUid(uid);
@@ -244,6 +244,21 @@ export function useAskHyGrow(uid, workspace, selectedDevice) {
     return false;
   }
 
+  async function rename(id, title) {
+    const currentSession = captureAuthSession(actorId);
+    if (!uid || id === legacyId || isBusy || !currentSession()) return false;
+    const { conversation } = await request('/conversations/' + encodeURIComponent(id), {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title }),
+    });
+    if (!currentSession() || conversation?.id !== id) return false;
+    setArchive(previous => previous?.uid === uid ? { ...previous,
+      conversations: previous.conversations.map(item => item.id === id ? { ...item, title: conversation.title } : item),
+    } : previous);
+    setChat(previous => previous?.uid === uid && previous.id === id ? { ...previous, title: conversation.title } : previous);
+    refresh();
+    return true;
+  }
+
   const scopedArchive = archive?.uid === uid ? archive : null;
   const savedConversations = scopedArchive?.conversations ?? [];
   const activeConversation = sending ? pending : current?.title ? { id: current.id, title: current.title } : null;
@@ -260,6 +275,6 @@ export function useAskHyGrow(uid, workspace, selectedDevice) {
     } : null,
     conversations: legacy ? [...conversations, { id: legacyId, title: 'Saved on this device' }] : conversations,
     suggestions: suggestionData?.uid === uid && suggestionData.deviceId === deviceId ? suggestionData.suggestions : defaultSuggestions,
-    open, startNew, send, refresh, remove,
+    open, startNew, send, refresh, remove, rename,
   };
 }

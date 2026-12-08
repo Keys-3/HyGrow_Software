@@ -8,7 +8,7 @@ export function modelConnection(space) {
   let connection;
   return async () => {
     if (!connection) {
-      connection = withTimeout(import('@gradio/client').then(({ Client }) => Client.connect(space())))
+      connection = withTimeout(import('@gradio/client').then(({ Client }) => Client.connect(space())), 12_000)
         .catch(error => { connection = null; throw error; });
     }
     return connection;

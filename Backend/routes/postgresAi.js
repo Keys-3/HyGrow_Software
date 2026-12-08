@@ -5,7 +5,10 @@ import { HttpError } from '../utils/errors.js';
 import { createChatHandler } from './chat.js';
 import { createDiseaseDetection } from './disease.js';
 import { recommendations } from '../services/chatGrounding.js';
+import { text } from '../utils/validation.js';
 import { workspaceAccount } from '../middleware/adminWorkspace.js';
+import { warmDiseaseModel } from '../services/gradioService.js';
+import { warmGrowthModel } from '../services/growthPrediction.js';
 
 function requireGrowerTools(req, _res, next) {
   if (!['farmer', 'admin'].includes(req.user?.role) || req.user?.hygrowDevice) {
@@ -26,6 +29,13 @@ export function createPostgresAiRouter({ authenticate, getRedis, providers = {},
     next();
   }];
 
+  router.post('/api/ai/warm/:model', authenticate, requireGrowerTools, limit('model-warmup', 8), (req, res) => {
+    const { model } = req.params;
+    if (model !== 'disease' && model !== 'growth') throw new HttpError(404, 'Model not found.');
+    const warm = model === 'disease' ? warmDiseaseModel : warmGrowthModel;
+    void warm().catch(() => {});
+    res.status(202).json({ success: true });
+  });
   router.post('/api/disease-detect', authenticate, requireGrowerTools, limit('disease', 6),
     json({ limit: '7mb', strict: true }), createDiseaseDetection(providers.detectDisease));
   router.post('/growth', authenticate, requireGrowerTools, limit('growth', 10),
@@ -40,8 +50,13 @@ export function createPostgresAiRouter({ authenticate, getRedis, providers = {},
       if (!turns.length) throw new HttpError(404, 'Conversation was not found.');
       res.json({ turns });
     });
-    router.delete('/api/chat/conversations/:id', authenticate, requireGrowerTools, workspaceAccess, limit('chat-delete', 30), async (req, res) => {
-      await archive.remove(req.user.uid, req.params.id);
+    router.patch(['/api/chat/conversations/:id', '/api/chat/workspace/conversations/:id'], authenticate, requireGrowerTools,
+      ...chatWorkspace, limit('chat-rename', 30), json({ limit: '1kb', strict: true }), async (req, res) => {
+        const title = text(req.body?.title, 'conversation title', 80);
+        res.json({ conversation: await archive.rename(workspaceAccount(req).uid, req.params.id, title) });
+      });
+    router.delete(['/api/chat/conversations/:id', '/api/chat/workspace/conversations/:id'], authenticate, requireGrowerTools, ...chatWorkspace, limit('chat-delete', 30), async (req, res) => {
+      await archive.remove(workspaceAccount(req).uid, req.params.id);
       res.status(204).end();
     });
   }

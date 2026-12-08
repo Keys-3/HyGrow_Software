@@ -282,10 +282,11 @@ function mountDisease(OS, dimensions, focused = true) {
     'expo-router': { useRouter: () => ({}), useIsFocused: () => focused },
     '../../../src/components/ai/DiseaseCamera': { __esModule: true, default: 'DiseaseCamera' },
     '../../../src/store/useAppStore': { __esModule: true, default: select => select({ user: { id: 'owner' } }) },
-    '../../../src/store/deviceDirectory': { useDeviceDirectory: () => ({ uid: 'owner', activeDeviceId: 'wrong', devices: [
+    '../../../src/components/AccountWorkspace': { useAccountWorkspace: () => null },
+    '../../../src/hooks/useWorkspaceDevices': { useWorkspaceDevices: () => ({ directory: { uid: 'owner', activeDeviceId: 'wrong', devices: [
       { deviceId: 'wrong', name: 'Methi board', activeCrop: 'Fenugreek (Methi)' },
       { deviceId: 'correct', name: 'Tomato board', activeCrop: 'Tomato (Tamatar)' },
-    ] }) },
+    ] } }) },
     '../../../src/theme/theme': { useThemeColors: () => theme, typography: {}, spacing: scale, borderRadius: scale },
   });
   return () => { cursor = 0; return Disease(); };
@@ -341,11 +342,14 @@ test('yield puts the estimate and device picker in a wide side column and keeps 
   for (const dimensions of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
     const Yield = loadRoute('(tabs)/ai/yield.js', {
       'react-native': { ...native, useWindowDimensions: () => dimensions },
-      'expo-router': { useRouter: () => ({}) },
+      'expo-router': { useRouter: () => ({}), useIsFocused: () => false },
       '../../../src/store/useAppStore': { __esModule: true, default: select => select({ user: { id: 'owner' } }) },
-      '../../../src/store/deviceDirectory': { managedSetId: id => id, useDeviceDirectory: () => ({ uid: 'owner', devices: [
+      '../../../src/components/AccountWorkspace': { useAccountWorkspace: () => null },
+      '../../../src/hooks/useWorkspaceTelemetry': { useWorkspaceTelemetry: () => ({}) },
+      '../../../src/store/deviceDirectory': { managedSetId: id => id },
+      '../../../src/hooks/useWorkspaceDevices': { useWorkspaceDevices: () => ({ directory: { uid: 'owner', devices: [
         { deviceId: 'board', name: 'Grow room', activeCrop: 'Fenugreek (Methi)' },
-      ] }) },
+      ] } }) },
       '../../../src/hooks/useSensorData': { __esModule: true, default: () => ({}) },
       '../../../src/services/growthPrediction': { GROWTH_SENSOR_FIELDS: [] },
       '../../../src/utils/yieldInputs': { buildYieldReadings: () => ({ values: {}, sources: {} }) },
@@ -367,10 +371,11 @@ test('yield puts the estimate and device picker in a wide side column and keeps 
 test('Ask HyGrow measures the native route origin for iOS keyboard avoidance', () => {
   let keyboardOffset = null;
   let workspace = null;
+  let askStateIndex = 0;
   const opened = [];
   const Ask = loadRoute('(tabs)/ai/ask.js', {
     react: { useMemo: callback => callback(), useCallback: callback => callback, useEffect: noop,
-      useRef: current => ({ current }), useState: value => value === null
+      useRef: current => ({ current }), useState: value => askStateIndex++ === 11
         ? [keyboardOffset, next => { keyboardOffset = next; }] : [value, noop] },
     'react-native': { ...native, Platform: { ...native.Platform, OS: 'ios' }, KeyboardAvoidingView: 'KeyboardAvoidingView', Keyboard: { dismiss: noop },
       PanResponder: { create: () => ({ panHandlers: {} }) },
@@ -386,15 +391,16 @@ test('Ask HyGrow measures the native route origin for iOS keyboard avoidance', (
     }) },
     '../../../src/theme/theme': { useThemeColors: () => theme, typography: {}, spacing: scale, borderRadius: scale },
   });
-  const [frame] = collect(Ask(), node => node.testID === 'ask-hygrow-keyboard-frame');
+  const renderAsk = () => { askStateIndex = 0; return Ask(); };
+  const [frame] = collect(renderAsk(), node => node.testID === 'ask-hygrow-keyboard-frame');
   frame.ref.current = { measureInWindow: callback => callback(0, 102, 390, 708) };
   frame.onLayout();
-  const [keyboardView] = collect(Ask(), node => node.type === 'KeyboardAvoidingView');
+  const [keyboardView] = collect(renderAsk(), node => node.type === 'KeyboardAvoidingView');
   assert.equal(keyboardView.behavior, 'padding');
   assert.equal(keyboardView.keyboardVerticalOffset, 102);
   assert.ok(collect(keyboardView, node => node.testID === 'ask-hygrow-composer').length);
   workspace = { account: { id: 'selected-farmer' }, actorId: 'administrator' };
-  const [savedChat] = collect(Ask(), node => node.accessibilityState && Object.hasOwn(node.accessibilityState, 'selected'));
+  const [savedChat] = collect(renderAsk(), node => node.accessibilityState && Object.hasOwn(node.accessibilityState, 'selected'));
   savedChat.onPress();
   assert.deepEqual(opened, ['fixture-thread']);
 });
