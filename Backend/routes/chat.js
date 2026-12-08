@@ -5,6 +5,7 @@ import { chatId } from '../services/chatArchive.js';
 import { chatIntent, groundedReply, recommendations } from '../services/chatGrounding.js';
 import { seasonalQuestion } from '../services/cropSeasonAdvice.js';
 import { actionCommand, actionSchema, asksForChange } from '../services/chatActions.js';
+import { workspaceAccount } from '../middleware/adminWorkspace.js';
 import { withTimeout } from '../services/modelClient.js';
 
 const providerReasons = new Set(['ACCESS_TOKEN_TYPE_UNSUPPORTED', 'API_KEY_INVALID', 'API_KEY_SERVICE_BLOCKED',
@@ -76,7 +77,9 @@ export function createChatHandler(deps = {}) {
   let useFallbackUntil = 0;
   return async (req, res) => {
     const message = text(req.body?.message, 'message', 4000);
-    const uid = req.user?.uid;
+    const account = workspaceAccount(req);
+    const uid = account?.uid;
+    const actions = req.workspaceAccount ? null : deps.actions;
     const { archive, retrieve } = deps;
     const conversation = archive && req.body.conversationId !== undefined
       ? { id: chatId(req.body.conversationId), requestId: chatId(req.body.requestId) } : null;
@@ -115,7 +118,7 @@ export function createChatHandler(deps = {}) {
       const priorQuestion = message.length < 90 && /^(?:what about|and|why|how about|then|what should i do)/i.test(message)
         ? history.filter(entry => entry.role === 'user').at(-1)?.text : null;
       try { return await withTimeout(retrieve(uid, req.body.deviceId, priorQuestion ? message + '\n' + priorQuestion.slice(0, 380) : message,
-        req.user?.profileDetails, req.user), 3_000); }
+        account?.profileDetails, account), 3_000); }
       catch (error) {
         if (error instanceof HttpError && error.status === 400) throw error;
         warn('[chat] Account context could not be loaded.');
@@ -125,10 +128,10 @@ export function createChatHandler(deps = {}) {
     const redirect = directlyBlocked(message);
     if (redirect) return send(redirect);
     if (greeting.test(message)) return send('Hi, I’m HyGrow. What are you growing?');
-    const requestedAction = deps.actions && actionCommand.exec(message.trim());
+    const requestedAction = actions && actionCommand.exec(message.trim());
     if (requestedAction) {
       try {
-        const result = await deps.actions.settle(req.user, conversation?.id, requestedAction[1], requestedAction[2],
+        const result = await actions.settle(account, conversation?.id, requestedAction[1], requestedAction[2],
           /^Bearer\s+([^\s]+)$/i.exec(req.get('Authorization') ?? '')?.[1]);
         return send(result.reply, null, true, result.updated);
       } catch (error) {
@@ -138,7 +141,7 @@ export function createChatHandler(deps = {}) {
     if (deps.seasonAdvice && seasonalQuestion(message)) {
       const context = await getContext();
       const devices = context?.portfolio ?? (context?.state === 'selected' ? [context] : []);
-      return send(await deps.seasonAdvice(req.user?.profileDetails, message, context?.crop?.name, devices, context?.evidence), context);
+      return send(await deps.seasonAdvice(account?.profileDetails, message, context?.crop?.name, devices, context?.evidence), context);
     }
     const intent = retrieve ? chatIntent(message) : null;
     if (intent) {
@@ -217,7 +220,7 @@ export function createChatHandler(deps = {}) {
     if (!decision.allowed) return send(scopeRedirect);
 
     const context = await getContext();
-    if (deps.actions && asksForChange.test(message)) {
+    if (actions && asksForChange.test(message)) {
       const proposal = await callGemini({
         contents: [{ role: 'user', parts: [{ text: message }] }],
         systemInstruction: { parts: [{ text: 'Extract one explicitly requested HyGrow change. Return none for a question, advice, hypothetical, unsupported action, or ambiguous intent. Use the exact device or inventory name from the user. Thresholds require day, night, or both and at least one numeric boundary. For theme use enabled=true for dark and false for light. Only extract fields the user explicitly supplied. Never invent target names, numbers, units, or instructions.' }] },
@@ -227,7 +230,7 @@ export function createChatHandler(deps = {}) {
       try { plan = JSON.parse(displayedText(proposal)); } catch { /* No actionable proposal. */ }
       if (plan && plan.action !== 'none') {
         try {
-          const preview = await deps.actions.propose(req.user, conversation?.id, plan);
+          const preview = await actions.propose(account, conversation?.id, plan);
           if (preview) return send(preview, context);
         } catch (error) {
           return send(error instanceof HttpError && error.status < 500 ? error.message : 'I couldn’t prepare the edit. Try again or use the settings screen.', context);

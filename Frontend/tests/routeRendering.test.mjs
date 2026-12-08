@@ -376,6 +376,8 @@ test('Ask HyGrow measures the native route origin for iOS keyboard avoidance', (
     'expo-router': { useRouter: () => ({}), useLocalSearchParams: () => ({}), useIsFocused: () => true },
     'react-native-reanimated': { useReducedMotion: () => true },
     '../../../src/store/useAppStore': { __esModule: true, default: select => select({ user: { id: 'farmer' } }) },
+    '../../../src/hooks/useWorkspaceDevices': { useWorkspaceDevices: () => ({ directory: { devices: [] } }) },
+    '../../../src/components/AccountWorkspace': { useAccountWorkspace: () => null },
     '../../../src/hooks/useAskHyGrow': { useAskHyGrow: () => ({ messages: [], suggestions: [], conversations: [] }) },
     '../../../src/theme/theme': { useThemeColors: () => theme, typography: {}, spacing: scale, borderRadius: scale },
   });

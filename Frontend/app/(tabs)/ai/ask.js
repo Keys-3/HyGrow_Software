@@ -1,3 +1,5 @@
+import { useAccountWorkspace } from '../../../src/components/AccountWorkspace';
+import { useWorkspaceDevices } from '../../../src/hooks/useWorkspaceDevices';
 import React, { useCallback, useState, useRef, useEffect, useMemo } from 'react';
 import {
   View,
@@ -96,8 +98,12 @@ export default function AskAIScreen() {
   const themeColors = useThemeColors();
   const compact = width < 600;
   const styles = useMemo(() => createStyles(themeColors, compact, showSidebar), [themeColors, compact, showSidebar]);
-  const uid = useAppStore(state => state.user?.id);
-  const chat = useAskHyGrow(uid);
+  const workspace = useAccountWorkspace();
+  const actor = useAppStore(state => state.user?.id);
+  const uid = workspace?.account.id ?? actor;
+  const { directory } = useWorkspaceDevices(workspace, focused);
+  const selectedDevice = workspace ? directory.devices.find(device => device.deviceId === directory.activeDeviceId) : undefined;
+  const chat = useAskHyGrow(uid, workspace, selectedDevice);
   const [inputText, setInputText] = useState('');
   const [composerFocused, setComposerFocused] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -205,7 +211,7 @@ export default function AskAIScreen() {
   }
 
   const submitQuestion = async question => {
-    const notes = observationDraftText(question);
+    const notes = workspace ? null : observationDraftText(question);
     if (notes !== null) {
       draftObservation(notes);
       return;
@@ -225,7 +231,7 @@ export default function AskAIScreen() {
   };
 
   const selectChat = id => {
-    if (chat.isBusy) return;
+    if (workspace || chat.isBusy) return;
     Keyboard.dismiss();
     setInputText('');
     setHistoryOpen(false);
@@ -305,11 +311,11 @@ export default function AskAIScreen() {
               <MessageSquare size={16} color={themeColors.accent} />
               <Text numberOfLines={2} style={styles.historyLabel}>{item.title}</Text>
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${item.title}`}
+            {!workspace && <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${item.title}`}
               onPress={() => requestDelete(item)} disabled={chat.isBusy}
               style={({ pressed }) => [styles.historyDelete, pressed && styles.selectedHistory]}>
               <Trash2 size={15} color={themeColors.textMuted} />
-            </Pressable>
+            </Pressable>}
           </View>;
         })}
         {chat.archiveError ? <TouchableOpacity accessibilityRole="button" onPress={chat.refresh} style={styles.historyRow}>
@@ -427,7 +433,7 @@ export default function AskAIScreen() {
                 </TouchableOpacity> : <View style={styles.starter}>
                 <View style={styles.starterIcon}><Sparkles color={themeColors.accent} size={20} /></View>
                 <Text style={styles.starterTitle}>What would you like to check?</Text>
-                <Text style={styles.starterCopy}>Compare your devices, search crop logs, plan what to grow, or ask for a settings or inventory change.</Text>
+                <Text style={styles.starterCopy}>{workspace ? 'Compare devices, search crop logs, or plan what to grow for this account.' : 'Compare your devices, search crop logs, plan what to grow, or ask for a settings or inventory change.'}</Text>
                 {uid && !inputText.trim() && suggestions(chat.suggestions, true)}
               </View>}
               ListFooterComponent={chat.sending ? <View style={styles.typingIndicatorContainer}>

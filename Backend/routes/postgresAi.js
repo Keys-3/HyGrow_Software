@@ -5,6 +5,7 @@ import { HttpError } from '../utils/errors.js';
 import { createChatHandler } from './chat.js';
 import { createDiseaseDetection } from './disease.js';
 import { recommendations } from '../services/chatGrounding.js';
+import { workspaceAccount } from '../middleware/adminWorkspace.js';
 
 function requireGrowerTools(req, _res, next) {
   if (!['farmer', 'admin'].includes(req.user?.role) || req.user?.hygrowDevice) {
@@ -13,11 +14,17 @@ function requireGrowerTools(req, _res, next) {
   next();
 }
 
-export function createPostgresAiRouter({ authenticate, getRedis, providers = {} }) {
+export function createPostgresAiRouter({ authenticate, getRedis, providers = {}, workspaceAccess = (_req, _res, next) => next() }) {
   const router = Router();
   const limit = (scope, max) => createRedisRateLimit(getRedis, {
     scope: `ai-${scope}`, max, windowMs: 60_000, key: req => req.user.uid,
   });
+  const chatWorkspace = [workspaceAccess, (req, _res, next) => {
+    if (/^\/api\/chat\/workspace(?:\/|$)/i.test(req.path) && !req.workspaceAccount) {
+      throw new HttpError(403, 'Select a farmer account to open this workspace.');
+    }
+    next();
+  }];
 
   router.post('/api/disease-detect', authenticate, requireGrowerTools, limit('disease', 6),
     json({ limit: '7mb', strict: true }), createDiseaseDetection(providers.detectDisease));
@@ -26,25 +33,25 @@ export function createPostgresAiRouter({ authenticate, getRedis, providers = {} 
   router.use(['/api/chat', '/chat'], (_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
   const { archive, retrieve } = providers.chat ?? {};
   if (archive) {
-    router.get('/api/chat/conversations', authenticate, requireGrowerTools, limit('chat-history', 30),
-      async (req, res) => res.json({ conversations: await archive.list(req.user.uid) }));
-    router.get('/api/chat/conversations/:id', authenticate, requireGrowerTools, limit('chat-history', 30), async (req, res) => {
-      const turns = await archive.turns(req.user.uid, req.params.id);
+    router.get(['/api/chat/conversations', '/api/chat/workspace/conversations'], authenticate, requireGrowerTools, ...chatWorkspace, limit('chat-history', 30),
+      async (req, res) => res.json({ conversations: await archive.list(workspaceAccount(req).uid) }));
+    router.get(['/api/chat/conversations/:id', '/api/chat/workspace/conversations/:id'], authenticate, requireGrowerTools, ...chatWorkspace, limit('chat-history', 30), async (req, res) => {
+      const turns = await archive.turns(workspaceAccount(req).uid, req.params.id);
       if (!turns.length) throw new HttpError(404, 'Conversation was not found.');
       res.json({ turns });
     });
-    router.delete('/api/chat/conversations/:id', authenticate, requireGrowerTools, limit('chat-delete', 30), async (req, res) => {
+    router.delete('/api/chat/conversations/:id', authenticate, requireGrowerTools, workspaceAccess, limit('chat-delete', 30), async (req, res) => {
       await archive.remove(req.user.uid, req.params.id);
       res.status(204).end();
     });
   }
   if (retrieve) {
-    router.get('/api/chat/suggestions', authenticate, requireGrowerTools, limit('chat-history', 30), async (req, res) => {
-      const context = await retrieve(req.user.uid, req.query.deviceId);
+    router.get(['/api/chat/suggestions', '/api/chat/workspace/suggestions'], authenticate, requireGrowerTools, ...chatWorkspace, limit('chat-history', 30), async (req, res) => {
+      const context = await retrieve(workspaceAccount(req).uid, req.query.deviceId);
       res.json({ suggestions: recommendations(context) });
     });
   }
-  router.post(['/api/chat', '/chat'], authenticate, requireGrowerTools, limit('chat', 12),
+  router.post(['/api/chat', '/chat', '/api/chat/workspace'], authenticate, requireGrowerTools, ...chatWorkspace, limit('chat', 12),
     json({ limit: '512kb', strict: true }), createChatHandler(providers.chat));
   return router;
 }

@@ -5,6 +5,10 @@ const id = '[a-z0-9_-]+';
 const device = '/devices/' + id;
 const cycle = device + '/cycles/' + id;
 const rules = {
+  chat: [
+    [['GET'], /^\/api\/chat\/workspace\/(?:conversations(?:\/[a-z0-9-]+)?|suggestions)$/i, ['farmer']],
+    [['POST'], /^\/api\/chat\/workspace$/i, ['farmer']],
+  ],
   market: [
     [['GET', 'POST'], /^\/inventory$/i, ['farmer']],
     [['GET'], /^\/inventory\/listings$/i, ['farmer']],
@@ -34,8 +38,9 @@ export function createAdminWorkspaceAccess(pool, area) {
     const path = req.path.replace(/\/$/, '');
     const rule = rules[area].find(([methods, pattern]) => methods.includes(req.method) && pattern.test(path));
     if (!rule) throw new HttpError(403, 'This action is unavailable in an admin workspace.');
+    const columns = area === 'chat' ? 'uid, role, profile_details AS "profileDetails"' : 'uid, role';
     const { rows: [account] } = await pool.query(
-      'SELECT uid, role FROM hygrow_accounts WHERE uid = $1 AND role = ANY($2::text[])', [uid, rule[2]]);
+      'SELECT ' + columns + ' FROM hygrow_accounts WHERE uid = $1 AND role = ANY($2::text[])', [uid, rule[2]]);
     if (!account) throw new HttpError(404, 'Account not found for this action.');
     req.workspaceAccount = account;
     next();

@@ -30,14 +30,14 @@ export default function AIToolsScreen() {
   return <PageScrollView testID="ai-tools-page" contentContainerStyle={styles.page}>
     <View style={styles.intro}>
       <Text role="heading" aria-level={1} style={styles.title}>AI Tools</Text>
-      {!workspace && <PressableScale accessibilityRole="button" accessibilityLabel="Ask HyGrow" testID="quick-ask"
+      <PressableScale accessibilityRole="button" accessibilityLabel="Ask HyGrow" testID="quick-ask"
         activeScale={0.99} style={styles.quickAsk}
         {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}
         onPress={() => router.push({ pathname: '/(tabs)/ai/ask', params: { compose: '1' } })}>
         <Sparkles color={theme.accent} size={20} strokeWidth={1.8} />
         <Text style={styles.question}>Ask a growing question…</Text>
         <View style={styles.quickArrow}><ArrowUpRight color={theme.accent} size={18} strokeWidth={2} /></View>
-      </PressableScale>}
+      </PressableScale>
     </View>
     {!!workspace?.aiHistory && <View style={styles.history}>
       <Text accessibilityRole="header" style={styles.cardTitle}>Saved conversations</Text>

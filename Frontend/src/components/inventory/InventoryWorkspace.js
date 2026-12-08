@@ -170,15 +170,15 @@ export default function InventoryWorkspace({ section = 'available' }) {
 
 const createStyles = (theme, isMobile = false) =>
   StyleSheet.create({
-    stockCard: { flexDirection: isMobile ? 'column' : 'row', alignItems: isMobile ? 'stretch' : 'center', gap: 16, padding: spacing.md, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.xl, backgroundColor: theme.surface, minWidth: 0, maxWidth: '100%' },
+    stockCard: { flexDirection: isMobile ? 'column' : 'row', alignItems: isMobile ? 'stretch' : 'center', gap: isMobile ? 16 : 20, padding: isMobile ? spacing.md : spacing.lg, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.xl, backgroundColor: theme.surface, minWidth: 0, maxWidth: '100%' },
     stockTop: { flexDirection: 'row', alignItems: 'center', gap: 12, minWidth: 0, flex: isMobile ? undefined : 1 },
-    stockThumb: { width: 64, height: 64, borderRadius: borderRadius.md, backgroundColor: theme.surfaceLight },
+    stockThumb: { width: isMobile ? 96 : 120, height: isMobile ? 96 : 120, borderRadius: borderRadius.md, backgroundColor: theme.surfaceLight },
     stockCopy: { flex: 1, minWidth: 0, gap: 5 },
-    stockTitle: { fontSize: 16, lineHeight: 22, fontWeight: '600', color: theme.text, flexShrink: 1 },
+    stockTitle: { fontSize: 19, lineHeight: 25, fontWeight: '700', color: theme.text, flexShrink: 1 },
     stockCaption: { fontSize: 12, lineHeight: 18, color: theme.textSecondary, flexShrink: 1 },
     stockNumbers: { flexDirection: 'row', gap: 16, minWidth: 0, flexBasis: isMobile ? 'auto' : 200, maxWidth: '100%' },
     stockNumber: { flex: 1, minWidth: 0, gap: 3 },
-    stockValue: { fontSize: 15, lineHeight: 22, fontWeight: '600', color: theme.text, flexShrink: 1 },
+    stockValue: { fontSize: 17, lineHeight: 24, fontWeight: '600', color: theme.text, flexShrink: 1 },
     stockFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, minWidth: 0, flexBasis: isMobile ? 'auto' : 200, borderTopWidth: isMobile ? 1 : 0, borderTopColor: theme.border, paddingTop: isMobile ? 12 : 0 },
     stockState: { fontSize: 12, fontWeight: '600', flexShrink: 1, backgroundColor: theme.surfaceLight, paddingHorizontal: 10, paddingVertical: 6, borderRadius: borderRadius.full, overflow: 'hidden' },
     stockManage: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, paddingHorizontal: 10, borderRadius: borderRadius.md, backgroundColor: theme.surfaceLight },

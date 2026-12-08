@@ -124,7 +124,8 @@ const createStyles = (theme, compact) =>
     card: {
       flex: 1,
       borderRadius: borderRadius.lg,
-      padding: compact ? spacing.sm : 12,
+      minHeight: compact ? 148 : 192,
+      padding: compact ? 12 : spacing.md,
       borderWidth: 1,
       borderColor: theme.border,
       overflow: 'hidden',
@@ -150,7 +151,7 @@ const createStyles = (theme, compact) =>
       alignItems: 'center',
       flexWrap: 'wrap',
       gap: spacing.xs,
-      marginBottom: spacing.xs,
+      marginBottom: spacing.sm,
       zIndex: 1,
     },
     sensorLabel: {
@@ -189,7 +190,7 @@ const createStyles = (theme, compact) =>
     },
     value: {
       color: theme.text,
-      fontSize: compact ? 22 : 28,
+      fontSize: compact ? 27 : 34,
       fontWeight: '800',
       letterSpacing: -0.8,
     },

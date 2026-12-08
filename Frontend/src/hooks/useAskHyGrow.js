@@ -20,7 +20,7 @@ const toMessages = turns => turns.flatMap(({ id, question, reply }) => [
   ...(reply ? [{ id: id + '-assistant', role: 'assistant', text: reply }] : []),
 ]);
 
-async function request(path, options) {
+async function requestChat(path, options) {
   const controller = new AbortController();
   const parentSignal = options?.signal;
   const abort = () => controller.abort();
@@ -41,9 +41,15 @@ async function request(path, options) {
   }
 }
 
-export function useAskHyGrow(uid) {
-  const deviceId = useDeviceDirectory(state => state.uid === uid ? state.activeDeviceId : null);
-  const device = useDeviceDirectory(state => state.uid === uid ? state.devices.find(device => device.deviceId === deviceId) : null);
+export function useAskHyGrow(uid, workspace, selectedDevice) {
+  const actorId = workspace?.actorId ?? uid;
+  const ownDevice = useDeviceDirectory(state => state.uid === uid ? state.devices.find(device => device.deviceId === state.activeDeviceId) : null);
+  const device = workspace ? selectedDevice : ownDevice;
+  const deviceId = device?.deviceId;
+  const request = (path, options) => requestChat(workspace ? '/workspace' + path : path, {
+    ...options,
+    ...(workspace && { headers: { ...options?.headers, 'X-HyGrow-Account': uid } }),
+  });
   const [archive, setArchive] = useState(null);
   const [chat, setChat] = useState(null);
   const [pending, setPending] = useState(null);
@@ -70,9 +76,9 @@ export function useAskHyGrow(uid) {
     if (!uid) return;
     const controller = new AbortController();
     controllers.current.archive = controller;
-    const isCurrent = captureAuthSession(uid);
+    const isCurrent = captureAuthSession(actorId);
     setArchiveError(false);
-    void readLegacyChat(AsyncStorage, uid).then(legacy => {
+    if (!workspace) void readLegacyChat(AsyncStorage, uid).then(legacy => {
       if (!controller.signal.aborted && isCurrent()) {
         setArchive(previous => ({ uid, legacy, conversations: previous?.uid === uid ? previous.conversations : [] }));
       }
@@ -85,12 +91,12 @@ export function useAskHyGrow(uid) {
       if (!controller.signal.aborted && isCurrent()) setArchiveError(true);
     });
     return () => controller.abort();
-  }, [uid, revision]);
+  }, [actorId, uid, revision]);
 
   useEffect(() => {
     if (!uid) return;
     const controller = new AbortController();
-    const isCurrent = captureAuthSession(uid);
+    const isCurrent = captureAuthSession(actorId);
     const query = deviceId ? '?deviceId=' + encodeURIComponent(deviceId) : '';
     void request('/suggestions' + query, { signal: controller.signal }).then(({ suggestions }) => {
       if (!controller.signal.aborted && isCurrent() && Array.isArray(suggestions) && suggestions.length) {
@@ -98,7 +104,7 @@ export function useAskHyGrow(uid) {
       }
     }).catch(() => {});
     return () => controller.abort();
-  }, [uid, deviceId]);
+  }, [actorId, uid, deviceId]);
 
   function startNew() {
     if (!uid || controllers.current.send || controllers.current.remove) return false;
@@ -110,7 +116,7 @@ export function useAskHyGrow(uid) {
 
   async function open(id) {
     if (!uid || controllers.current.send || controllers.current.remove) return;
-    const isCurrent = captureAuthSession(uid);
+    const isCurrent = captureAuthSession(actorId);
     if (!isCurrent()) return;
     controllers.current.open?.abort();
     retry.current = null;
@@ -151,8 +157,8 @@ export function useAskHyGrow(uid) {
   }
 
   async function remove(id) {
-    const isCurrent = captureAuthSession(uid);
-    if (!uid || !isCurrent() || controllers.current.remove || controllers.current.send || controllers.current.open) return false;
+    const isCurrent = captureAuthSession(actorId);
+    if (workspace || !uid || !isCurrent() || controllers.current.remove || controllers.current.send || controllers.current.open) return false;
     const controller = new AbortController();
     controllers.current.remove = controller;
     setDeletingUid(uid);
@@ -173,7 +179,7 @@ export function useAskHyGrow(uid) {
   }
 
   async function send(question) {
-    const isCurrent = captureAuthSession(uid);
+    const isCurrent = captureAuthSession(actorId);
     if (!uid || !isCurrent() || controllers.current.remove || controllers.current.send || current?.loading || current?.error) return false;
     const from = current?.id ?? null;
     const attempt = retry.current?.question === question && retry.current?.from === from
@@ -249,7 +255,7 @@ export function useAskHyGrow(uid) {
     messages: sending ? [...messages.filter(item => item.id !== pending.message.id), pending.message] : messages,
     selectedConversationId: sending ? pending.id : current?.id,
     sending, isBusy, isDeleting, archiveError, deviceName: device?.name,
-    observationTarget: device?.activeCycleId ? {
+    observationTarget: !workspace && device?.activeCycleId ? {
       deviceId: device.deviceId, cycleId: device.activeCycleId, label: device.activeCrop || device.name,
     } : null,
     conversations: legacy ? [...conversations, { id: legacyId, title: 'Saved on this device' }] : conversations,

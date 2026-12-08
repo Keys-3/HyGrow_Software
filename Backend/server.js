@@ -145,6 +145,7 @@ async function startCoolify() {
       googleRouter: google ? createPostgresGoogleAccountsRouter({ google, authLimits: authLimits.slice(0, 1) }) : undefined,
       aiRouter: createPostgresAiRouter({
         authenticate: authenticateAccount, getRedis: runtime.getRedis,
+        workspaceAccess: createAdminWorkspaceAccess(runtime.pool, 'chat'),
         providers: { chat: { archive: chatArchive, retrieve: createChatGrounding(devices, Date.now, marketplace),
           actions: createChatActions({ getRedis: runtime.getRedis, devices, marketplace, accounts }),
           seasonAdvice: createCropSeasonAdvice(), fallbackModel: 'gemini-flash-lite-latest' } },

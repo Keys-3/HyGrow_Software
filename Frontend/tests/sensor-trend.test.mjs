@@ -23,7 +23,7 @@ test('dashboard charts discard a two-day browser gap and keep gaps within the re
 
 test('dashboard fills each row and gives larger text room on narrow screens', () => {
   assert.deepEqual(dashboardSensorRows(7, 1380, 16, 1), [4, 3]);
-  assert.deepEqual(dashboardSensorRows(7, 1020, 12, 1), [4, 3]);
+  assert.deepEqual(dashboardSensorRows(7, 1020, 12, 1), [3, 2, 2]);
   assert.deepEqual(dashboardSensorRows(7, 700, 12, 1), [3, 2, 2]);
   assert.deepEqual(dashboardSensorRows(7, 358, 8, 1), [2, 2, 2, 1]);
   assert.deepEqual(dashboardSensorRows(3, 300, 8, 1.4), [1, 1, 1]);

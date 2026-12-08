@@ -4,6 +4,7 @@ import express from 'express';
 import { createAdminWorkspaceAccess } from '../middleware/adminWorkspace.js';
 import { createPostgresMarketplaceRouter } from '../routes/postgresMarketplace.js';
 import { createDeviceSetupRouter } from '../routes/deviceSetup.js';
+import { createPostgresAiRouter } from '../routes/postgresAi.js';
 import { HttpError, errorHandler } from '../utils/errors.js';
 import { request } from './helpers.js';
 
@@ -28,6 +29,21 @@ function fixture() {
     next();
   }
   const app = express();
+  const chats = new Map();
+  app.use(createPostgresAiRouter({
+    authenticate, workspaceAccess: createAdminWorkspaceAccess(pool, 'chat'),
+    getRedis: async () => ({ withAbortSignal: () => ({ eval: async () => 1 }) }),
+    providers: { chat: { archive: {
+      async list(uid) { return chats.has(uid) ? [{ id: chats.get(uid).conversationId, title: 'Saved chat' }] : []; },
+      async turns(uid, id) { return chats.get(uid)?.conversationId === id ? [chats.get(uid)] : []; },
+      async findTurn() { return null; },
+      async saveTurn(uid, conversationId, id, question, reply) {
+        const turn = { id, conversationId, question, reply };
+        chats.set(uid, turn);
+        return turn;
+      },
+    } } },
+  }));
   app.use('/market', createPostgresMarketplaceRouter({
     authenticate, writeLimits: [], workspaceAccess: createAdminWorkspaceAccess(pool, 'market'),
     marketplace: {
@@ -91,4 +107,17 @@ test('admin log writes use the selected device owner and cannot access credentia
     [{ uid: farmer, dateString: '2026-12-07' }]);
   assert.equal((await send('POST', '/devices/devices/b1/owners/transfer', { target: farmer })).status, 403);
   assert.equal((await send('POST', '/devices/claim', { target: farmer })).status, 403);
+});
+
+test('the admin chatbot opens and saves only the selected farmer’s conversations', async () => {
+  const { send } = fixture();
+  const body = { message: 'Hello', conversationId: farmer, requestId: another };
+  assert.equal((await send('POST', '/api/chat/workspace', { body })).status, 403);
+  assert.equal((await send('POST', '/API/CHAT/WORKSPACE', { body })).status, 403);
+  assert.equal((await send('POST', '/api/chat/workspace', { actor: another, target: farmer, body })).status, 403);
+  assert.equal((await send('POST', '/api/chat/workspace', { target: farmer, body })).status, 200);
+  assert.equal((await send('GET', '/api/chat/workspace/conversations/' + farmer, { target: farmer })).body.turns[0].question, 'Hello');
+  assert.equal((await send('GET', '/api/chat/workspace/conversations/' + farmer, { target: another })).status, 404);
+  assert.equal((await send('GET', '/api/chat/conversations/' + farmer, { actor: farmer })).status, 200);
+  assert.deepEqual((await send('GET', '/api/chat/conversations')).body.conversations, []);
 });

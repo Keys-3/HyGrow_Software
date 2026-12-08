@@ -1,4 +1,4 @@
-import { usePathname, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { Component, useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { ChevronDown, RefreshCw, Users, X } from 'lucide-react-native';
@@ -334,7 +334,6 @@ class WorkspaceBoundary extends Component {
 export function AdminSection({ adminId, section, screenName, selected, deviceSelections, onSelect, children }) {
   const theme = useThemeColors();
   const router = useRouter();
-  const pathname = usePathname();
   const styles = createStyles(theme);
   const [isChoosing, setChoosing] = useState(false);
   const [search, setSearch] = useState('');
@@ -345,7 +344,7 @@ export function AdminSection({ adminId, section, screenName, selected, deviceSel
     ? '/accounts?section=' + section + '&search=' + encodeURIComponent(isChoosing ? search : '') : null);
   const editableView = Boolean(selected && (screenName === 'device-thresholds' || section === 'dashboard' ||
     section === 'inventory' || section === 'orders' || section === 'plants' || section === 'market' ||
-    (section === 'ai' && pathname === '/ai')));
+    section === 'ai'));
   const detailPath = selected && (!editableView || section === 'ai') ? '/accounts/' + encodeURIComponent(selected.uid) + '/' + section : null;
   const result = useAdminRead(adminId, detailPath);
   const workspace = useMemo(() => selected ? {
