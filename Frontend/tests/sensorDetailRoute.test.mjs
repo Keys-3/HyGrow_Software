@@ -7,13 +7,14 @@ import { canonicalSensorChannel, isSensorEnabled } from '../src/utils/sensorPref
 import { SENSOR_HEALTH_KEYS, sensorNote } from '../src/utils/telemetry.ts';
 import * as dashboardTelemetry from '../src/utils/dashboardTelemetry.ts';
 import { targetStatus } from '../src/utils/plantThresholds.ts';
+import { criticalSensorAdvice } from '../src/utils/criticalSensorAdvice.ts';
 
 const src = readFileSync(new URL('../app/(tabs)/dashboard/[sensorId].js', import.meta.url), 'utf8');
 const { outputText } = ts.transpileModule(src, {
   compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS },
 });
 
-function renderRoute(sensorId, preferences = {}, current = null, activeSet, targetContext) {
+function renderRoute(sensorId, preferences = {}, current = null, activeSet, targetContext, eligible = false) {
   const jsx = (type, props) => ({ type, props });
   const modules = {
     'react/jsx-runtime': { jsx, jsxs: jsx },
@@ -26,7 +27,8 @@ function renderRoute(sensorId, preferences = {}, current = null, activeSet, targ
       sensorSets: [{ id: 'retired', crop: 'Lettuce' }],
     }),
     '../../../src/utils/sensorPreferences': { canonicalSensorChannel, isSensorEnabled },
-    '../../../src/utils/telemetry': { SENSOR_HEALTH_KEYS, sensorNote },
+    '../../../src/utils/telemetry': { SENSOR_HEALTH_KEYS, sensorNote, alertEligible: () => eligible },
+    '../../../src/utils/criticalSensorAdvice': { criticalSensorAdvice },
     '../../../src/utils/dashboardTelemetry': dashboardTelemetry,
     '../../../src/utils/plantThresholds': { targetStatus },
     '../../../src/components/SensorTrend': 'SensorTrend',
@@ -75,10 +77,19 @@ test('sensor detail uses the paired crop and its configured limits', () => {
 test('sensor detail uses the sample period and shows the matching critical status', () => {
   const route = renderRoute('temperature', {}, { temperature: 24, sensorStatus: {} }, {
     crop: 'Lettuce', thresholds: { temperature: { min: 21, max: 26 } },
-  }, { period: 'night', thresholds: { temperature: { min: 17, max: 20, warningMin: 13, warningMax: 23 } } });
+  }, { period: 'night', thresholds: { temperature: { min: 17, max: 20, warningMin: 13, warningMax: 23 } } }, true);
   const detail = JSON.stringify(route.type(route.props));
   assert.match(detail, /Night targets/);
   assert.match(detail, /Critical/);
+  assert.match(detail, /critical-sensor-steps.*Bring this reading down/);
+});
+
+test('critical tips distinguish high and low readings and skip unverified and in-range values', () => {
+  const target = { min: 5.5, max: 6.5 };
+  assert.match(criticalSensorAdvice('ph', 4, target, true).short, /raising/);
+  assert.match(criticalSensorAdvice('ph', 8, target, true).short, /lowering/);
+  assert.equal(criticalSensorAdvice('ph', 8, target, false), undefined);
+  assert.equal(criticalSensorAdvice('ph', 6, target, true), undefined);
 });
 
 test('sensor detail uses the same line chart component as dashboard cards', () => {

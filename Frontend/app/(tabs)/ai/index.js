@@ -40,7 +40,7 @@ export default function AIToolsScreen() {
       </PressableScale>
     </View>
     {!!workspace?.aiHistory && <View style={styles.history}>
-      <Text accessibilityRole="header" style={styles.cardTitle}>Saved conversations</Text>
+      <Text accessibilityRole="header" style={[styles.cardTitle, { color: theme.isDarkMode ? '#FFFFFF' : theme.text }]}>Saved conversations</Text>
       {workspace.aiHistory.loading && <ActivityIndicator accessibilityLabel="Loading conversations" color={theme.accent} />}
       {!!workspace.aiHistory.error && <PressableScale accessibilityRole="button" onPress={workspace.aiHistory.retry}>
         <Text accessibilityRole="alert" style={styles.question}>{workspace.aiHistory.error} Tap to retry.</Text>

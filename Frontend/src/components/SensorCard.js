@@ -18,6 +18,7 @@ import { getSensorStatus, getStatusColor, getStatusLabel } from '../utils/helper
 import PressableScale from './PressableScale';
 import StatusBadge from './StatusBadge';
 import SensorTrend from './SensorTrend';
+import { criticalSensorAdvice } from '../utils/criticalSensorAdvice';
 
 const SENSOR_ICONS = {
   temperature: Thermometer,
@@ -46,6 +47,7 @@ export default function SensorCard({
   switching = false,
   health,
   thresholds,
+  adviceEligible = false,
   compact = false,
 }) {
   const theme = useThemeColors();
@@ -57,6 +59,7 @@ export default function SensorCard({
     ? targetStatus(value, range)
     : thresholds ? 'unknown' : getSensorStatus(sensorKey, value);
   const statusColor = getStatusColor(status, theme);
+  const advice = criticalSensorAdvice(sensorKey, value ?? null, range, adviceEligible && status === 'critical');
   const IconComponent = SENSOR_ICONS[sensorKey] || Thermometer;
 
   const statusBadge = (
@@ -110,6 +113,11 @@ export default function SensorCard({
         </View>
 
         <SensorTrend readings={recentReadings} color={color} unit={unit} compact={compact} />
+        {!!advice && <View style={styles.advice} testID="critical-sensor-tip">
+          <Text style={styles.adviceLabel}>{advice.direction === 'low' ? 'Critically low' : 'Critically high'}</Text>
+          <Text style={styles.adviceText}>{advice.short}</Text>
+          <Text style={styles.adviceLink}>Open for steps</Text>
+        </View>}
       </LinearGradient>
     </PressableScale>
   );
@@ -199,4 +207,9 @@ const createStyles = (theme, compact) =>
       fontWeight: '600',
       color: theme.textSecondary,
     },
+    advice: { marginTop: spacing.sm, padding: spacing.sm, gap: spacing.xs,
+      borderWidth: 1, borderColor: theme.dangerBorder, borderRadius: borderRadius.md, backgroundColor: theme.surfaceLight },
+    adviceLabel: { ...typography.bodySmall, fontWeight: '700', color: theme.text },
+    adviceText: { ...typography.bodySmall, color: theme.text },
+    adviceLink: { ...typography.caption, color: theme.accent, fontWeight: '700' },
   });

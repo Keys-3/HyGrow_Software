@@ -310,6 +310,7 @@ test('the disease camera fills its screen, starts on focus and keeps three contr
     const controls = collect(screen, node => node.testID === 'disease-photo-actions')[0].children;
     assert.deepEqual(Array.from(controls, node => node.accessibilityLabel), ['Flash ' + expected, 'Take photo', 'Select from gallery']);
     assert.equal(controls[1].disabled, true);
+    assert.equal(controls[2].disabled, false);
     controls[0].onPress();
     assert.doesNotMatch(JSON.stringify(screen), /Photo tips|Close camera/);
   }

@@ -291,6 +291,7 @@ export default function DashboardScreen() {
                     switching={Boolean(switchingTo)}
                     provenance={isLastKnown && !switchingTo ? 'Saved' : undefined}
                     health={current?.sensorStatus?.[SENSOR_HEALTH_KEYS[key]]?.state}
+                    adviceEligible={live && !switchingTo && alertEligible(current, key)}
                     sensorKey={key}
                     value={value}
                     displayValue={formatSensorValue(key, value)}

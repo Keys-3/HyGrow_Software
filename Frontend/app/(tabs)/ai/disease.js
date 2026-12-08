@@ -71,11 +71,13 @@ export default function DiseaseScreen() {
   const [flash, setFlash] = useState(native ? 'auto' : 'off');
   const [webFlashAvailable, setWebFlashAvailable] = useState(false);
   const workPending = useRef(false);
+  const pendingGallery = useRef(null);
   const captureRef = useRef(null);
   const loading = analysis?.status === 'loading';
   const results = analysis?.status === 'success' ? analysis.result : null;
   const analysisError = analysis?.status === 'error' ? analysis.message : '';
   const disabled = picking || loading || !supported;
+  const galleryDisabled = picking || loading;
   const captureDisabled = cameraStatus === 'error' || cameraStatus === 'paused'
     ? picking || loading
     : disabled || cameraStatus !== 'ready';
@@ -88,11 +90,21 @@ export default function DiseaseScreen() {
   const FlashIcon = flash === 'off' ? ZapOff : Zap;
 
   useEffect(() => {
+    pendingGallery.current = null;
     setSelection(null);
     setDialog(null);
   }, [uid]);
 
   useEffect(() => {
+    const pending = pendingGallery.current;
+    if (pending?.uid === uid && supported) {
+      pendingGallery.current = null;
+      setPhoto(pending.asset);
+      setAnalysis(null);
+      setPickerError('');
+      if (!wide) setDialog('photo');
+      return;
+    }
     setPhoto(null);
     setAnalysis(null);
     setPickerError('');
@@ -153,7 +165,7 @@ export default function DiseaseScreen() {
 
   async function selectPhoto() {
     const isCurrent = currentAnalysis();
-    if (!supported || workPending.current || !isCurrent()) return;
+    if (workPending.current || !isCurrent()) return;
     workPending.current = true;
     setPickerError('');
     setPicking(true);
@@ -161,6 +173,12 @@ export default function DiseaseScreen() {
       const selection = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7, base64: true });
       const asset = selection.assets?.[0];
       if (selection.canceled || !asset || !isCurrent()) return;
+      if (!supported) {
+        pendingGallery.current = { uid, asset };
+        setShowModelCrops(true);
+        setDialog('device');
+        return;
+      }
       setPhoto(asset);
       setPicking(false);
       if (!wide) setDialog('photo');
@@ -235,6 +253,8 @@ export default function DiseaseScreen() {
           </PressableScale>
         </View>
       </View> : null}
+      {!analysis && supported && <PressableScale accessibilityRole="button" onPress={retry}
+        style={[styles.action, styles.retry]}><Text style={styles.actionLabel}>Analyze photo</Text></PressableScale>}
     </View>
   );
 
@@ -281,8 +301,8 @@ export default function DiseaseScreen() {
               <Text style={[styles.actionLabel, styles.primaryActionLabel]}>{captureLabel}</Text>
             </PressableScale>
             <PressableScale accessibilityRole="button" accessibilityLabel="Select from gallery"
-              accessibilityState={{ disabled }} disabled={disabled} onPress={selectPhoto}
-              style={[styles.action, !wide && styles.compactAction, disabled && styles.disabled]}>
+              accessibilityState={{ disabled: galleryDisabled }} disabled={galleryDisabled} onPress={selectPhoto}
+              style={[styles.action, !wide && styles.compactAction, galleryDisabled && styles.disabled]}>
               <ImagePlus size={19} color={theme.accent} />
               <Text style={styles.actionLabel}>Gallery</Text>
             </PressableScale>
@@ -314,6 +334,7 @@ export default function DiseaseScreen() {
         <SurfaceDialog title={showModelCrops ? 'Supported crops' : 'Select a device or crop'}
           testID="disease-device-dialog" onClose={closeDialog}>
           {showModelCrops ? <>
+            {pendingGallery.current && <Text style={styles.secondary}>Choose the crop in your gallery photo.</Text>}
             <PressableScale accessibilityRole="button" onPress={() => setShowModelCrops(false)} style={styles.back}>
               <ArrowLeft size={16} color={theme.accent} />
               <Text style={styles.backLabel}>Back to devices</Text>

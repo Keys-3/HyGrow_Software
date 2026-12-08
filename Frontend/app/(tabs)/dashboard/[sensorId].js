@@ -23,13 +23,14 @@ import {
   ExternalLink,
 } from 'lucide-react-native';
 
-import { sensorNote, SENSOR_HEALTH_KEYS } from '../../../src/utils/telemetry';
+import { alertEligible, sensorNote, SENSOR_HEALTH_KEYS } from '../../../src/utils/telemetry';
 import { dashboardTrendPoints, recentDashboardHistory } from '../../../src/utils/dashboardTelemetry';
 import { canonicalSensorChannel, isSensorEnabled } from '../../../src/utils/sensorPreferences';
 import SensorTrend from '../../../src/components/SensorTrend';
 import { useAccountWorkspace } from '../../../src/components/AccountWorkspace';
 import { useMultiSensorSets } from '../../../src/hooks/useMultiSensorSets';
 import { targetStatus } from '../../../src/utils/plantThresholds';
+import { criticalSensorAdvice } from '../../../src/utils/criticalSensorAdvice';
 import useAppStore from '../../../src/store/useAppStore';
 import {
   useThemeColors,
@@ -126,6 +127,14 @@ function SensorDetail({ sensorId, deviceId }) {
     unknown: themeColors.textSecondary }[rangeStatus];
   const lowOnly = sensorId === 'waterLevel' || (sensorId === 'lightIntensity' && targetContext?.period === 'day');
   const highOnly = sensorId === 'lightIntensity' && targetContext?.period === 'night';
+  const advice = criticalSensorAdvice(sensorId, currentValue, threshold,
+    !stale && !isLastKnown && source !== 'unavailable' && alertEligible(current, sensorId));
+  const adviceCard = advice && <View style={styles.adviceCard} testID="critical-sensor-steps">
+    <Text accessibilityRole="header" style={styles.adviceTitle}>{advice.direction === 'low' ? 'Bring this reading up' : 'Bring this reading down'}</Text>
+    <Text style={styles.adviceText}>{display(currentValue)} {config.unit} is {advice.direction === 'low' ? 'below' : 'above'} the crop target.</Text>
+    {advice.steps.map((step, index) => <Text key={step} style={styles.adviceText}>{index + 1}. {step}</Text>)}
+    <Text style={styles.adviceText}>Recheck the live reading after the system settles before making another adjustment.</Text>
+  </View>;
 
   const latestCard = (
     <View style={styles.valueCard} testID="sensor-detail-reading">
@@ -309,6 +318,7 @@ function SensorDetail({ sensorId, deviceId }) {
         <View style={[styles.detailGrid, validValues.length > 0 && styles.growingOverview]} testID="sensor-detail-overview">
           <View style={styles.readingColumn}>
             {latestCard}
+            {adviceCard}
             {sensorSummary}
           </View>
           {chartCard}
@@ -316,6 +326,7 @@ function SensorDetail({ sensorId, deviceId }) {
       ) : (
         <>
           {latestCard}
+          {adviceCard}
           {chartCard}
           {sensorSummary}
         </>
@@ -357,6 +368,10 @@ const createStyles = (theme, wide, compact, stackStats) =>
       color: theme.text,
       fontWeight: '600',
     },
+    adviceCard: { padding: spacing.md, gap: spacing.sm, backgroundColor: theme.surface,
+      borderWidth: 1, borderColor: theme.dangerBorder, borderRadius: borderRadius.lg },
+    adviceTitle: { ...typography.h3, color: theme.text },
+    adviceText: { ...typography.body, color: theme.text, lineHeight: 24 },
     calibrateButton: { marginTop: spacing.sm },
     header: { gap: spacing.xs },
     detailGrid: { flexDirection: 'row', gap: spacing.lg },
