@@ -143,7 +143,7 @@ export const lightColors = {
   info: '#0284C7',
   
   // Warm cream canvas
-  globalBackground: ['#FCF6EA', '#E8DCC6', '#F5EDDE'] as const,
+  globalBackground: ['#F9F2E4', '#D5E0D3', '#E7D4B9'] as const,
   background: '#F5EDDE',
   ambientGlow: 'transparent',
   

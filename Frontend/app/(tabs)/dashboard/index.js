@@ -137,8 +137,8 @@ export default function DashboardScreen() {
   const deviceControl = <PressableScale accessibilityRole="button"
     accessibilityState={sensorSets.length ? { expanded: showDeviceChooser } : undefined}
     onPress={() => sensorSets.length ? setShowDeviceChooser(true) : manageDevices()}
-    style={styles.deviceSwitch} testID="dashboard-device-control" {...(Platform.OS === 'web' && { dataSet: { hygrowGlassChrome: 'true' } })}>
-    <Text style={styles.deviceSwitchText}>{sensorSets.length ? 'Switch device' : 'Manage devices'}</Text>
+    style={[styles.deviceSwitch, styles.deviceAction]} testID="dashboard-device-control">
+    <Text style={[styles.deviceSwitchText, styles.deviceActionText]}>{sensorSets.length ? 'Switch device' : 'Manage devices'}</Text>
     {sensorSets.length > 0 && <ChevronDown size={16} color={theme.accent} />}
   </PressableScale>;
 
@@ -194,7 +194,6 @@ export default function DashboardScreen() {
                 <View style={styles.deviceCopy}>
                   <View style={styles.deviceLabelRow}>
                     <Text style={[styles.secondary, styles.deviceLabel]}>Selected device</Text>
-                    {!showIllustration && deviceControl}
                   </View>
                   <View style={styles.deviceIdentity}>
                     <View style={styles.deviceCopy}>
@@ -204,22 +203,23 @@ export default function DashboardScreen() {
                     {showCompactIllustration && <DashboardDeviceIllustration theme={theme} width={88} deviceKey={activeSet.id} />}
                   </View>
                 </View>
-                {showIllustration && <>
-                  <DashboardDeviceIllustration theme={theme} width={desktop ? 156 : 120} deviceKey={activeSet.id} />
-                  <View style={styles.deviceControlSlot}>{deviceControl}</View>
-                </>}
+                {showIllustration && <DashboardDeviceIllustration theme={theme} width={desktop ? 156 : 120} deviceKey={activeSet.id} />}
               </View>
-              {(targetSummary || (offline && isLastKnown) || canAdjust) && <View style={styles.deviceFooter} testID="dashboard-device-footer">
+              <View style={styles.deviceFooter} testID="dashboard-device-footer">
                 {offline && isLastKnown ? <Text style={styles.secondary} testID="dashboard-device-offline">Saved readings</Text>
                   : targetSummary && <View style={styles.targetSummary}>
                   <CircleCheck size={16} color={theme.accent} />
                   <Text style={styles.summaryText}>{targetSummary}</Text>
                 </View>}
-                {canAdjust && <PressableScale accessibilityRole="button" onPress={adjust}
-                  style={[styles.deviceSwitch, styles.thresholdButton]} testID="dashboard-adjust-thresholds" {...(Platform.OS === 'web' && { dataSet: { hygrowGlassChrome: 'true' } })}>
-                  <Text style={styles.deviceSwitchText}>Adjust thresholds</Text>
-                </PressableScale>}
-              </View>}
+                <View style={styles.deviceActions}>
+                  {deviceControl}
+                  {canAdjust && <PressableScale accessibilityRole="button" onPress={adjust}
+                    style={[styles.deviceSwitch, styles.deviceAction]} testID="dashboard-adjust-thresholds">
+                    <Settings2 size={17} color={theme.accent} />
+                    <Text style={[styles.deviceSwitchText, styles.deviceActionText]}>Adjust thresholds</Text>
+                  </PressableScale>}
+                </View>
+              </View>
               {!switchingTo && (localStatus || (cloudError && (live || localStatus))) && <View>
                 {cloudError && <View style={[styles.connectionLine, styles.connectionCopy]}>
                   <CloudOff size={14} color={theme.danger} />
@@ -365,26 +365,29 @@ function createStyles(theme, desktop, inset, cardGap, safeBottom) {
     subtitle: { ...typography.body, color: theme.textSecondary },
     overview: { gap: desktop ? spacing.md : spacing.sm },
     horizontalOverview: { flexDirection: 'row', alignItems: 'stretch' },
-    deviceCard: { ...surface, paddingHorizontal: desktop ? spacing.lg : 12, paddingTop: desktop ? 12 : spacing.sm, paddingBottom: spacing.xs, gap: spacing.xs, minWidth: 0 },
+    deviceCard: { ...surface, paddingHorizontal: desktop ? spacing.lg : 12, paddingTop: desktop ? 12 : spacing.sm, paddingBottom: spacing.md, gap: spacing.sm, minWidth: 0 },
     deviceWide: { flex: 2 },
     deviceBody: { flexDirection: 'row', gap: spacing.md, alignItems: 'center' },
     deviceCopy: { flex: 1, minWidth: 0, gap: 4 },
     deviceLabelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
     deviceLabel: { flexShrink: 1 },
-    deviceControlSlot: { flex: 1, minWidth: 0, alignSelf: 'stretch', alignItems: 'flex-end' },
     deviceIdentity: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     secondary: { ...typography.bodySmall, color: theme.textSecondary },
     toolbarTime: { ...typography.bodySmall, color: theme.textSecondary, fontSize: desktop ? 13 : 12, flexShrink: 1 },
     deviceName: { fontFamily: serif, color: theme.text, fontWeight: '700', fontSize: desktop ? 32 : 26, lineHeight: desktop ? 39 : 33, letterSpacing: -0.4 },
     deviceDetail: { ...typography.body, color: theme.textSecondary },
-    deviceFooter: { borderTopWidth: 1, borderTopColor: theme.border, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-    targetSummary: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flex: 1, flexBasis: 112, minWidth: 0, minHeight: 36 },
+    deviceFooter: { borderTopWidth: 1, borderTopColor: theme.border, gap: spacing.sm, paddingTop: spacing.sm },
+    targetSummary: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 24 },
     connectionLine: { minHeight: 28, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
     connectionCopy: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flex: 1, minWidth: 0 },
     connectionText: { flexShrink: 1 },
     summaryText: { color: theme.text, fontWeight: '700', fontSize: 15, flexShrink: 1 },
     deviceSwitch: { minHeight: 44, justifyContent: 'center', flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-    thresholdButton: { marginLeft: 'auto', maxWidth: '100%' },
+    deviceActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+    deviceAction: { flexGrow: 1, flexBasis: 152, maxWidth: desktop ? 224 : undefined, minHeight: 48,
+      gap: desktop ? spacing.sm : 6, paddingVertical: 8, paddingHorizontal: desktop ? 12 : 8,
+      borderWidth: 1, borderColor: theme.borderStrong, borderRadius: borderRadius.md, backgroundColor: theme.surfaceLight },
+    deviceActionText: { fontSize: desktop ? 14 : 13 },
     deviceSwitchText: { ...buttonLabelAlignment, color: theme.accent, fontSize: 14, fontWeight: '700', flexShrink: 1 },
     chooserOverlay: { flex: 1, justifyContent: desktop ? 'center' : 'flex-end', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.44)', paddingHorizontal: desktop ? inset : 0 },
     chooser: { ...surface, width: '100%', maxWidth: desktop ? 430 : undefined, maxHeight: '78%', paddingHorizontal: spacing.md, paddingTop: spacing.sm, paddingBottom: desktop ? spacing.md : Math.max(spacing.md, safeBottom), borderBottomLeftRadius: desktop ? borderRadius.xl : 0, borderBottomRightRadius: desktop ? borderRadius.xl : 0 },
