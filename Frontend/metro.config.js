@@ -30,7 +30,7 @@ config.resolver.extraNodeModules = {
         return next(req, res, callback);
       }
       const headers = {};
-      for (const name of ['authorization', 'content-type', 'content-length', 'accept']) {
+      for (const name of ['authorization', 'content-type', 'content-length', 'accept', 'x-hygrow-account']) {
         if (req.headers[name]) headers[name] = req.headers[name];
       }
       const upstream = transport.request(target, { method: req.method, path: req.url, headers }, response => {

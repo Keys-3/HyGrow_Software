@@ -21,7 +21,7 @@ test('Metro forwards Postgres API traffic through its own origin', async t => {
     let body = '';
     for await (const chunk of req) body += chunk;
     res.writeHead(201, { 'Content-Type': 'application/json', 'Set-Cookie': 'api=private' });
-    res.end(JSON.stringify({ path: req.url, token: req.headers.authorization, cookie: req.headers.cookie, body }));
+    res.end(JSON.stringify({ path: req.url, token: req.headers.authorization, account: req.headers['x-hygrow-account'], cookie: req.headers.cookie, body }));
   });
   const module = { exports: {} };
   const load = name => name === 'expo/metro-config' ? { getDefaultConfig: () => ({ resolver: {}, server: {} }) } : require(name);
@@ -33,11 +33,13 @@ test('Metro forwards Postgres API traffic through its own origin', async t => {
   const metro = await listen(t, module.exports.server.enhanceMiddleware((_req, res) => res.end('Expo page')));
   const response = await fetch(metro + '/api/account?check=1', {
     method: 'POST',
-    headers: { Authorization: 'Bearer fixture', Cookie: 'web=private' },
+    headers: { Authorization: 'Bearer fixture', 'X-HyGrow-Account': '11111111-1111-4111-8111-111111111111', Cookie: 'web=private' },
     body: '{}',
   });
   assert.equal(response.status, 201);
   assert.equal(response.headers.get('set-cookie'), null);
-  assert.deepEqual(await response.json(), { path: '/api/account?check=1', token: 'Bearer fixture', body: '{}' });
+  assert.deepEqual(await response.json(), {
+    path: '/api/account?check=1', token: 'Bearer fixture', account: '11111111-1111-4111-8111-111111111111', body: '{}',
+  });
   assert.equal(await (await fetch(metro + '/market')).text(), 'Expo page');
 });
