@@ -366,19 +366,24 @@ test('yield puts the estimate and device picker in a wide side column and keeps 
 
 test('Ask HyGrow measures the native route origin for iOS keyboard avoidance', () => {
   let keyboardOffset = null;
+  let workspace = null;
+  const opened = [];
   const Ask = loadRoute('(tabs)/ai/ask.js', {
     react: { useMemo: callback => callback(), useCallback: callback => callback, useEffect: noop,
       useRef: current => ({ current }), useState: value => value === null
         ? [keyboardOffset, next => { keyboardOffset = next; }] : [value, noop] },
-    'react-native': { ...native, Platform: { ...native.Platform, OS: 'ios' }, KeyboardAvoidingView: 'KeyboardAvoidingView',
+    'react-native': { ...native, Platform: { ...native.Platform, OS: 'ios' }, KeyboardAvoidingView: 'KeyboardAvoidingView', Keyboard: { dismiss: noop },
       PanResponder: { create: () => ({ panHandlers: {} }) },
       useWindowDimensions: () => ({ width: 390, height: 844 }) },
     'expo-router': { useRouter: () => ({}), useLocalSearchParams: () => ({}), useIsFocused: () => true },
     'react-native-reanimated': { useReducedMotion: () => true },
     '../../../src/store/useAppStore': { __esModule: true, default: select => select({ user: { id: 'farmer' } }) },
     '../../../src/hooks/useWorkspaceDevices': { useWorkspaceDevices: () => ({ directory: { devices: [] } }) },
-    '../../../src/components/AccountWorkspace': { useAccountWorkspace: () => null },
-    '../../../src/hooks/useAskHyGrow': { useAskHyGrow: () => ({ messages: [], suggestions: [], conversations: [] }) },
+    '../../../src/components/AccountWorkspace': { useAccountWorkspace: () => workspace },
+    '../../../src/hooks/useAskHyGrow': { useAskHyGrow: () => ({
+      messages: [], suggestions: [], conversations: [{ id: 'fixture-thread', title: 'Saved conversation' }],
+      open: id => opened.push(id),
+    }) },
     '../../../src/theme/theme': { useThemeColors: () => theme, typography: {}, spacing: scale, borderRadius: scale },
   });
   const [frame] = collect(Ask(), node => node.testID === 'ask-hygrow-keyboard-frame');
@@ -388,6 +393,10 @@ test('Ask HyGrow measures the native route origin for iOS keyboard avoidance', (
   assert.equal(keyboardView.behavior, 'padding');
   assert.equal(keyboardView.keyboardVerticalOffset, 102);
   assert.ok(collect(keyboardView, node => node.testID === 'ask-hygrow-composer').length);
+  workspace = { account: { id: 'selected-farmer' }, actorId: 'administrator' };
+  const [savedChat] = collect(Ask(), node => node.accessibilityState && Object.hasOwn(node.accessibilityState, 'selected'));
+  savedChat.onPress();
+  assert.deepEqual(opened, ['fixture-thread']);
 });
 
 test('iOS notification settings allow the scroll view to reveal an active verification input', () => {

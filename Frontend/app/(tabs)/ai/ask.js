@@ -231,7 +231,7 @@ export default function AskAIScreen() {
   };
 
   const selectChat = id => {
-    if (workspace || chat.isBusy) return;
+    if (chat.isBusy) return;
     Keyboard.dismiss();
     setInputText('');
     setHistoryOpen(false);
@@ -240,7 +240,7 @@ export default function AskAIScreen() {
   };
 
   function requestDelete(item) {
-    if (chat.isBusy) return;
+    if (workspace || chat.isBusy) return;
     Keyboard.dismiss();
     setDeleteTarget({ ...item, uid });
   }
