@@ -119,7 +119,7 @@ export const lightColors = {
   studioAction: 'rgba(14, 79, 59, 0.86)',
   studioActionText: '#FFFFFF',
   studioRail: ['rgba(255, 255, 255, 0.42)', 'rgba(255, 252, 244, 0.30)', 'rgba(222, 206, 177, 0.24)'] as const,
-  studioPanel: ['rgba(255, 255, 255, 0.40)', 'rgba(255, 248, 232, 0.22)'] as const,
+  studioPanel: ['rgba(255, 255, 255, 0.29)', 'rgba(255, 248, 232, 0.14)'] as const,
   purple: '#A855F7',
   purpleTint: '#F1E4FD',
   // Brand accents: Deep Forest Green
@@ -148,7 +148,7 @@ export const lightColors = {
   ambientGlow: 'transparent',
   
   // Elevated Surfaces
-  surface: 'rgba(255, 255, 255, 0.56)',
+  surface: 'rgba(255, 255, 255, 0.44)',
   surfaceLight: 'rgba(255, 252, 244, 0.48)',
   surfaceMuted: 'rgba(133, 113, 82, 0.09)',
   surfaceGlass: 'rgba(255, 252, 244, 0.52)',
@@ -162,8 +162,8 @@ export const lightColors = {
   border: '#D9CEBB',
   borderStrong: '#BDBDBD',
   borderActive: '#0A4D3C',
-  card: 'rgba(255, 255, 255, 0.48)',
-  cardBackground: 'rgba(255, 255, 255, 0.48)',
+  card: 'rgba(255, 255, 255, 0.32)',
+  cardBackground: 'rgba(255, 255, 255, 0.32)',
   overlay: 'rgba(10, 25, 18, 0.45)',
   tabBar: 'rgba(255, 252, 244, 0.62)',
   tabBarBorder: '#E4E4E4',
@@ -195,7 +195,7 @@ export const lightColors = {
   },
 
   cardGradients: {
-    default: ['rgba(255, 255, 255, 0.44)', 'rgba(255, 250, 238, 0.24)'],
+    default: ['rgba(255, 255, 255, 0.30)', 'rgba(255, 250, 238, 0.16)'],
     temperature: ['rgba(234, 88, 12, 0.06)', 'rgba(234, 88, 12, 0.01)'],
     humidity: ['rgba(2, 132, 199, 0.06)', 'rgba(2, 132, 199, 0.01)'],
     ph: ['rgba(124, 58, 237, 0.06)', 'rgba(124, 58, 237, 0.01)'],
