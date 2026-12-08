@@ -1,7 +1,6 @@
 import type { AccountWorkspace } from '../components/AccountWorkspace';
-import { getBackendUrl } from '../utils/apiConfig';
-import { requireBackendUrl } from '../utils/securityPolicy';
 import { getCoolifySessionUid, getCoolifyToken } from './coolifyAccount';
+import { coolifyAccountUrl, fetchCoolifyAccount } from './coolifyAccountPlatform';
 import type { ArchivedTelemetry } from '../utils/telemetry';
 import type { TargetRanges } from '../utils/plantThresholds';
 
@@ -96,7 +95,7 @@ async function request<T>(path: string, method = 'GET', payload?: unknown, signa
   const uid = currentUid();
   if (!uid || (workspace && workspace.actorId !== uid)) throw new Error('Sign in to manage your devices.');
   const actorToken = workspace ? getCoolifyToken() : null;
-  const origin = requireBackendUrl(getBackendUrl(), __DEV__).replace(/\/$/, '');
+  const url = coolifyAccountUrl('/api/device-setup' + path);
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal?.aborted) abort();
@@ -107,12 +106,10 @@ async function request<T>(path: string, method = 'GET', payload?: unknown, signa
     const token = getCoolifyToken();
     if (controller.signal.aborted) throw new Error('The device request was cancelled.');
     if (!token || currentUid() !== uid || (workspace && getCoolifyToken() !== actorToken)) throw new Error('Your sign-in session changed.');
-    return fetch(origin + '/api/device-setup' + path, {
+    return fetchCoolifyAccount(url, {
       method,
       headers: { Authorization: 'Bearer ' + token, ...(workspace && { 'X-HyGrow-Account': workspace.account.id }), ...(payload !== undefined ? { 'Content-Type': 'application/json' } : {}) },
       ...(payload !== undefined ? { body: JSON.stringify(payload) } : {}),
-      cache: 'no-store',
-      redirect: 'error',
       signal: controller.signal,
     });
   };

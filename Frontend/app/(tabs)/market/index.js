@@ -25,8 +25,9 @@ export default function MarketScreen() {
   const styles = useMemo(() => createStyles(themeColors, isMobile), [themeColors, isMobile]);
   const { listings, loading, error, subscribeToMarketListings, fetchMarketListings } = useInventory();
 
-  const user = useAppStore((state) => state.user);
   const workspace = useAccountWorkspace();
+  const signedInUser = useAppStore((state) => state.user);
+  const user = workspace?.account ?? signedInUser;
   const isAuthenticated = useAppStore((state) => state.isAuthenticated);
   const canBrowse = true;
   const canPublish = isAuthenticated && canOpenMarketInventory(user?.role);
@@ -93,7 +94,7 @@ export default function MarketScreen() {
         style={styles.list}
         ListHeaderComponent={(
           <View style={styles.webListHeader}>
-            <CommercePageHeader title="Marketplace" subtitle={workspace?.account.role === 'farmer' ? 'Published listings for this farmer.' : 'Browse fresh produce available from growers.'} actionLabel={canBrowse ? 'Refresh' : 'Sign in'} onAction={canBrowse ? onRefresh : () => navigateWithTransition('/login', 'Sign In', 'section')} busy={refreshing} actionIcon={canBrowse ? <RefreshCw size={16} color={themeColors.accent} /> : undefined}>
+            <CommercePageHeader title="Marketplace" subtitle="Browse fresh produce available from growers." actionLabel={canBrowse ? 'Refresh' : 'Sign in'} onAction={canBrowse ? onRefresh : () => navigateWithTransition('/login', 'Sign In', 'section')} busy={refreshing} actionIcon={canBrowse ? <RefreshCw size={16} color={themeColors.accent} /> : undefined}>
               {!isAuthenticated && !isMobile && <Link href="/" asChild>
                 <PressableScale accessibilityRole="link" style={styles.marketTool}>
                   <Text style={styles.authBtnText}>{Platform.OS === 'web' ? 'HyGrow website' : 'Back to welcome'}</Text>

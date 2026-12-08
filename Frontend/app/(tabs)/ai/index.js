@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import { ArrowRight, ArrowUpRight, Sparkles } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -7,6 +7,7 @@ import { CropToolArt, cropToolPalettes } from '../../../src/components/CropToolA
 import { PageScrollView } from '../../../src/components/layout/PageScrollView';
 import { PressableScale } from '../../../src/components/PressableScale';
 import useAppStore from '../../../src/store/useAppStore';
+import { useAccountWorkspace } from '../../../src/components/AccountWorkspace';
 import { borderRadius, spacing, typography, useThemeColors } from '../../../src/theme/theme';
 
 const cropTools = [
@@ -16,6 +17,7 @@ const cropTools = [
 
 export default function AIToolsScreen() {
   const router = useRouter();
+  const workspace = useAccountWorkspace();
   const theme = useThemeColors();
   const { width, height, fontScale = 1 } = useWindowDimensions();
   const tablet = width >= 768 && width <= 1366;
@@ -28,15 +30,25 @@ export default function AIToolsScreen() {
   return <PageScrollView testID="ai-tools-page" contentContainerStyle={styles.page}>
     <View style={styles.intro}>
       <Text role="heading" aria-level={1} style={styles.title}>AI Tools</Text>
-      <PressableScale accessibilityRole="button" accessibilityLabel="Ask HyGrow" testID="quick-ask"
+      {!workspace && <PressableScale accessibilityRole="button" accessibilityLabel="Ask HyGrow" testID="quick-ask"
         activeScale={0.99} style={styles.quickAsk}
         {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}
         onPress={() => router.push({ pathname: '/(tabs)/ai/ask', params: { compose: '1' } })}>
         <Sparkles color={theme.accent} size={20} strokeWidth={1.8} />
         <Text style={styles.question}>Ask a growing question…</Text>
         <View style={styles.quickArrow}><ArrowUpRight color={theme.accent} size={18} strokeWidth={2} /></View>
-      </PressableScale>
+      </PressableScale>}
     </View>
+    {!!workspace?.aiHistory && <View style={styles.history}>
+      <Text accessibilityRole="header" style={styles.cardTitle}>Saved conversations</Text>
+      {workspace.aiHistory.loading && <ActivityIndicator accessibilityLabel="Loading conversations" color={theme.accent} />}
+      {!!workspace.aiHistory.error && <PressableScale accessibilityRole="button" onPress={workspace.aiHistory.retry}>
+        <Text accessibilityRole="alert" style={styles.question}>{workspace.aiHistory.error} Tap to retry.</Text>
+      </PressableScale>}
+      {!workspace.aiHistory.loading && !workspace.aiHistory.error && !workspace.aiHistory.conversations.length &&
+        <Text style={styles.question}>No saved conversations.</Text>}
+      {workspace.aiHistory.conversations.map(conversation => <Text key={conversation.id} style={styles.question}>{conversation.title}</Text>)}
+    </View>}
 
     {visibleTools.length > 0 && <View style={styles.grid} testID="crop-tools-panels">
       {visibleTools.map(tool => {
@@ -45,6 +57,7 @@ export default function AIToolsScreen() {
         const textColor = Platform.OS === 'web' ? theme.text : lightText ? '#F2FAF3' : '#17392A';
         const detailColor = Platform.OS === 'web' ? theme.textSecondary : lightText ? '#DFEDE0' : '#345141';
         return <PressableScale key={tool.kind} accessibilityRole="button" accessibilityLabel={tool.title}
+          disabled={Boolean(workspace)} accessibilityState={{ disabled: Boolean(workspace) }}
           accessibilityHint={tool.description} testID={`crop-tool-${tool.kind}`} activeScale={0.988}
           style={[styles.card, { backgroundColor: palette.start }]}
           {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })} onPress={() => router.push(tool.route)}>
@@ -70,6 +83,8 @@ const createStyles = (theme, wide, tablet, tabletPortrait) => StyleSheet.create(
     paddingBottom: wide || tablet ? spacing.lg : spacing.md,
     gap: wide ? spacing.lg : spacing.md },
   intro: { gap: spacing.md },
+  history: { gap: spacing.sm, padding: spacing.md, backgroundColor: theme.surface,
+    borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.lg },
   title: { fontFamily: Platform.select({ web: 'Fraunces, Georgia, serif', ios: 'Georgia', android: 'serif' }),
     fontSize: wide ? 48 : tablet ? 42 : 34, lineHeight: wide ? 56 : tablet ? 50 : 42,
     fontWeight: '700', letterSpacing: -0.8, color: theme.text },

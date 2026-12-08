@@ -1,5 +1,5 @@
-import { useRouter } from 'expo-router';
-import { Component, useEffect, useMemo, useState } from 'react';
+import { usePathname, useRouter } from 'expo-router';
+import { Component, useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { ChevronDown, RefreshCw, Users, X } from 'lucide-react-native';
 import { fetchWithAuth, captureAuthSession } from '../services/authHeaders';
@@ -78,7 +78,8 @@ function useAdminRead(adminId, path) {
     return () => { clearTimeout(timeout); controller.abort(); };
   }, [adminId, path, revision]);
   const current = request?.path === path && request?.revision === revision ? request : null;
-  return { ...current, loading: Boolean(path && !current), retry: () => setRevision(value => value + 1) };
+  const retry = useCallback(() => setRevision(value => value + 1), []);
+  return { ...current, loading: Boolean(path && !current), retry };
 }
 
 function dateLabel(value) {
@@ -333,6 +334,7 @@ class WorkspaceBoundary extends Component {
 export function AdminSection({ adminId, section, screenName, selected, deviceSelections, onSelect, children }) {
   const theme = useThemeColors();
   const router = useRouter();
+  const pathname = usePathname();
   const styles = createStyles(theme);
   const [isChoosing, setChoosing] = useState(false);
   const [search, setSearch] = useState('');
@@ -341,13 +343,17 @@ export function AdminSection({ adminId, section, screenName, selected, deviceSel
   const inlineDirectory = !selected && ['dashboard', 'devices', 'plants', 'inventory', 'orders'].includes(section);
   const directory = useAdminRead(adminId, isChoosing || inlineDirectory
     ? '/accounts?section=' + section + '&search=' + encodeURIComponent(isChoosing ? search : '') : null);
+  const editableView = Boolean(selected && (screenName === 'device-thresholds' || section === 'dashboard' ||
+    section === 'inventory' || section === 'orders' || section === 'plants' || section === 'market' ||
+    (section === 'ai' && pathname === '/ai')));
+  const detailPath = selected && (!editableView || section === 'ai') ? '/accounts/' + encodeURIComponent(selected.uid) + '/' + section : null;
+  const result = useAdminRead(adminId, detailPath);
   const workspace = useMemo(() => selected ? {
     actorId: adminId, deviceSelections, account: { id: selected.uid, name: selected.name, email: selected.email, role: selected.role, sensors: selected.sensors },
-  } : null, [adminId, selected, deviceSelections]);
-  const editableView = Boolean(workspace && (screenName === 'device-thresholds' || section === 'dashboard' ||
-    section === 'inventory' || section === 'orders' || section === 'plants' || section === 'market'));
-  const detailPath = selected && !editableView ? '/accounts/' + encodeURIComponent(selected.uid) + '/' + section : null;
-  const result = useAdminRead(adminId, detailPath);
+    ...(section === 'ai' && { aiHistory: {
+      conversations: result.data?.conversations ?? [], loading: result.loading, error: result.error, retry: result.retry,
+    } }),
+  } : null, [adminId, selected, deviceSelections, section, result.data, result.loading, result.error, result.retry]);
 
   const choose = account => {
     setNotice('');

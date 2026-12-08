@@ -64,7 +64,6 @@ export default function useInventory() {
   const owner = workspace ? (workspace.account.role === 'farmer' ? workspace.account.id : null) : ownFarmer;
   const actor = workspace?.actorId ?? owner;
   const accountId = workspace?.account.id;
-  const listingOwner = workspace?.account.role === 'farmer' ? accountId : undefined;
   const loadedOwner = useRef<string | null>(null);
   const inventoryRequest = useRef<AbortController | null>(null);
   const marketRequest = useRef<AbortController | null>(null);
@@ -110,9 +109,7 @@ export default function useInventory() {
     setLoading(true);
     setError(null);
     try {
-      const result = await requestCoolifyMarketplace<{ listings: MarketListing[] }>(listingOwner ? '/inventory/listings' : '/listings', {
-        signal: controller.signal, authenticated: Boolean(listingOwner), accountId: listingOwner,
-      });
+      const result = await requestCoolifyMarketplace<{ listings: MarketListing[] }>('/listings', { signal: controller.signal });
       if (!controller.signal.aborted) setListings(result.listings.filter(listing => Number.isFinite(listing.stock) && listing.stock > 0));
     } catch (failure) {
       if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Could not load market listings.');
@@ -120,7 +117,7 @@ export default function useInventory() {
       if (!controller.signal.aborted) setLoading(false);
       if (marketRequest.current === controller) marketRequest.current = null;
     }
-  }, [listingOwner]);
+  }, []);
 
   const subscribeToMarketListings = useCallback(() => {
     void fetchMarketListings();

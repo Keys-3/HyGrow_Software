@@ -1,7 +1,7 @@
 import { BrandIcon } from '../../src/components/BrandIcon';
 import { Redirect, Stack, Tabs, useIsFocused, usePathname, useRootNavigationState, useRouter } from 'expo-router';
 import { House, Menu, Moon, Sun } from 'lucide-react-native';
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef } from 'react';
 import { Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Sidebar } from '../../src/components/Sidebar';
@@ -14,6 +14,7 @@ import { DashboardAlerts } from '../../src/components/DashboardAlerts';
 import { DashboardLoadingSkeleton } from '../../src/components/DashboardLoadingSkeleton';
 import { TelemetrySourceIcon } from '../../src/components/TelemetrySourceIcon';
 import useAuth from '../../src/hooks/useAuth';
+import { useAdminSelection } from '../../src/hooks/useAdminSelection';
 import useAlerts from '../../src/hooks/useAlerts';
 import { useMultiSensorSets } from '../../src/hooks/useMultiSensorSets';
 import { useThemeColors, borderRadius } from '../../src/theme/theme';
@@ -65,7 +66,7 @@ export default function TabLayout() {
   const isFocused = useIsFocused();
   const { user, isAuthenticated, authInitialized, authRestoreError, retryAuthRestore } = useAuth();
   const detailTransition = useDetailScreenTransition();
-  const [adminSelection, setAdminSelection] = useState(null);
+  const adminSelection = useAdminSelection(isAuthenticated && user?.role === 'admin' ? user.id : undefined);
   const workspaceDevices = useRef(new Map()).current;
   const toggleTheme = useAppStore((state) => state.toggleTheme);
   const themeColors = useThemeColors();
@@ -95,14 +96,13 @@ export default function TabLayout() {
   if (farmerRoute && !canViewFarm) return <Redirect href="/market" />;
   const isWeb = Platform.OS === 'web';
   const AppNavigator = isWeb ? Tabs : Stack;
-  const selectedAccount = adminSelection?.owner === user?.id ? adminSelection?.account : undefined;
   const renderScene = ({ children, route: screen }) => {
     const section = isAdmin ? (screen?.name === 'device-thresholds' && screen.params?.returnTo === 'dashboard'
       ? 'dashboard' : adminSections[screen?.name]) : undefined;
     const content = section ? (
       <AdminSection key={user.id + ':' + section} adminId={user.id} section={section} screenName={screen.name}
-        selected={accountForAdminSection(section, selectedAccount)} deviceSelections={workspaceDevices}
-        onSelect={account => setAdminSelection({ owner: user.id, account })}>{children}</AdminSection>
+        selected={accountForAdminSection(section, adminSelection.account)} deviceSelections={workspaceDevices}
+        onSelect={adminSelection.select}>{children}</AdminSection>
     ) : children;
     return isWeb ? <WebTabScene>{content}</WebTabScene> : content;
   };
