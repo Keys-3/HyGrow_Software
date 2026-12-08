@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import SurfaceDialog from '../../../src/components/SurfaceDialog';
+import { PageScrollView } from '../../../src/components/layout/PageScrollView';
 import DiseaseCamera from '../../../src/components/ai/DiseaseCamera';
 import { PressableScale } from '../../../src/components/PressableScale';
 import SafeImage from '../../../src/components/SafeImage';
@@ -15,6 +16,7 @@ import { useWorkspaceDevices } from '../../../src/hooks/useWorkspaceDevices';
 import { warmAiModel } from '../../../src/services/warmAiModel';
 import useAppStore from '../../../src/store/useAppStore';
 import { borderRadius, buttonLabelAlignment, spacing, typography, useThemeColors } from '../../../src/theme/theme';
+import { leafScanGuidance } from '../../../src/utils/leafScanGuidance';
 
 const tips = [
   { icon: Sun, label: 'Use daylight' },
@@ -233,9 +235,18 @@ export default function DiseaseScreen() {
           </PressableScale>
         </View>
       </View> : null}
-      {results && <AnalysisResult result={results} styles={styles} theme={theme} />}
     </View>
   );
+
+  if (results) return <PageScrollView testID="disease-result-page" contentContainerStyle={styles.resultPage}>
+    <PressableScale accessibilityRole="button" accessibilityLabel="Back to disease scan" style={styles.back}
+      onPress={() => { setPhoto(null); setAnalysis(null); setDialog(null); }}>
+      <ArrowLeft size={17} color={theme.accent} />
+      <Text style={styles.backLabel}>Scan another photo</Text>
+    </PressableScale>
+    <Text accessibilityRole="header" style={styles.title}>Leaf scan result</Text>
+    <AnalysisResult result={results} crop={supported?.name} photo={photo} styles={styles} theme={theme} />
+  </PageScrollView>;
 
   return (
     <View testID="disease-detection-page" style={styles.page}>
@@ -350,23 +361,37 @@ export default function DiseaseScreen() {
   );
 }
 
-function AnalysisResult({ result, styles, theme }) {
+function AnalysisResult({ result, crop, photo, styles, theme }) {
   const confidence = typeof result.confidence === 'number' && result.confidence >= 0 && result.confidence <= 1
     ? `${(result.confidence * 100).toFixed(1)}%`
     : null;
   const label = result.disease.replace(/^(?:pepper_+bell|tomato|potato)_+/i, '').replace(/_+/g, ' ');
   const recommendations = Array.isArray(result.recommendations) ? result.recommendations.filter(item => typeof item === 'string' && item.trim()) : [];
+  const guidance = leafScanGuidance(label);
 
   return <View style={styles.resultCard} testID="disease-analysis-result">
     <View style={styles.resultHeader} accessibilityLiveRegion="polite">
-      <Text role="heading" aria-level={2} style={styles.cardTitle}>{label.charAt(0).toUpperCase() + label.slice(1)}</Text>
+      <View style={styles.resultSummary}>
+        {!!crop && <Text style={styles.secondary}>{crop}</Text>}
+        <Text role="heading" aria-level={2} style={styles.resultTitle}>{label.charAt(0).toUpperCase() + label.slice(1)}</Text>
+        {confidence && <Text style={styles.resultText}>Model confidence {confidence}</Text>}
+        <Text style={styles.resultText}>The model matched the photo to this category. Check the whole plant and nearby leaves before deciding what to do.</Text>
+      </View>
+      {!!photo?.uri && <SafeImage source={{ uri: photo.uri }} useFallback={false}
+        accessibilityLabel="Analyzed leaf photo" style={styles.resultPhoto} resizeMode="contain" />}
     </View>
-    {confidence && <Text style={styles.secondary}>Confidence {confidence}</Text>}
+    <View style={styles.recommendations}>
+      <Text accessibilityRole="header" style={styles.cardTitle}>{guidance.heading}</Text>
+      {guidance.advice.map(item => <View key={item} style={styles.recommendation}>
+        <Check size={17} color={theme.accent} strokeWidth={2} />
+        <Text style={styles.resultText}>{item}</Text>
+      </View>)}
+    </View>
     {recommendations.length > 0 && <View style={styles.recommendations}>
-      <Text style={styles.tipTitle}>Recommendations</Text>
+      <Text accessibilityRole="header" style={styles.cardTitle}>General care</Text>
       {recommendations.map((item, index) => <View key={index} style={styles.recommendation}>
         <Check size={16} color={theme.accent} strokeWidth={2} />
-        <Text style={styles.recommendationText}>{item}</Text>
+        <Text style={styles.resultText}>{item}</Text>
       </View>)}
     </View>}
   </View>;
@@ -415,7 +440,6 @@ function createStyles(theme, wide, short) {
     tip: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.sm,
       borderTopWidth: 1, borderTopColor: theme.border },
     tipLabel: { ...typography.bodySmall, color: theme.textSecondary, flex: 1 },
-    tipTitle: { ...typography.bodySmall, color: theme.text, fontWeight: '700' },
     feedbackCard: { ...card, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md },
     errorCard: { alignItems: 'flex-start', borderColor: theme.dangerBorder },
     feedbackCopy: { flex: 1, minWidth: 0, gap: spacing.sm },
@@ -428,10 +452,14 @@ function createStyles(theme, wide, short) {
     fullSelectionCopy: { flexGrow: 1 },
     selectionLabel: { ...typography.bodySmall, fontWeight: '700', color: theme.text, flexShrink: 1 },
     retry: { flex: 0, alignSelf: 'flex-start', paddingHorizontal: spacing.md },
-    resultCard: { ...card, padding: spacing.md, gap: spacing.sm },
-    resultHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-    recommendations: { gap: spacing.sm, borderTopWidth: 1, borderTopColor: theme.border, paddingTop: spacing.sm },
+    resultPage: { gap: spacing.md },
+    resultCard: { ...card, padding: wide ? spacing.xl : spacing.md, gap: spacing.lg },
+    resultHeader: { flexDirection: wide ? 'row' : 'column', alignItems: 'stretch', gap: spacing.lg },
+    resultSummary: { ...(wide && { flex: 1 }), minWidth: 0, gap: spacing.sm },
+    resultTitle: { ...typography.h2, color: theme.text },
+    resultPhoto: { width: wide ? '30%' : '100%', height: 180, borderRadius: borderRadius.md, backgroundColor: theme.surfaceMuted },
+    recommendations: { gap: spacing.md, borderTopWidth: 1, borderTopColor: theme.border, paddingTop: spacing.md },
     recommendation: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
-    recommendationText: { ...typography.bodySmall, color: theme.textSecondary, flex: 1, lineHeight: 19 },
+    resultText: { ...typography.body, color: theme.text, flexShrink: 1, lineHeight: 24 },
   });
 }

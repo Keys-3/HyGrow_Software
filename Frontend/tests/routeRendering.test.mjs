@@ -9,6 +9,7 @@ import * as sensorPreferences from '../src/utils/sensorPreferences.ts';
 import * as dashboardTelemetry from '../src/utils/dashboardTelemetry.ts';
 import * as dashboardLayout from '../src/utils/dashboardLayout.ts';
 import { getDesktopSidebarMetrics } from '../src/utils/appNavigation.ts';
+import { leafScanGuidance } from '../src/utils/leafScanGuidance.js';
 
 const require = createRequire(import.meta.url);
 const ts = require('typescript');
@@ -268,9 +269,13 @@ test('device navigation keeps the current threshold screen and replaces it for a
   assert.equal(navigation[1][1].pathname, '/plant-log');
 });
 
-function mountDisease(OS, dimensions, focused = true) {
+function mountDisease(OS, dimensions, focused = true, report = null) {
   let cursor = 0;
   const states = [];
+  if (report) {
+    states[3] = { uri: 'data:image/png;base64,fixture' };
+    states[4] = { status: 'success', result: report };
+  }
   const Disease = loadRoute('(tabs)/ai/disease.js', {
     react: { useMemo: callback => callback(), useRef: current => ({ current }), useEffect: noop,
       useState: initial => {
@@ -281,6 +286,7 @@ function mountDisease(OS, dimensions, focused = true) {
     'react-native': { ...native, Platform: { OS, select: options => options[OS] }, useWindowDimensions: () => dimensions },
     'expo-router': { useRouter: () => ({}), useIsFocused: () => focused },
     '../../../src/components/ai/DiseaseCamera': { __esModule: true, default: 'DiseaseCamera' },
+    '../../../src/utils/leafScanGuidance': { leafScanGuidance },
     '../../../src/store/useAppStore': { __esModule: true, default: select => select({ user: { id: 'owner' } }) },
     '../../../src/components/AccountWorkspace': { useAccountWorkspace: () => null },
     '../../../src/hooks/useWorkspaceDevices': { useWorkspaceDevices: () => ({ directory: { uid: 'owner', activeDeviceId: 'wrong', devices: [
@@ -338,9 +344,29 @@ test('the device dialog disables unsupported crops and reveals manual crops only
   assert.equal(collect(screen, node => node.type === 'DiseaseCamera')[0].visible, true);
 });
 
+test('a completed disease scan opens a full-page report with a readable next steps section', () => {
+  for (const width of [390, 1440]) {
+    const render = mountDisease('web', { width, height: 900, fontScale: 1 }, true, {
+      disease: 'Tomato_Early_blight', confidence: 0.82, recommendations: ['Inspect nearby plants.'],
+    });
+    const page = render();
+    assert.equal(page.testID, 'disease-result-page');
+    const [summary] = collect(page, node => node.type?.name === 'AnalysisResult');
+    const report = summary.type(summary);
+    const output = JSON.stringify(report);
+    assert.match(output, /Model confidence.*82\.0%/);
+    assert.match(output, /brown spots with rings/);
+    assert.match(output, /Inspect nearby plants/);
+  }
+});
+
 test('yield puts the estimate and device picker in a wide side column and keeps the CTA above readings on phones', () => {
   for (const dimensions of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    let report;
+    let stateIndex = 0;
     const Yield = loadRoute('(tabs)/ai/yield.js', {
+      react: { useRef: current => ({ current }), useEffect: noop,
+        useState: initial => [stateIndex++ === 3 && report ? report : initial, noop] },
       'react-native': { ...native, useWindowDimensions: () => dimensions },
       'expo-router': { useRouter: () => ({}), useIsFocused: () => false },
       '../../../src/store/useAppStore': { __esModule: true, default: select => select({ user: { id: 'owner' } }) },
@@ -357,14 +383,24 @@ test('yield puts the estimate and device picker in a wide side column and keeps 
     });
     const screen = Yield();
     const [estimate] = collect(screen, node => node.type?.name === 'YieldEstimate');
+    stateIndex = 0;
     const workspace = estimate.type(estimate);
     if (dimensions.width > 1000) {
       const [aside] = collect(workspace, node => node.testID === 'yield-side-column');
       assert.deepEqual(Array.from(aside.children, item => item.testID), ['yield-estimate-card', 'yield-device-card']);
     } else {
       assert.equal(collect(screen, node => node.testID === 'yield-device-trigger').length, 1);
-      assert.deepEqual(Array.from(workspace.children.children, item => item.testID), ['yield-estimate-card', 'yield-readings-card']);
+      const [body] = collect(workspace, node => node.testID === 'yield-workspace');
+      assert.deepEqual(Array.from(body.children.children, item => item.testID), ['yield-estimate-card', 'yield-readings-card']);
     }
+    stateIndex = 0;
+    report = { harvestTime: '18 days', growthStatus: 'Steady growth', assumed: 1,
+      recommendations: ['Check current readings.'], inputs: [{ key: 'ph', label: 'pH', value: 6, source: 'Crop reference' }] };
+    const estimateWithReport = estimate.type(estimate);
+    const [result] = collect(estimateWithReport, node => node.testID === 'yield-estimate-result');
+    assert.match(JSON.stringify(result), /18 days.*Steady growth.*Readings used.*Crop reference.*Check current readings/);
+    assert.equal(collect(estimateWithReport, node => node.testID === 'yield-side-column')
+      .flatMap(aside => collect(aside, node => node.testID === 'yield-estimate-result')).length, 0);
   }
 });
 

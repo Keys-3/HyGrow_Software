@@ -16,7 +16,7 @@ const activeDevice = { deviceId: 'board-b', name: 'Greenhouse', ownershipEpoch: 
 const earlier = { id: 'earlier', deviceId: 'board-a', deviceName: 'Former nursery', ownershipEpoch: 1, crop: 'Basil', status: 'harvested' };
 const active = { id: 'active', deviceId: 'board-b', deviceName: 'Former greenhouse', ownershipEpoch: 2, crop: 'Kale', status: 'active' };
 
-function mount({ params = {}, isDetail = false, devices = [inactiveDevice, activeDevice], cycles = [earlier, active], coolify = false, telemetry = {}, period = '7d', records } = {}) {
+function mount({ params = {}, isDetail = false, devices = [inactiveDevice, activeDevice], cycles = [earlier, active], coolify = false, telemetry = {}, period = '7d', records, workspace = null } = {}) {
   let stateIndex = 0;
   const jsx = (type, props) => ({ type, props });
   const exports = {};
@@ -40,7 +40,7 @@ function mount({ params = {}, isDetail = false, devices = [inactiveDevice, activ
     '../services/coolifyAccount': { usesCoolifyAccounts: coolify, getCoolifySessionUid: () => uid },
     '../store/useAppStore': { __esModule: true, default: select => select(state) },
     '../store/deviceDirectory': { managedSetId: id => 'device:' + id },
-    './AccountWorkspace': { useAccountWorkspace: () => null },
+    './AccountWorkspace': { useAccountWorkspace: () => workspace },
     '../hooks/useWorkspaceDevices': { useWorkspaceDevices: () => ({ directory: { uid, devices, activeDeviceId: 'board-b' }, select: () => {}, refresh: () => {} }) },
     '../hooks/useWorkspaceTelemetry': { useWorkspaceTelemetry: () => ({}) },
     '../utils/plantLogWindow': { plantLogWindow },
@@ -116,9 +116,21 @@ test('Plant Logs lists each owned board once and keeps earlier crop records acce
   assert.equal(crops[1].cropName, 'Kale');
   onOpen(crops[0]);
   onOpen(crops[2]);
+  onOpen(crops[1]);
   assert.match(JSON.stringify(navigations[0]), /"deviceId":"board-a"/);
   assert.equal(navigations[0].params.cycleId, undefined);
   assert.equal(navigations[1].params.cycleId, 'earlier');
+  assert.equal(navigations[2].params.cycleId, 'active');
+});
+
+test('admin opens a selected farmer’s crop overview and its detailed logs', () => {
+  const workspace = { actorId: 'administrator', account: { id: uid, role: 'farmer' } };
+  const params = { mode: 'paired', deviceId: active.deviceId, cycleId: active.id };
+  const { output } = mount({ params, isDetail: true, workspace });
+  const evidence = find(output, node => node.type === 'PlantEvidenceWorkspace');
+  assert.equal(evidence.props.workspaceTelemetry.deviceId, active.deviceId);
+  const detailed = mount({ params: { ...params, view: 'logs' }, isDetail: true, workspace });
+  assert.ok(find(detailed.output, node => Array.isArray(node.props?.children) && node.props.children.join('') === 'Kale logs'));
 });
 
 test('opening an idle board with earlier records offers to start a crop on that board', () => {

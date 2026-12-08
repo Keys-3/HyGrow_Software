@@ -397,7 +397,7 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
     return renderCatalog({ managedCatalog: {
       crops: [...ownedEntries, ...historyEntries], summary: hasRecords ? summary : [],
       telemetry: devices.length ? { label: live ? 'Live hardware' : 'Waiting for data', live: Boolean(live) } : undefined,
-      onOpen: ({ device, cycle }) => router.push(cropHref(device ?? cycle)),
+      onOpen: ({ device, cycle }) => router.push(cropHref(cycle ?? activeCycles.get(device?.deviceId) ?? device)),
       onManageCrop: manageCrop,
       emptyMessage: directory.error || (workspace ? 'This farmer has no paired devices or saved crops.' : 'Add a device to start tracking a crop.'),
       emptyAction: !workspace || directory.error ? { label: directory.error ? 'Retry devices' : 'Add device',
@@ -591,7 +591,7 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
       sensorSet={{ id: managedSetId(selected.deviceId), name: selectedName,
         ...(cycle && { cropTargets: { crop: cycle.crop, timeZone, targets: cycle.targets, nightTargets: cycle.nightTargets } }) }}
       logs={allLogs} chartLogs={chartLogs} chartWindow={chartWindow} showingEarlierDates={chartEnd < latestDay}
-      workspaceTelemetry={workspace ? { ...scopedTelemetry, deviceId: boardId } : undefined}
+      workspaceTelemetry={workspace ? { ...scopedTelemetry, deviceId: device?.deviceId } : undefined}
       onChartDay={anchorChart} metrics={visibleMetrics} period={actualPeriod} onPeriod={changePeriod}
       liveEnabled={isCurrent} trendsEnabled={trendsEnabled} canAdd={isCurrent} logOptions={logOptions}
       deviceOffline={Boolean(device && !telemetryLoading && stale)}

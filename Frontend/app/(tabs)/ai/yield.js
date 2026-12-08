@@ -137,7 +137,9 @@ function YieldEstimate({ device, actorId, workspace, focused, styles, theme, dev
       const response = await predictGrowth(payload);
       if (!isCurrent()) return;
       if (response?.success && response.prediction) {
-        setResult({ ...response.prediction, local: response.localSimulation === true, assumed });
+        setResult({ ...response.prediction, local: response.localSimulation === true, assumed,
+          inputs: modelFields.map(({ key, label }) => ({ key, label, value: payload[key], source: sourceLabels[sources[key]] })),
+        });
       } else setError('Yield prediction is unavailable. Try again in a moment.');
     } catch {
       if (isCurrent()) setError('Yield prediction is unavailable. Try again in a moment.');
@@ -171,24 +173,43 @@ function YieldEstimate({ device, actorId, workspace, focused, styles, theme, dev
     <View style={styles.card} testID="yield-estimate-card">
       <View style={styles.split}>
         <View style={styles.icon}><Sprout size={19} color={theme.accent} /></View>
-        <Text role="heading" aria-level={2} style={[styles.heading, styles.copy]}>{result?.local ? 'Local harvest estimate' : 'Harvest estimate'}</Text>
+        <Text role="heading" aria-level={2} style={[styles.heading, styles.copy]}>Harvest estimate</Text>
       </View>
-      {result ? <>
-        <Text style={styles.resultValue}>{result.harvestTime || 'Unavailable'}</Text>
-        {result.assumed ? <Text style={styles.secondary}>Uses {result.assumed} {result.assumed === 1 ? 'reference reading' : 'reference readings'}. Check actual conditions before acting.</Text> : null}
-        {!result.assumed && result.growthStatus ? <Text style={styles.bold}>{result.growthStatus}</Text> : null}
-        {!result.assumed && result.recommendations?.map((item, index) => <Text key={index} style={styles.secondary}>• {item}</Text>)}
-      </> : null}
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       <Action label={loading ? 'Estimating…' : result ? 'Estimate again' : 'Estimate harvest'} primary styles={styles} onPress={estimate} disabled={loading} />
     </View>
   );
-  return <View style={styles.workspace} testID="yield-workspace">
-    {wide ? <>
-      {readingsCard}
-      <View style={styles.aside} testID="yield-side-column">{estimateCard}{deviceCard}</View>
-    </> : <>{estimateCard}{readingsCard}</>}
-  </View>;
+  return <>
+    {result && <View style={[styles.card, styles.report]} testID="yield-estimate-result" accessibilityLiveRegion="polite">
+      <Text accessibilityRole="header" style={styles.heading}>{result.local ? 'Local harvest estimate' : 'Model harvest estimate'}</Text>
+      <Text style={styles.secondary}>{device.activeCrop} · {device.name}</Text>
+      <Text style={styles.resultValue}>{result.harvestTime || 'Unavailable'}</Text>
+      {!!result.growthStatus && <Text style={styles.bold}>{result.growthStatus}</Text>}
+      <Text style={styles.resultBody}>{result.assumed
+        ? `This estimate uses ${result.assumed} reference ${result.assumed === 1 ? 'reading' : 'readings'}. Replace those values with measurements and run the estimate again for a result based on your current conditions.`
+        : 'This estimate uses the readings below. Compare the range with the plant’s maturity and recent growth before scheduling harvest.'}</Text>
+      <View style={styles.reportSection}>
+        <Text accessibilityRole="header" style={styles.heading}>Readings used</Text>
+        <View style={styles.grid}>
+          {result.inputs.map(({ key, label, value, source }) => <View key={key} style={[styles.reading, wide && styles.fourReadings]}>
+            <Text style={styles.bold}>{label}</Text>
+            <Text style={styles.value}>{value}</Text>
+            {!!source && <Text style={styles.secondary}>{source}</Text>}
+          </View>)}
+        </View>
+      </View>
+      {!!result.recommendations?.length && <View style={styles.reportSection}>
+        <Text accessibilityRole="header" style={styles.heading}>Recommended next steps</Text>
+        {result.recommendations.map((item, index) => <Text key={index} style={styles.resultBody}>{item}</Text>)}
+      </View>}
+    </View>}
+    <View style={styles.workspace} testID="yield-workspace">
+      {wide ? <>
+        {readingsCard}
+        <View style={styles.aside} testID="yield-side-column">{estimateCard}{deviceCard}</View>
+      </> : <>{estimateCard}{readingsCard}</>}
+    </View>
+  </>;
 }
 
 function Action({ label, onPress, styles, primary, compact, disabled }) {
@@ -234,5 +255,8 @@ const makeStyles = (theme, wide) => StyleSheet.create({
   primaryText: { color: theme.adapt('#111914', '#FFFFFF') },
   disabled: { opacity: 0.5 },
   resultValue: { ...typography.h2, color: theme.accent },
+  report: { padding: wide ? spacing.xl : spacing.md },
+  reportSection: { gap: spacing.md, borderTopWidth: 1, borderTopColor: theme.border, paddingTop: spacing.md },
+  resultBody: { ...typography.body, color: theme.text, lineHeight: 24 },
   error: { ...typography.bodySmall, color: theme.danger },
 });

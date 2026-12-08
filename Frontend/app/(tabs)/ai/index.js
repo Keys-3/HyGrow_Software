@@ -48,7 +48,12 @@ export default function AIToolsScreen() {
       {!workspace.aiHistory.loading && !workspace.aiHistory.error && !workspace.aiHistory.conversations.length &&
         <Text style={styles.question}>No saved conversations.</Text>}
       {workspace.aiHistory.conversations.map(conversation => <Link key={conversation.id}
-        href={{ pathname: '/ai/ask', params: { conversation: conversation.id } }} style={styles.savedLink}>{conversation.title}</Link>)}
+        href={{ pathname: '/ai/ask', params: { conversation: conversation.id } }} asChild>
+        <PressableScale accessibilityRole="link" accessibilityLabel={conversation.title} style={styles.savedRow}>
+          <Text style={styles.savedLink}>{conversation.title}</Text>
+          <ArrowUpRight size={17} color={theme.accent} />
+        </PressableScale>
+      </Link>)}
     </View>}
 
     {visibleTools.length > 0 && <View style={styles.grid} testID="crop-tools-panels">
@@ -83,7 +88,9 @@ const createStyles = (theme, wide, tablet, tabletPortrait) => StyleSheet.create(
     paddingBottom: wide || tablet ? spacing.lg : spacing.md,
     gap: wide ? spacing.lg : spacing.md },
   intro: { gap: spacing.md },
-  savedLink: { ...typography.body, color: theme.accent, textDecorationLine: 'underline', paddingVertical: spacing.sm },
+  savedRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44,
+    paddingHorizontal: spacing.sm, borderRadius: borderRadius.md, backgroundColor: theme.surfaceLight },
+  savedLink: { ...typography.body, flex: 1, color: theme.text, textDecorationLine: 'underline', fontWeight: '600' },
   history: { gap: spacing.sm, padding: spacing.md, backgroundColor: theme.surface,
     borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.lg },
   title: { fontFamily: Platform.select({ web: 'Fraunces, Georgia, serif', ios: 'Georgia', android: 'serif' }),
