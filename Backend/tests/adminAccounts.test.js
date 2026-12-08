@@ -77,3 +77,41 @@ test('admin device views omit device keys and reject a device outside the select
   assert.deepEqual(result.body.devices, [{ deviceId: 'board-one', name: 'Board' }]);
   assert.equal((await get('/accounts/' + farmer.uid + '/dashboard?device=unpaired')).status, 404);
 });
+
+test('permanent deletion requires a human admin, matching email, and a non-admin target', async () => {
+  const actions = [];
+  const adminId = '33333333-3333-4333-8333-333333333333';
+  const pool = {
+    async connect() {
+      return {
+        release() {},
+        async query(sql, parameters) {
+          actions.push(sql);
+          if (sql.includes('SELECT email, role')) {
+            return { rows: parameters[0] === buyer.uid ? [buyer] : [] };
+          }
+          return { rows: [], rowCount: 0 };
+        },
+      };
+    },
+  };
+  const app = express();
+  app.use(createAdminAccountsRouter({ pool, authenticate(req, _res, next) {
+    const token = req.get('Authorization');
+    req.user = { uid: adminId, role: token === 'customer' ? token : 'admin', hygrowDevice: token === 'device' };
+    next();
+  } }));
+  app.use(errorHandler);
+  const remove = (uid, email, role = 'admin') => request(app, '/accounts/' + uid, { email }, {
+    method: 'DELETE', headers: { authorization: role },
+  });
+  assert.equal((await remove(buyer.uid, buyer.email, 'customer')).status, 403);
+  assert.equal((await remove(buyer.uid, buyer.email, 'device')).status, 403);
+  assert.equal((await remove(adminId, buyer.email)).status, 404);
+  assert.equal(actions.length, 0);
+  assert.equal((await remove(buyer.uid, farmer.email)).status, 400);
+  assert.equal(actions.at(-1), 'ROLLBACK');
+  assert.equal((await remove(buyer.uid, buyer.email)).status, 204);
+  assert.ok(actions.includes('DELETE FROM hygrow_accounts WHERE uid = $1'));
+  assert.equal(actions.at(-1), 'COMMIT');
+});

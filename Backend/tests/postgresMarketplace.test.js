@@ -7,6 +7,8 @@ import { createPostgresMarketplaceRouter } from '../routes/postgresMarketplace.j
 import { postgresAccountsSchema } from '../services/postgresAccounts.js';
 import { createPostgresMarketplace, postgresMarketplaceSchema } from '../services/postgresMarketplace.js';
 import { errorHandler } from '../utils/errors.js';
+import { permanentlyDeleteAccount } from '../services/adminAccountDeletion.js';
+import { createPostgresDeviceStore } from '../services/postgresDeviceStore.js';
 
 function httpFixture(t, marketplace, users) {
   const app = express();
@@ -63,6 +65,7 @@ test('PostgreSQL publishes Farmer-owned inventory and keeps stock and COD orders
     created = true;
     await pool.query(postgresAccountsSchema);
     await pool.query(postgresMarketplaceSchema);
+    await createPostgresDeviceStore(pool).initialize();
     const [farmer, otherFarmer, customer, otherCustomer] = ['farmer', 'farmer', 'customer', 'customer']
       .map(role => ({ uid: randomUUID(), role }));
     await Promise.all([farmer, otherFarmer, customer, otherCustomer].map((account, index) => pool.query(`
@@ -95,6 +98,7 @@ test('PostgreSQL publishes Farmer-owned inventory and keeps stock and COD orders
     const quotedPurchase = { ...purchase, expected_unit_price: 14.75 };
     const [first, retry] = await Promise.all([market.createOrder(customer, quotedPurchase), market.createOrder(customer, quotedPurchase)]);
     assert.equal(first.id, retry.id);
+    await assert.rejects(permanentlyDeleteAccount(pool, customer.uid, 'fixture-2@example.test'), { status: 409 });
     assert.equal(first.total_amount, 29.50);
     assert.equal(first.payment_method, 'COD');
     assert.equal((await market.listing(listing.id)).stock, 1);
@@ -118,6 +122,14 @@ test('PostgreSQL publishes Farmer-owned inventory and keeps stock and COD orders
     assert.deepEqual(await market.listings(), []);
     assert.deepEqual(await market.inventory(farmer), []);
     assert.equal((await market.order(customer, first.id)).items[0].product_name, 'Methi');
+    await permanentlyDeleteAccount(pool, customer.uid, 'fixture-2@example.test');
+    const retained = await market.order(farmer, first.id);
+    assert.equal(retained.customer_id, null);
+    assert.equal(retained.shipping_address, '');
+    assert.equal(retained.items[0].product_name, 'Methi');
+    assert.equal((await pool.query('SELECT uid FROM hygrow_accounts WHERE uid = $1', [customer.uid])).rowCount, 0);
+    await permanentlyDeleteAccount(pool, farmer.uid, 'fixture-0@example.test');
+    assert.equal((await pool.query('SELECT id FROM hygrow_market_orders WHERE id = $1', [first.id])).rowCount, 0);
   } finally {
     await pool.end();
     try {

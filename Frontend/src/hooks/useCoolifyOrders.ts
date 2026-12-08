@@ -37,7 +37,10 @@ export default function useCoolifyOrders(orderId?: string | null) {
 
   const fetchOrders = useCallback(async () => {
     const current = captureAuthSession(actor);
-    if (!current()) return;
+    if (!current()) {
+      setSnapshot({ scope, orders: [], loading: false, error: 'Sign in again to load orders.' });
+      return;
+    }
     if (orderId === null) {
       setSnapshot({ scope, orders: [], loading: false, error: 'Order not found.' });
       return;

@@ -17,6 +17,10 @@ export function useWorkspaceDevices(workspace: AccountWorkspace | null, focused:
     const current = captureAuthSession(workspace.actorId);
     const version = ++revision.current;
     const empty = { uid, devices: [], activeDeviceId: null, loading: true, error: null };
+    if (!current()) {
+      setScoped({ ...empty, loading: false, error: 'Sign in again to load this account’s devices.' });
+      return;
+    }
     setScoped(previous => previous?.uid === uid ? { ...previous, loading: true, error: null } : empty);
     try {
       const { devices } = await fetchOwnedDevices(workspace);

@@ -75,6 +75,7 @@ export default function useInventory() {
       loadedOwner.current = null;
       setInventory([]);
       setLoading(false);
+      setError(owner ? 'Sign in again to load inventory.' : null);
       return;
     }
     const controller = new AbortController();

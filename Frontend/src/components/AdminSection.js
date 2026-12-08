@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { Component, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { ChevronDown, RefreshCw, Users, X } from 'lucide-react-native';
 import { fetchWithAuth, captureAuthSession } from '../services/authHeaders';
@@ -46,6 +46,14 @@ function useAdminRead(adminId, path) {
     if (!path) return;
     const controller = new AbortController();
     const stillSignedIn = captureAuthSession(adminId);
+    if (!stillSignedIn()) {
+      setRequest({ path, revision, error: 'Your admin session is unavailable. Sign in again to continue.' });
+      return;
+    }
+    const timeout = setTimeout(() => {
+      controller.abort();
+      if (stillSignedIn()) setRequest({ path, revision, error: 'The request timed out. Try again.' });
+    }, 15000);
     async function load() {
       try {
         const response = await fetchWithAuth('/api/account/admin' + path, { signal: controller.signal });
@@ -56,13 +64,18 @@ function useAdminRead(adminId, path) {
             : body.message || 'Could not load this admin view.';
           throw new Error(message);
         }
+        if (path.startsWith('/accounts?') ? !Array.isArray(body.accounts) : !body.account?.uid) {
+          throw new Error('The server returned an incomplete account response. Try again.');
+        }
         if (!controller.signal.aborted && stillSignedIn()) setRequest({ path, revision, data: body });
       } catch (error) {
         if (!controller.signal.aborted && stillSignedIn()) setRequest({ path, revision, error: error.message });
+      } finally {
+        clearTimeout(timeout);
       }
     }
     void load();
-    return () => controller.abort();
+    return () => { clearTimeout(timeout); controller.abort(); };
   }, [adminId, path, revision]);
   const current = request?.path === path && request?.revision === revision ? request : null;
   return { ...current, loading: Boolean(path && !current), retry: () => setRevision(value => value + 1) };
@@ -234,7 +247,7 @@ function DeviceRecord({ item, workspace, styles, router }) {
   </RecordCard>;
 }
 
-function SectionRecords({ section, data, styles, workspace, router, onSaved }) {
+function SectionRecords({ section, data, styles, workspace, router, onSaved, onDeleted }) {
   if (data.orders) return <OrderRecords orders={data.orders} styles={styles} />;
   if (data.inventory) return <>
     {!data.inventory.length && <Text style={styles.secondary}>{section === 'market' ? 'No published listings.' : 'No inventory batches.'}</Text>}
@@ -249,7 +262,72 @@ function SectionRecords({ section, data, styles, workspace, router, onSaved }) {
     {!data.conversations.length && <Text style={styles.secondary}>No saved AI conversations.</Text>}
     {data.conversations.map(item => <RecordCard key={item.id} styles={styles} title={item.title} subtitle={dateLabel(item.updatedAt)} />)}
   </>;
-  return <ProfileEditor data={data} workspace={workspace} styles={styles} onSaved={onSaved} />;
+  return <>
+    <ProfileEditor data={data} workspace={workspace} styles={styles} onSaved={onSaved} />
+    <DeleteAccount account={data.account} actorId={workspace.actorId} styles={styles} onDeleted={onDeleted} />
+  </>;
+}
+
+function DeleteAccount({ account, actorId, styles, onDeleted }) {
+  const [confirmation, setConfirmation] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const confirmed = confirmation?.trim().toLowerCase() === account.email.toLowerCase();
+  async function remove() {
+    if (!confirmed || busy) return;
+    const current = captureAuthSession(actorId);
+    if (!current()) {
+      setError('Sign in again to delete this account.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const response = await fetchWithAuth('/api/account/admin/accounts/' + encodeURIComponent(account.uid), {
+        method: 'DELETE', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: confirmation.trim() }),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.message || 'Could not delete the account.');
+      }
+      if (current()) onDeleted();
+    } catch (error) {
+      if (current()) setError(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <SettingsGroup title="Account deletion">
+    <SettingsRow first stacked title="Delete this account"
+      description="Permanently removes this account and its private records.">
+      {confirmation === null ? <PressableScale accessibilityRole="button" style={styles.dangerControl}
+        onPress={() => setConfirmation('')}><Text style={styles.dangerText}>Delete account…</Text></PressableScale>
+        : <View style={styles.content}>
+          <Text style={styles.secondary}>Enter {account.email} to confirm. This can’t be undone.</Text>
+          <TextInput accessibilityLabel="Email to confirm deletion" value={confirmation} onChangeText={setConfirmation}
+            editable={!busy} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" maxLength={254} style={styles.input} />
+          <View style={styles.editActions}>
+            <PressableScale accessibilityRole="button" style={styles.clear} disabled={busy}
+              onPress={() => { setConfirmation(null); setError(''); }}><Text style={styles.clearText}>Cancel</Text></PressableScale>
+            <PressableScale accessibilityRole="button" accessibilityState={{ disabled: busy || !confirmed }}
+              disabled={busy || !confirmed} style={[styles.dangerControl, (busy || !confirmed) && styles.disabled]} onPress={remove}>
+              <Text style={styles.dangerText}>{busy ? 'Deleting…' : 'Permanently delete account'}</Text>
+            </PressableScale>
+          </View>
+          {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+        </View>}
+    </SettingsRow>
+  </SettingsGroup>;
+}
+
+class WorkspaceBoundary extends Component {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    if (this.state.failed) return this.props.fallback(() => this.setState({ failed: false }));
+    return this.props.children;
+  }
 }
 
 export function AdminSection({ adminId, section, screenName, selected, deviceSelections, onSelect, children }) {
@@ -258,8 +336,11 @@ export function AdminSection({ adminId, section, screenName, selected, deviceSel
   const styles = createStyles(theme);
   const [isChoosing, setChoosing] = useState(false);
   const [search, setSearch] = useState('');
+  const [notice, setNotice] = useState('');
   const [title, description, filterLabel] = sectionInfo[section];
-  const directory = useAdminRead(adminId, isChoosing ? '/accounts?section=' + section + '&search=' + encodeURIComponent(search) : null);
+  const inlineDirectory = !selected && ['dashboard', 'devices', 'plants', 'inventory', 'orders'].includes(section);
+  const directory = useAdminRead(adminId, isChoosing || inlineDirectory
+    ? '/accounts?section=' + section + '&search=' + encodeURIComponent(isChoosing ? search : '') : null);
   const workspace = useMemo(() => selected ? {
     actorId: adminId, deviceSelections, account: { id: selected.uid, name: selected.name, email: selected.email, role: selected.role, sensors: selected.sensors },
   } : null, [adminId, selected, deviceSelections]);
@@ -269,8 +350,13 @@ export function AdminSection({ adminId, section, screenName, selected, deviceSel
   const result = useAdminRead(adminId, detailPath);
 
   const choose = account => {
+    setNotice('');
     onSelect(account);
     setChoosing(false);
+    if (account?.uid !== selected?.uid) {
+      const root = section === 'devices' ? 'manage-devices' : section;
+      if (screenName !== root) router.replace('/' + root);
+    }
   };
   const useDefault = !selected && (section === 'settings' || section === 'market' || section === 'ai');
 
@@ -287,15 +373,22 @@ export function AdminSection({ adminId, section, screenName, selected, deviceSel
         <Text style={styles.clearText}>Clear filter</Text>
       </PressableScale>}
     </View>
+    {!!notice && <Text accessibilityRole="status" style={styles.notice}>{notice}</Text>}
     {editableView ? (
       <AccountWorkspaceContext.Provider key={adminId + ':' + selected.uid}
         value={workspace}>
-        <View style={styles.workspace}>{children}</View>
+        <WorkspaceBoundary fallback={retry => <PageScrollView>
+          <CommercePageHeader title={title} subtitle={'Could not open the workspace for ' + selected.name + '.'}
+            actionLabel="Retry" onAction={retry} />
+        </PageScrollView>}>
+          <View style={styles.workspace}>{children}</View>
+        </WorkspaceBoundary>
       </AccountWorkspaceContext.Provider>
     ) : useDefault ? children : <PageScrollView contentContainerStyle={styles.content} testID={'admin-section-' + section}>
       <CommercePageHeader title={title} subtitle={selected ? selected.email : description}
         meta={selected ? roleLabel(selected.role) + (section === 'market' || section === 'ai' ? ' · View only' : '') : undefined}
-        actionLabel={selected ? 'Refresh' : undefined} onAction={result.retry}
+        actionLabel={selected ? 'Refresh' : 'Choose ' + filterLabel.toLowerCase()}
+        onAction={selected ? result.retry : () => { setSearch(''); setChoosing(true); }}
         busy={result.loading} actionIcon={<RefreshCw size={16} color={theme.accent} />}>
         {section === 'dashboard' && <PressableScale accessibilityRole="button" style={styles.control} {...glass}
           onPress={() => router.navigate('/manage-devices')}>
@@ -304,9 +397,16 @@ export function AdminSection({ adminId, section, screenName, selected, deviceSel
       </CommercePageHeader>
       {result.loading && <ActivityIndicator color={theme.accent} accessibilityLabel={'Loading ' + title} />}
       {!!result.error && <Text accessibilityRole="alert" style={styles.error}>{result.error}</Text>}
-      {!selected && section === 'orders' && <OrderRecords orders={[]} styles={styles} />}
+      {inlineDirectory && !isChoosing && <>
+        {directory.loading && <ActivityIndicator color={theme.accent} accessibilityLabel="Loading accounts" />}
+        {!!directory.error && <RecordCard styles={styles} title="Retry loading accounts" subtitle={directory.error} onPress={directory.retry} />}
+        {directory.data?.accounts.slice(0, 5).map(account => <RecordCard key={account.uid} styles={styles}
+          title={account.name} subtitle={detail(account.email, roleLabel(account.role))} onPress={() => choose(account)} />)}
+        {directory.data?.accounts.length === 0 && <Text style={styles.secondary}>No accounts available for this section.</Text>}
+      </>}
       {!!result.data && <SectionRecords key={selected.uid} section={section} data={result.data}
-        styles={styles} workspace={workspace} router={router} onSaved={onSelect} />}
+        styles={styles} workspace={workspace} router={router} onSaved={onSelect}
+        onDeleted={() => { choose(null); directory.retry(); setNotice('Account permanently deleted.'); }} />}
     </PageScrollView>}
     <Modal visible={isChoosing} transparent animationType="fade" onRequestClose={() => setChoosing(false)}>
       <View style={styles.overlay}>
@@ -354,6 +454,11 @@ const createStyles = theme => StyleSheet.create({
   recordTitle: { ...typography.h3, color: theme.text, flexShrink: 1 },
   secondary: { ...typography.bodySmall, color: theme.textSecondary },
   error: { ...typography.body, color: theme.danger },
+  notice: { marginHorizontal: spacing.md, marginTop: spacing.sm, color: theme.text },
+  dangerControl: { minHeight: 44, paddingHorizontal: spacing.md, justifyContent: 'center',
+    alignSelf: 'flex-start', borderColor: theme.dangerBorder, borderWidth: 1, borderRadius: borderRadius.md },
+  dangerText: { color: theme.danger, fontWeight: '700' },
+  disabled: { opacity: 0.5 },
   overlay: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: theme.overlay, padding: spacing.md },
   dialog: { width: '100%', maxWidth: 520, maxHeight: '85%', padding: spacing.md, gap: spacing.sm, borderRadius: borderRadius.xl,
     backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border },

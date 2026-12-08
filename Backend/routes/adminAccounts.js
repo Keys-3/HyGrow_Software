@@ -1,6 +1,7 @@
 import { json, Router } from 'express';
 import { checkedPreferences, checkedProfileDetails, checkedText, validateFields } from '../services/postgresAccounts.js';
 import { latestTelemetrySample } from '../services/deviceTelemetry.js';
+import { permanentlyDeleteAccount } from '../services/adminAccountDeletion.js';
 import { HttpError } from '../utils/errors.js';
 
 const sectionRoles = {
@@ -129,6 +130,16 @@ export function createAdminAccountsRouter({ pool, authenticate, devices, marketp
     if (!profile) throw new HttpError(404, 'Account not found for this section.');
     const { profile_details: profileDetails, preferences, ...account } = profile;
     res.json({ account, profileDetails, preferences: { isDarkMode: preferences?.isDarkMode, sensors: preferences?.farmerFeatures?.sensors } });
+  });
+  router.delete('/accounts/:accountId', json({ limit: '2kb', strict: true }), async (req, res) => {
+    const uid = req.params.accountId;
+    if (!accountId.test(uid) || uid.toLowerCase() === req.user.uid.toLowerCase()) {
+      throw new HttpError(404, 'Account not found.');
+    }
+    validateFields(req.body, ['email']);
+    const email = checkedText(req.body.email, 'email', 254).toLowerCase();
+    await permanentlyDeleteAccount(pool, uid.toLowerCase(), email);
+    res.status(204).end();
   });
   return router;
 }

@@ -58,6 +58,9 @@ export const postgresMarketplaceSchema = `
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (order_id, status)
   );
+  ALTER TABLE hygrow_market_orders ALTER COLUMN customer_id DROP NOT NULL,
+    ALTER COLUMN seller_id DROP NOT NULL, ALTER COLUMN inventory_id DROP NOT NULL;
+  ALTER TABLE hygrow_market_order_tracking ALTER COLUMN updated_by DROP NOT NULL;
 `;
 
 const uuidPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
