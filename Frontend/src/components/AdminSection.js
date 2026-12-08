@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Modal, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Modal, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { ChevronDown, RefreshCw, Users, X } from 'lucide-react-native';
 import { fetchWithAuth, captureAuthSession } from '../services/authHeaders';
 import { borderRadius, spacing, typography, useThemeColors } from '../theme/theme';
@@ -10,6 +10,7 @@ import { AccountWorkspaceContext } from './AccountWorkspace';
 import { PressableScale } from './PressableScale';
 import { normalizeSensorPreferences, SENSOR_CHANNELS } from '../utils/sensorPreferences';
 import { SettingsGroup, SettingsRow } from './SettingsLayout';
+import { DeviceCropPhoto } from './DeviceCropPhoto';
 import { renameOwnedDevice } from '../services/ownedDevices';
 
 const sectionInfo = {
@@ -79,9 +80,10 @@ const roleLabel = role => role === 'farmer' ? 'Farmer' : 'Customer';
 const money = value => Number.isFinite(value) ? '₹' + value.toFixed(2) : '';
 const detail = (...items) => items.filter(Boolean).join(' · ');
 
-function RecordCard({ styles, title, subtitle, children, onPress, selected }) {
-  const content = <><Text style={styles.recordTitle}>{title}</Text>
-    {!!subtitle && <Text style={styles.secondary}>{subtitle}</Text>}{children}</>;
+function RecordCard({ styles, title, subtitle, image, children, onPress, selected }) {
+  const content = <><View style={styles.recordHeading}>{image}<View style={styles.recordCopy}>
+    <Text style={styles.recordTitle}>{title}</Text>
+    {!!subtitle && <Text style={styles.secondary}>{subtitle}</Text>}</View></View>{children}</>;
   if (onPress) return <PressableScale accessibilityRole="button" accessibilityState={{ selected }}
     style={[styles.record, selected && styles.selected]} {...(Platform.OS === 'web' && { 'aria-pressed': Boolean(selected), dataSet: { hygrowPanel: 'true' } })} onPress={onPress}>{content}</PressableScale>;
   return <View style={styles.record} {...glass}>{content}</View>;
@@ -195,6 +197,7 @@ function ProfileEditor({ data, workspace, styles, onSaved }) {
 }
 
 function DeviceRecord({ item, workspace, styles, router }) {
+  const { width, height } = useWindowDimensions();
   const [name, setName] = useState(item.name);
   const [draft, setDraft] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -213,7 +216,7 @@ function DeviceRecord({ item, workspace, styles, router }) {
       setSaving(false);
     }
   };
-  return <RecordCard styles={styles} title={name} subtitle={detail(item.activeCrop, item.lastSeenAt ? 'Last seen ' + dateLabel(item.lastSeenAt) : 'No device reports')}>
+  return <RecordCard styles={styles} title={name} image={<DeviceCropPhoto crop={item.activeCrop} wide={Platform.OS === 'web' && width >= 1200 && width >= height} />} subtitle={detail(item.activeCrop, item.lastSeenAt ? 'Last seen ' + dateLabel(item.lastSeenAt) : 'No device reports')}>
     {draft !== null && <TextInput accessibilityLabel="Device name" value={draft} onChangeText={setDraft} style={styles.input} maxLength={60} editable={!saving} />}
     <View style={styles.editActions}>
       {draft !== null ? <>
@@ -249,7 +252,7 @@ function SectionRecords({ section, data, styles, workspace, router, onSaved }) {
   return <ProfileEditor data={data} workspace={workspace} styles={styles} onSaved={onSaved} />;
 }
 
-export function AdminSection({ adminId, section, screenName, selected, onSelect, children }) {
+export function AdminSection({ adminId, section, screenName, selected, deviceSelections, onSelect, children }) {
   const theme = useThemeColors();
   const router = useRouter();
   const styles = createStyles(theme);
@@ -258,8 +261,8 @@ export function AdminSection({ adminId, section, screenName, selected, onSelect,
   const [title, description, filterLabel] = sectionInfo[section];
   const directory = useAdminRead(adminId, isChoosing ? '/accounts?section=' + section + '&search=' + encodeURIComponent(search) : null);
   const workspace = useMemo(() => selected ? {
-    actorId: adminId, account: { id: selected.uid, name: selected.name, email: selected.email, role: selected.role, sensors: selected.sensors },
-  } : null, [adminId, selected]);
+    actorId: adminId, deviceSelections, account: { id: selected.uid, name: selected.name, email: selected.email, role: selected.role, sensors: selected.sensors },
+  } : null, [adminId, selected, deviceSelections]);
   const editableView = Boolean(workspace && (screenName === 'device-thresholds' || section === 'dashboard' ||
     section === 'inventory' || section === 'orders' || section === 'plants' || section === 'market'));
   const detailPath = selected && !editableView ? '/accounts/' + encodeURIComponent(selected.uid) + '/' + section : null;
@@ -287,7 +290,7 @@ export function AdminSection({ adminId, section, screenName, selected, onSelect,
     {editableView ? (
       <AccountWorkspaceContext.Provider key={adminId + ':' + selected.uid}
         value={workspace}>
-        {children}
+        <View style={styles.workspace}>{children}</View>
       </AccountWorkspaceContext.Provider>
     ) : useDefault ? children : <PageScrollView contentContainerStyle={styles.content} testID={'admin-section-' + section}>
       <CommercePageHeader title={title} subtitle={selected ? selected.email : description}
@@ -332,7 +335,10 @@ export function AdminSection({ adminId, section, screenName, selected, onSelect,
 }
 
 const createStyles = theme => StyleSheet.create({
-  screen: { flex: 1, minWidth: 0 },
+  recordHeading: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  recordCopy: { flex: 1, minWidth: 0 },
+  screen: { flex: 1, minWidth: 0, minHeight: 0 },
+  workspace: { flex: 1, width: '100%', minWidth: 0, minHeight: 0 },
   filterBar: { width: '100%', maxWidth: 1200, alignSelf: 'center', paddingHorizontal: spacing.md,
     paddingTop: spacing.sm, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   control: { minHeight: 44, flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm,

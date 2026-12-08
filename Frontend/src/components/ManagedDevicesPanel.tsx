@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, AppState, Image, Keyboard, Linking, Platform, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Animated, AppState, Keyboard, Linking, Platform, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import { openBrowserAsync } from 'expo-web-browser';
@@ -23,7 +23,7 @@ import useAppStore from '../store/useAppStore';
 import useSensorData from '../hooks/useSensorData';
 import { useIllustrationProgress } from '../hooks/useIllustrationProgress';
 import { useOwnedDevicePresence } from '../hooks/useOwnedDevicePresence';
-import { getCropImage } from '../utils/cropImages';
+import { DeviceCropPhoto } from './DeviceCropPhoto';
 import { captureAuthSession } from '../services/authHeaders';
 import { boardOrigin, browserLanError, defaultBoardAddress, discoverOwnedLanStatus } from '../services/ownedLocalWeb';
 import { readSensorHardware } from '../utils/sensorHardware';
@@ -703,7 +703,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
     {pairingActive ? newDevices : <View style={[styles.section, wide && actionsView === 'actions' && styles.wideWorkspace]}>
       {actionsView === 'actions' && <View testID="device-crop-card" style={[styles.card, wide && styles.wideDetailSummary]}>
         <View style={[styles.cropDetail, wide && styles.wideCropDetail]}>
-          <CropPhoto crop={actionDevice.activeCrop} styles={styles} theme={theme} large={wide} />
+          <DeviceCropPhoto crop={actionDevice.activeCrop} wide={wide} large={wide} />
           <View style={styles.cropSummary}>
             <View style={styles.cropSummaryCopy}>
               <Text style={styles.cropLabel}>Current crop</Text>
@@ -851,16 +851,6 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
 type ThemedStyles = ReturnType<typeof createStyles>;
 type DeviceTheme = ReturnType<typeof useThemeColors>;
 
-function CropPhoto({ crop, styles, theme, large = false }: {
-  crop?: string | null; styles: ThemedStyles; theme: DeviceTheme; large?: boolean;
-}) {
-  const image = crop ? getCropImage(crop) : undefined;
-  return <View style={[styles.cropPhoto, large && styles.largeCropPhoto]}>
-    {image ? <Image source={image} accessibilityLabel={`${crop} reference photo`} resizeMode="cover" style={styles.cropImage} />
-      : <Sprout size={large ? 56 : 30} color={theme.accent} />}
-  </View>;
-}
-
 function PairingPhone({ styles, theme }: { styles: ThemedStyles; theme: DeviceTheme }) {
   const signal = useIllustrationProgress({ duration: 2800 });
   return <View aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
@@ -885,7 +875,7 @@ function DeviceCard({ device, wide, status, onPress, disabled, styles, theme }: 
   styles: ThemedStyles; theme: DeviceTheme;
 }) {
   const summary = <View style={[styles.deviceSummary, wide && styles.wideDeviceSummary]}>
-    <CropPhoto crop={device.activeCrop} theme={theme} styles={styles} />
+    <DeviceCropPhoto crop={device.activeCrop} wide={wide} />
     <View style={styles.itemCopy}>
       <View style={styles.deviceNameRow}>
         <Text role="heading" aria-level={3} style={styles.deviceName}>{device.name}</Text>
@@ -1506,10 +1496,6 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean, c
   deviceName: { ...typography.h3, color: theme.text, flexShrink: 1 },
   cropLabel: { ...typography.caption, color: theme.textSecondary, fontWeight: '700' },
   cropName: { ...typography.bodySmall, color: theme.text },
-  cropPhoto: { width: wide ? 88 : 76, height: wide ? 88 : 76, alignItems: 'center', justifyContent: 'center',
-    borderRadius: borderRadius.lg, overflow: 'hidden', backgroundColor: theme.activeTint },
-  cropImage: { width: '100%', height: '100%' },
-  largeCropPhoto: { width: '100%', height: 196 },
   viewDeviceAction: { alignSelf: 'center', flexShrink: 0, backgroundColor: theme.surface },
   countBadge: { minWidth: 26, minHeight: 24, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xs,
     borderRadius: borderRadius.md, backgroundColor: theme.activeTint },

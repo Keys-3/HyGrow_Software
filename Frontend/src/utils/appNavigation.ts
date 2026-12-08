@@ -12,6 +12,10 @@ export function getDesktopSidebarMetrics(width: number) {
   return { railWidth, itemSize, inset, reservedWidth: railWidth + inset + 10 };
 }
 
+export function accountForAdminSection<T extends { role: string }>(section: string, account?: T | null) {
+  return account?.role === 'customer' && !['market', 'orders', 'settings'].includes(section) ? undefined : account;
+}
+
 const primaryNavigation = [
   { key: 'dashboard', name: 'Dashboard', href: '/dashboard', description: 'Live sensor readings and device status' },
   { key: 'ai', name: 'AI Tools', href: '/ai', description: 'Crop advice, disease scans and harvest estimates' },

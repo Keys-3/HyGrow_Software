@@ -1,7 +1,7 @@
 import { BrandIcon } from '../../src/components/BrandIcon';
 import { Redirect, Stack, Tabs, useIsFocused, usePathname, useRootNavigationState, useRouter } from 'expo-router';
 import { House, Menu, Moon, Sun } from 'lucide-react-native';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Sidebar } from '../../src/components/Sidebar';
@@ -20,7 +20,7 @@ import { useThemeColors, borderRadius } from '../../src/theme/theme';
 import useAppStore from '../../src/store/useAppStore';
 import { DeviceDirectoryBootstrap } from '../../src/store/deviceDirectory';
 import { useDetailScreenTransition, useOpenDeviceScreen } from '../../src/components/transitions/ScreenTransitionProvider';
-import { getDesktopSidebarMetrics, hasStackHistory, isPrimarySectionRoot } from '../../src/utils/appNavigation';
+import { accountForAdminSection, getDesktopSidebarMetrics, hasStackHistory, isPrimarySectionRoot } from '../../src/utils/appNavigation';
 import { playSelectionHaptic } from '../../src/utils/touchFeedback';
 
 function LiveSensorConnection() {
@@ -65,7 +65,8 @@ export default function TabLayout() {
   const isFocused = useIsFocused();
   const { user, isAuthenticated, authInitialized, authRestoreError, retryAuthRestore } = useAuth();
   const detailTransition = useDetailScreenTransition();
-  const [adminFilters, setAdminFilters] = useState(null);
+  const [adminSelection, setAdminSelection] = useState(null);
+  const workspaceDevices = useRef(new Map()).current;
   const toggleTheme = useAppStore((state) => state.toggleTheme);
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors), [themeColors]);
@@ -94,21 +95,14 @@ export default function TabLayout() {
   if (farmerRoute && !canViewFarm) return <Redirect href="/market" />;
   const isWeb = Platform.OS === 'web';
   const AppNavigator = isWeb ? Tabs : Stack;
-  const selectedAccounts = adminFilters?.owner === user?.id ? adminFilters?.sections : undefined;
+  const selectedAccount = adminSelection?.owner === user?.id ? adminSelection?.account : undefined;
   const renderScene = ({ children, route: screen }) => {
     const section = isAdmin ? (screen?.name === 'device-thresholds' && screen.params?.returnTo === 'dashboard'
       ? 'dashboard' : adminSections[screen?.name]) : undefined;
     const content = section ? (
       <AdminSection key={user.id + ':' + section} adminId={user.id} section={section} screenName={screen.name}
-        selected={selectedAccounts?.[section]}
-        onSelect={account => setAdminFilters(current => ({
-          owner: user.id,
-          sections: {
-            ...Object.fromEntries(Object.entries(current?.owner === user.id ? current.sections : {}).map(([name, previous]) =>
-              [name, account && previous?.uid === account.uid ? { ...previous, ...account } : previous])),
-            [section]: account,
-          },
-        }))}>{children}</AdminSection>
+        selected={accountForAdminSection(section, selectedAccount)} deviceSelections={workspaceDevices}
+        onSelect={account => setAdminSelection({ owner: user.id, account })}>{children}</AdminSection>
     ) : children;
     return isWeb ? <WebTabScene>{content}</WebTabScene> : content;
   };

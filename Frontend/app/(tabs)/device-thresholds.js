@@ -83,10 +83,11 @@ export default function DeviceThresholdsScreen() {
   const workspace = useAccountWorkspace();
   const focused = useIsFocused();
   const { directory, refresh } = useWorkspaceDevices(workspace, focused);
-  const { uid, devices, loading, error } = directory;
+  const { uid, devices, loading, error, activeDeviceId } = directory;
   const confirmed = directory.confirmed ?? (!loading && !error);
-  const device = typeof deviceId === 'string' ? devices.find(device => device.deviceId === deviceId) : undefined;
-  const waiting = typeof deviceId === 'string' && !device && (loading || (!confirmed && !error));
+  const requestedDeviceId = typeof deviceId === 'string' ? deviceId : workspace ? activeDeviceId : undefined;
+  const device = devices.find(device => device.deviceId === requestedDeviceId);
+  const waiting = Boolean(workspace || requestedDeviceId) && !device && (loading || (!confirmed && !error));
   const fromDashboard = returnTo === 'dashboard';
   const fromSettings = returnTo === 'settings';
   const fallback = fromDashboard ? '/dashboard' : fromSettings ? { pathname: '/settings', params: { section: 'sensors' } } : '/manage-devices';

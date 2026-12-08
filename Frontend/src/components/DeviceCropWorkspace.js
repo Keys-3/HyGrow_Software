@@ -399,10 +399,10 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
       telemetry: devices.length ? { label: live ? 'Live hardware' : 'Waiting for data', live: Boolean(live) } : undefined,
       onOpen: ({ device, cycle }) => router.push(cropHref(device ?? cycle)),
       onManageCrop: manageCrop,
-      emptyMessage: directory.error || 'Add a device to start tracking a crop.',
-      emptyAction: { label: directory.error ? 'Retry devices' : 'Add device',
-        onPress: directory.error ? () => void refreshDirectory(uid) : pairDevice },
-      addDeviceAction: !devices.length && cycles.length && !directory.error ? pairDevice : undefined,
+      emptyMessage: directory.error || (workspace ? 'This farmer has no paired devices or saved crops.' : 'Add a device to start tracking a crop.'),
+      emptyAction: !workspace || directory.error ? { label: directory.error ? 'Retry devices' : 'Add device',
+        onPress: directory.error ? () => void refreshDirectory(uid) : pairDevice } : undefined,
+      addDeviceAction: !workspace && !devices.length && cycles.length && !directory.error ? pairDevice : undefined,
       loading: catalogLoading || (!devices.length && !!directory.loading),
     } });
   }

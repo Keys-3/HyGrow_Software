@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { canOpenMarketInventory, canOpenMarketOrders, getPrimaryNavigation, getDesktopSidebarMetrics, hasStackHistory, isPrimaryDestinationActive, isPrimarySectionRoot } from '../src/utils/appNavigation.ts';
+import { accountForAdminSection, canOpenMarketInventory, canOpenMarketOrders, getPrimaryNavigation, getDesktopSidebarMetrics, hasStackHistory, isPrimaryDestinationActive, isPrimarySectionRoot } from '../src/utils/appNavigation.ts';
 
 const route = readFileSync(new URL('../app/(tabs)/_layout.js', import.meta.url), 'utf8');
 const transitionProvider = readFileSync(new URL('../src/components/transitions/ScreenTransitionProvider.tsx', import.meta.url), 'utf8');
@@ -17,13 +17,13 @@ const require = createRequire(import.meta.url);
 const { StackRouter } = require('../node_modules/expo-router/build/react-navigation/routers/StackRouter.js');
 const CommonActions = require('../node_modules/expo-router/build/react-navigation/routers/CommonActions.js');
 
-function mountTabs(platform, { width = 1200, pathname = '/dashboard', index = 0, childIndex, params, focused = true, role = 'farmer' } = {}) {
+function mountTabs(platform, { width = 1200, pathname = '/dashboard', index = 0, childIndex, params, focused = true, role = 'farmer', adminSelection } = {}) {
   const jsx = (type, props) => ({ type, props });
   const Tabs = Object.assign(() => null, { Screen: 'Screen', Protected: 'Protected' });
   const Stack = Object.assign(() => null, { Screen: 'Screen', Protected: 'Protected' });
   const modules = {
     'react/jsx-runtime': { jsx, jsxs: jsx },
-    react: { useMemo: (create) => create(), useState: initial => [initial, () => {}] },
+    react: { useMemo: (create) => create(), useRef: current => ({ current }), useState: initial => [adminSelection ?? initial, () => {}] },
     'react-native': {
       Platform: { OS: platform, select: (options) => options[platform] ?? options.default },
       StyleSheet: { create: (styles) => styles },
@@ -47,7 +47,7 @@ function mountTabs(platform, { width = 1200, pathname = '/dashboard', index = 0,
     '../../src/store/useAppStore': () => () => {},
     '../../src/theme/theme': { useThemeColors: () => ({}), borderRadius: {} },
     '../../src/components/transitions/ScreenTransitionProvider': { useDetailScreenTransition: () => ({ animation: 'slide_from_right' }) },
-    '../../src/utils/appNavigation': { getDesktopSidebarMetrics, isPrimarySectionRoot, hasStackHistory },
+    '../../src/utils/appNavigation': { accountForAdminSection, getDesktopSidebarMetrics, isPrimarySectionRoot, hasStackHistory },
   };
   const exports = {};
   runInNewContext(outputText, {
@@ -312,7 +312,7 @@ test('desktop and mobile separate farmer inventory from admin and customer marke
   assert.equal(canOpenMarketOrders('admin'), false);
 });
 
-test('admin can open farmer sections and gets an independent account view for Orders', () => {
+test('admin can open farmer sections and use the regular Orders screen for a selected account', () => {
   for (const platform of ['web', 'ios', 'android']) {
     const tabs = mountTabs(platform, { role: 'admin', pathname: '/dashboard' });
     assert.ok(tabs.children[0].props.guard);
@@ -321,5 +321,19 @@ test('admin can open farmer sections and gets an independent account view for Or
     assert.equal(orders.type, 'AdminSection');
     assert.equal(orders.props.section, 'orders');
     assert.equal(orders.props.selected, undefined);
+  }
+});
+
+test('admin reuses the selected account across compatible screens without switching sessions', () => {
+  for (const role of ['farmer', 'customer']) {
+    const account = { uid: 'selected-account', role };
+    const tabs = mountTabs('web', { role: 'admin', adminSelection: { owner: 'account-id', account } });
+    for (const name of ['orders', 'dashboard']) {
+      const regularScreen = {};
+      const { props } = tabs.screenLayout({ route: { name }, children: regularScreen }).props.children;
+      assert.equal(props.adminId, 'account-id');
+      assert.equal(props.children, regularScreen);
+      assert.equal(props.selected, name === 'dashboard' && role === 'customer' ? undefined : account);
+    }
   }
 });

@@ -173,12 +173,16 @@ export default function DashboardScreen() {
             {!noDevices && desktop && windowHeight >= 650 && <Text style={styles.subtitle}>View the latest readings from your growing operation.</Text>}
           </View>
 
-          {noDevices && <DashboardDeviceSetup wide={wideOverview} compact={!showQuickActions}
+          {noDevices && workspace && <View style={styles.notice}>
+            <Text style={styles.noticeTitle}>No device paired for {workspace.account.name}</Text>
+            <Text style={styles.secondary}>Devices will appear here once this farmer pairs a device.</Text>
+          </View>}
+          {noDevices && !workspace && <DashboardDeviceSetup wide={wideOverview} compact={!showQuickActions}
             windowHeight={windowHeight} onAddDevice={manageDevices} />}
           {directoryUnavailable && <View style={styles.notice}>
             <Text role="alert" style={styles.noticeTitle}>Could not load your devices</Text>
             <Text style={styles.secondary}>{deviceDirectoryError}</Text>
-            <PressableScale accessibilityRole="button" disabled={loading} onPress={() => { void refreshOwnedDevices(); }}
+            <PressableScale accessibilityRole="button" disabled={loading} onPress={() => { void (workspace ? refresh() : refreshOwnedDevices()); }}
               style={[styles.deviceSwitch, styles.noticeAction]}>
               <Text style={styles.deviceSwitchText}>Retry device list</Text>
             </PressableScale>
