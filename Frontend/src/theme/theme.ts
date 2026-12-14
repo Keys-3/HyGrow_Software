@@ -44,8 +44,8 @@ export const darkColors = {
   info: '#38BDF8',
   
   // Charcoal backgrounds and translucent surfaces
-  globalBackground: ['#454C59', '#303640', '#262A32'] as const,
-  background: '#2A2E37',
+  globalBackground: ['#181819', '#101011', '#09090A'] as const,
+  background: '#101011',
   ambientGlow: 'rgba(0, 0, 0, 0)',
   
   // Elevated Surfaces
