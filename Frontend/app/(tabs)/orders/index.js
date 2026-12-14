@@ -257,7 +257,7 @@ const createStyles = (theme, isMobile = false) =>
       paddingVertical: 4,
       borderRadius: 9999,
       borderWidth: 1,
-      borderColor: theme.adapt('rgba(16, 185, 129, 0.25)', theme.border),
+      borderColor: theme.border,
       alignSelf: 'flex-start',
       marginBottom: 8,
     },
@@ -265,7 +265,7 @@ const createStyles = (theme, isMobile = false) =>
       fontSize: 12,
       fontWeight: '800',
       letterSpacing: 0.8,
-      color: theme.adapt('#34D399', theme.primaryLight),
+      color: theme.accent,
     },
     title: {
       fontSize: 28,
@@ -275,7 +275,7 @@ const createStyles = (theme, isMobile = false) =>
     },
     subtitle: {
       fontSize: 15,
-      color: theme.adapt('#9CB0A2', theme.textSecondary),
+      color: theme.textSecondary,
       marginTop: 4,
       lineHeight: 20,
     },
@@ -286,7 +286,7 @@ const createStyles = (theme, isMobile = false) =>
       overflow: 'hidden',
       position: 'relative',
       borderWidth: 1,
-      borderColor: theme.adapt('rgba(52, 211, 153, 0.25)', theme.border),
+      borderColor: theme.border,
     },
     heroBannerImage: {
       width: '100%',
@@ -316,12 +316,12 @@ const createStyles = (theme, isMobile = false) =>
       alignSelf: 'flex-start',
       marginBottom: 6,
       borderWidth: 1,
-      borderColor: 'rgba(52, 211, 153, 0.35)',
+      borderColor: theme.borderStrong,
     },
     heroPillText: {
       fontSize: 12,
       fontWeight: '800',
-      color: theme.adapt('#34D399', theme.primaryLight),
+      color: theme.accent,
       letterSpacing: 0.6,
     },
     heroBannerTitle: {

@@ -330,11 +330,11 @@ const createStyles = (themeColors, width = 360) => {
     backgroundColor: themeColors.surface,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(52, 211, 153, 0.16)',
+    borderColor: themeColors.border,
     overflow: 'hidden',
   },
   faqItemExpanded: {
-    borderColor: 'rgba(52, 211, 153, 0.35)',
+    borderColor: themeColors.borderActive,
     backgroundColor: themeColors.surfaceMuted,
   },
   faqHeader: {

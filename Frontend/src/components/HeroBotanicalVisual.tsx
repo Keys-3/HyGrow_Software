@@ -31,6 +31,9 @@ export function HeroBotanicalVisual() {
   );
 }
 
+// The interactive samples are exclusive to the public web homepage.
+export function SensorSamples() { return null; }
+
 const styles = StyleSheet.create({
   container: { width: '100%', maxWidth: 580, borderRadius: borderRadius.xxl, borderWidth: 1, overflow: 'hidden' },
   image: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },

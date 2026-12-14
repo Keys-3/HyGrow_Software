@@ -77,6 +77,10 @@ export default function SensorRangeSlider({ name, values, bounds, editable, step
 
   const webControls = Platform.OS === 'web' ? {
     tabIndex: disabled ? -1 : 0,
+    'aria-valuemin': bounds[0],
+    'aria-valuemax': bounds[1],
+    'aria-valuenow': values[selectedIndex],
+    'aria-valuetext': boundaryLabels[selectedIndex] + ': ' + values[selectedIndex],
     onKeyDown: event => {
       if (disabled) return;
       const delta = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[event.key];

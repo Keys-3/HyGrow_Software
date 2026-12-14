@@ -394,7 +394,7 @@ const createStyles = (themeColors, width = 360) => {
     gap: 12,
     paddingVertical: 12,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(52, 211, 153, 0.1)',
+    borderTopColor: themeColors.border,
   },
   contactLabel: {
     fontSize: 12,

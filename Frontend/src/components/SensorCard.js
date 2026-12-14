@@ -60,10 +60,12 @@ export default function SensorCard({
   const advice = criticalSensorAdvice(sensorKey, value ?? null, range, adviceEligible && status === 'critical');
   const IconComponent = SENSOR_ICONS[sensorKey] || Thermometer;
 
-  const statusBadge = (
+  const direction = range && available && (status === 'critical' || status === 'warning')
+    ? (value < range.min ? 'Low' : 'High') : null;
+  const statusBadge = provenance && available && !switching ? null : (
     <StatusBadge
       label={switching ? 'Switching…' : provenance || (stale ? 'Stale' : health === 'failing' || health === 'error' ? 'Disconnected'
-        : health === 'waiting' ? 'Starting' : !available ? 'Offline' : thresholds && !range ? 'Measured' : getStatusLabel(status))}
+        : health === 'waiting' ? 'Starting' : !available ? 'Offline' : thresholds && !range ? 'Measured' : direction && status === 'warning' ? direction : getStatusLabel(status))}
       status={switching ? 'local' : status === 'normal' ? 'normal' : status === 'warning' ? 'warning' : status === 'critical' ? 'critical' : 'offline'}
       pulse={status === 'normal' && available}
       customColor={!switching && status !== 'normal' ? statusColor : undefined}
@@ -75,7 +77,7 @@ export default function SensorCard({
     <PressableScale onPress={onPress} accessibilityRole="button" accessibilityState={{ busy: switching }}
       testID={`dashboard-sensor-${sensorKey}`} style={styles.cardContainer}>
       <View
-        style={styles.card}
+        style={[styles.card, status === 'critical' && { borderColor: theme.danger }, status === 'warning' && { borderColor: theme.warning }]}
         {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}
       >
         <View style={styles.header}>
@@ -96,7 +98,7 @@ export default function SensorCard({
           {compact && statusBadge}
         </View>
 
-        <SensorTrend readings={recentReadings} color={color} unit={unit} compact={compact} />
+        <SensorTrend saved={Boolean(provenance)} readings={recentReadings} color={color} unit={unit} compact={compact} />
         {!!advice && <View style={styles.advice} testID="critical-sensor-tip">
           <Text style={styles.adviceLabel}>{advice.direction === 'low' ? 'Critically low' : 'Critically high'}</Text>
           <Text style={styles.adviceText}>{advice.short}</Text>

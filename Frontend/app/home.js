@@ -26,12 +26,13 @@ import {
   Send,
   CheckCircle2,
   ArrowRight,
+  ArrowDown,
   Bot,
 } from 'lucide-react-native';
 
 import { sendContactMessage } from '../src/services/contactMessages';
 import { PressableScale } from '../src/components/PressableScale';
-import { HeroBotanicalVisual } from '../src/components/HeroBotanicalVisual';
+import { HeroBotanicalVisual, SensorSamples } from '../src/components/HeroBotanicalVisual';
 import { displayFont, useThemeColors, buttonLabelAlignment } from '../src/theme/theme';
 import { usePublicAccountDestination } from '../src/components/public/PublicPageNavigation';
 import { PublicHeader } from '../src/components/public/PublicHeader';
@@ -45,7 +46,7 @@ const productFeatures = {
 };
 
 const GALLERY_PHOTOS = [
-  { source: require('../assets/crops/lettuce.jpg'), caption: 'Lettuce growing in hydroponic channels' },
+  { source: require('../assets/crops/basil.jpg'), caption: 'Fresh basil in a growing channel' },
   { source: require('../assets/images/slide2.jpg'), caption: 'Tomatoes and leafy greens growing side by side' },
   { source: require('../assets/images/slide3.jpg'), caption: 'Greenhouse growing channels with sensor displays' },
   { source: require('../assets/crops/lettuce.jpg'), caption: 'Lettuce growing in hydroponic channels' },
@@ -286,45 +287,45 @@ function HomeScreen() {
         {/* ========================================================================= */}
         {/* SECTION 1: CINEMATIC HERO SECTION                                         */}
         {/* ========================================================================= */}
-        <View style={[styles.heroSection, isDesktop && contentHeight > 0 && { minHeight: contentHeight }]}>
-          <View style={styles.heroBackground}>
-            {/* Hero Main Body: Split Desktop Architecture */}
-            <View style={styles.heroGrid}>
-              {/* Left Column: Headlines & Pitch */}
-              <View style={styles.heroLeftCol}>
-                <Text style={styles.heroTitle} accessibilityRole="header" aria-level={1}>
-                  Monitor your{'\n'}
-                  <Text style={styles.heroTitleAccent}>hydroponic farm.</Text>
-                </Text>
+        <View dataSet={{ growStory: true }}>
+          <View style={[styles.heroSection, isDesktop && contentHeight > 0 && { minHeight: contentHeight }]}>
+            <View style={styles.heroBackground}>
+              {/* Hero Main Body: Split Desktop Architecture */}
+              <View style={styles.heroGrid}>
+                {/* Left Column: Headlines & Pitch */}
+                <View style={styles.heroLeftCol}>
+                  <Text style={styles.heroTitle} accessibilityRole="header" aria-level={1}>
+                    Monitor your{'\n'}
+                    <Text style={styles.heroTitleAccent}>hydroponic farm.</Text>
+                  </Text>
 
-                <Text style={styles.heroSubtitle}>
-                  Track growing conditions, keep crop records, and find fresh produce from local growers.
-                </Text>
+                  <Text style={styles.heroSubtitle}>
+                    Track growing conditions, log crop progress, and shop local harvests.
+                  </Text>
 
-                {/* Primary Action Buttons */}
-                <View style={styles.heroActions}>
-                  <Link href="/market" asChild>
-                    <PressableScale style={styles.primaryBtn} activeScale={0.96} accessibilityRole="link">
-                      <ShoppingBag size={17} color={themeColors.actionText} />
-                      <Text style={styles.primaryBtnText}>Explore Marketplace</Text>
-                    </PressableScale>
-                  </Link>
-                  {account.role !== 'customer' && <Link href={account.href} asChild>
-                    <PressableScale style={styles.secondaryBtn} activeScale={0.96} accessibilityRole="link">
-                      <Text style={styles.secondaryBtnText}>{account.label}</Text>
-                      <ArrowRight size={16} color={themeColors.text} />
-                    </PressableScale>
-                  </Link>}
+                  {/* Primary Action Buttons */}
+                  <View style={styles.heroActions}>
+                    <Link href="/market" asChild>
+                      <PressableScale style={styles.primaryBtn} activeScale={0.96} accessibilityRole="link">
+                        <ShoppingBag size={17} color={themeColors.actionText} />
+                        <Text style={styles.primaryBtnText}>Explore Marketplace</Text>
+                      </PressableScale>
+                    </Link>
+                    {account.role !== 'customer' && <Link href={account.href} asChild>
+                      <PressableScale style={styles.secondaryBtn} activeScale={0.96} accessibilityRole="link">
+                        <Text style={styles.secondaryBtnText}>{account.label}</Text>
+                        <ArrowRight size={16} color={themeColors.text} />
+                      </PressableScale>
+                    </Link>}
+                  </View>
+                  <div className="hg-scroll-hint"><ArrowDown size={16} color={themeColors.accent} aria-hidden />Scroll to watch the lettuce grow</div>
                 </View>
-
-              </View>
-
-              {/* Greenhouse and sensor channels */}
-              <View style={styles.heroRightCol}>
-                <HeroBotanicalVisual />
+                {/* Growing station and sample readings */}
+                <View style={styles.heroRightCol}>
+                  <HeroBotanicalVisual />
+                </View>
               </View>
             </View>
-
           </View>
         </View>
 
@@ -336,7 +337,7 @@ function HomeScreen() {
             <View style={styles.pillTag}>
               <Text style={styles.pillTagText}>HYGROW APP</Text>
             </View>
-            <Text style={styles.sectionTitle}>Explore HyGrow</Text>
+            <Text style={styles.sectionTitle} accessibilityRole="header" aria-level={2}>Explore HyGrow</Text>
             <Text style={styles.sectionSubtitle}>
               See what you can do with a HyGrow account.
             </Text>
@@ -374,6 +375,7 @@ function HomeScreen() {
               <View style={styles.demoContent} accessibilityLiveRegion="polite">
                 <Text style={styles.demoHeading}>{productFeatures[activeProductTab].title}</Text>
                 <Text style={styles.demoSub}>{productFeatures[activeProductTab].description}</Text>
+                {activeProductTab === 'telemetry' && <SensorSamples />}
               </View>
             </View>
           </View>
@@ -387,7 +389,7 @@ function HomeScreen() {
             <View style={styles.pillTag}>
               <Text style={styles.pillTagText}>GROWING WITH HYGROW</Text>
             </View>
-            <Text style={styles.sectionTitle}>From growing to harvest</Text>
+            <Text style={styles.sectionTitle} accessibilityRole="header" aria-level={2}>From growing to harvest</Text>
             <Text style={styles.sectionSubtitle}>
               Use your station and the app at each stage of a crop.
             </Text>
@@ -397,31 +399,31 @@ function HomeScreen() {
             {[
               {
                 step: '01',
-                title: 'Nutrient Recirculation',
-                desc: 'Circulate the nutrient solution through the growing channels and monitor its condition.',
+                title: 'Circulate nutrients',
+                desc: 'Keep nutrients moving through the growing channels.',
                 icon: Droplets,
-                color: '#06B6D4',
+                color: themeColors.sensor.waterTemp,
               },
               {
                 step: '02',
                 title: 'Check sensor readings',
-                desc: 'View temperature, humidity, pH, and dissolved solids when the corresponding sensors are connected.',
+                desc: 'Track temperature, humidity, pH, and dissolved solids.',
                 icon: Radio,
-                color: '#10B981',
+                color: themeColors.accent,
               },
               {
                 step: '03',
                 title: 'Plant health tools',
-                desc: 'Upload or capture a photo to get an AI-assisted leaf health check.',
+                desc: 'Take a leaf photo for an AI-assisted health check.',
                 icon: Bot,
-                color: '#8B5CF6',
+                color: themeColors.purple,
               },
               {
                 step: '04',
-                title: 'Direct-to-Consumer Market',
-                desc: 'Manage harvest inventory and choose which produce to list for buyers.',
+                title: 'Sell your harvest',
+                desc: 'Choose what to list from your harvest for local buyers.',
                 icon: ShoppingBag,
-                color: '#F59E0B',
+                color: themeColors.warning,
               },
             ].map((s, i) => {
               const Icon = s.icon;
@@ -429,7 +431,7 @@ function HomeScreen() {
                 <View key={i} style={styles.stepCard} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
                   <View style={styles.stepHeader}>
                     <Text style={[styles.stepNum, { color: s.color }]}>{s.step}</Text>
-                    <View style={[styles.stepIconWrap, { backgroundColor: s.color + '15' }]}>
+                    <View style={[styles.stepIconWrap, { backgroundColor: themeColors.isDarkMode ? themeColors.surfaceLight : s.color + '15' }]}>
                       <Icon size={18} color={s.color} />
                     </View>
                   </View>
@@ -485,8 +487,8 @@ function HomeScreen() {
               {Boolean(formError) && <Text accessibilityRole="alert" style={[styles.successText, { color: themeColors.danger }]}>{formError}</Text>}
 
               <View style={styles.formGroup}>
-                <Text style={styles.inputLabel}>Full Name</Text>
-                <TextInput
+                <Text style={styles.inputLabel}>Full name</Text>
+                <TextInput accessibilityLabel="Full name" autoComplete="name"
                   style={styles.input}
                   placeholder="e.g. Dr. Jane Smith"
                   placeholderTextColor={themeColors.textMuted}
@@ -496,8 +498,8 @@ function HomeScreen() {
               </View>
 
               <View style={styles.formGroup}>
-                <Text style={styles.inputLabel}>Work Email</Text>
-                <TextInput
+                <Text style={styles.inputLabel}>Work email</Text>
+                <TextInput accessibilityLabel="Work email" autoComplete="email" spellCheck={false}
                   style={styles.input}
                   placeholder="jane@organization.com"
                   placeholderTextColor={themeColors.textMuted}
@@ -509,10 +511,10 @@ function HomeScreen() {
               </View>
 
               <View style={styles.formGroup}>
-                <Text style={styles.inputLabel}>Project Requirement or Inquiry</Text>
-                <TextInput
+                <Text style={styles.inputLabel}>Message</Text>
+                <TextInput accessibilityLabel="Message"
                   style={[styles.input, styles.textArea]}
-                  placeholder="Describe your hydroponic system dimensions, sensor queries, or produce procurement requirements..."
+                  placeholder="What would you like to know about HyGrow?"
                   placeholderTextColor={themeColors.textMuted}
                   value={message}
                   onChangeText={setMessage}
@@ -525,14 +527,14 @@ function HomeScreen() {
               <PressableScale
                 style={styles.submitBtn}
                 onPress={handleSendFeedback}
-                disabled={isSending}
+                disabled={isSending} accessibilityRole="button" accessibilityLabel={isSending ? "Sending…" : "Send message"}
                 activeScale={0.97}
               >
                 {isSending ? (
                   <ActivityIndicator color={themeColors.actionText} />
                 ) : (
                   <View style={styles.submitBtnInner}>
-                    <Text style={styles.submitBtnText}>Transmit Inquiry</Text>
+                    <Text style={styles.submitBtnText}>Send message</Text>
                     <Send size={15} color={themeColors.actionText} />
                   </View>
                 )}
@@ -571,10 +573,10 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     borderRadius: screenWidth >= 960 ? 0 : 16,
   },
   heroBackground: {
-    backgroundColor: themeColors.highlight,
+    backgroundColor: themeColors.isDarkMode ? themeColors.background : themeColors.highlight,
     flexGrow: 1,
     justifyContent: 'center',
-    paddingVertical: screenWidth >= 960 ? 44 : 28,
+    paddingVertical: screenWidth >= 960 ? 28 : 24,
     paddingHorizontal: screenWidth >= 960 ? 44 : 20,
     position: 'relative',
   },
@@ -712,17 +714,18 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     color: themeColors.text,
     letterSpacing: screenWidth >= 960 ? -2 : -1,
     lineHeight: screenWidth >= 960 ? Math.min(80, screenWidth * 0.052) : screenWidth >= 620 ? 53 : 41,
-    marginBottom: 20,
+    marginBottom: 24,
   },
   heroTitleAccent: {
     color: themeColors.accent,
   },
   heroSubtitle: {
-    fontSize: screenWidth >= 960 ? 19 : 16,
-    color: themeColors.adapt(themeColors.textSecondary, themeColors.primaryDark),
+    ...Platform.select({ web: { textWrap: 'balance' } }),
+    fontSize: screenWidth >= 960 ? 18 : 16,
+    color: themeColors.textSecondary,
     lineHeight: screenWidth >= 960 ? 29 : 24,
-    marginBottom: 30,
-    maxWidth: 540,
+    marginBottom: 24,
+    maxWidth: 470,
   },
   heroActions: {
     flexDirection: screenWidth < 460 ? 'column' : 'row',
@@ -739,16 +742,11 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     borderRadius: 10,
     width: screenWidth < 460 ? '100%' : 'auto',
     minHeight: 48,
-    ...Platform.select({
-      web: {
-        boxShadow: '0 2px 6px rgba(0, 0, 0, 0.07)',
-      },
-    }),
   },
   primaryBtnText: {
     ...buttonLabelAlignment,
-    fontSize: 15,
-    fontWeight: '800',
+    fontSize: 16,
+    fontWeight: '700',
     color: themeColors.actionText,
   },
   secondaryBtn: {
@@ -756,9 +754,9 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.06)', 'rgba(247, 245, 239, 0.72)'),
+    backgroundColor: 'transparent',
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(255, 255, 255, 0.16)', 'rgba(10, 77, 60, 0.22)'),
+    borderColor: themeColors.borderStrong,
     paddingHorizontal: 20,
     paddingVertical: 14,
     borderRadius: 10,
@@ -767,7 +765,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   },
   secondaryBtnText: {
     ...buttonLabelAlignment,
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
     color: themeColors.text,
   },
@@ -805,11 +803,6 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     borderColor: themeColors.adapt('rgba(255, 255, 255, 0.08)', 'rgba(10, 77, 60, 0.18)'),
     borderRadius: 12,
     padding: screenWidth < 480 ? 12 : 16,
-    ...Platform.select({
-      web: {
-        boxShadow: '0 2px 6px rgba(0, 0, 0, 0.07)',
-      },
-    }),
   },
   metricCardTop: {
     flexDirection: 'row',
@@ -863,7 +856,8 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     color: themeColors.accent,
   },
   sectionTitle: {
-    fontSize: 28,
+    fontFamily: displayFont,
+    fontSize: 30,
     fontWeight: '800',
     color: themeColors.text,
     letterSpacing: -0.5,
@@ -871,7 +865,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     marginBottom: 8,
   },
   sectionSubtitle: {
-    fontSize: 15,
+    fontSize: 16,
     color: themeColors.textSecondary,
     textAlign: 'center',
     lineHeight: 22,
@@ -890,7 +884,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    backgroundColor: themeColors.surface,
+    backgroundColor: 'transparent',
     minHeight: screenWidth < 600 ? 68 : 44,
     flexGrow: screenWidth < 600 ? 1 : undefined,
     borderWidth: 1,
@@ -904,7 +898,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     borderColor: themeColors.primary,
   },
   productTabText: {
-    fontSize: 13,
+    fontSize: screenWidth < 380 ? 12 : 14,
     fontWeight: '600',
     textAlign: 'center',
     color: themeColors.textSecondary,
@@ -924,11 +918,6 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     borderColor: themeColors.border,
     borderRadius: 16,
     overflow: 'hidden',
-    ...Platform.select({
-      web: {
-        boxShadow: '0 2px 6px rgba(0, 0, 0, 0.07)',
-      },
-    }),
   },
   viewportHeader: {
     flexDirection: 'row',
@@ -988,7 +977,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     letterSpacing: -0.3,
   },
   demoSub: {
-    fontSize: 13,
+    fontSize: 14,
     color: themeColors.textSecondary,
     marginTop: 2,
   },
@@ -1002,7 +991,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     minWidth: 160,
     backgroundColor: 'rgba(255, 255, 255, 0.03)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.07)',
+    borderColor: themeColors.border,
     borderRadius: 10,
     padding: 12,
   },
@@ -1018,7 +1007,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     color: themeColors.text,
   },
   demoUnit: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '500',
     color: themeColors.textSecondary,
   },
@@ -1089,7 +1078,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     marginBottom: 4,
   },
   demoAiDesc: {
-    fontSize: 13,
+    fontSize: 14,
     color: themeColors.textSecondary,
     lineHeight: 18,
     marginBottom: 8,
@@ -1135,7 +1124,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     color: themeColors.text,
   },
   demoMarketSub: {
-    fontSize: 13,
+    fontSize: 14,
     color: themeColors.textSecondary,
   },
   demoMarketStock: {
@@ -1187,7 +1176,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     minWidth: 240,
     backgroundColor: themeColors.surface,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.07)',
+    borderColor: themeColors.border,
     borderRadius: 14,
     padding: 20,
   },
@@ -1266,7 +1255,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: themeColors.surface,
+    backgroundColor: 'transparent',
     borderWidth: 1,
     borderColor: themeColors.borderStrong,
     alignItems: 'center',
@@ -1311,7 +1300,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     padding: screenWidth < 480 ? 18 : 28,
   },
   feedbackHeader: {
-    marginBottom: 20,
+    marginBottom: 16,
   },
   feedbackBadge: {
     flexDirection: 'row',
@@ -1331,7 +1320,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     color: themeColors.accent,
   },
   feedbackTitle: {
-    fontSize: 22,
+    fontSize: 24,
     fontWeight: '800',
     color: themeColors.text,
     marginBottom: 6,
@@ -1353,7 +1342,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     marginBottom: 16,
   },
   successText: {
-    fontSize: 13,
+    fontSize: 14,
     color: themeColors.accent,
     fontWeight: '600',
   },
@@ -1371,12 +1360,13 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   input: {
     backgroundColor: themeColors.surfaceLight,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
+    borderColor: themeColors.borderStrong,
+    minHeight: 48,
     borderRadius: 8,
     paddingHorizontal: 14,
     paddingVertical: 12,
     color: themeColors.text,
-    fontSize: 15,
+    fontSize: 16,
   },
   textArea: {
     minHeight: 90,
@@ -1387,7 +1377,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     paddingVertical: 14,
     borderRadius: 10,
     alignItems: 'center',
-    marginTop: 8,
+    minHeight: 48,
   },
   submitBtnInner: {
     flexDirection: 'row',
@@ -1396,7 +1386,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   },
   submitBtnText: {
     ...buttonLabelAlignment,
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '800',
     color: themeColors.actionText,
   },
@@ -1446,7 +1436,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     gap: 16,
   },
   footerCopyright: {
-    fontSize: 13,
+    fontSize: 14,
     color: themeColors.textMuted,
   },
   footerLinks: {
@@ -1455,7 +1445,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     gap: 12,
   },
   footerLinkText: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '600',
     color: themeColors.textSecondary,
   },

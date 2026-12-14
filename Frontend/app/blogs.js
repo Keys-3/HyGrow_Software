@@ -516,7 +516,7 @@ const createStyles = (themeColors, width = 360) => {
     gap: 10,
     paddingTop: 12,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(52, 211, 153, 0.1)',
+    borderTopColor: themeColors.border,
   },
   authorAvatar: {
     width: 28,
@@ -561,7 +561,7 @@ const createStyles = (themeColors, width = 360) => {
     justifyContent: 'space-between',
     padding: 16,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(52, 211, 153, 0.15)',
+    borderBottomColor: themeColors.border,
   },
   modalBadge: {
     flexDirection: 'row',

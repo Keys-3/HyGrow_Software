@@ -246,7 +246,8 @@ export default function EditInventoryScreen() {
           <Text style={styles.presetHeading}>Choose a crop from the Plant Logs catalog</Text>
           <ScrollView
             horizontal
-            showsHorizontalScrollIndicator={false}
+            showsHorizontalScrollIndicator
+            accessibilityLabel="Crop options"
             style={styles.presetsRow}
             contentContainerStyle={styles.presetsContent}
           >
@@ -267,7 +268,7 @@ export default function EditInventoryScreen() {
                   }}
                 >
                   <SafeImage source={getProduceImageSource(preset.name, preset.category)} style={styles.presetThumb} />
-                  <Text style={[styles.presetText, isSelected && styles.presetTextActive]} numberOfLines={1}>
+                  <Text style={[styles.presetText, isSelected && styles.presetTextActive]}>
                     {preset.name}
                   </Text>
                 </Pressable>
@@ -500,7 +501,7 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
     borderRadius: borderRadius.lg,
     padding: spacing.md,
     borderWidth: 1,
-    borderColor: colors.adapt('rgba(52, 211, 153, 0.22)', colors.border),
+    borderColor: colors.border,
   },
   imagePreviewWrap: {
     height: 160,
@@ -526,18 +527,18 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 6,
     borderWidth: 1,
-    borderColor: colors.adapt('rgba(52, 211, 153, 0.3)', colors.border),
+    borderColor: colors.border,
   },
   imagePreviewBadgeText: {
     fontSize: 12,
     fontWeight: '800',
-    color: colors.adapt('#34D399', colors.primaryLight),
+    color: colors.accent,
     letterSpacing: 0.6,
   },
   presetHeading: {
     fontSize: 12,
     fontWeight: '700',
-    color: colors.adapt('#9CB0A2', colors.textSecondary),
+    color: colors.textSecondary,
     marginBottom: 8,
   },
   presetsRow: {
@@ -545,34 +546,40 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
   },
   presetsContent: {
     gap: 8,
+    paddingBottom: 8,
   },
   presetCard: {
-    minHeight: 44,
-    flexDirection: 'row',
+    width: width < 480 ? Math.min(150, (width - 84) / 2) : 180,
+    minHeight: 52,
+    flexDirection: width < 480 ? 'column' : 'row',
     alignItems: 'center',
     gap: 6,
     backgroundColor: colors.surface,
     borderRadius: 8,
-    paddingRight: 10,
+    paddingRight: width < 480 ? 0 : 10,
     borderWidth: 1,
     borderColor: colors.border,
     overflow: 'hidden',
   },
   presetCardActive: {
-    borderColor: colors.adapt('#10B981', colors.borderActive),
+    borderColor: colors.borderActive,
     backgroundColor: colors.primaryGlow,
   },
   presetThumb: {
-    width: 42,
-    height: 42,
+    width: width < 480 ? '100%' : 42,
+    height: width < 480 ? 54 : 42,
   },
   presetText: {
+    flex: width < 480 ? undefined : 1,
+    textAlign: width < 480 ? 'center' : 'left',
+    paddingHorizontal: width < 480 ? 6 : 0,
+    paddingBottom: width < 480 ? 8 : 0,
     fontSize: 13,
-    color: colors.adapt('#9CB0A2', colors.textSecondary),
+    color: colors.textSecondary,
     fontWeight: '500',
   },
   presetTextActive: {
-    color: colors.adapt('#34D399', colors.primaryLight),
+    color: colors.accent,
     fontWeight: '700',
   },
   inputGroup: {

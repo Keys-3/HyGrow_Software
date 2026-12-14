@@ -122,7 +122,8 @@ function YieldEstimate({ device, actorId, workspace, focused, styles, theme, dev
     ? (fields.length === 4 || fields.length >= 7 ? styles.fourReadings : styles.threeReadings)
     : undefined;
   const assumed = modelFields.filter(({ key }) => !['device', 'entered'].includes(sources[key])).length;
-  const summary = assumed ? `${assumed} ${assumed === 1 ? 'sensor uses a reference value' : 'sensors use reference values'}.` : 'Required readings are available.';
+  const allLive = fields.length > 0 && fields.every(({ key }) => sources[key] === 'device');
+  const summary = allLive ? 'All readings are live.' : assumed ? `${assumed} ${assumed === 1 ? 'sensor uses a reference value' : 'sensors use reference values'}.` : 'Required readings are available.';
 
   async function estimate() {
     const isCurrent = captureAuthSession(actorId);
@@ -164,7 +165,7 @@ function YieldEstimate({ device, actorId, workspace, focused, styles, theme, dev
           {editing ? <TextInput accessibilityLabel={label} keyboardType="numeric" editable={!loading} value={String(values[key] ?? '')}
             onChangeText={value => { setEdited(current => ({ ...current, [key]: value })); setResult(null); setError(''); }} style={styles.input} />
             : <Text style={[styles.value, { color: theme.sensor?.[key] ?? theme.text }]}>{typeof values[key] === 'number' ? Number(values[key].toFixed(2)) : values[key] || '—'}</Text>}
-          <Text style={sources[key] === 'device' ? styles.live : styles.secondary}>{sourceLabels[sources[key]]}</Text>
+          {!allLive && <Text style={sources[key] === 'device' ? styles.live : styles.secondary}>{sourceLabels[sources[key]]}</Text>}
         </View>)}
       </View>
     </View>

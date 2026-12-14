@@ -120,13 +120,11 @@ export function NotificationSettings({ uid }: { uid: string }) {
             const canEnable = id === 'app' || Boolean(contact?.configured && contact.verified);
             const disabled = pending || (!enabled && !canEnable);
             return <SettingsRow key={severity} title={label}>
-              <PressableScale accessibilityRole="switch" accessibilityLabel={title + ' ' + label.toLowerCase()}
-                accessibilityState={{ checked: enabled, disabled }} style={styles.switchTarget} disabled={disabled}
-                onPress={() => setChannel(severity, id, !enabled)}>
-                <View pointerEvents="none" aria-hidden importantForAccessibility="no-hide-descendants">
-                  <Switch value={enabled} disabled={disabled} trackColor={{ true: theme.primary, false: theme.borderStrong }} />
-                </View>
-              </PressableScale>
+              <View style={styles.switchTarget}>
+                <Switch accessibilityLabel={title + ' ' + label.toLowerCase()} value={enabled}
+                  disabled={disabled} onValueChange={next => setChannel(severity, id, next)}
+                  trackColor={{ true: theme.primary, false: theme.borderStrong }} />
+              </View>
             </SettingsRow>;
           })}
           {id === 'app' && appPermission === false && <View style={styles.cardActions}>

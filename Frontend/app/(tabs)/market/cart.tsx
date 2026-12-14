@@ -1,11 +1,11 @@
 import { useRouter } from 'expo-router';
-import { ArrowLeft, ChevronRight } from 'lucide-react-native';
+import { ArrowLeft, ChevronRight, ShoppingBasket } from 'lucide-react-native';
 import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { PressableScale } from '../../../src/components/PressableScale';
 import { useMarketCart } from '../../../src/components/MarketCart';
 import { useOpenDrawerAtRoot } from '../../../src/components/MobileNavigationShell';
 import { useNavigationTransition } from '../../../src/components/transitions/ScreenTransitionProvider';
-import { borderRadius, spacing, typography, useThemeColors } from '../../../src/theme/theme';
+import { borderRadius, displayFont, spacing, typography, useThemeColors } from '../../../src/theme/theme';
 
 export default function MarketCartScreen() {
   const router = useRouter();
@@ -21,16 +21,18 @@ export default function MarketCartScreen() {
         <ArrowLeft size={18} color={colors.accent} />
         <Text style={{ color: colors.accent }}>Back</Text>
       </PressableScale>
-      <Text accessibilityRole="header" style={[typography.h1, { color: colors.text }]}>Your cart</Text>
-      {items.length === 0 && <>
-        <Text style={{ color: colors.textSecondary }}>Your cart is empty.</Text>
-        <PressableScale accessibilityRole="button" style={[styles.button, { backgroundColor: colors.action }]}
+      {items.length > 0 && <Text accessibilityRole="header" style={[typography.h1, { color: colors.text }]}>Your cart</Text>}
+      {items.length === 0 && <View style={[styles.empty, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <ShoppingBasket size={36} color={colors.accent} />
+        <Text accessibilityRole="header" style={[styles.emptyTitle, { color: colors.text }]}>Your cart is empty</Text>
+        <Text style={[styles.explainer, { color: colors.textSecondary }]}>Choose produce from a grower to add it here.</Text>
+        <PressableScale accessibilityRole="button" style={[styles.button, styles.browse, { backgroundColor: colors.action }]}
           onPress={() => Platform.OS === 'web'
             ? router.navigate('/market')
             : navigate('/market', 'Marketplace', 'sidebar')}>
           <Text style={[styles.checkoutLabel, { color: colors.actionText }]}>Browse marketplace</Text>
         </PressableScale>
-      </>}
+      </View>}
       {items.map(item => (
         <View key={item.id} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })} style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <Text style={[typography.h3, { color: colors.text }]}>{item.title}</Text>
@@ -54,6 +56,10 @@ export default function MarketCartScreen() {
 
 const styles = StyleSheet.create({
   content: { width: '100%', maxWidth: 720, alignSelf: 'center', padding: spacing.lg, gap: spacing.md },
+  empty: { padding: spacing.lg, borderWidth: 1, borderRadius: borderRadius.lg, gap: spacing.sm, alignItems: 'center' },
+  emptyTitle: { fontFamily: displayFont, fontSize: 26, fontWeight: '700', textAlign: 'center' },
+  explainer: { fontSize: 16, lineHeight: 24, textAlign: 'center', maxWidth: 320 },
+  browse: { alignSelf: 'center', paddingHorizontal: spacing.md, marginTop: spacing.sm },
   card: { borderWidth: 1, borderRadius: borderRadius.lg, padding: spacing.md, gap: spacing.sm },
   actions: { flexDirection: 'row', gap: spacing.sm },
   itemButton: { flex: 1, minWidth: 0, alignSelf: 'stretch', justifyContent: 'center' },

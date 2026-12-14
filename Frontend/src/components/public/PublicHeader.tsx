@@ -25,7 +25,7 @@ export function PublicHeader({ activeRoute = 'home' }: PublicHeaderProps) {
   const { top } = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const isMobile = width < 960;
-  const isSmallMobile = width < 480;
+  const isSmallMobile = width < 640;
   const styles = useMemo(() => createStyles(themeColors, isMobile, isSmallMobile), [themeColors, isMobile, isSmallMobile]);
   const { isDarkMode } = themeColors;
   const toggleTheme = useAppStore((state) => state.toggleTheme);
@@ -44,6 +44,16 @@ export function PublicHeader({ activeRoute = 'home' }: PublicHeaderProps) {
       {...(Platform.OS === 'web' && { dataSet: { publicPageFocused: String(focused) } })}
       style={[styles.headerContainer, Platform.OS !== 'web' && { paddingTop: top + (isMobile ? 12 : 16) }]}>
       <View style={styles.mainRow}>
+        {Platform.OS === 'web' && (
+          <button className="hg-skip" onClick={event => {
+            const header = event.currentTarget.closest('[role="banner"]');
+            const content = header?.parentElement?.querySelector<HTMLElement>('[data-testid="public-page-content"]');
+            if (!content) return;
+            content.tabIndex = -1;
+            content.focus({ preventScroll: true });
+            content.scrollTop = 0;
+          }}>Skip to content</button>
+        )}
         {/* Brand / Logo */}
         <Link {...link('/')}>
           <PressableScale
@@ -116,7 +126,7 @@ export function PublicHeader({ activeRoute = 'home' }: PublicHeaderProps) {
 
       {isMobile && (
         <PublicControlGroup label="Main navigation" style={styles.mobileNavWrapper} centered navigation
-          columns={width < 600 ? 3 : undefined}>
+          columns={width < 550 ? 3 : undefined}>
             {navLinks.map((item) => {
               const isActive = activeRoute === item.key;
               return (
@@ -193,7 +203,7 @@ const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolea
     navItemActive: {
       backgroundColor: themeColors.activeTint,
       borderWidth: 1,
-      borderColor: themeColors.adapt('rgba(52, 211, 153, 0.3)', themeColors.border),
+      borderColor: themeColors.adapt(themeColors.borderActive, themeColors.border),
     },
     navItemText: {
       fontSize: 14,
@@ -217,7 +227,7 @@ const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolea
       justifyContent: 'center',
       borderRadius: 9,
       borderWidth: 1,
-      borderColor: themeColors.border,
+      borderColor: themeColors.adapt(themeColors.borderStrong, themeColors.border),
       backgroundColor: themeColors.surfaceLight,
     },
     navLinkMarket: {
@@ -228,11 +238,11 @@ const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolea
       paddingVertical: 8,
       borderRadius: 8,
       borderWidth: 1,
-      borderColor: themeColors.adapt('rgba(255, 255, 255, 0.08)', themeColors.border),
-      backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.03)', themeColors.surfaceLight),
+      borderColor: themeColors.adapt(themeColors.borderStrong, themeColors.border),
+      backgroundColor: themeColors.surfaceLight,
     },
     navLinkMarketText: {
-      fontSize: 13,
+      fontSize: 14,
       fontWeight: '600',
       color: themeColors.textSecondary,
     },
@@ -246,30 +256,30 @@ const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolea
       borderRadius: 8,
     },
     navSignInText: {
-      fontSize: isSmallMobile ? 11 : 12,
+      fontSize: 12,
       fontWeight: '700',
-      color: themeColors.adapt('#0B130E', themeColors.actionText),
+      color: themeColors.actionText,
       letterSpacing: 0.2,
     },
     mobileNavWrapper: {
       marginTop: 8,
     },
     mobilePill: {
-      paddingHorizontal: isSmallMobile ? 8 : 12,
+      paddingHorizontal: isSmallMobile ? 6 : 12,
       paddingVertical: 6,
       minHeight: 44,
       justifyContent: 'center',
       borderRadius: 9999,
-      backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.05)', themeColors.surfaceLight),
+      backgroundColor: themeColors.surfaceLight,
       borderWidth: 1,
-      borderColor: themeColors.adapt('rgba(255, 255, 255, 0.08)', themeColors.border),
+      borderColor: themeColors.adapt(themeColors.borderStrong, themeColors.border),
     },
     mobilePillActive: {
       backgroundColor: themeColors.activeTint,
-      borderColor: themeColors.adapt('#34D399', themeColors.borderActive),
+      borderColor: themeColors.borderActive,
     },
     mobilePillText: {
-      fontSize: 13,
+      fontSize: isSmallMobile ? 12 : 14,
       textAlign: 'center',
       color: themeColors.textSecondary,
       fontWeight: '600',

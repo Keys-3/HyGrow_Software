@@ -119,7 +119,7 @@ const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolea
     footer: {
       backgroundColor: themeColors.surfaceMuted,
       borderTopWidth: 1,
-      borderTopColor: themeColors.adapt('rgba(52, 211, 153, 0.18)', themeColors.border),
+      borderTopColor: themeColors.border,
       paddingTop: isMobile ? 36 : 48,
       paddingBottom: isMobile ? 76 : 48,
       paddingHorizontal: isSmallMobile ? 16 : isMobile ? 20 : 24,
@@ -156,16 +156,16 @@ const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolea
     },
     tagline: {
       fontSize: 14,
-      color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+      color: themeColors.textSecondary,
       lineHeight: 20,
       marginBottom: 16,
     },
     ctaMiniCard: {
       backgroundColor: themeColors.surface,
       borderWidth: 1,
-      borderColor: themeColors.adapt('rgba(52, 211, 153, 0.2)', themeColors.border),
-      borderRadius: 16,
-      padding: isSmallMobile ? 16 : 20,
+      borderColor: themeColors.border,
+      borderRadius: 24,
+      padding: 16,
       minWidth: isMobile ? '100%' : 280,
       maxWidth: isMobile ? '100%' : 420,
       flex: 1,
@@ -188,9 +188,9 @@ const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolea
       minHeight: 44,
     },
     ctaBtnPrimaryText: {
-      fontSize: 13,
+      fontSize: 14,
       fontWeight: '700',
-      color: themeColors.adapt('#0B130E', themeColors.actionText),
+      color: themeColors.actionText,
       flexShrink: 1,
       textAlign: 'center',
     },
@@ -203,18 +203,18 @@ const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolea
       borderRadius: 8,
       borderWidth: 1,
       minHeight: 44,
-      borderColor: 'rgba(255, 255, 255, 0.12)',
-      backgroundColor: 'rgba(255, 255, 255, 0.04)',
+      borderColor: themeColors.borderStrong,
+      backgroundColor: themeColors.surface,
     },
     ctaBtnSecondaryText: {
-      fontSize: 13,
+      fontSize: 14,
       fontWeight: '600',
       color: themeColors.textSecondary,
       textAlign: 'center',
     },
     divider: {
       height: 1,
-      backgroundColor: 'rgba(52, 211, 153, 0.12)',
+      backgroundColor: themeColors.border,
       marginVertical: isMobile ? 20 : 28,
     },
     columnsGrid: {
@@ -234,16 +234,16 @@ const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolea
     columnHeading: {
       fontSize: 12,
       fontWeight: '800',
-      color: themeColors.adapt('#34D399', themeColors.primaryLight),
+      color: themeColors.accent,
       letterSpacing: 1,
-      marginBottom: 12,
+      marginBottom: 4,
     },
     columnLink: {
       paddingVertical: 5,
     },
     columnLinkText: {
       fontSize: 14,
-      color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+      color: themeColors.textSecondary,
       fontWeight: '500',
     },
     trustBadgeWrap: {
@@ -266,7 +266,7 @@ const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolea
       paddingTop: 8,
     },
     copyrightText: {
-      fontSize: 13,
-      color: themeColors.adapt('#6B7E72', themeColors.textMuted),
+      fontSize: 14,
+      color: themeColors.textMuted,
     },
   });

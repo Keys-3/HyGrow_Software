@@ -3,23 +3,23 @@ import useAppStore from '../store/useAppStore';
 
 export const darkColors = {
   leaf: '#86CCA3',
-  highlight: '#292929',
-  warm: '#2C2C2C',
-  sage: '#323232',
-  sage2: '#282828',
-  activeTint: '#393939',
-  studioAccent: '#A7DFBC',
-  studioAction: '#E8E8E6',
+  highlight: '#1B1B1B',
+  warm: '#262626',
+  sage: '#2C2C2C',
+  sage2: '#1E1E1E',
+  activeTint: '#383838',
+  studioAccent: '#F5C693',
+  studioAction: '#F4F2EA',
   studioActionText: '#1C1C1C',
   purple: '#C9AFF0',
-  purpleTint: '#353535',
+  purpleTint: '#2C2C2C',
   // Accent is for foreground icons, links and data marks. Surface fills use neutral tokens.
-  accent: '#A7DFBC',
-  primary: '#E8E8E6',
+  accent: '#F5C693',
+  primary: '#F4F2EA',
   primaryDark: '#B8B8B8',
-  primaryLight: '#F6F3EB',
+  primaryLight: '#FCFAF2',
   primaryGlow: 'rgba(210, 210, 210, 0.14)',
-  action: '#E8E8E6',
+  action: '#F4F2EA',
   actionText: '#1C1C1C',
 
   secondary: '#B8B8B8',
@@ -32,27 +32,27 @@ export const darkColors = {
   info: '#94C8EA',
 
   // Matte charcoal. Keep color in foreground accents and data marks.
-  background: '#181818',
+  background: '#101010',
 
   // Elevated Surfaces
-  surface: '#242424',
-  surfaceLight: '#323232',
-  surfaceMuted: '#2A2A2A',
+  surface: '#1E1E1E',
+  surfaceLight: '#2C2C2C',
+  surfaceMuted: '#252525',
 
   // Text
-  text: '#F6F3EB',
-  textSecondary: '#D3D0C8',
-  textMuted: '#B6B3AB',
+  text: '#FCFAF2',
+  textSecondary: '#E9E6DF',
+  textMuted: '#D3D0C8',
 
   // Borders and dividers
-  border: '#393939',
-  borderStrong: '#505050',
-  borderActive: '#A7DFBC',
-  card: '#242424',
-  cardBackground: '#242424',
+  border: '#484848',
+  borderStrong: '#888888',
+  borderActive: '#F5C693',
+  card: '#1E1E1E',
+  cardBackground: '#1E1E1E',
   overlay: 'rgba(0, 0, 0, 0.75)',
-  tabBar: '#242424',
-  tabBarBorder: '#393939',
+  tabBar: '#1E1E1E',
+  tabBarBorder: '#484848',
 
   // Sensor accent colors
   sensor: {
@@ -67,10 +67,10 @@ export const darkColors = {
     co2: '#B9D88D',
   },
 
-  successLight: '#323232',
-  warningLight: '#323232',
-  dangerLight: '#323232',
-  infoLight: '#323232',
+  successLight: '#2C2C2C',
+  warningLight: '#2C2C2C',
+  dangerLight: '#2C2C2C',
+  infoLight: '#2C2C2C',
 
   successDark: '#91D5B1',
   warningDark: '#F0C483',
@@ -79,68 +79,68 @@ export const darkColors = {
 };
 
 export const lightColors = {
-  leaf: '#317957',
-  highlight: '#E4EEDB',
-  warm: '#F7E8D1',
-  sage: '#E5EBE4',
-  sage2: '#CFDAD1',
-  activeTint: '#DDEBD8',
-  studioAccent: '#205C43',
-  studioAction: '#205C43',
-  studioActionText: '#FFFDF5',
+  leaf: '#39674D',
+  highlight: '#F8EFDF',
+  warm: '#F6E2C8',
+  sage: '#EFE3CF',
+  sage2: '#E7D6BF',
+  activeTint: '#F0DFC5',
+  studioAccent: '#83441F',
+  studioAction: '#302820',
+  studioActionText: '#FFFAF0',
   purple: '#80559C',
   purpleTint: '#F0E8F7',
   // Brand accents
-  accent: '#205C43',
-  primary: '#205C43',
-  primaryDark: '#194732',
-  primaryLight: '#39805C',
-  primaryGlow: 'rgba(14, 79, 59, 0.14)',
+  accent: '#83441F',
+  primary: '#302820',
+  primaryDark: '#5F341F',
+  primaryLight: '#8B4D27',
+  primaryGlow: 'rgba(146, 87, 28, 0.10)',
 
   // Neutral secondary controls
-  secondary: '#E9EAE6',
+  secondary: '#EEE3D3',
   secondaryDark: '#A5AAA5',
   secondaryLight: '#D9DBD6',
 
-  action: '#205C43',
-  actionText: '#FFFDF5',
+  action: '#302820',
+  actionText: '#FFFAF0',
 
   success: '#226044',
   warning: '#8C560B',
-  danger: '#B73535',
+  danger: '#A42929',
   info: '#235F8A',
 
-  // Warm paper and ivory cards
-  background: '#F3F0E5',
+  // Warm ivory, parchment and copper
+  background: '#F5EBDC',
 
   // Elevated Surfaces
-  surface: '#FFFDF5',
-  surfaceLight: '#ECEDE0',
-  surfaceMuted: '#F8F5EB',
+  surface: '#FFFAF0',
+  surfaceLight: '#F0E5D4',
+  surfaceMuted: '#FAF1E3',
 
   // Text
-  text: '#232D25',
-  textSecondary: '#4F5B51',
-  textMuted: '#606859',
+  text: '#2B251F',
+  textSecondary: '#554B41',
+  textMuted: '#66594A',
 
   // Borders & Dividers
-  border: '#DDDCCE',
-  borderStrong: '#C0C5B4',
-  borderActive: '#205C43',
-  card: '#FFFDF5',
-  cardBackground: '#FFFDF5',
+  border: '#D9CBB8',
+  borderStrong: '#AB9A85',
+  borderActive: '#83441F',
+  card: '#FFFAF0',
+  cardBackground: '#FFFAF0',
   overlay: 'rgba(10, 25, 18, 0.45)',
-  tabBar: '#FFFDF5',
-  tabBarBorder: '#DDDCCE',
+  tabBar: '#FFFAF0',
+  tabBarBorder: '#D9CBB8',
 
   sensor: {
-    temperature: '#AA493B',
+    temperature: '#98392F',
     humidity: '#3563A1',
     ph: '#267251',
     tds: '#925714',
     waterLevel: '#196E72',
     lightIntensity: '#82620B',
-    vpd: '#8D509F',
+    vpd: '#79428E',
     waterTemp: '#236992',
     co2: '#517134',
   },

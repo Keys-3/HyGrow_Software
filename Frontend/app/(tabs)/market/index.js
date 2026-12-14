@@ -256,12 +256,12 @@ const createStyles = (colors, isMobile = false) => StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 9999,
     borderWidth: 1,
-    borderColor: colors.adapt('rgba(16, 185, 129, 0.25)', colors.border),
+    borderColor: colors.border,
     alignSelf: 'flex-start',
     marginBottom: 8,
   },
   headerBadgeText: {
-    color: colors.adapt('#34D399', colors.primaryLight),
+    color: colors.accent,
     fontSize: 12,
     fontWeight: '800',
     letterSpacing: 0.8,
@@ -274,7 +274,7 @@ const createStyles = (colors, isMobile = false) => StyleSheet.create({
   },
   subtitle: {
     fontSize: 15,
-    color: colors.adapt('#9CB0A2', colors.textSecondary),
+    color: colors.textSecondary,
     marginTop: 4,
     lineHeight: 20,
   },
@@ -286,7 +286,7 @@ const createStyles = (colors, isMobile = false) => StyleSheet.create({
     overflow: 'hidden',
     position: 'relative',
     borderWidth: 1,
-    borderColor: colors.adapt('rgba(52, 211, 153, 0.25)', colors.border),
+    borderColor: colors.border,
   },
   heroBannerImage: {
     width: '100%',
@@ -316,7 +316,7 @@ const createStyles = (colors, isMobile = false) => StyleSheet.create({
     alignSelf: 'flex-start',
     marginBottom: 6,
     borderWidth: 1,
-    borderColor: 'rgba(52, 211, 153, 0.35)',
+    borderColor: colors.borderStrong,
   },
   heroPillText: {
     fontSize: 12,
@@ -345,7 +345,7 @@ const createStyles = (colors, isMobile = false) => StyleSheet.create({
     borderRadius: 14,
     paddingHorizontal: spacing.md,
     borderWidth: 1,
-    borderColor: colors.adapt('rgba(52, 211, 153, 0.22)', colors.border),
+    borderColor: colors.border,
     ...Platform.select({
       web: {
         boxShadow: '0 4px 16px rgba(0, 0, 0, 0.25)',

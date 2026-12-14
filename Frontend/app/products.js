@@ -339,7 +339,7 @@ const createStyles = (themeColors, viewportWidth = 360) => {
     paddingVertical: 56,
     paddingHorizontal: 24,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(52, 211, 153, 0.15)',
+    borderTopColor: themeColors.border,
   },
   tiersHeader: {
     maxWidth: 800,
@@ -426,7 +426,7 @@ const createStyles = (themeColors, viewportWidth = 360) => {
   },
   tierDivider: {
     height: 1,
-    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.15)', 'rgba(105, 123, 91, 0.28)'),
+    backgroundColor: themeColors.border,
     marginVertical: 18,
   },
   tierFeaturesList: {

@@ -8,7 +8,7 @@ const HEIGHT = 36;
 const INSET = 5;
 const numberFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 
-export default function SensorTrend({ readings, color, unit, compact = false, plotHeight }) {
+export default function SensorTrend({ readings, color, unit, compact = false, saved = false, plotHeight }) {
   const theme = useThemeColors();
   const [plot, setPlot] = useState({ width: 0, height: 0 });
   const trend = useMemo(() => buildSensorTrend(readings), [readings]);
@@ -16,7 +16,7 @@ export default function SensorTrend({ readings, color, unit, compact = false, pl
   const windowSeconds = Math.round((trend?.durationMs ?? 0) / 1000);
   const timeLabel = windowSeconds < 60 ? `${Math.max(1, windowSeconds)} sec` :
     windowSeconds < 3600 ? `${Math.floor(windowSeconds / 60)} min` : `${numberFormat.format(windowSeconds / 3600)} hr`;
-  const caption = !trend ? 'No recent readings' : trend.count === 1 ? 'Waiting for more readings' : `Last ${timeLabel}`;
+  const caption = !trend ? 'No recent readings' : trend.count === 1 ? 'Waiting for more readings' : saved ? `Saved · ${timeLabel}` : `Last ${timeLabel}`;
   const minLabel = trend ? numberFormat.format(trend.min) : null;
   const maxLabel = trend ? numberFormat.format(trend.max) : null;
   const spanLabel = minLabel === maxLabel ? minLabel : `${minLabel}–${maxLabel}`;
