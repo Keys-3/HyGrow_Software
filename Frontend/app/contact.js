@@ -116,7 +116,7 @@ export default function ContactScreen() {
                 <View style={styles.iconCircle}>
                   <Headphones size={20} color={themeColors.accent} />
                 </View>
-                <View>
+                <View style={styles.detailCopy}>
                   <Text style={styles.cardHeading}>Global Agronomy Support</Text>
                   <Text style={styles.cardSub}>Active Mon–Sat · 08:00–20:00 IST</Text>
                 </View>
@@ -124,7 +124,7 @@ export default function ContactScreen() {
 
               <View style={styles.contactItem}>
                 <Mail size={16} color={themeColors.primaryLight} />
-                <View>
+                <View style={styles.detailCopy}>
                   <Text style={styles.contactLabel}>Engineering & Advisory</Text>
                   <Text style={styles.contactVal}>support@hygrow.tech</Text>
                 </View>
@@ -132,7 +132,7 @@ export default function ContactScreen() {
 
               <View style={styles.contactItem}>
                 <Building size={16} color={themeColors.primaryLight} />
-                <View>
+                <View style={styles.detailCopy}>
                   <Text style={styles.contactLabel}>Commercial & Polyhouse Pilots</Text>
                   <Text style={styles.contactVal}>enterprise@hygrow.tech</Text>
                 </View>
@@ -140,7 +140,7 @@ export default function ContactScreen() {
 
               <View style={styles.contactItem}>
                 <MapPin size={16} color={themeColors.primaryLight} />
-                <View>
+                <View style={styles.detailCopy}>
                   <Text style={styles.contactLabel}>R&D Facility & Hardware Lab</Text>
                   <Text style={styles.contactVal}>AgriTech Corridor, Bengaluru, India</Text>
                 </View>
@@ -377,6 +377,7 @@ const createStyles = (themeColors, width = 360) => {
     borderWidth: 1,
     borderColor: themeColors.border,
   },
+  detailCopy: { flex: 1, minWidth: 0 },
   cardHeading: {
     fontSize: 18,
     fontWeight: '800',

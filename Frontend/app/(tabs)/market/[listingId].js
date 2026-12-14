@@ -205,7 +205,7 @@ export default function ListingDetailScreen() {
         <View style={styles.metaRow}>
           <Text style={styles.metaLabel}>Available Stock:</Text>
           <Text style={styles.metaValue}>
-            {listing.stock} {listing.unit.replace('per ', '')}s
+            {listing.stock} {listing.unit.replace(/^per\s+/i, '')}
           </Text>
         </View>
         <View style={styles.metaRow}>
@@ -298,7 +298,7 @@ export default function ListingDetailScreen() {
             <View style={styles.modalItemDetails}>
               <Text style={styles.modalItemTitle}>{listing.title}</Text>
               <Text style={styles.modalItemSub}>Price: {listing.currency}{listing.price} {listing.unit}</Text>
-              <Text style={styles.modalItemSub}>Available Stock: {listing.stock} {listing.unit.replace('per ', '')}s</Text>
+              <Text style={styles.modalItemSub}>Available Stock: {listing.stock} {listing.unit.replace(/^per\s+/i, '')}</Text>
             </View>
 
             {/* Quantity Selector */}
@@ -614,6 +614,7 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
   },
   metaRow: {
     flexDirection: 'row',
+    gap: spacing.sm,
     justifyContent: 'space-between',
     paddingVertical: spacing.sm,
     borderBottomWidth: 1,
@@ -622,7 +623,7 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
   metaLabel: {
     ...typography.body,
     color: colors.textSecondary,
-    flex: 1,
+    flexShrink: 1,
   },
   metaValue: {
     ...typography.body,

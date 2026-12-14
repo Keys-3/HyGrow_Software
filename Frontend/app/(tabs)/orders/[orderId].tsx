@@ -1,7 +1,7 @@
 import { PackageOpen } from 'lucide-react-native';
 import SafeImage from '../../../src/components/SafeImage';
 import { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator, KeyboardAvoidingView, Modal, TextInput, Platform } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator, KeyboardAvoidingView, Modal, TextInput, Platform, useWindowDimensions } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import useCoolifyOrders, { coolifyOrderActions, type CoolifyOrder } from '../../../src/hooks/useCoolifyOrders';
@@ -51,7 +51,8 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
   const insets = useSafeAreaInsets();
   const goBack = () => router.canGoBack() ? router.back() : router.replace('/orders');
   const themeColors = useThemeColors();
-  const styles = createStyles(themeColors);
+  const { width, fontScale } = useWindowDimensions();
+  const styles = createStyles(themeColors, width < 680 * Math.max(1, fontScale));
   const { orders, loading: ordersLoading, error: orderError, fetchOrders, cancelOrder, updateOrderStatus } = ordersState;
   const signedInUser = useAppStore((state) => state.user);
   const user = useAccountWorkspace()?.account ?? signedInUser;
@@ -175,7 +176,7 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
   return (
     <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.content}>
-        <Pressable onPress={goBack} style={styles.backBtn}>
+        <Pressable accessibilityRole="button" onPress={goBack} style={styles.backBtn}>
           <Text style={styles.backText}>Back</Text>
         </Pressable>
 
@@ -196,7 +197,7 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
           </View>
 
           {/* Progress Steps */}
-          <View style={styles.progressSteps}>
+          {currentStepIndex >= 0 && <View style={styles.progressSteps}>
             {STATUS_FLOW.map((status, index) => {
               const config = getStatusConfig(themeColors)[status];
               const isCompleted = index <= currentStepIndex;
@@ -204,7 +205,7 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
 
               return (
                 <View key={status} style={styles.stepContainer}>
-                  <View style={[styles.stepDot, isCompleted && { backgroundColor: config.color }]}>
+                  <View style={[styles.stepDot, isCompleted && { backgroundColor: themeColors.action }]}>
                     {isCompleted ? (
                       <Text style={styles.stepCheck}>✓</Text>
                     ) : (
@@ -215,7 +216,7 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
                 </View>
               );
             })}
-          </View>
+          </View>}
         </View>
 
         {/* Items */}
@@ -282,7 +283,7 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
 
         {/* Actions */}
         {canCancel && (
-          <Pressable style={[styles.actionBtn, styles.cancelBtn]} onPress={handleCancel} disabled={updating}>
+          <Pressable accessibilityRole="button" style={[styles.actionBtn, styles.cancelBtn]} onPress={handleCancel} disabled={updating}>
             {updating ? <ActivityIndicator color={themeColors.danger} /> : (
               <Text style={styles.cancelBtnText}>Cancel Order</Text>
             )}
@@ -290,7 +291,7 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
         )}
 
         {canUpdateStatus && (
-          <Pressable style={[styles.actionBtn, styles.updateBtn]} onPress={openUpdateModal} disabled={updating}>
+          <Pressable accessibilityRole="button" style={[styles.actionBtn, styles.updateBtn]} onPress={openUpdateModal} disabled={updating}>
             {updating ? <ActivityIndicator color={themeColors.background} /> : (
               <Text style={styles.updateBtnText}>Update Tracking</Text>
             )}
@@ -379,21 +380,24 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
   );
 }
 
-const createStyles = (colors: any) => StyleSheet.create({
+const createStyles = (colors: any, narrow: boolean) => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: 'transparent',
   },
   content: {
-    padding: spacing.lg,
-    paddingTop: 60,
+    padding: narrow ? spacing.md : spacing.lg,
+    paddingTop: spacing.md,
     paddingBottom: 40,
     width: '100%',
     maxWidth: 1120,
     alignSelf: 'center',
   },
   backBtn: {
-    marginBottom: spacing.md,
+    minHeight: 44,
+    alignSelf: 'flex-start',
+    justifyContent: 'center',
+    marginBottom: spacing.sm,
   },
   backText: {
     ...typography.body,
@@ -420,7 +424,7 @@ const createStyles = (colors: any) => StyleSheet.create({
   progressCard: {
     backgroundColor: colors.surface,
     borderRadius: borderRadius.lg,
-    padding: spacing.lg,
+    padding: narrow ? spacing.md : spacing.lg,
     marginBottom: spacing.md,
     borderWidth: 1,
     borderColor: colors.border,
@@ -429,7 +433,7 @@ const createStyles = (colors: any) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    marginBottom: spacing.lg,
+    marginBottom: spacing.md,
   },
   currentStatusBadge: {
     paddingHorizontal: 12,
@@ -447,24 +451,26 @@ const createStyles = (colors: any) => StyleSheet.create({
     flex: 1,
   },
   progressSteps: {
-    flexDirection: 'row',
+    flexDirection: narrow ? 'column' : 'row',
+    gap: spacing.sm,
     justifyContent: 'space-between',
   },
   stepContainer: {
+    flexDirection: narrow ? 'row' : 'column',
     alignItems: 'center',
-    flex: 1,
+    gap: spacing.sm,
+    flex: narrow ? undefined : 1,
   },
   stepDot: {
-    width: 32,
-    height: 32,
+    width: narrow ? 24 : 32,
+    height: narrow ? 24 : 32,
     borderRadius: 16,
     backgroundColor: colors.surfaceLight,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 4,
   },
   stepCheck: {
-    color: colors.success,
+    color: colors.actionText,
     fontWeight: '700',
     fontSize: 15,
   },
@@ -472,13 +478,14 @@ const createStyles = (colors: any) => StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: colors.surfaceLight,
+    backgroundColor: colors.textMuted,
   },
   stepLabel: {
     ...typography.caption,
-    textAlign: 'center',
+    textAlign: narrow ? 'left' : 'center',
     color: colors.textSecondary,
-    fontSize: 12,
+    flexShrink: 1,
+    fontSize: narrow ? 14 : 12,
   },
   stepLabelActive: {
     color: colors.accent,
@@ -487,7 +494,7 @@ const createStyles = (colors: any) => StyleSheet.create({
   itemsCard: {
     backgroundColor: colors.surface,
     borderRadius: borderRadius.lg,
-    padding: spacing.lg,
+    padding: narrow ? spacing.md : spacing.lg,
     marginBottom: spacing.md,
     borderWidth: 1,
     borderColor: colors.border,
@@ -544,6 +551,8 @@ const createStyles = (colors: any) => StyleSheet.create({
   },
   paymentRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
     justifyContent: 'space-between',
     alignItems: 'center',
     marginTop: spacing.sm,
@@ -560,7 +569,7 @@ const createStyles = (colors: any) => StyleSheet.create({
   addressCard: {
     backgroundColor: colors.surface,
     borderRadius: borderRadius.lg,
-    padding: spacing.lg,
+    padding: narrow ? spacing.md : spacing.lg,
     marginBottom: spacing.md,
     borderWidth: 1,
     borderColor: colors.border,
@@ -573,7 +582,7 @@ const createStyles = (colors: any) => StyleSheet.create({
   trackingCard: {
     backgroundColor: colors.surface,
     borderRadius: borderRadius.lg,
-    padding: spacing.lg,
+    padding: narrow ? spacing.md : spacing.lg,
     marginBottom: spacing.md,
     borderWidth: 1,
     borderColor: colors.border,
