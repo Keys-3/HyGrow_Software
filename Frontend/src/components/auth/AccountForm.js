@@ -1,10 +1,12 @@
 import { BrandIcon } from '../BrandIcon';
 import { Link, Redirect, useRouter } from 'expo-router';
 import Head from 'expo-router/head';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useContext, useState, useMemo, useRef } from 'react';
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -42,6 +44,7 @@ export default function AccountForm({ screen = 'login' }) {
   const { width, fontScale = 1 } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const isMobile = width < 600;
+  const splitLayout = width >= 1040 * Math.max(fontScale, 1);
   const showHomeLink = Platform.OS === 'web' && width >= 768;
   const styles = useMemo(() => createStyles(themeColors, isMobile), [themeColors, isMobile]);
 
@@ -255,6 +258,9 @@ export default function AccountForm({ screen = 'login' }) {
 
   const title = resetOpen ? 'Forgot password' : isLoginState ? 'Sign in' : signupStep === 1 ? 'Create account'
     : role === 'farmer' ? 'Farm details' : 'Delivery details';
+  const welcomeTitle = resetOpen ? 'Get back to your account' : isLoginState ? 'Welcome back' : 'Welcome to HyGrow';
+  const welcomeDescription = resetOpen ? 'We’ll help you get back to your HyGrow workspace.'
+    : 'Monitor your hydroponic crops or shop for fresh produce from local growers.';
 
   return (
     <>
@@ -268,15 +274,28 @@ export default function AccountForm({ screen = 'login' }) {
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
         >
-          <View style={styles.cardWrapper} testID="auth-layout">
+          <View style={[styles.authLayout, splitLayout && styles.splitLayout]} testID="auth-layout">
+            <View style={[styles.welcomePanel, splitLayout && styles.welcomePanelWide]}>
+              <Image accessible={false} source={require('../../../assets/images/slide1.jpg')}
+                resizeMode="cover" style={styles.welcomeImage} />
+              <LinearGradient pointerEvents="none" colors={['#101413D9', '#17252091', '#101413EE']}
+                locations={[0, 0.42, 1]} style={StyleSheet.absoluteFill} />
+              <View style={styles.welcomeBrand}>
+                <BrandIcon size={34} />
+                <Text style={styles.welcomeBrandText}>HyGrow</Text>
+              </View>
+              <View style={styles.welcomeCopy}>
+                <Text style={[styles.welcomeTitle, splitLayout && styles.welcomeTitleWide]}>{welcomeTitle}</Text>
+                <Text style={styles.welcomeDescription}>{welcomeDescription}</Text>
+              </View>
+            </View>
+            <View style={[styles.cardWrapper, splitLayout && styles.formColumn]}>
             {isLoginState ? (
             <View style={styles.cardFace} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
             <View style={styles.cardInner}>
               <View style={styles.scrollContent}>
                 {/* Logo & Header */}
                 <View style={styles.header}>
-                  <BrandIcon size={isMobile ? 46 : 56} style={styles.logoBadge} />
-                  <Text style={styles.brandTitle}>HyGrow</Text>
                   <Text role="heading" aria-level={1} style={styles.title}>{title}</Text>
                   <Text style={styles.subtitle}>{resetOpen ? 'Enter your account email to get a password reset link.' : 'Use the email and password you chose at signup.'}</Text>
                 </View>
@@ -399,10 +418,12 @@ export default function AccountForm({ screen = 'login' }) {
               <View style={styles.scrollContent}>
                 {/* Header */}
                 <View style={styles.header}>
-                  <BrandIcon size={isMobile ? 46 : 56} style={styles.logoBadge} />
-                  <Text style={styles.brandTitle}>HyGrow</Text>
                   <Text role="heading" aria-level={1} style={styles.title}>{title}</Text>
                   <Text style={styles.subtitle}>{role === 'admin' ? 'Administrator credentials' : signupStep === 1 ? 'Step 1 of 2 · Credentials' : 'Step 2 of 2 · Optional details'}</Text>
+                  {role !== 'admin' && <View style={styles.stepTrack} aria-hidden>
+                    <View style={[styles.stepSegment, styles.stepComplete]} />
+                    <View style={[styles.stepSegment, signupStep === 2 && styles.stepComplete]} />
+                  </View>}
                 </View>
 
                 <View style={styles.formContent}>
@@ -436,6 +457,7 @@ export default function AccountForm({ screen = 'login' }) {
                         })}
                       </View>
 
+                      <Text style={styles.roleDescription}>{ROLES.find(option => option.key === role)?.description}</Text>
                       <View style={styles.inputWrapper}>
                         <UserIcon size={18} color={themeColors.textMuted} style={styles.inputIcon} />
                         <TextInput
@@ -585,6 +607,7 @@ export default function AccountForm({ screen = 'login' }) {
             </View>
           </View>
             )}
+            </View>
           </View>
           {showHomeLink && <Link href="/" asChild>
             <Pressable accessibilityRole="link" style={styles.homeLink}>
@@ -622,6 +645,20 @@ const createStyles = (colors, isMobile) =>
       alignItems: 'center',
     },
     homeLinkText: { ...buttonLabelAlignment, color: colors.accent, fontWeight: '600', flexShrink: 1 },
+    authLayout: { width: '100%', maxWidth: 640, gap: spacing.md },
+    splitLayout: { maxWidth: 1160, flexDirection: 'row', alignItems: 'stretch', gap: spacing.lg },
+    welcomePanel: { position: 'relative', overflow: 'hidden', justifyContent: 'space-between',
+      minHeight: isMobile ? 170 : 210, padding: isMobile ? spacing.md : spacing.lg, gap: spacing.md,
+      borderRadius: isMobile ? 18 : 24, backgroundColor: '#18241F' },
+    welcomePanelWide: { flex: 0.85, minWidth: 0, minHeight: 490, padding: spacing.xl },
+    welcomeImage: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
+    welcomeBrand: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+    welcomeBrandText: { color: '#FFFFFF', fontSize: 19, fontWeight: '800' },
+    welcomeCopy: { gap: spacing.sm, maxWidth: 390 },
+    welcomeTitle: { fontSize: 28, fontWeight: '800', color: '#FFFFFF', letterSpacing: -0.6 },
+    welcomeTitleWide: { fontSize: 48, letterSpacing: -1.4 },
+    welcomeDescription: { color: '#E7F6ED', fontSize: 15, lineHeight: 22 },
+    formColumn: { flex: 1, minWidth: 0, width: undefined, justifyContent: 'center' },
     cardWrapper: {
       position: 'relative',
       width: '100%',
@@ -662,8 +699,8 @@ const createStyles = (colors, isMobile) =>
     cardFace: {
       width: '100%',
       borderRadius: isMobile ? 18 : 24,
-      backgroundColor: isMobile ? 'transparent' : colors.surface,
-      borderWidth: isMobile ? 0 : 1,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
       borderColor: colors.border,
       overflow: 'hidden',
     },
@@ -672,24 +709,16 @@ const createStyles = (colors, isMobile) =>
     },
     scrollContent: {
       flexGrow: 1,
-      paddingVertical: isMobile ? 8 : 36,
-      paddingHorizontal: isMobile ? 8 : 48,
+      paddingVertical: isMobile ? spacing.lg : 36,
+      paddingHorizontal: isMobile ? spacing.sm : 38,
     },
     header: {
       alignItems: 'center',
       marginBottom: isMobile ? spacing.md : spacing.lg,
     },
-    logoBadge: {
-      borderRadius: 14,
-      marginBottom: isMobile ? 8 : 10,
-    },
-    brandTitle: {
-      fontSize: 13,
-      fontWeight: '800',
-      color: colors.accent,
-      letterSpacing: 1,
-      marginBottom: 6,
-    },
+    stepTrack: { flexDirection: 'row', gap: spacing.xs, marginTop: spacing.sm, width: 104 },
+    stepSegment: { height: 4, flex: 1, borderRadius: borderRadius.sm, backgroundColor: colors.borderStrong },
+    stepComplete: { backgroundColor: colors.accent },
     title: {
       fontSize: isMobile ? 29 : 34,
       fontWeight: '800',
@@ -731,8 +760,9 @@ const createStyles = (colors, isMobile) =>
     roleContainer: {
       flexDirection: 'row',
       gap: isMobile ? 6 : 10,
-      marginBottom: spacing.md,
+      marginBottom: spacing.xs,
     },
+    roleDescription: { color: colors.textSecondary, fontSize: 13, lineHeight: 18, marginBottom: spacing.md },
     roleCard: {
       flex: 1,
       flexDirection: isMobile ? 'column' : 'row',
