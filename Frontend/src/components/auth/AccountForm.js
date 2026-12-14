@@ -274,8 +274,12 @@ export default function AccountForm({ screen = 'login' }) {
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
         >
-          <View style={[styles.authLayout, splitLayout && styles.splitLayout]} testID="auth-layout">
-            <View style={[styles.welcomePanel, splitLayout && styles.welcomePanelWide]}>
+          <View style={[styles.authLayout, splitLayout && styles.splitLayout, splitLayout && isLoginState && styles.signInLayout]}
+            testID="auth-layout" {...(Platform.OS === 'web' && splitLayout && {
+              dataSet: { hygrowAuthMode: isLoginState ? 'signin' : 'signup' },
+            })}>
+            <View style={[styles.welcomePanel, splitLayout && styles.welcomePanelWide]}
+              {...(Platform.OS === 'web' && { dataSet: { hygrowAuthPanel: 'welcome' } })}>
               <Image accessible={false} source={require('../../../assets/images/slide1.jpg')}
                 resizeMode="cover" style={styles.welcomeImage} />
               <LinearGradient pointerEvents="none" colors={['#101413D9', '#17252091', '#101413EE']}
@@ -287,9 +291,18 @@ export default function AccountForm({ screen = 'login' }) {
               <View style={styles.welcomeCopy}>
                 <Text style={[styles.welcomeTitle, splitLayout && styles.welcomeTitleWide]}>{welcomeTitle}</Text>
                 <Text style={styles.welcomeDescription}>{welcomeDescription}</Text>
+                {!resetOpen && (isLoginState || signupStep === 1) && <View style={styles.welcomeAccount}>
+                  <Text style={styles.welcomeDescription}>{isLoginState ? 'New to HyGrow?' : 'Already have an account?'}</Text>
+                  <PressableScale accessibilityRole="button" style={styles.welcomeAction}
+                    onPress={isLoginState ? () => router.push('/signup') : showLogin}>
+                    <Text style={styles.welcomeActionText}>{isLoginState ? 'Sign up' : 'Sign in'}</Text>
+                    <ArrowRight size={16} color="#16372A" />
+                  </PressableScale>
+                </View>}
               </View>
             </View>
-            <View style={[styles.cardWrapper, splitLayout && styles.formColumn]}>
+            <View style={[styles.cardWrapper, splitLayout && styles.formColumn]}
+              {...(Platform.OS === 'web' && { dataSet: { hygrowAuthPanel: 'form' } })}>
             {isLoginState ? (
             <View style={styles.cardFace} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
             <View style={styles.cardInner}>
@@ -401,11 +414,11 @@ export default function AccountForm({ screen = 'login' }) {
 
                   {renderGoogleButton()}
 
-                  <Pressable onPress={() => router.push('/signup')} style={styles.switchModeButton} accessibilityRole="button">
+                  {!splitLayout && <Pressable onPress={() => router.push('/signup')} style={styles.switchModeButton} accessibilityRole="button">
                     <Text style={styles.switchModeText}>
                       New to HyGrow? <Text style={styles.switchModeHighlight}>Create an account</Text>
                     </Text>
-                  </Pressable>
+                  </Pressable>}
                   </>
                   )}
                 </View>
@@ -595,7 +608,7 @@ export default function AccountForm({ screen = 'login' }) {
                   {signupStep === 1 && role !== 'admin' && renderGoogleButton()}
 
                   {/* Switch to Sign In */}
-                  {signupStep === 1 && (
+                  {signupStep === 1 && !splitLayout && (
                     <Pressable onPress={showLogin} style={styles.switchModeButton} accessibilityRole="button">
                       <Text style={styles.switchModeText}>
                         Already registered? <Text style={styles.switchModeHighlight}>Sign in</Text>
@@ -647,6 +660,7 @@ const createStyles = (colors, isMobile) =>
     homeLinkText: { ...buttonLabelAlignment, color: colors.accent, fontWeight: '600', flexShrink: 1 },
     authLayout: { width: '100%', maxWidth: 640, gap: spacing.md },
     splitLayout: { maxWidth: 1160, flexDirection: 'row', alignItems: 'stretch', gap: spacing.lg },
+    signInLayout: { flexDirection: 'row-reverse' },
     welcomePanel: { position: 'relative', overflow: 'hidden', justifyContent: 'space-between',
       minHeight: isMobile ? 170 : 210, padding: isMobile ? spacing.md : spacing.lg, gap: spacing.md,
       borderRadius: isMobile ? 18 : 24, backgroundColor: '#18241F' },
@@ -658,6 +672,10 @@ const createStyles = (colors, isMobile) =>
     welcomeTitle: { fontSize: 28, fontWeight: '800', color: '#FFFFFF', letterSpacing: -0.6 },
     welcomeTitleWide: { fontSize: 48, letterSpacing: -1.4 },
     welcomeDescription: { color: '#E7F6ED', fontSize: 15, lineHeight: 22 },
+    welcomeAccount: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, marginTop: spacing.sm },
+    welcomeAction: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44,
+      paddingHorizontal: spacing.md, borderRadius: borderRadius.md, backgroundColor: '#DDF6E9' },
+    welcomeActionText: { color: '#16372A', fontSize: 14, fontWeight: '700' },
     formColumn: { flex: 1, minWidth: 0, width: undefined, justifyContent: 'center' },
     cardWrapper: {
       position: 'relative',

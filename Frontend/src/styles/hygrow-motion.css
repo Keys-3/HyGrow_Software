@@ -9,6 +9,25 @@ html, body { min-height:100%; margin:0; background:var(--hg-bg); color:var(--hg-
 * { box-sizing:border-box; }
 
 /* Shared workspace finishes. Keep decoration outside content and hit targets. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-hygrow-auth-mode="signup"] [data-hygrow-auth-panel="form"],
+  [data-hygrow-auth-mode="signin"] [data-hygrow-auth-panel="welcome"] {
+    animation: hg-auth-slide-right 380ms cubic-bezier(.2, .75, .25, 1) both;
+  }
+  [data-hygrow-auth-mode="signup"] [data-hygrow-auth-panel="welcome"],
+  [data-hygrow-auth-mode="signin"] [data-hygrow-auth-panel="form"] {
+    animation: hg-auth-slide-left 380ms cubic-bezier(.2, .75, .25, 1) both;
+  }
+  @keyframes hg-auth-slide-right {
+    from { opacity: .25; transform: translateX(-28%); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+  @keyframes hg-auth-slide-left {
+    from { opacity: .25; transform: translateX(28%); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+}
+
 :root {
   --hg-rail-icon-active: #0e4f3b;
   --hg-rail-marker: #207b56;
