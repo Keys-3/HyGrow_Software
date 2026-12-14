@@ -3,7 +3,6 @@ import SafeImage from '../src/components/SafeImage';
 import React, { useMemo } from 'react';
 import { View, Text, StyleSheet, ScrollView, Platform, useWindowDimensions } from 'react-native';
 import { Stack } from 'expo-router';
-import { LinearGradient } from 'expo-linear-gradient';
 import {
   Cpu,
   Droplets,
@@ -21,7 +20,7 @@ import {
 import { PublicHeader } from '../src/components/public/PublicHeader';
 import { PublicFooter } from '../src/components/public/PublicFooter';
 import { PressableScale } from '../src/components/PressableScale';
-import { useThemeColors, buttonLabelAlignment } from '../src/theme/theme';
+import { displayFont, useThemeColors, buttonLabelAlignment } from '../src/theme/theme';
 import { useNavigationTransition } from '../src/components/transitions/ScreenTransitionProvider';
 
 export default function ProductsScreen() {
@@ -34,7 +33,7 @@ export default function ProductsScreen() {
       id: 'controller-s3',
       name: 'HyGrow S3 Controller',
       tagline: 'Hydroponic monitoring station',
-      image: 'https://images.unsplash.com/photo-1518770660439-4636190af475?w=800&q=80',
+      image: require('../assets/images/slide3.jpg'),
       badge: 'HARDWARE',
       desc: 'Read connected water and air sensors from an ESP32-S3 controller. Use Device Doctor for local readings, calibration, and diagnostics.',
       specs: ['2.4 GHz Wi-Fi', 'pH, TDS, temperature, and humidity when sensors are connected', 'Local monitoring and HyGrow Cloud uploads'],
@@ -43,7 +42,7 @@ export default function ProductsScreen() {
       id: 'grower',
       name: 'HyGrow Grower App',
       tagline: 'Crop records and inventory',
-      image: 'https://images.unsplash.com/photo-1585320806297-9794b3e4eeae?w=800&q=80',
+      image: require('../assets/images/slide2.jpg'),
       badge: 'APP',
       desc: 'See sensor readings, track plant logs, and manage produce inventory in a HyGrow account.',
       specs: ['Plant logs with photos', 'Sensor charts and daily summaries', 'Produce listings and orders'],
@@ -52,7 +51,7 @@ export default function ProductsScreen() {
       id: 'vision-ai',
       name: 'Plant Health and Yield Tools',
       tagline: 'Leaf photo analysis and yield estimates',
-      image: 'https://images.unsplash.com/photo-1466692476868-aef1dfb1e735?w=800&q=80',
+      image: require('../assets/crops/tomato.jpg'),
       badge: 'AI TOOLS',
       desc: 'Submit a leaf photo for suggestions to investigate, or enter crop conditions for a yield estimate.',
       specs: ['Leaf photo checks', 'Yield estimates from crop inputs'],
@@ -73,11 +72,7 @@ export default function ProductsScreen() {
       <ScrollView testID="public-page-content" showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         {/* Hero Section */}
         <View style={styles.heroSection}>
-          <LinearGradient
-            colors={themeColors.isDarkMode
-              ? themeColors.globalBackground
-              : [themeColors.secondary, themeColors.secondaryLight]}
-            style={styles.heroGradient} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}
+          <View style={styles.heroPanel} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}
           >
             <View style={styles.heroBadge}>
               <Sparkles size={12} color={themeColors.accent} />
@@ -89,7 +84,7 @@ export default function ProductsScreen() {
             <Text style={styles.heroSub}>
               Explore the HyGrow controller, grower app, and plant health tools.
             </Text>
-          </LinearGradient>
+          </View>
         </View>
 
         {/* Product Showcase Cards */}
@@ -97,24 +92,13 @@ export default function ProductsScreen() {
           {products.map((p, idx) => (
             <View key={p.id} style={styles.productCard} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
               <View style={styles.imageWrap}>
-                <SafeImage source={{ uri: p.image }} style={styles.productImage} resizeMode="cover" />
-                <LinearGradient
-                  colors={['transparent', themeColors.overlay]}
-                  style={styles.imageOverlay}
-                />
+                <SafeImage source={p.image} style={styles.productImage} resizeMode="cover" />
                 <View style={styles.productBadgeWrap}>
                   <Text style={styles.productBadgeText}>{p.badge}</Text>
                 </View>
               </View>
 
-              <LinearGradient
-                colors={themeColors.isDarkMode
-                  ? ['#1C1C1C', '#1C1C1C']
-                  : ['rgba(156, 175, 136, 0.24)', 'rgba(247, 245, 239, 0.82)']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={styles.productBody}
-              >
+              <View style={styles.productBody}>
                 <Text style={styles.productName}>{p.name}</Text>
                 <Text style={styles.productTagline}>{p.tagline}</Text>
                 <Text style={styles.productDesc}>{p.desc}</Text>
@@ -136,10 +120,10 @@ export default function ProductsScreen() {
                     activeScale={0.96}
                   >
                     <Text style={styles.inquireBtnText}>Ask about this tool</Text>
-                    <ArrowRight size={14} color={themeColors.adapt('#0B130E', themeColors.actionText)} />
+                    <ArrowRight size={14} color={themeColors.actionText} />
                   </PressableScale>
                 </View>
-              </LinearGradient>
+              </View>
             </View>
           ))}
         </View>
@@ -188,47 +172,49 @@ const createStyles = (themeColors, viewportWidth = 360) => {
     alignItems: 'center',
     textAlign: 'center',
   },
-  heroGradient: {
+  heroPanel: {
+    backgroundColor: themeColors.highlight,
     maxWidth: 900,
     width: '100%',
     alignItems: 'center',
     padding: isMobile ? 20 : 32,
     borderRadius: isMobile ? 18 : 24,
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(52, 211, 153, 0.2)', themeColors.border),
+    borderColor: themeColors.border,
   },
   heroBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.12)', themeColors.primaryGlow),
+    backgroundColor: themeColors.activeTint,
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: 9999,
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(16, 185, 129, 0.25)', themeColors.border),
+    borderColor: themeColors.border,
     marginBottom: 16,
   },
   heroBadgeText: {
     fontSize: 12,
     fontWeight: '800',
-    color: themeColors.adapt('#34D399', themeColors.primaryDark),
+    color: themeColors.accent,
     letterSpacing: 0.8,
   },
   heroTitle: {
+    fontFamily: displayFont,
     fontSize: isMobile ? 26 : 36,
-    fontWeight: '900',
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    fontWeight: '700',
+    color: themeColors.text,
     letterSpacing: -0.5,
     textAlign: 'center',
     marginBottom: 14,
   },
   heroTitleAccent: {
-    color: themeColors.adapt('#34D399', themeColors.primaryDark),
+    color: themeColors.accent,
   },
   heroSub: {
     fontSize: isMobile ? 13 : 15,
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
     lineHeight: isMobile ? 20 : 24,
     textAlign: 'center',
     maxWidth: 720,
@@ -245,13 +231,13 @@ const createStyles = (themeColors, viewportWidth = 360) => {
     backgroundColor: themeColors.surface,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(52, 211, 153, 0.22)', themeColors.border),
+    borderColor: themeColors.border,
     overflow: 'hidden',
     ...Platform.select({
       web: {
         display: 'grid',
         gridTemplateColumns: viewportWidth > 980 ? 'minmax(320px, 460px) minmax(0, 1fr)' : 'minmax(0, 1fr)',
-        boxShadow: themeColors.adapt('0 10px 30px rgba(0, 0, 0, 0.3)', '0 12px 28px rgba(10, 77, 60, 0.1)'),
+        boxShadow: '0 2px 6px rgba(0, 0, 0, 0.07)',
       },
     }),
   },
@@ -264,23 +250,16 @@ const createStyles = (themeColors, viewportWidth = 360) => {
     width: '100%',
     height: '100%',
   },
-  imageOverlay: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: 0,
-    bottom: 0,
-  },
   productBadgeWrap: {
     position: 'absolute',
     top: 16,
     left: 16,
-    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.25)', 'rgba(247, 245, 239, 0.96)'),
+    backgroundColor: themeColors.warm,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(52, 211, 153, 0.4)', themeColors.secondaryDark),
+    borderColor: themeColors.border,
   },
   productBadgeText: {
     fontSize: 12,
@@ -289,39 +268,40 @@ const createStyles = (themeColors, viewportWidth = 360) => {
     letterSpacing: 0.6,
   },
   productBody: {
+    backgroundColor: themeColors.surface,
     padding: 28,
     justifyContent: 'center',
   },
   productName: {
     fontSize: 24,
     fontWeight: '800',
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
     marginBottom: 4,
   },
   productTagline: {
     fontSize: 15,
-    color: themeColors.adapt('#34D399', themeColors.primaryDark),
+    color: themeColors.accent,
     fontWeight: '600',
     marginBottom: 12,
   },
   productDesc: {
     fontSize: 14,
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
     lineHeight: 20,
     marginBottom: 20,
   },
   specsContainer: {
-    backgroundColor: themeColors.adapt('rgba(5, 15, 10, 0.5)', 'rgba(156, 175, 136, 0.3)'),
+    backgroundColor: themeColors.highlight,
     borderRadius: 12,
     padding: 16,
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(52, 211, 153, 0.12)', 'rgba(105, 123, 91, 0.3)'),
+    borderColor: themeColors.border,
     marginBottom: 20,
   },
   specsHeading: {
     fontSize: 12,
     fontWeight: '800',
-    color: themeColors.adapt('#6EE7B7', themeColors.primaryDark),
+    color: themeColors.accent,
     letterSpacing: 0.8,
     marginBottom: 10,
   },
@@ -352,7 +332,7 @@ const createStyles = (themeColors, viewportWidth = 360) => {
     ...buttonLabelAlignment,
     fontSize: 14,
     fontWeight: '700',
-    color: themeColors.adapt('#0B130E', themeColors.actionText),
+    color: themeColors.actionText,
   },
   tiersSection: {
     backgroundColor: themeColors.surfaceMuted,
@@ -371,12 +351,12 @@ const createStyles = (themeColors, viewportWidth = 360) => {
   tiersTitle: {
     fontSize: 30,
     fontWeight: '800',
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
     marginBottom: 10,
   },
   tiersSub: {
     fontSize: 15,
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
     textAlign: 'center',
     lineHeight: 22,
   },
@@ -394,7 +374,7 @@ const createStyles = (themeColors, viewportWidth = 360) => {
     backgroundColor: themeColors.surfaceLight,
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(52, 211, 153, 0.18)', 'rgba(105, 123, 91, 0.35)'),
+    borderColor: themeColors.border,
     padding: isMobile ? 18 : 24,
     flex: 1,
     minWidth: isMobile ? '100%' : 280,
@@ -402,11 +382,11 @@ const createStyles = (themeColors, viewportWidth = 360) => {
     position: 'relative',
   },
   tierCardPopular: {
-    borderColor: themeColors.adapt('#10B981', themeColors.borderActive),
+    borderColor: themeColors.borderActive,
     backgroundColor: themeColors.surfaceLight,
     ...Platform.select({
       web: {
-        boxShadow: themeColors.adapt('0 8px 30px rgba(16, 185, 129, 0.2)', '0 8px 24px rgba(10, 77, 60, 0.12)'),
+        boxShadow: '0 2px 6px rgba(0, 0, 0, 0.07)',
       },
     }),
   },
@@ -423,25 +403,25 @@ const createStyles = (themeColors, viewportWidth = 360) => {
   popularRibbonText: {
     fontSize: 12,
     fontWeight: '900',
-    color: themeColors.adapt('#0B130E', themeColors.actionText),
+    color: themeColors.actionText,
     letterSpacing: 0.8,
   },
   tierName: {
     fontSize: 20,
     fontWeight: '800',
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
     marginBottom: 4,
   },
   tierTag: {
     fontSize: 13,
-    color: themeColors.adapt('#34D399', themeColors.primaryDark),
+    color: themeColors.accent,
     fontWeight: '600',
     marginBottom: 16,
   },
   tierPrice: {
     fontSize: 28,
     fontWeight: '900',
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
     letterSpacing: -0.5,
   },
   tierDivider: {
@@ -482,7 +462,7 @@ const createStyles = (themeColors, viewportWidth = 360) => {
     fontWeight: '700',
   },
   tierBtnTextPopular: {
-    color: themeColors.adapt('#0B130E', themeColors.actionText),
+    color: themeColors.actionText,
   },
   tierBtnTextNormal: {
     color: themeColors.adapt(themeColors.textSecondary, themeColors.actionText),

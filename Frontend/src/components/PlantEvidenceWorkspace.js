@@ -704,7 +704,7 @@ function createStyles(theme, desktop) {
       paddingVertical: spacing.xs, borderRadius: borderRadius.full, backgroundColor: theme.surfaceMuted,
       borderWidth: 1, borderColor: theme.border },
     offlineLabel: { ...typography.caption, fontWeight: '700', color: theme.warningDark },
-    title: { fontFamily: serif, fontSize: desktop ? 54 : 34, lineHeight: desktop ? 60 : 42, color: theme.text, fontWeight: '700' },
+    title: { fontFamily: serif, fontSize: desktop ? 42 : 32, lineHeight: desktop ? 50 : 39, color: theme.text, fontWeight: '700' },
     secondary: { ...typography.bodySmall, color: theme.textSecondary },
     toolbar: { flexDirection: desktop ? 'row' : 'column', justifyContent: 'space-between', gap: spacing.sm },
     selectors: { flexDirection: 'row', gap: spacing.sm, flexShrink: 1 },

@@ -510,7 +510,7 @@ const createStyles = (theme, isMobile = false) =>
       backgroundColor: theme.surfaceLight + '50',
       borderTopWidth: 1,
       borderBottomWidth: 1,
-      borderColor: theme.borderLight,
+      borderColor: theme.border,
     },
     metricBlock: {
       flex: 1,

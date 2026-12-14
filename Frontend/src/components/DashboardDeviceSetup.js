@@ -100,7 +100,7 @@ const createStyles = (theme, wide, compact, imageHeight) => StyleSheet.create({
   stepsHeading: { ...typography.h3, color: theme.text },
   steps: { flexDirection: compact ? 'column' : 'row', gap: compact ? spacing.sm : spacing.md },
   step: { ...(!compact && { flex: 1 }), flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, minWidth: 0,
-    padding: spacing.md, borderRadius: borderRadius.md, backgroundColor: theme.adapt(theme.surfaceLight, '#F0F5EF') },
+    padding: spacing.md, borderRadius: borderRadius.md, backgroundColor: theme.highlight },
   stepNumber: { width: 30, height: 30, flexShrink: 0, alignItems: 'center', justifyContent: 'center',
     borderRadius: borderRadius.full, backgroundColor: theme.activeTint },
   stepNumberText: { ...typography.bodySmall, color: theme.accent, fontWeight: '700' },

@@ -129,7 +129,7 @@ function makeStyles(theme, compact) {
     },
     headingRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     header: { flex: 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: compact ? spacing.sm : spacing.md },
-    title: { color: theme.text, fontSize: compact ? 36 : 52, lineHeight: compact ? 43 : 60, fontWeight: '700',
+    title: { color: theme.text, fontSize: compact ? 32 : 42, lineHeight: compact ? 39 : 50, fontWeight: '700',
       fontFamily: Platform.select({ web: 'Fraunces, Georgia, serif', ios: 'Georgia', android: 'serif' }) },
     telemetry: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm },
     dot: { width: 8, height: 8, borderRadius: 4, alignSelf: 'center' },

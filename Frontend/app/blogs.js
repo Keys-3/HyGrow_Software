@@ -12,7 +12,6 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
-import { LinearGradient } from 'expo-linear-gradient';
 import {
   BookOpen,
   Search,
@@ -29,7 +28,7 @@ import { PublicHeader } from '../src/components/public/PublicHeader';
 import { PublicControlGroup } from '../src/components/public/PublicControlGroup';
 import { PublicFooter } from '../src/components/public/PublicFooter';
 import { PressableScale } from '../src/components/PressableScale';
-import { useThemeColors, buttonLabelAlignment } from '../src/theme/theme';
+import { displayFont, useThemeColors, buttonLabelAlignment } from '../src/theme/theme';
 
 const ARTICLES = [
   {
@@ -40,7 +39,7 @@ const ARTICLES = [
     date: 'Nov 12, 2026',
     author: 'Dr. Aris Thorne',
     authorRole: 'Head of Crop Science',
-    image: 'https://images.unsplash.com/photo-1530836369250-ef72a3f5cda8?w=800&q=80',
+    image: require('../assets/crops/lettuce.jpg'),
     excerpt: 'Why measuring temperature and relative humidity separately fails crop transpiration, and how targeting a 0.8–1.2 kPa VPD window accelerates calcium translocation.',
     content: [
       'In high-density hydroponic cultivation, relative humidity (RH) is rarely an accurate proxy for crop transpiration stress. Plants experience microclimatic boundary layers governed primarily by Vapor Pressure Deficit (VPD) — the difference between the moisture pressure inside the saturated foliar stomata and the ambient canopy air.',
@@ -56,7 +55,7 @@ const ARTICLES = [
     date: 'Nov 08, 2026',
     author: 'HyGrow Team',
     authorRole: 'Project notes',
-    image: 'https://images.unsplash.com/photo-1518770660439-4636190af475?w=800&q=80',
+    image: require('../assets/images/slide2.jpg'),
     excerpt: 'What the reservoir reading can tell you about changes in dissolved solids.',
     content: [
       'HyGrow records the reservoir’s total dissolved solids reading in parts per million (ppm). Follow changes over time and record when you top up, replace, or add nutrients to the reservoir.',
@@ -72,7 +71,7 @@ const ARTICLES = [
     date: 'Nov 03, 2026',
     author: 'Kiran Patel',
     authorRole: 'Computer Vision Architect',
-    image: 'https://images.unsplash.com/photo-1585320806297-9794b3e4eeae?w=800&q=80',
+    image: require('../assets/crops/basil.jpg'),
     excerpt: 'How localized convolutional neural networks and multi-spectral indices spot microscopic Pythium and Powdery Mildew before crop-wide damage occurs.',
     content: [
       'Visual scouting in commercial greenhouses is labor-intensive and inherently reactive: by the time an agronomist sees yellow chlorotic blotches or powdery mildew sporulation, millions of fungal spores have already dispersed throughout the ventilation stream.',
@@ -88,7 +87,7 @@ const ARTICLES = [
     date: 'Oct 28, 2026',
     author: 'Devin Vance',
     authorRole: 'Embedded Firmware Lead',
-    image: 'https://images.unsplash.com/photo-1518770660439-4636190af475?w=800&q=80',
+    image: require('../assets/images/slide3.jpg'),
     excerpt: 'Architecting ESP32-S3 controllers with ring buffers, flash wear-leveling, and local PID fallback loops when cloud connections sever.',
     content: [
       'Agricultural facilities are notorious for hostile electrical grids and patchy rural cellular coverage. If a smart controller depends on constant cloud round-trips to turn on an irrigation pump, a 20-minute router reboot can desiccate an entire rack of sensitive Butterhead lettuce.',
@@ -104,7 +103,7 @@ const ARTICLES = [
     date: 'Oct 20, 2026',
     author: 'Nisha Sundaram',
     authorRole: 'Supply Chain Director',
-    image: 'https://images.unsplash.com/photo-1622206151226-18ca2c9ab4a1?w=800&q=80',
+    image: require('../assets/crops/strawberry.jpg'),
     excerpt: 'Eliminating the 2,000-kilometer cold-chain: how decentralized hydroponic polyhouses deliver fresher, nutrient-dense produce directly to consumers.',
     content: [
       'Supermarket produce spends an average of 4 to 8 days in refrigerated shipping containers, during which vitamin C and volatile terpenes degrade by up to 50%.',
@@ -144,7 +143,7 @@ export default function BlogsScreen() {
       <ScrollView testID="public-page-content" showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         {/* Hero Section */}
         <View style={styles.heroSection}>
-          <LinearGradient colors={themeColors.globalBackground} style={styles.heroGradient} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
+          <View style={styles.heroPanel} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
             <View style={styles.heroBadge}>
               <BookOpen size={12} color={themeColors.accent} />
               <Text style={styles.heroBadgeText}>AGRONOMY & NATURE-TECH RESEARCH</Text>
@@ -155,7 +154,7 @@ export default function BlogsScreen() {
             <Text style={styles.heroSub}>
               Deep-dive investigations into closed-loop nutrient science, microclimate transpiration, edge AI foliar vision, and vertical farm engineering.
             </Text>
-          </LinearGradient>
+          </View>
         </View>
 
         {/* Filter and Search Bar */}
@@ -207,7 +206,7 @@ export default function BlogsScreen() {
               activeScale={0.98}
             >
               <View style={styles.articleImageWrap}>
-                <SafeImage source={{ uri: article.image }} style={styles.articleImage} resizeMode="cover" />
+                <SafeImage source={article.image} style={styles.articleImage} resizeMode="cover" />
                 <View style={styles.categoryBadge}>
                   <Text style={styles.categoryBadgeText}>{article.category}</Text>
                 </View>
@@ -271,13 +270,13 @@ export default function BlogsScreen() {
                   onPress={() => setActiveArticle(null)}
                   activeScale={0.92}
                 >
-                  <X size={18} color={themeColors.adapt('#F8FAF8', themeColors.text)} />
+                  <X size={18} color={themeColors.text} />
                 </PressableScale>
               </View>
 
               <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.modalScroll}>
                 <SafeImage
-                  source={{ uri: activeArticle.image }}
+                  source={activeArticle.image}
                   style={styles.modalImage}
                   resizeMode="cover"
                 />
@@ -335,47 +334,49 @@ const createStyles = (themeColors, width = 360) => {
     paddingHorizontal: isMobile ? 16 : 24,
     alignItems: 'center',
   },
-  heroGradient: {
+  heroPanel: {
+    backgroundColor: themeColors.highlight,
     maxWidth: 900,
     width: '100%',
     alignItems: 'center',
     padding: isMobile ? 20 : 32,
     borderRadius: isMobile ? 18 : 24,
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(52, 211, 153, 0.2)', themeColors.border),
+    borderColor: themeColors.border,
   },
   heroBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.12)', themeColors.primaryGlow),
+    backgroundColor: themeColors.activeTint,
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: 9999,
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(16, 185, 129, 0.25)', themeColors.border),
+    borderColor: themeColors.border,
     marginBottom: 16,
   },
   heroBadgeText: {
     fontSize: 12,
     fontWeight: '800',
-    color: themeColors.adapt('#34D399', themeColors.primaryLight),
+    color: themeColors.accent,
     letterSpacing: 0.8,
   },
   heroTitle: {
+    fontFamily: displayFont,
     fontSize: isMobile ? 26 : 34,
-    fontWeight: '900',
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    fontWeight: '700',
+    color: themeColors.text,
     letterSpacing: -0.5,
     textAlign: 'center',
     marginBottom: 14,
   },
   heroTitleAccent: {
-    color: themeColors.adapt('#34D399', themeColors.primaryLight),
+    color: themeColors.accent,
   },
   heroSub: {
     fontSize: isMobile ? 13 : 15,
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
     lineHeight: isMobile ? 20 : 24,
     textAlign: 'center',
     maxWidth: 720,
@@ -395,13 +396,13 @@ const createStyles = (themeColors, width = 360) => {
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(52, 211, 153, 0.2)', themeColors.border),
+    borderColor: themeColors.border,
     marginBottom: 16,
     gap: 10,
   },
   searchInput: {
     flex: 1,
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
     fontSize: 15,
   },
   catPill: {
@@ -413,20 +414,20 @@ const createStyles = (themeColors, width = 360) => {
     justifyContent: 'center',
     borderRadius: 9999,
     borderWidth: 1,
-    borderColor: 'rgba(52, 211, 153, 0.15)',
+    borderColor: themeColors.border,
   },
   catPillActive: {
-    backgroundColor: themeColors.secondary,
-    borderColor: themeColors.adapt('#10B981', themeColors.borderActive),
+    backgroundColor: themeColors.action,
+    borderColor: themeColors.action,
   },
   catPillText: {
     fontSize: 13,
     textAlign: 'center',
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
     fontWeight: '600',
   },
   catPillTextActive: {
-    color: themeColors.adapt('#0B130E', themeColors.actionText),
+    color: themeColors.actionText,
     fontWeight: '700',
   },
   articlesGrid: {
@@ -443,7 +444,7 @@ const createStyles = (themeColors, width = 360) => {
     backgroundColor: themeColors.surface,
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(52, 211, 153, 0.2)', themeColors.border),
+    borderColor: themeColors.border,
     overflow: 'hidden',
     flex: 1,
     minWidth: isMobile ? '100%' : 300,
@@ -462,17 +463,17 @@ const createStyles = (themeColors, width = 360) => {
     position: 'absolute',
     top: 14,
     left: 14,
-    backgroundColor: 'rgba(18, 18, 18, 0.85)',
+    backgroundColor: themeColors.warm,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 6,
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(52, 211, 153, 0.3)', themeColors.border),
+    borderColor: themeColors.border,
   },
   categoryBadgeText: {
     fontSize: 12,
     fontWeight: '800',
-    color: themeColors.adapt('#34D399', themeColors.primaryLight),
+    color: themeColors.accent,
   },
   articleBody: {
     padding: 20,
@@ -490,22 +491,22 @@ const createStyles = (themeColors, width = 360) => {
   },
   metaText: {
     fontSize: 12,
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
   },
   metaDot: {
-    color: '#4B5563',
+    color: themeColors.textMuted,
     fontSize: 12,
   },
   articleTitle: {
     fontSize: 18,
     fontWeight: '800',
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
     lineHeight: 24,
     marginBottom: 8,
   },
   articleExcerpt: {
     fontSize: 14,
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
     lineHeight: 20,
     marginBottom: 18,
   },
@@ -521,18 +522,18 @@ const createStyles = (themeColors, width = 360) => {
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.15)', themeColors.primaryGlow),
+    backgroundColor: themeColors.activeTint,
     alignItems: 'center',
     justifyContent: 'center',
   },
   authorName: {
     fontSize: 13,
     fontWeight: '700',
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
   },
   authorRole: {
     fontSize: 12,
-    color: themeColors.adapt('#687D70', themeColors.textMuted),
+    color: themeColors.textMuted,
   },
   readMoreArrow: {
     marginLeft: 'auto',
@@ -548,7 +549,7 @@ const createStyles = (themeColors, width = 360) => {
     backgroundColor: themeColors.surface,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(52, 211, 153, 0.3)', themeColors.border),
+    borderColor: themeColors.border,
     maxWidth: 760,
     width: '100%',
     maxHeight: '90%',
@@ -570,7 +571,7 @@ const createStyles = (themeColors, width = 360) => {
   modalBadgeText: {
     fontSize: 13,
     fontWeight: '800',
-    color: themeColors.adapt('#34D399', themeColors.primaryLight),
+    color: themeColors.accent,
   },
   closeBtn: {
     padding: 6,
@@ -589,7 +590,7 @@ const createStyles = (themeColors, width = 360) => {
   modalTitle: {
     fontSize: 24,
     fontWeight: '900',
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
     lineHeight: 32,
     marginBottom: 14,
   },
@@ -603,27 +604,27 @@ const createStyles = (themeColors, width = 360) => {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.18)', themeColors.primaryGlow),
+    backgroundColor: themeColors.activeTint,
     alignItems: 'center',
     justifyContent: 'center',
   },
   modalAuthorName: {
     fontSize: 15,
     fontWeight: '700',
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
   },
   modalAuthorRole: {
     fontSize: 12,
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
   },
   articleDivider: {
     height: 1,
-    backgroundColor: 'rgba(52, 211, 153, 0.15)',
+    backgroundColor: themeColors.border,
     marginVertical: 18,
   },
   articleParagraph: {
     fontSize: 15,
-    color: themeColors.primaryLight,
+    color: themeColors.textSecondary,
     lineHeight: 24,
     marginBottom: 16,
   },
@@ -641,7 +642,7 @@ const createStyles = (themeColors, width = 360) => {
     ...buttonLabelAlignment,
     fontSize: 14,
     fontWeight: '700',
-    color: themeColors.adapt('#0B130E', themeColors.actionText),
+    color: themeColors.actionText,
   },
   });
 };

@@ -22,7 +22,6 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { ArrowLeft, ArrowUp, ArrowUpRight, ClipboardList, MessageSquare, PanelLeft, PanelLeftClose, Plus, Pencil, Sparkles, Sprout, Trash2, X } from 'lucide-react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import Markdown from 'react-native-markdown-display';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useThemeColors, spacing, borderRadius, typography } from '../../../src/theme/theme';
@@ -418,9 +417,7 @@ export default function AskAIScreen() {
             </View>
           </>}
           <View style={styles.conversationPanel}>
-            <LinearGradient
-              colors={themeColors.isDarkMode ? ['#292929', '#202020'] : ['#123C2E', '#215C46']}
-              start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+            <View
               style={styles.headerRow} testID={showSidebar ? 'ask-hygrow-header' : 'ask-hygrow-mobile-header'}>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={sidebarExpanded ? 'Hide conversations' : 'Show conversations'}
                 accessibilityState={{ expanded: sidebarExpanded }} testID="ask-conversations-toggle"
@@ -429,17 +426,17 @@ export default function AskAIScreen() {
                   if (wideSidebar) setSidebarCollapsed(value => !value);
                   else setHistoryOpen(value => !value);
                 }} style={[styles.iconButton, styles.headerButton]}>
-                <SidebarIcon color="#F2F2F2" size={21} />
+                <SidebarIcon color={themeColors.accent} size={21} />
               </TouchableOpacity>
               <View style={styles.headerCopy}>
                 <Text role="heading" aria-level={1} style={styles.headerTitle}>Ask HyGrow</Text>
                 {compact && chat.deviceName ? <Text numberOfLines={1} style={styles.headerDevice}>{chat.deviceName}</Text> : null}
               </View>
               {!compact && chat.deviceName && <View style={styles.deviceLabel}>
-                <Sprout color="#C3E1C7" size={18} />
+                <Sprout color={themeColors.accent} size={18} />
                 <Text numberOfLines={1} style={styles.headerDevice}>{chat.deviceName}</Text>
               </View>}
-            </LinearGradient>
+            </View>
 
             <FlatList
               ref={flatListRef}
@@ -697,6 +694,9 @@ const createStyles = (theme, compact, showSidebar) => StyleSheet.create({
   historySheet: { backgroundColor: theme.surface, width: '100%', maxWidth: 520, maxHeight: '76%', minHeight: 178,
     borderTopLeftRadius: borderRadius.xl, borderTopRightRadius: borderRadius.xl, paddingBottom: spacing.lg },
   headerRow: {
+    backgroundColor: theme.highlight,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.border,
     width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
@@ -714,13 +714,13 @@ const createStyles = (theme, compact, showSidebar) => StyleSheet.create({
   headerTitle: {
     ...typography.h3,
     fontSize: compact ? 20 : 23,
-    color: '#F6FBF6',
+    color: theme.text,
   },
-  headerButton: { borderRadius: borderRadius.md, backgroundColor: 'rgba(246,251,246,0.12)' },
+  headerButton: { borderRadius: borderRadius.md, backgroundColor: theme.surfaceLight },
   headerCopy: { flex: 1, minWidth: 0 },
-  headerDevice: { ...typography.bodySmall, color: '#D7EAD8', flexShrink: 1 },
+  headerDevice: { ...typography.bodySmall, color: theme.textSecondary, flexShrink: 1 },
   deviceLabel: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs, maxWidth: '42%', borderRadius: borderRadius.full, backgroundColor: 'rgba(246,251,246,0.12)' },
+    paddingVertical: spacing.xs, maxWidth: '42%', borderRadius: borderRadius.full, backgroundColor: theme.surfaceLight },
   chatList: { flex: 1, minHeight: 0, ...(Platform.OS === 'web' && { overflowAnchor: 'none' }) },
   chatContainer: {
     width: '100%',
@@ -747,7 +747,7 @@ const createStyles = (theme, compact, showSidebar) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  starterTitle: { ...typography.h2, color: theme.text, textAlign: 'center', fontSize: compact ? 23 : 30 },
+  starterTitle: { ...typography.h2, fontFamily: typography.h1?.fontFamily, lineHeight: compact ? 30 : 38, color: theme.text, textAlign: 'center', fontSize: compact ? 23 : 30 },
   starterCopy: { ...typography.body, color: theme.textSecondary, maxWidth: 420, textAlign: 'center' },
   notice: { ...typography.bodySmall, color: theme.textSecondary, padding: spacing.md, backgroundColor: theme.surface,
     borderRadius: borderRadius.lg, borderWidth: 1, borderColor: theme.border },

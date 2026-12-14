@@ -1,3 +1,4 @@
+import { PackageOpen } from 'lucide-react-native';
 import SafeImage from '../../../src/components/SafeImage';
 import { useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator, KeyboardAvoidingView, Modal, TextInput, Platform } from 'react-native';
@@ -77,7 +78,7 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
     return (
       <View style={styles.container}>
         <View style={styles.errorContainer}>
-          <Text style={styles.errorEmoji}>😕</Text>
+          <PackageOpen size={44} color={themeColors.accent} style={{ marginBottom: spacing.md }} />
           <Text accessibilityRole="alert" style={styles.errorTitle}>{orderError || 'Order not found'}</Text>
           {!orderError && <Text style={styles.errorSubtitle}>This order may have been removed or does not exist</Text>}
           {Boolean(orderId) && (
@@ -85,8 +86,8 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
               <Text style={styles.errorBackBtnText}>Try again</Text>
             </Pressable>
           )}
-          <Pressable style={styles.errorBackBtn} onPress={goBack}>
-            <Text style={styles.errorBackBtnText}>Go Back</Text>
+          <Pressable accessibilityRole="button" style={styles.backLink} onPress={goBack}>
+            <Text style={[styles.errorBackBtnText, { color: themeColors.accent }]}>Back to orders</Text>
           </Pressable>
         </View>
       </View>
@@ -664,10 +665,6 @@ const createStyles = (colors: any) => StyleSheet.create({
     alignItems: 'center',
     padding: spacing.xxl,
   },
-  errorEmoji: {
-    fontSize: 64,
-    marginBottom: spacing.md,
-  },
   errorTitle: {
     ...typography.h2,
     marginBottom: spacing.sm,
@@ -679,6 +676,7 @@ const createStyles = (colors: any) => StyleSheet.create({
     textAlign: 'center',
     marginBottom: spacing.lg,
   },
+  backLink: { minHeight: 48, marginTop: spacing.xs, justifyContent: 'center', paddingHorizontal: spacing.md },
   errorBackBtn: {
     backgroundColor: colors.action,
     paddingHorizontal: spacing.lg,

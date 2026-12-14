@@ -2,7 +2,6 @@ import { Stack, ThemeProvider, DarkTheme, DefaultTheme } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { Appearance, Platform, StyleSheet } from 'react-native';
-import AtmosphericBackground from '../src/components/AtmosphericBackground';
 import { useReducedMotion } from 'react-native-reanimated';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
@@ -31,6 +30,25 @@ export default function RootLayout() {
     },
   };
   const reduceMotion = useReducedMotion();
+  // Capture activation once, including keyboard clicks and buttons in web modals.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    function pulse(event) {
+      if (motion.matches) return;
+      const button = event.target?.closest?.('button, [role="button"], [role="tab"], [role="link"], a[href]');
+      if (!button?.animate || button.matches(':disabled, [aria-disabled="true"], [aria-busy="true"]')) return;
+      button.getAnimations().find(animation => animation.id === 'hg-press')?.cancel();
+      button.animate([
+        { boxShadow: '0 0 0 0 var(--hg-press-ring)', scale: '0.985' },
+        { scale: '1.012', offset: 0.4 },
+        { boxShadow: '0 0 0 7px transparent', scale: '1' },
+      ], { id: 'hg-press', easing: 'ease-out', duration: 230 });
+    }
+    document.addEventListener('click', pulse, true);
+    return () => document.removeEventListener('click', pulse, true);
+  }, []);
+
   const isAuthenticated = useAppStore(state => state.isAuthenticated);
 
   useEffect(() => {
@@ -45,9 +63,8 @@ export default function RootLayout() {
   }, [background, isDarkMode]);
 
   return (
-    <GestureHandlerRootView style={StyleSheet.absoluteFill}>
+    <GestureHandlerRootView style={[StyleSheet.absoluteFill, { backgroundColor: background }]}>
       <AuthBootstrap />
-      <AtmosphericBackground />
       <StatusBar style={isDarkMode ? 'light' : 'dark'} />
       <ThemeProvider value={navigationTheme}>
         <ScreenTransitionProvider>

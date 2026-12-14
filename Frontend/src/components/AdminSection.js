@@ -31,7 +31,7 @@ export const adminSections = {
   orders: 'orders', ai: 'ai', settings: 'settings',
 };
 
-const glass = Platform.OS === 'web' ? { dataSet: { hygrowPanel: 'true' } } : {};
+const panelProps = Platform.OS === 'web' ? { dataSet: { hygrowPanel: 'true' } } : {};
 const orderFilters = [
   { key: 'all', label: 'All' }, { key: 'pending', label: 'Pending' },
   { key: 'confirmed', label: 'Confirmed' }, { key: 'processing', label: 'Processing' },
@@ -100,7 +100,7 @@ function RecordCard({ styles, title, subtitle, image, children, onPress, selecte
     {!!subtitle && <Text style={styles.secondary}>{subtitle}</Text>}</View></View>{children}</>;
   if (onPress) return <PressableScale accessibilityRole="button" accessibilityState={{ selected }}
     style={[styles.record, selected && styles.selected]} {...(Platform.OS === 'web' && { 'aria-pressed': Boolean(selected), dataSet: { hygrowPanel: 'true' } })} onPress={onPress}>{content}</PressableScale>;
-  return <View style={styles.record} {...glass}>{content}</View>;
+  return <View style={styles.record} {...panelProps}>{content}</View>;
 }
 
 function OrderRecords({ orders, styles }) {
@@ -373,7 +373,7 @@ export function AdminSection({ adminId, section, screenName, selected, deviceSel
   return <View style={styles.screen}>
     <View style={styles.filterBar}>
       <PressableScale accessibilityRole="button" accessibilityLabel={'Filter ' + title + ' by account'}
-        accessibilityState={{ expanded: isChoosing }} {...glass} style={styles.control}
+        accessibilityState={{ expanded: isChoosing }} {...panelProps} style={styles.control}
         onPress={() => { setSearch(''); setChoosing(true); }}>
         <Users size={17} color={theme.accent} />
         <Text numberOfLines={1} style={styles.controlLabel}>{selected ? selected.name + ' · ' + roleLabel(selected.role) : 'Default view · Choose ' + filterLabel.toLowerCase()}</Text>
@@ -400,7 +400,7 @@ export function AdminSection({ adminId, section, screenName, selected, deviceSel
         actionLabel={selected ? 'Refresh' : 'Choose ' + filterLabel.toLowerCase()}
         onAction={selected ? result.retry : () => { setSearch(''); setChoosing(true); }}
         busy={result.loading} actionIcon={<RefreshCw size={16} color={theme.accent} />}>
-        {section === 'dashboard' && <PressableScale accessibilityRole="button" style={styles.control} {...glass}
+        {section === 'dashboard' && <PressableScale accessibilityRole="button" style={styles.control} {...panelProps}
           onPress={() => router.navigate('/manage-devices')}>
           <Text style={styles.controlLabel}>Devices</Text>
         </PressableScale>}

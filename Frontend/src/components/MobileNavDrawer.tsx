@@ -356,7 +356,7 @@ const createStyles = (colors: ReturnType<typeof useThemeColors>, drawerWidth: nu
       backgroundColor: colors.isDarkMode ? 'rgba(255, 255, 255, 0.04)' : 'rgba(14, 79, 59, 0.05)',
     },
     iconWrapActive: {
-      backgroundColor: colors.isDarkMode ? colors.surfaceMuted : '#FFFFFF',
+      backgroundColor: colors.surfaceMuted,
     },
     iconWrapHovered: {
       backgroundColor: colors.isDarkMode ? colors.surfaceLight : 'rgba(14, 79, 59, 0.15)',
@@ -440,7 +440,7 @@ const createStyles = (colors: ReturnType<typeof useThemeColors>, drawerWidth: nu
       position: 'relative',
     },
     avatarText: {
-      color: colors.adapt('#151515', '#FFFFFF'),
+      color: colors.actionText,
       fontWeight: '800',
       fontSize: 15,
     },

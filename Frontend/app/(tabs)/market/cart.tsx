@@ -21,7 +21,7 @@ export default function MarketCartScreen() {
         <ArrowLeft size={18} color={colors.accent} />
         <Text style={{ color: colors.accent }}>Back</Text>
       </PressableScale>
-      <Text accessibilityRole="header" style={[typography.h2, { color: colors.text }]}>Your cart</Text>
+      <Text accessibilityRole="header" style={[typography.h1, { color: colors.text }]}>Your cart</Text>
       {items.length === 0 && <>
         <Text style={{ color: colors.textSecondary }}>Your cart is empty.</Text>
         <PressableScale accessibilityRole="button" style={[styles.button, { backgroundColor: colors.action }]}

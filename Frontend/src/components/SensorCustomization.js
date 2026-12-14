@@ -36,7 +36,7 @@ export default function SensorCustomization() {
         <SettingsGroup key={title} title={title}>
           {Object.entries(channels).map(([channel, icon], index) => (
             <SettingsRow first={index === 0} key={channel} title={SENSOR_CHANNELS[channel]} icon={icon}
-              iconColor={theme.isDarkMode ? theme.sensor[channel] : undefined}>
+              iconColor={theme.sensor[channel]}>
               <Switch accessibilityLabel={SENSOR_CHANNELS[channel]} value={sensors[channel]}
                 onValueChange={() => toggleChannel('sensors', channel)}
                 trackColor={{ false: theme.borderStrong, true: theme.primary + '60' }}

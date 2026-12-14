@@ -2,13 +2,12 @@ import { publicPages } from '../src/utils/publicSeo.mjs';
 import { useState, useMemo } from 'react';
 import { View, Text, StyleSheet, ScrollView, TextInput, Platform, useWindowDimensions } from 'react-native';
 import { Stack } from 'expo-router';
-import { LinearGradient } from 'expo-linear-gradient';
 import { HelpCircle, Search, ChevronDown, ChevronUp, Send, ArrowRight, X } from 'lucide-react-native';
 import { PublicHeader } from '../src/components/public/PublicHeader';
 import { PublicControlGroup } from '../src/components/public/PublicControlGroup';
 import { PublicFooter } from '../src/components/public/PublicFooter';
 import { PressableScale } from '../src/components/PressableScale';
-import { useThemeColors, buttonLabelAlignment } from '../src/theme/theme';
+import { displayFont, useThemeColors, buttonLabelAlignment } from '../src/theme/theme';
 import { useNavigationTransition } from '../src/components/transitions/ScreenTransitionProvider';
 
 const FAQ_DATA = [
@@ -84,7 +83,7 @@ export default function FAQScreen() {
       <ScrollView testID="public-page-content" showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         {/* Hero Section */}
         <View style={styles.heroSection}>
-          <LinearGradient colors={themeColors.globalBackground} style={styles.heroGradient} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
+          <View style={styles.heroPanel} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
             <View style={styles.heroBadge}>
               <HelpCircle size={12} color={themeColors.accent} />
               <Text style={styles.heroBadgeText}>HYGROW HELP</Text>
@@ -95,7 +94,7 @@ export default function FAQScreen() {
             <Text style={styles.heroSub}>
               Everything you need to know about setting up the S3 hardware hub, automated nutrient dosing, foliar AI diagnostics, and local produce fulfillment.
             </Text>
-          </LinearGradient>
+          </View>
         </View>
 
         {/* Filter and Search Bar */}
@@ -197,7 +196,7 @@ export default function FAQScreen() {
               activeScale={0.96}
             >
               <Text style={styles.stillBtnText}>Contact HyGrow</Text>
-              <ArrowRight size={14} color={themeColors.adapt('#0B130E', themeColors.actionText)} />
+              <ArrowRight size={14} color={themeColors.actionText} />
             </PressableScale>
           </View>
         </View>
@@ -223,47 +222,49 @@ const createStyles = (themeColors, width = 360) => {
     paddingHorizontal: isMobile ? 16 : 24,
     alignItems: 'center',
   },
-  heroGradient: {
+  heroPanel: {
+    backgroundColor: themeColors.highlight,
     maxWidth: 900,
     width: '100%',
     alignItems: 'center',
     padding: isMobile ? 20 : 32,
     borderRadius: isMobile ? 18 : 24,
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(52, 211, 153, 0.2)', themeColors.border),
+    borderColor: themeColors.border,
   },
   heroBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.12)', themeColors.primaryGlow),
+    backgroundColor: themeColors.activeTint,
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: 9999,
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(16, 185, 129, 0.25)', themeColors.border),
+    borderColor: themeColors.border,
     marginBottom: 16,
   },
   heroBadgeText: {
     fontSize: 12,
     fontWeight: '800',
-    color: themeColors.adapt('#34D399', themeColors.primaryLight),
+    color: themeColors.accent,
     letterSpacing: 0.8,
   },
   heroTitle: {
+    fontFamily: displayFont,
     fontSize: isMobile ? 26 : 34,
-    fontWeight: '900',
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    fontWeight: '700',
+    color: themeColors.text,
     letterSpacing: -0.5,
     textAlign: 'center',
     marginBottom: 14,
   },
   heroTitleAccent: {
-    color: themeColors.adapt('#34D399', themeColors.primaryLight),
+    color: themeColors.accent,
   },
   heroSub: {
     fontSize: isMobile ? 13 : 15,
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
     lineHeight: isMobile ? 20 : 24,
     textAlign: 'center',
     maxWidth: 720,
@@ -283,13 +284,13 @@ const createStyles = (themeColors, width = 360) => {
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(52, 211, 153, 0.2)', themeColors.border),
+    borderColor: themeColors.border,
     marginBottom: 16,
     gap: 10,
   },
   searchInput: {
     flex: 1,
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
     fontSize: 15,
   },
   catPill: {
@@ -301,20 +302,20 @@ const createStyles = (themeColors, width = 360) => {
     justifyContent: 'center',
     borderRadius: 9999,
     borderWidth: 1,
-    borderColor: 'rgba(52, 211, 153, 0.15)',
+    borderColor: themeColors.border,
   },
   catPillActive: {
-    backgroundColor: themeColors.secondary,
-    borderColor: themeColors.adapt('#10B981', themeColors.borderActive),
+    backgroundColor: themeColors.action,
+    borderColor: themeColors.action,
   },
   catPillText: {
     fontSize: 13,
     textAlign: 'center',
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
     fontWeight: '600',
   },
   catPillTextActive: {
-    color: themeColors.adapt('#0B130E', themeColors.actionText),
+    color: themeColors.actionText,
     fontWeight: '700',
   },
   faqList: {
@@ -348,7 +349,7 @@ const createStyles = (themeColors, width = 360) => {
   },
   categoryTag: {
     alignSelf: 'flex-start',
-    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.12)', themeColors.primaryGlow),
+    backgroundColor: themeColors.activeTint,
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 4,
@@ -357,13 +358,13 @@ const createStyles = (themeColors, width = 360) => {
   categoryTagText: {
     fontSize: 12,
     fontWeight: '800',
-    color: themeColors.adapt('#34D399', themeColors.primaryLight),
+    color: themeColors.accent,
     letterSpacing: 0.6,
   },
   questionText: {
     fontSize: 18,
     fontWeight: '700',
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
     lineHeight: 22,
   },
   expandIconWrap: {
@@ -375,7 +376,7 @@ const createStyles = (themeColors, width = 360) => {
     justifyContent: 'center',
   },
   expandIconWrapActive: {
-    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.18)', themeColors.primaryGlow),
+    backgroundColor: themeColors.activeTint,
   },
   faqBody: {
     paddingHorizontal: 20,
@@ -383,12 +384,12 @@ const createStyles = (themeColors, width = 360) => {
   },
   divider: {
     height: 1,
-    backgroundColor: 'rgba(52, 211, 153, 0.12)',
+    backgroundColor: themeColors.border,
     marginBottom: 14,
   },
   answerText: {
     fontSize: 15,
-    color: themeColors.primaryLight,
+    color: themeColors.textSecondary,
     lineHeight: 22,
   },
   stillQuestionsSection: {
@@ -402,7 +403,7 @@ const createStyles = (themeColors, width = 360) => {
     backgroundColor: themeColors.surface,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(52, 211, 153, 0.25)', themeColors.border),
+    borderColor: themeColors.border,
     padding: isMobile ? 20 : 28,
     flexDirection: isMobile ? 'column' : 'row',
     alignItems: isMobile ? 'stretch' : 'center',
@@ -413,7 +414,7 @@ const createStyles = (themeColors, width = 360) => {
     width: 48,
     height: 48,
     borderRadius: 14,
-    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.15)', themeColors.primaryGlow),
+    backgroundColor: themeColors.activeTint,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -424,12 +425,12 @@ const createStyles = (themeColors, width = 360) => {
   stillTitle: {
     fontSize: 18,
     fontWeight: '800',
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
     marginBottom: 4,
   },
   stillDesc: {
     fontSize: 14,
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
     lineHeight: 20,
   },
   stillBtn: {
@@ -447,7 +448,7 @@ const createStyles = (themeColors, width = 360) => {
     ...buttonLabelAlignment,
     fontSize: 14,
     fontWeight: '700',
-    color: themeColors.adapt('#0B130E', themeColors.actionText),
+    color: themeColors.actionText,
   },
   });
 };

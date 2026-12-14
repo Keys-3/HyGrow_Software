@@ -377,8 +377,8 @@ const createStyles = (theme, isMobile = false) =>
       borderColor: theme.border,
     },
     filterChipActive: {
-      backgroundColor: theme.secondary,
-      borderColor: theme.adapt('#10B981', theme.borderActive),
+      backgroundColor: theme.action,
+      borderColor: theme.action,
     },
     filterChipText: {
       ...typography.caption,
@@ -386,7 +386,7 @@ const createStyles = (theme, isMobile = false) =>
       fontWeight: '600',
     },
     filterChipTextActive: {
-      color: theme.text,
+      color: theme.actionText,
       fontWeight: '800',
     },
     cardWrap: {
@@ -421,7 +421,7 @@ const createStyles = (theme, isMobile = false) =>
       borderRadius: borderRadius.sm,
       alignSelf: 'flex-start',
       borderWidth: 1,
-      borderColor: theme.borderLight,
+      borderColor: theme.border,
     },
     orderIdText: {
       fontSize: 14,
@@ -462,7 +462,7 @@ const createStyles = (theme, isMobile = false) =>
     },
     divider: {
       height: 1,
-      backgroundColor: theme.borderLight,
+      backgroundColor: theme.border,
       marginHorizontal: isMobile ? 14 : spacing.lg,
     },
     cardBody: {
@@ -526,7 +526,7 @@ const createStyles = (theme, isMobile = false) =>
       paddingHorizontal: isMobile ? 14 : spacing.lg,
       paddingVertical: spacing.md,
       borderTopWidth: 1,
-      borderColor: theme.borderLight,
+      borderColor: theme.border,
     },
     footerLeft: {
       gap: 2,

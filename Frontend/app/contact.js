@@ -11,7 +11,6 @@ import { KeyboardAvoidingView,
   useWindowDimensions,
 } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
-import { LinearGradient } from 'expo-linear-gradient';
 import {
   Mail,
   Send,
@@ -28,7 +27,7 @@ import { PublicHeader } from '../src/components/public/PublicHeader';
 import { PublicFooter } from '../src/components/public/PublicFooter';
 import { PressableScale } from '../src/components/PressableScale';
 import { sendContactMessage } from '../src/services/contactMessages';
-import { useThemeColors, buttonLabelAlignment } from '../src/theme/theme';
+import { displayFont, useThemeColors, buttonLabelAlignment } from '../src/theme/theme';
 
 const FACILITY_TYPES = [
   'Commercial Polyhouse',
@@ -94,7 +93,7 @@ export default function ContactScreen() {
       <ScrollView testID="public-page-content" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         {/* Hero Section */}
         <View style={styles.heroSection}>
-          <LinearGradient colors={themeColors.globalBackground} style={styles.heroGradient} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
+          <View style={styles.heroPanel} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
             <View style={styles.heroBadge}>
               <Mail size={12} color={themeColors.accent} />
               <Text style={styles.heroBadgeText}>DIRECT AGRONOMY & PILOT CONSULTATION</Text>
@@ -105,7 +104,7 @@ export default function ContactScreen() {
             <Text style={styles.heroSub}>
               Ask about a HyGrow station, the app, or the marketplace.
             </Text>
-          </LinearGradient>
+          </View>
         </View>
 
         {/* Main Content: Split Grid */}
@@ -260,11 +259,11 @@ export default function ContactScreen() {
                 activeScale={0.97}
               >
                 {isSending ? (
-                  <ActivityIndicator color={themeColors.adapt('#0B130E', themeColors.actionText)} />
+                  <ActivityIndicator color={themeColors.actionText} />
                 ) : (
                   <View style={styles.submitBtnInner}>
                     <Text style={styles.submitBtnText}>Transmit Inquiry</Text>
-                    <Send size={15} color={themeColors.adapt('#0B130E', themeColors.actionText)} />
+                    <Send size={15} color={themeColors.actionText} />
                   </View>
                 )}
               </PressableScale>
@@ -293,47 +292,49 @@ const createStyles = (themeColors, width = 360) => {
     paddingHorizontal: isMobile ? 16 : 24,
     alignItems: 'center',
   },
-  heroGradient: {
+  heroPanel: {
+    backgroundColor: themeColors.highlight,
     maxWidth: 900,
     width: '100%',
     alignItems: 'center',
     padding: isMobile ? 20 : 32,
     borderRadius: isMobile ? 18 : 24,
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(52, 211, 153, 0.2)', themeColors.border),
+    borderColor: themeColors.border,
   },
   heroBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.12)', themeColors.primaryGlow),
+    backgroundColor: themeColors.activeTint,
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: 9999,
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(16, 185, 129, 0.25)', themeColors.border),
+    borderColor: themeColors.border,
     marginBottom: 16,
   },
   heroBadgeText: {
     fontSize: 12,
     fontWeight: '800',
-    color: themeColors.adapt('#34D399', themeColors.primaryLight),
+    color: themeColors.accent,
     letterSpacing: 0.8,
   },
   heroTitle: {
+    fontFamily: displayFont,
     fontSize: isMobile ? 26 : 34,
-    fontWeight: '900',
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    fontWeight: '700',
+    color: themeColors.text,
     letterSpacing: -0.5,
     textAlign: 'center',
     marginBottom: 14,
   },
   heroTitleAccent: {
-    color: themeColors.adapt('#34D399', themeColors.primaryLight),
+    color: themeColors.accent,
   },
   heroSub: {
     fontSize: isMobile ? 13 : 15,
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
     lineHeight: isMobile ? 20 : 24,
     textAlign: 'center',
     maxWidth: 720,
@@ -357,7 +358,7 @@ const createStyles = (themeColors, width = 360) => {
     backgroundColor: themeColors.surface,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(52, 211, 153, 0.2)', themeColors.border),
+    borderColor: themeColors.border,
     padding: isMobile ? 20 : 28,
   },
   cardHeaderRow: {
@@ -370,20 +371,20 @@ const createStyles = (themeColors, width = 360) => {
     width: 44,
     height: 44,
     borderRadius: 12,
-    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.15)', themeColors.primaryGlow),
+    backgroundColor: themeColors.activeTint,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(16, 185, 129, 0.3)', themeColors.border),
+    borderColor: themeColors.border,
   },
   cardHeading: {
     fontSize: 18,
     fontWeight: '800',
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
   },
   cardSub: {
     fontSize: 13,
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
     marginTop: 2,
   },
   contactItem: {
@@ -396,12 +397,12 @@ const createStyles = (themeColors, width = 360) => {
   },
   contactLabel: {
     fontSize: 12,
-    color: themeColors.adapt('#687D70', themeColors.textMuted),
+    color: themeColors.textMuted,
     fontWeight: '600',
   },
   contactVal: {
     fontSize: 15,
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
     fontWeight: '600',
     marginTop: 2,
   },
@@ -409,14 +410,14 @@ const createStyles = (themeColors, width = 360) => {
     backgroundColor: themeColors.surface,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(52, 211, 153, 0.3)', themeColors.border),
+    borderColor: themeColors.border,
     padding: 24,
   },
   slaPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.2)', themeColors.primaryGlow),
+    backgroundColor: themeColors.activeTint,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 9999,
@@ -427,23 +428,23 @@ const createStyles = (themeColors, width = 360) => {
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: '#10B981',
+    backgroundColor: themeColors.leaf,
   },
   slaPillText: {
     fontSize: 12,
     fontWeight: '800',
-    color: themeColors.adapt('#34D399', themeColors.primaryLight),
+    color: themeColors.accent,
     letterSpacing: 0.6,
   },
   slaTitle: {
     fontSize: 18,
     fontWeight: '800',
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
     marginBottom: 6,
   },
   slaDesc: {
     fontSize: 14,
-    color: themeColors.primaryLight,
+    color: themeColors.textSecondary,
     lineHeight: 20,
   },
   formColumn: {
@@ -454,18 +455,18 @@ const createStyles = (themeColors, width = 360) => {
     backgroundColor: themeColors.surface,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(52, 211, 153, 0.25)', themeColors.border),
+    borderColor: themeColors.border,
     padding: isMobile ? 20 : 32,
   },
   formTitle: {
     fontSize: 22,
     fontWeight: '800',
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
     marginBottom: 6,
   },
   formSub: {
     fontSize: 14,
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
     lineHeight: 20,
     marginBottom: 24,
   },
@@ -473,15 +474,15 @@ const createStyles = (themeColors, width = 360) => {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.15)', themeColors.primaryGlow),
+    backgroundColor: themeColors.activeTint,
     padding: 14,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(16, 185, 129, 0.3)', themeColors.border),
+    borderColor: themeColors.border,
     marginBottom: 20,
   },
   successText: {
-    color: themeColors.adapt('#34D399', themeColors.primaryLight),
+    color: themeColors.accent,
     fontSize: 14,
     fontWeight: '600',
     flex: 1,
@@ -500,10 +501,10 @@ const createStyles = (themeColors, width = 360) => {
     borderRadius: 10,
     paddingHorizontal: 16,
     paddingVertical: 12,
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
     fontSize: 15,
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(52, 211, 153, 0.2)', themeColors.border),
+    borderColor: themeColors.border,
   },
   textArea: {
     minHeight: 110,
@@ -519,19 +520,19 @@ const createStyles = (themeColors, width = 360) => {
     paddingVertical: 7,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: 'rgba(52, 211, 153, 0.15)',
+    borderColor: themeColors.border,
   },
   facilityPillActive: {
-    backgroundColor: themeColors.secondary,
-    borderColor: themeColors.adapt('#10B981', themeColors.borderActive),
+    backgroundColor: themeColors.action,
+    borderColor: themeColors.borderActive,
   },
   facilityPillText: {
     fontSize: 13,
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
     fontWeight: '600',
   },
   facilityPillTextActive: {
-    color: themeColors.adapt('#0B130E', themeColors.actionText),
+    color: themeColors.actionText,
     fontWeight: '700',
   },
   submitBtn: {
@@ -550,7 +551,7 @@ const createStyles = (themeColors, width = 360) => {
     ...buttonLabelAlignment,
     fontSize: 15,
     fontWeight: '800',
-    color: themeColors.adapt('#0B130E', themeColors.actionText),
+    color: themeColors.actionText,
   },
   });
 };

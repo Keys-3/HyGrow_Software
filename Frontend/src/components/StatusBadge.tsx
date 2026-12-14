@@ -59,9 +59,9 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
       case 'local':
         return {
           bg: theme.infoLight,
-          border: `${theme.secondary}35`,
-          text: theme.secondary,
-          dot: theme.secondary,
+          border: `${theme.info}35`,
+          text: theme.info,
+          dot: theme.info,
         };
       case 'warning':
         return {
@@ -80,8 +80,8 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
       case 'offline':
       default:
         return {
-          bg: 'rgba(100, 116, 139, 0.12)',
-          border: 'rgba(100, 116, 139, 0.25)',
+          bg: theme.surfaceMuted,
+          border: theme.border,
           text: theme.textMuted,
           dot: theme.textMuted,
         };
@@ -96,7 +96,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
         styles.badge,
         {
           backgroundColor: theme.isDarkMode ? theme.surfaceLight : colors.bg,
-          borderColor: colors.border,
+          borderColor: theme.isDarkMode ? theme.borderStrong : colors.border,
         },
         style,
       ]}
@@ -129,7 +129,7 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    marginRight: 6,
+    marginRight: 4,
   },
   text: {
     ...typography.caption,

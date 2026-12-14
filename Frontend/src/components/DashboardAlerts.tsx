@@ -135,9 +135,9 @@ export function DashboardAlerts({ alerts, deviceName, onAdjust, compact = false 
 }
 
 const createStyles = (theme: ReturnType<typeof useThemeColors>) => StyleSheet.create({
-  trigger: { width: 44, height: 44, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.md, backgroundColor: theme.surface, alignItems: 'center', justifyContent: 'center' },
+  trigger: { width: 44, height: 44, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.md, alignItems: 'center', justifyContent: 'center' },
   count: { position: 'absolute', top: -4, right: -4, borderRadius: borderRadius.full, minWidth: 19, height: 19, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center' },
-  countText: { color: '#fff', fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  countText: { color: theme.actionText, fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'] },
   overlay: { flex: 1, justifyContent: 'flex-end' },
   scrim: { backgroundColor: 'rgba(0, 0, 0, 0.44)' },
   panel: { backgroundColor: theme.surface, borderColor: theme.borderStrong, borderWidth: 1, borderRadius: borderRadius.xl, paddingHorizontal: spacing.md, ...shadows.card },

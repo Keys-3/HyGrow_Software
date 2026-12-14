@@ -65,7 +65,7 @@ export function SettingsRow({ title, description, icon: Icon, iconColor, onPress
     <Row testID={testID} accessibilityRole={onPress ? 'button' : undefined} onPress={onPress}
       activeScale={onPress ? 0.995 : undefined}
       style={[styles.row, stacked && styles.stackedRow, !first && { borderTopWidth: 1, borderTopColor: theme.border }, style]}>
-      {Icon ? <View style={[styles.iconTile, { backgroundColor: theme.activeTint }]}>
+      {Icon ? <View style={[styles.iconTile, { backgroundColor: iconColor && !theme.isDarkMode ? iconColor + '18' : theme.activeTint }]}>
         <Icon size={19} color={iconColor ?? theme.accent} strokeWidth={1.8} aria-hidden />
       </View> : null}
       <View style={[styles.copy, stacked && styles.stackedCopy]}>
@@ -86,7 +86,7 @@ export function SettingsRow({ title, description, icon: Icon, iconColor, onPress
 const styles = StyleSheet.create({
   heading: { gap: spacing.sm, marginBottom: spacing.lg },
   titleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-  title: { ...typography.display, fontSize: 36, lineHeight: 44, flexShrink: 1 },
+  title: { ...typography.display, fontSize: 34, lineHeight: 42, flexShrink: 1 },
   headingDescription: { ...typography.body },
   back: { alignSelf: 'flex-start', minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   backLabel: { ...typography.body, fontWeight: '600' },

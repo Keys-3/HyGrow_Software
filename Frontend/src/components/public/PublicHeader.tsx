@@ -41,7 +41,7 @@ export function PublicHeader({ activeRoute = 'home' }: PublicHeaderProps) {
 
   return (
     <View role="banner" testID={`public-header-${routeName}`}
-      {...(Platform.OS === 'web' && { dataSet: { publicPageFocused: String(focused), hygrowGlassChrome: 'true' } })}
+      {...(Platform.OS === 'web' && { dataSet: { publicPageFocused: String(focused) } })}
       style={[styles.headerContainer, Platform.OS !== 'web' && { paddingTop: top + (isMobile ? 12 : 16) }]}>
       <View style={styles.mainRow}>
         {/* Brand / Logo */}
@@ -147,7 +147,7 @@ export function PublicHeader({ activeRoute = 'home' }: PublicHeaderProps) {
 const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolean) =>
   StyleSheet.create({
     headerContainer: {
-      backgroundColor: themeColors.surfaceGlass,
+      backgroundColor: themeColors.surface,
       borderBottomWidth: 1,
       borderBottomColor: themeColors.border,
       paddingBottom: isMobile ? 10 : 12,
@@ -158,7 +158,6 @@ const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolea
           position: 'sticky',
           top: 0,
           zIndex: 50,
-          backdropFilter: 'blur(16px)',
         } as unknown as ViewStyle,
       }),
     },
@@ -192,18 +191,18 @@ const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolea
       borderRadius: 8,
     },
     navItemActive: {
-      backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.15)', themeColors.primaryGlow),
+      backgroundColor: themeColors.activeTint,
       borderWidth: 1,
       borderColor: themeColors.adapt('rgba(52, 211, 153, 0.3)', themeColors.border),
     },
     navItemText: {
       fontSize: 14,
       fontWeight: '600',
-      color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+      color: themeColors.textSecondary,
       letterSpacing: 0.2,
     },
     navItemTextActive: {
-      color: themeColors.adapt('#34D399', themeColors.primaryLight),
+      color: themeColors.accent,
       fontWeight: '700',
     },
     navActions: {
@@ -235,7 +234,7 @@ const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolea
     navLinkMarketText: {
       fontSize: 13,
       fontWeight: '600',
-      color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+      color: themeColors.textSecondary,
     },
     navSignInBtn: {
       flexDirection: 'row',
@@ -266,17 +265,17 @@ const createStyles = (themeColors: any, isMobile: boolean, isSmallMobile: boolea
       borderColor: themeColors.adapt('rgba(255, 255, 255, 0.08)', themeColors.border),
     },
     mobilePillActive: {
-      backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.2)', themeColors.primaryGlow),
+      backgroundColor: themeColors.activeTint,
       borderColor: themeColors.adapt('#34D399', themeColors.borderActive),
     },
     mobilePillText: {
       fontSize: 13,
       textAlign: 'center',
-      color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+      color: themeColors.textSecondary,
       fontWeight: '600',
     },
     mobilePillTextActive: {
-      color: themeColors.adapt('#34D399', themeColors.primaryLight),
+      color: themeColors.accent,
       fontWeight: '700',
     },
   });

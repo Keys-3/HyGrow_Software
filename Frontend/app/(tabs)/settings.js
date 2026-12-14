@@ -304,13 +304,13 @@ export default function SettingsScreen() {
   const memberSince = user?.created_at ? new Date(user.created_at).toLocaleDateString() : '';
   const deviceLinks = [
     { icon: Cpu, title: 'Manage devices', description: deviceSummary, testID: 'open-manage-devices', onPress: () => router.push('/manage-devices') },
-    { icon: Sliders, title: titles.sensors, section: 'sensors', description: 'Choose which readings you see' },
-    { icon: Bell, title: titles.notifications, section: 'notifications', description: 'Warnings, critical alerts, and delivery' },
+    { icon: Sliders, iconColor: themeColors.info, title: titles.sensors, section: 'sensors', description: 'Choose which readings you see' },
+    { icon: Bell, iconColor: themeColors.warning, title: titles.notifications, section: 'notifications', description: 'Warnings, critical alerts, and delivery' },
   ];
   const accountLinks = [
     { icon: ShieldCheck, title: titles.security, section: 'security', description: 'Google, password, and account access' },
-    { icon: Bell, title: titles.permissions, section: 'permissions', description: 'Camera, media, and notifications' },
-    { icon: LifeBuoy, title: titles.support, section: 'support', description: 'App version and help' },
+    { icon: Camera, iconColor: themeColors.purple, title: titles.permissions, section: 'permissions', description: 'Camera, media, and notifications' },
+    { icon: LifeBuoy, iconColor: themeColors.info, title: titles.support, section: 'support', description: 'App version and help' },
   ];
   const groups = [
     ...(!isCustomer ? [{ title: 'Devices and sensors', links: deviceLinks }] : []),
@@ -510,7 +510,7 @@ export default function SettingsScreen() {
                 onPress={() => setShowPasswordReset(true)} />}
             </SettingsGroup>
             <SettingsGroup title="Account management">
-              <SettingsRow first icon={Trash2} title="Request account deletion" description="Contact support to delete your data"
+              <SettingsRow first icon={Trash2} iconColor={themeColors.danger} title="Request account deletion" description="Contact support to delete your data"
                 onPress={() => router.push({ pathname: '/contact-team', params: { intent: 'account-deletion' } })} />
             </SettingsGroup>
           </View>
@@ -657,7 +657,7 @@ export default function SettingsScreen() {
                 ) : (
                   <>
                     {verifyPasswordOnMobile && <GoogleMark />}
-                    <Text style={[styles.modalBtnConfirmText, styles.passwordConfirmText]}>{verifyPasswordOnMobile ? 'Confirm with Google' : 'Save password'}</Text>
+                    <Text style={styles.modalBtnConfirmText}>{verifyPasswordOnMobile ? 'Confirm with Google' : 'Save password'}</Text>
                   </>
                 )}
               </PressableScale>}
@@ -885,12 +885,10 @@ const createStyles = (theme, compact) =>
     modalBtnConfirmText: {
       ...typography.bodySmall,
       ...buttonLabelAlignment,
-      color: theme.adapt('#FFFFFF', theme.text),
+      color: theme.actionText,
       fontWeight: '700',
-
       flexShrink: 1,
       minWidth: 0,
       maxWidth: '100%'
     },
-    passwordConfirmText: { color: theme.adapt('#101914', '#FFFFFF') },
   });

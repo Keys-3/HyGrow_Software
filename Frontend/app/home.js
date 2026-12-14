@@ -16,7 +16,6 @@ import { Animated,
   useWindowDimensions,
 } from 'react-native';
 import { Link, Redirect, Stack, useIsFocused } from 'expo-router';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useReducedMotion } from 'react-native-reanimated';
 import {
   Droplets,
@@ -33,7 +32,7 @@ import {
 import { sendContactMessage } from '../src/services/contactMessages';
 import { PressableScale } from '../src/components/PressableScale';
 import { HeroBotanicalVisual } from '../src/components/HeroBotanicalVisual';
-import { useThemeColors, buttonLabelAlignment } from '../src/theme/theme';
+import { displayFont, useThemeColors, buttonLabelAlignment } from '../src/theme/theme';
 import { usePublicAccountDestination } from '../src/components/public/PublicPageNavigation';
 import { PublicHeader } from '../src/components/public/PublicHeader';
 import { PublicControlGroup } from '../src/components/public/PublicControlGroup';
@@ -46,7 +45,7 @@ const productFeatures = {
 };
 
 const GALLERY_PHOTOS = [
-  { source: require('../assets/images/slide1.jpg'), caption: 'Indoor growing racks under LED lights' },
+  { source: require('../assets/crops/lettuce.jpg'), caption: 'Lettuce growing in hydroponic channels' },
   { source: require('../assets/images/slide2.jpg'), caption: 'Tomatoes and leafy greens growing side by side' },
   { source: require('../assets/images/slide3.jpg'), caption: 'Greenhouse growing channels with sensor displays' },
   { source: require('../assets/crops/lettuce.jpg'), caption: 'Lettuce growing in hydroponic channels' },
@@ -199,9 +198,6 @@ function HomeScreen() {
   const { width: screenWidth, height: windowHeight } = useWindowDimensions();
   const isDesktop = screenWidth >= 960;
   const styles = useMemo(() => createStyles(themeColors, screenWidth), [themeColors, screenWidth]);
-  const heroBackgroundColors = themeColors.isDarkMode
-    ? themeColors.globalBackground
-    : [themeColors.secondary, themeColors.secondaryLight];
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -291,14 +287,7 @@ function HomeScreen() {
         {/* SECTION 1: CINEMATIC HERO SECTION                                         */}
         {/* ========================================================================= */}
         <View style={[styles.heroSection, isDesktop && contentHeight > 0 && { minHeight: contentHeight }]}>
-          <LinearGradient
-            colors={heroBackgroundColors}
-            style={styles.heroBackgroundGradient} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}
-          >
-            {/* Top Atmospheric Ambient Glows */}
-            <View style={styles.glowTopCenter} />
-            <View style={styles.glowBottomRight} />
-
+          <View style={styles.heroBackground}>
             {/* Hero Main Body: Split Desktop Architecture */}
             <View style={styles.heroGrid}>
               {/* Left Column: Headlines & Pitch */}
@@ -330,13 +319,13 @@ function HomeScreen() {
 
               </View>
 
-              {/* Right Column: Custom 3D Botanical Vector Composition */}
+              {/* Greenhouse and sensor channels */}
               <View style={styles.heroRightCol}>
                 <HeroBotanicalVisual />
               </View>
             </View>
 
-          </LinearGradient>
+          </View>
         </View>
 
         {/* ========================================================================= */}
@@ -581,38 +570,14 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     marginTop: screenWidth >= 960 ? 0 : 12,
     borderRadius: screenWidth >= 960 ? 0 : 16,
   },
-  heroBackgroundGradient: {
+  heroBackground: {
+    backgroundColor: themeColors.highlight,
     flexGrow: 1,
     justifyContent: 'center',
     paddingVertical: screenWidth >= 960 ? 44 : 28,
     paddingHorizontal: screenWidth >= 960 ? 44 : 20,
     position: 'relative',
   },
-  glowTopCenter: {
-    position: 'absolute',
-    top: -100,
-    left: '30%',
-    width: 400,
-    height: 300,
-    borderRadius: 200,
-    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.12)', 'rgba(255, 255, 255, 0.18)'),
-    ...Platform.select({
-      web: { filter: 'blur(80px)' },
-    }),
-  },
-  glowBottomRight: {
-    position: 'absolute',
-    bottom: 50,
-    right: -50,
-    width: 350,
-    height: 350,
-    borderRadius: 175,
-    backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.05)', 'rgba(255, 255, 255, 0.2)'),
-    ...Platform.select({
-      web: { filter: 'blur(90px)' },
-    }),
-  },
-
   // NAVBAR
   navbar: {
     flexDirection: 'row',
@@ -634,14 +599,14 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     borderRadius: 8,
     backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.15)', themeColors.primaryGlow),
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(16, 185, 129, 0.3)', themeColors.border),
+    borderColor: themeColors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
   brandTitle: {
     fontSize: 18,
     fontWeight: '800',
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
     letterSpacing: 1.5,
   },
   systemStatusPill: {
@@ -653,7 +618,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     paddingVertical: 3,
     borderRadius: 9999,
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(16, 185, 129, 0.25)', themeColors.border),
+    borderColor: themeColors.border,
     marginLeft: 6,
   },
   systemStatusDot: {
@@ -683,7 +648,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   navLinkMarketText: {
     fontSize: 14,
     fontWeight: '600',
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
   },
   navSignInBtn: {
     flexDirection: 'row',
@@ -694,7 +659,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(52, 211, 153, 0.3)', themeColors.border),
+    borderColor: themeColors.border,
   },
   navSignInText: {
     fontSize: 14,
@@ -712,11 +677,11 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     gap: screenWidth >= 960 ? Math.min(screenWidth * 0.045, 80) : 24,
   },
   heroLeftCol: {
-    flex: 1,
+    flex: screenWidth >= 960 ? 1 : undefined,
     width: screenWidth >= 960 ? undefined : '100%',
   },
   heroRightCol: {
-    flex: 1,
+    flex: screenWidth >= 960 ? 1 : undefined,
     width: screenWidth >= 960 ? undefined : '100%',
     alignItems: 'center',
     justifyContent: 'center',
@@ -738,18 +703,19 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     letterSpacing: 0.8,
-    color: themeColors.adapt('#34D399', themeColors.primaryDark),
+    color: themeColors.accent,
   },
   heroTitle: {
+    fontFamily: displayFont,
     fontSize: screenWidth >= 960 ? Math.min(72, screenWidth * 0.046) : screenWidth >= 620 ? 46 : 36,
-    fontWeight: '800',
+    fontWeight: '700',
     color: themeColors.text,
     letterSpacing: screenWidth >= 960 ? -2 : -1,
     lineHeight: screenWidth >= 960 ? Math.min(80, screenWidth * 0.052) : screenWidth >= 620 ? 53 : 41,
     marginBottom: 20,
   },
   heroTitleAccent: {
-    color: themeColors.adapt(themeColors.primary, themeColors.primaryDark),
+    color: themeColors.accent,
   },
   heroSubtitle: {
     fontSize: screenWidth >= 960 ? 19 : 16,
@@ -775,7 +741,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     minHeight: 48,
     ...Platform.select({
       web: {
-        boxShadow: themeColors.adapt('0 4px 16px rgba(16, 185, 129, 0.35)', '0 6px 18px rgba(232, 65, 44, 0.22)'),
+        boxShadow: '0 2px 6px rgba(0, 0, 0, 0.07)',
       },
     }),
   },
@@ -783,7 +749,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     ...buttonLabelAlignment,
     fontSize: 15,
     fontWeight: '800',
-    color: themeColors.adapt('#0B130E', themeColors.actionText),
+    color: themeColors.actionText,
   },
   secondaryBtn: {
     flexDirection: 'row',
@@ -803,7 +769,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     ...buttonLabelAlignment,
     fontSize: 15,
     fontWeight: '700',
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
   },
   trustChipsRow: {
     flexDirection: 'row',
@@ -817,7 +783,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   },
   trustChipText: {
     fontSize: 12,
-    color: themeColors.adapt('#687D70', themeColors.textMuted),
+    color: themeColors.textMuted,
     fontWeight: '600',
   },
 
@@ -834,15 +800,14 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   metricCard: {
     flex: 1,
     minWidth: screenWidth < 480 ? '47%' : 140,
-    backgroundColor: themeColors.adapt('rgba(18, 29, 22, 0.75)', themeColors.surfaceGlass),
+    backgroundColor: themeColors.surface,
     borderWidth: 1,
     borderColor: themeColors.adapt('rgba(255, 255, 255, 0.08)', 'rgba(10, 77, 60, 0.18)'),
     borderRadius: 12,
     padding: screenWidth < 480 ? 12 : 16,
     ...Platform.select({
       web: {
-        backdropFilter: 'blur(8px)',
-        boxShadow: themeColors.adapt('0 2px 8px rgba(0, 0, 0, 0.2)', '0 8px 24px rgba(10, 77, 60, 0.12)'),
+        boxShadow: '0 2px 6px rgba(0, 0, 0, 0.07)',
       },
     }),
   },
@@ -854,19 +819,19 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   },
   metricCardLabel: {
     fontSize: 12,
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
     fontWeight: '600',
   },
   metricCardVal: {
     fontSize: 24,
     fontWeight: '800',
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
     letterSpacing: -0.5,
     marginVertical: 2,
   },
   metricCardSub: {
     fontSize: 12,
-    color: themeColors.adapt('#687D70', themeColors.textMuted),
+    color: themeColors.textMuted,
   },
 
   // SECTION DARK (SHOWCASE)
@@ -888,7 +853,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 9999,
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(16, 185, 129, 0.25)', themeColors.border),
+    borderColor: themeColors.border,
     marginBottom: 12,
   },
   pillTagText: {
@@ -900,7 +865,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   sectionTitle: {
     fontSize: 28,
     fontWeight: '800',
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
     letterSpacing: -0.5,
     textAlign: 'center',
     marginBottom: 8,
@@ -956,12 +921,12 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     alignSelf: 'center',
     backgroundColor: themeColors.surface,
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(52, 211, 153, 0.2)', themeColors.border),
+    borderColor: themeColors.border,
     borderRadius: 16,
     overflow: 'hidden',
     ...Platform.select({
       web: {
-        boxShadow: '0 12px 40px rgba(0, 0, 0, 0.45)',
+        boxShadow: '0 2px 6px rgba(0, 0, 0, 0.07)',
       },
     }),
   },
@@ -987,7 +952,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   viewportAddressBar: {
     fontSize: 12,
     fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }),
-    color: themeColors.adapt('#687D70', themeColors.textMuted),
+    color: themeColors.textMuted,
   },
   viewportLiveTag: {
     flexDirection: 'row',
@@ -1019,7 +984,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   demoHeading: {
     fontSize: 18,
     fontWeight: '800',
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
     letterSpacing: -0.3,
   },
   demoSub: {
@@ -1043,23 +1008,23 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   },
   demoMetricLabel: {
     fontSize: 12,
-    color: themeColors.adapt('#687D70', themeColors.textMuted),
+    color: themeColors.textMuted,
     fontWeight: '600',
   },
   demoMetricVal: {
     fontSize: 20,
     fontWeight: '800',
     marginVertical: 4,
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
   },
   demoUnit: {
     fontSize: 13,
     fontWeight: '500',
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
   },
   demoMetricStatus: {
     fontSize: 12,
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
   },
   demoActuatorBar: {
     flexDirection: 'row',
@@ -1067,7 +1032,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     alignItems: 'center',
     backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.08)', themeColors.primaryGlow),
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(16, 185, 129, 0.25)', themeColors.border),
+    borderColor: themeColors.border,
     padding: screenWidth < 480 ? 10 : 14,
     borderRadius: 10,
   },
@@ -1077,11 +1042,11 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   demoActuatorTitle: {
     fontSize: 14,
     fontWeight: '700',
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
   },
   demoActuatorState: {
     fontSize: 12,
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
   },
   demoActuatorBadge: {
     backgroundColor: '#10B981',
@@ -1092,7 +1057,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   demoActuatorBadgeText: {
     fontSize: 12,
     fontWeight: '800',
-    color: themeColors.adapt('#0B130E', themeColors.actionText),
+    color: themeColors.actionText,
     letterSpacing: 0.5,
   },
 
@@ -1120,12 +1085,12 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   demoAiTitle: {
     fontSize: 16,
     fontWeight: '700',
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
     marginBottom: 4,
   },
   demoAiDesc: {
     fontSize: 13,
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
     lineHeight: 18,
     marginBottom: 8,
   },
@@ -1167,15 +1132,15 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   demoMarketTitle: {
     fontSize: 18,
     fontWeight: '700',
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
   },
   demoMarketSub: {
     fontSize: 13,
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
   },
   demoMarketStock: {
     fontSize: 12,
-    color: themeColors.adapt('#687D70', themeColors.textMuted),
+    color: themeColors.textMuted,
   },
   demoMarketRight: {
     alignItems: 'flex-end',
@@ -1188,7 +1153,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   },
   demoMarketUnit: {
     fontSize: 12,
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
   },
   demoPaymentPill: {
     backgroundColor: 'rgba(255, 255, 255, 0.06)',
@@ -1199,7 +1164,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   },
   demoPaymentText: {
     fontSize: 12,
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
     fontWeight: '600',
   },
 
@@ -1247,7 +1212,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   stepTitle: {
     fontSize: 18,
     fontWeight: '700',
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
     marginBottom: 6,
   },
   stepDesc: {
@@ -1341,7 +1306,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   feedbackCard: {
     backgroundColor: themeColors.surface,
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(52, 211, 153, 0.25)', themeColors.border),
+    borderColor: themeColors.border,
     borderRadius: 16,
     padding: screenWidth < 480 ? 18 : 28,
   },
@@ -1368,12 +1333,12 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   feedbackTitle: {
     fontSize: 22,
     fontWeight: '800',
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
     marginBottom: 6,
   },
   feedbackDesc: {
     fontSize: 14,
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
     lineHeight: 20,
   },
   successContainer: {
@@ -1382,7 +1347,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     gap: 8,
     backgroundColor: themeColors.adapt('rgba(255, 255, 255, 0.15)', themeColors.primaryGlow),
     borderWidth: 1,
-    borderColor: themeColors.adapt('rgba(16, 185, 129, 0.3)', themeColors.border),
+    borderColor: themeColors.border,
     borderRadius: 8,
     padding: 12,
     marginBottom: 16,
@@ -1398,7 +1363,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   inputLabel: {
     fontSize: 12,
     fontWeight: '700',
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
     textTransform: 'uppercase',
     letterSpacing: 0.5,
     marginBottom: 6,
@@ -1410,7 +1375,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     borderRadius: 8,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
     fontSize: 15,
   },
   textArea: {
@@ -1433,7 +1398,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
     ...buttonLabelAlignment,
     fontSize: 15,
     fontWeight: '800',
-    color: themeColors.adapt('#0B130E', themeColors.actionText),
+    color: themeColors.actionText,
   },
 
   // FOOTER
@@ -1454,12 +1419,12 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   footerBrandTitle: {
     fontSize: 18,
     fontWeight: '800',
-    color: themeColors.adapt('#F8FAF8', themeColors.text),
+    color: themeColors.text,
     letterSpacing: 1.2,
   },
   footerTagline: {
     fontSize: 14,
-    color: themeColors.adapt('#687D70', themeColors.textMuted),
+    color: themeColors.textMuted,
     maxWidth: 500,
     lineHeight: 18,
   },
@@ -1482,7 +1447,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   },
   footerCopyright: {
     fontSize: 13,
-    color: themeColors.adapt('#687D70', themeColors.textMuted),
+    color: themeColors.textMuted,
   },
   footerLinks: {
     flexDirection: 'row',
@@ -1492,7 +1457,7 @@ const createStyles = (themeColors, screenWidth = 360) => StyleSheet.create({
   footerLinkText: {
     fontSize: 13,
     fontWeight: '600',
-    color: themeColors.adapt('#9CB0A2', themeColors.textSecondary),
+    color: themeColors.textSecondary,
   },
   footerDot: {
     color: '#4D7C6F',

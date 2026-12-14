@@ -1,3 +1,4 @@
+import { BotanicalSprig } from '../src/components/BotanicalSprig';
 import { useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
@@ -89,7 +90,7 @@ export default function RecoverAccount() {
     <Head><meta name="referrer" content="no-referrer" /></Head>
     <SettingsCard style={styles.card}>
       <View style={styles.heading}>
-        <BrandIcon size={44} />
+        <View style={styles.emblem}><BotanicalSprig width={72} /><BrandIcon size={44} /><BotanicalSprig width={72} mirror /></View>
         <Text role="heading" aria-level={1} style={[typography.h1, { color: theme.text, textAlign: 'center' }]}>{title}</Text>
         <Text style={[typography.body, { color: theme.textSecondary, textAlign: 'center' }]}>{instructions}</Text>
       </View>
@@ -113,7 +114,8 @@ export default function RecoverAccount() {
 }
 
 const styles = StyleSheet.create({
-  page: { flexGrow: 1, justifyContent: 'center', padding: spacing.md, maxWidth: 688 },
+  page: { flexGrow: 1, justifyContent: 'center', padding: spacing.md, maxWidth: 592 },
+  emblem: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   heading: { alignItems: 'center', gap: spacing.sm, marginBottom: spacing.sm },
   card: { padding: spacing.lg, gap: spacing.md, width: '100%' },
   field: { ...typography.body, minHeight: 48, borderWidth: 1, borderRadius: borderRadius.md, paddingHorizontal: spacing.md },

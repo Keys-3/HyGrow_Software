@@ -33,11 +33,11 @@ function LiveSensorConnection() {
 
 function MobileDashboardIndicators() {
   const openDeviceScreen = useOpenDeviceScreen();
-  const { activeSet, activeSetAlerts, loading, switchingTo, isLastKnown, localError, source: readingSource } = useMultiSensorSets();
+  const { activeSet, activeSetAlerts, activeTelemetry, refresh, loading, switchingTo, isLastKnown, localError, source: readingSource } = useMultiSensorSets();
   const live = readingSource === 'local' || readingSource === 'cloud';
   const source = live ? readingSource : loading ? 'loading' : isLastKnown ? 'saved' : 'offline';
   return <>
-    {activeSet && <TelemetrySourceIcon source={source} managedDevice localError={localError}
+    {activeSet && <TelemetrySourceIcon source={source} firmwareVersion={activeTelemetry?.firmwareVersion} onConnected={refresh} localError={localError}
       switchingTo={switchingTo} offline={!live && !loading && !switchingTo} />}
     <DashboardAlerts compact alerts={activeSetAlerts} deviceName={activeSet?.name}
       onAdjust={() => activeSet?.deviceId
@@ -137,8 +137,7 @@ export default function TabLayout() {
       <View style={[styles.content, showDesktopNavigation && styles.desktopWorkspace]}>
         {canManageFarm && <><DeviceDirectoryBootstrap /><LiveSensorConnection /></>}
         {!showDesktopNavigation && (
-          <View style={[styles.mobileTopBar, { paddingTop: Math.max(insets.top, 8) }]}
-            {...(isWeb && { dataSet: { hygrowGlassChrome: 'true' } })}>
+          <View style={[styles.mobileTopBar, { paddingTop: Math.max(insets.top, 8) }]}>
             <PressableScale
               style={styles.mobileMenuBtn}
               onPress={() => isAuthenticated ? openDrawer() : router.push('/')}
@@ -151,7 +150,7 @@ export default function TabLayout() {
             </PressableScale>
             <View style={styles.mobileBrandWrap}>
               <BrandIcon size={24} />
-              <Text numberOfLines={1} style={styles.mobileBrandText}>HYGROW</Text>
+              <Text numberOfLines={1} style={styles.mobileBrandText}>HyGrow</Text>
             </View>
             <View style={styles.mobileHeaderActions}>
               {canManageFarm ? <MobileDashboardIndicators /> : <PressableScale
@@ -217,7 +216,7 @@ const createStyles = (colors) => StyleSheet.create({
     position: 'relative',
     zIndex: 50,
   },
-  desktopWorkspace: { marginVertical: 12, marginRight: 12, borderRadius: 24, borderWidth: 1, borderColor: colors.border },
+  desktopWorkspace: { marginVertical: 12, marginRight: 12 },
   content: {
     flex: 1,
     minWidth: 0,
@@ -226,17 +225,16 @@ const createStyles = (colors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingBottom: 10,
+    marginHorizontal: 16,
+    paddingBottom: 8,
     borderBottomWidth: 1,
     borderColor: colors.border,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.background,
     zIndex: 40,
     ...Platform.select({
       web: {
         position: 'sticky',
         top: 0,
-        boxShadow: '0 2px 10px rgba(0, 0, 0, 0.05)',
       },
     }),
   },

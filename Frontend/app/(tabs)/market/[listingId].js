@@ -2,7 +2,7 @@ import SafeImage from '../../../src/components/SafeImage';
 import { useState, useEffect, useRef } from 'react';
 import { useWindowDimensions, View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator, Modal, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowLeft } from 'lucide-react-native';
+import { ArrowLeft, PackageOpen } from 'lucide-react-native';
 import { randomUUID } from 'expo-crypto';
 
 import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment } from '../../../src/theme/theme';
@@ -61,6 +61,7 @@ export default function ListingDetailScreen() {
     const request = new AbortController();
     void requestCoolifyMarketplace('/listings/' + String(listingId), { signal: request.signal }).then(({ listing: data }) => {
       if (request.signal.aborted) return;
+      if (!data) { setError('This listing is no longer available.'); return; }
       setError(null);
       setListing({ ...data, currency: '₹', createdAt: data.created_at, seller: { name: data.farmer_name } });
     }).catch(error => {
@@ -91,7 +92,7 @@ export default function ListingDetailScreen() {
   if (error || !listing) {
     return (
       <View style={styles.errorContainer}>
-        <Text style={styles.errorEmoji}>😕</Text>
+        <PackageOpen size={44} color={themeColors.accent} style={{ marginBottom: spacing.md }} />
         <Text style={styles.errorText}>{error || 'Listing not found'}</Text>
         <Pressable style={styles.errorBackBtn} onPress={goBack}>
           <Text style={styles.errorBackBtnText}>Go Back</Text>
@@ -470,10 +471,6 @@ const createStyles = (colors, width = 1024) => StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     padding: spacing.xl,
-  },
-  errorEmoji: {
-    fontSize: 64,
-    marginBottom: spacing.md,
   },
   errorText: {
     ...typography.body,

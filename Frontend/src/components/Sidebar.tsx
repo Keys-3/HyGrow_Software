@@ -12,7 +12,6 @@ import {
   Moon,
   Camera,
 } from 'lucide-react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
 import { useEffect, useMemo, useState } from 'react';
 
@@ -52,7 +51,6 @@ function FloatingTooltip({ visible, title, description, styles }: FloatingToolti
       ]}
     >
       <View style={styles.tooltipPointer} />
-      <View style={styles.tooltipSheen} />
       <View style={styles.tooltipContent}>
         <View style={styles.tooltipHeaderRow}>
           <Text style={styles.tooltipTitle} numberOfLines={1}>
@@ -116,7 +114,7 @@ export function Sidebar() {
 
   const navItems = getPrimaryNavigation(user.role, farmerFeatures);
   const activeIndex = navItems.findIndex(item => isPrimaryDestinationActive(item, pathname, user.role));
-  const itemGap = tightHeight ? 2 : 6;
+  const itemGap = tightHeight ? 4 : 8;
   const home = navItems[0];
   const userInitial = (user.name || user.email || 'H').charAt(0).toUpperCase();
   const magnifierLabel = touchFocusLabel ?? hoveredKey ?? keyboardFocusLabel;
@@ -132,8 +130,6 @@ export function Sidebar() {
 
   return (
     <View style={styles.floatingContainer} {...(isWeb && { dataSet: { hygrowRail: 'true' } })}>
-      {themeColors.studioRail && <LinearGradient pointerEvents="none" colors={themeColors.studioRail}
-        style={styles.railFinish} {...(isWeb && { dataSet: { hygrowRailFinish: 'true' } })} />}
       {/* Brand Header */}
       <View style={styles.header}>
         <Pressable
@@ -154,8 +150,8 @@ export function Sidebar() {
 
           <FloatingTooltip
             visible={hoveredKey === 'brand'}
-            title="HYGROW OS"
-            description="Automated Hydroponics Platform"
+            title="HyGrow"
+            description="Open your home page"
             styles={styles}
           />
         </Pressable>
@@ -279,7 +275,7 @@ export function Sidebar() {
           <FloatingTooltip
             visible={isWeb ? undefined : hoveredKey === 'theme'}
             title={isDarkMode ? 'Light Mode' : 'Dark Mode'}
-            description={`Switch to ${isDarkMode ? 'light daylight' : 'dark night'} theme`}
+            description={`Switch to ${isDarkMode ? 'light' : 'dark'} theme`}
             styles={styles}
           />
         </Pressable>
@@ -330,18 +326,7 @@ const createStyles = (colors: any, railWidth: number, itemSize: number, tightHei
       flexDirection: 'column',
       justifyContent: 'space-between',
       alignItems: 'center',
-      ...Platform.select({
-        web: {
-          boxShadow: colors.isDarkMode
-            ? '0 8px 28px rgba(0, 0, 0, 0.28)'
-            : '0 8px 28px rgba(0, 0, 0, 0.06)',
-        } as any,
-        default: {
-          elevation: 12,
-        },
-      }),
     },
-    railFinish: { ...StyleSheet.absoluteFill, borderRadius: colors.isDarkMode ? 16 : 24 },
     header: {
       width: '100%',
       alignItems: 'center',
@@ -355,7 +340,7 @@ const createStyles = (colors: any, railWidth: number, itemSize: number, tightHei
     logoBtn: {
       width: itemSize,
       flexDirection: 'row',
-      gap: 10,
+      gap: 8,
       height: itemSize,
       alignItems: 'center',
       justifyContent: 'center',
@@ -468,14 +453,11 @@ const createStyles = (colors: any, railWidth: number, itemSize: number, tightHei
     },
     footer: {
       width: '100%',
-      paddingVertical: 6,
+      paddingVertical: 8,
       alignItems: 'center',
-      gap: 6,
+      gap: 8,
       borderTopWidth: 1,
       borderTopColor: colors.border,
-      backgroundColor: colors.surfaceLight,
-      borderBottomLeftRadius: 34,
-      borderBottomRightRadius: 34,
       position: 'relative',
       overflow: 'visible',
     },
@@ -483,7 +465,7 @@ const createStyles = (colors: any, railWidth: number, itemSize: number, tightHei
       width: itemSize,
       height: itemSize,
       borderRadius: 12,
-      backgroundColor: colors.isDarkMode ? 'rgba(255, 255, 255, 0.06)' : 'rgba(14, 79, 59, 0.08)',
+      backgroundColor: colors.surfaceLight,
       justifyContent: 'center',
       alignItems: 'center',
       position: 'relative',
@@ -527,7 +509,7 @@ const createStyles = (colors: any, railWidth: number, itemSize: number, tightHei
     avatarText: {
       color: colors.studioActionText,
       fontWeight: '800',
-      fontSize: 15,
+      fontSize: 16,
     },
     userStatusDot: {
       position: 'absolute',
@@ -554,7 +536,7 @@ const createStyles = (colors: any, railWidth: number, itemSize: number, tightHei
       borderRadius: 13,
       borderWidth: 1,
       borderColor: colors.isDarkMode ? colors.border : 'rgba(14, 79, 59, 0.22)',
-      backgroundColor: colors.isDarkMode ? 'rgba(25, 25, 25, 0.94)' : 'rgba(255, 255, 255, 0.96)',
+      backgroundColor: colors.surface,
       ...Platform.select({
         web: {
           whiteSpace: 'nowrap',
@@ -572,20 +554,11 @@ const createStyles = (colors: any, railWidth: number, itemSize: number, tightHei
       marginTop: -5,
       width: 10,
       height: 10,
-      backgroundColor: colors.isDarkMode ? 'rgba(25, 25, 25, 0.94)' : 'rgba(255, 255, 255, 0.96)',
+      backgroundColor: colors.surface,
       borderLeftWidth: 1,
       borderBottomWidth: 1,
       borderColor: colors.isDarkMode ? colors.border : 'rgba(14, 79, 59, 0.22)',
       transform: [{ rotate: '45deg' }],
-    },
-    tooltipSheen: {
-      position: 'absolute',
-      top: 0,
-      left: 10,
-      right: 10,
-      height: 1,
-      backgroundColor: colors.isDarkMode ? 'rgba(255, 255, 255, 0.22)' : 'rgba(255, 255, 255, 0.85)',
-      borderRadius: 1,
     },
     tooltipContent: {
       position: 'relative',

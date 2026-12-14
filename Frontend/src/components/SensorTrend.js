@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Fragment, useMemo, useState } from 'react';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Line, Path } from 'react-native-svg';
 import { spacing, useThemeColors } from '../theme/theme';
 import { buildSensorTrend, sensorTrendPath } from '../utils/sensorTrend';
@@ -27,18 +27,26 @@ export default function SensorTrend({ readings, color, unit, compact = false, pl
 
   return (
     <View style={[styles.container, compact && styles.compact]}>
-      <View style={[styles.plot, { minHeight: plotHeight ?? (compact ? 26 : HEIGHT), maxHeight: plotHeight ?? 104 }]} onLayout={event => {
+      <View {...(Platform.OS === 'web' && { dataSet: { hygrowTrend: 'true' } })}
+        style={[styles.plot, { minHeight: plotHeight ?? (compact ? 26 : HEIGHT), maxHeight: plotHeight ?? 104 }]} onLayout={event => {
         const { width, height } = event.nativeEvent.layout;
         setPlot({ width, height });
       }}>
       {trend && width > INSET * 2 && height > INSET * 2 && (
         <Svg width={width} height={height} style={StyleSheet.absoluteFill} aria-hidden={true}>
           <Line x1={INSET} x2={width - INSET} y1={height / 2} y2={height / 2} stroke={theme.borderStrong} strokeDasharray="3 4" />
-          {trend.segments.map((points, index) => points.length > 1 ? (
-            <Path key={index} d={sensorTrendPath(points, width, height, INSET)} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
-          ) : (
-            <Circle key={index} cx={x(points[0])} cy={y(points[0])} r={2} fill={color} />
-          ))}
+          {trend.segments.map((points, index) => {
+            const first = points[0];
+            if (points.length === 1) return <Circle key={index} cx={x(first)} cy={y(first)} r={2} fill={color} />;
+            const line = sensorTrendPath(points, width, height, INSET);
+            // Close each measured segment independently so missing readings stay blank.
+            const area = line + ' L' + x(points.at(-1)) + ' ' + height + ' L' + x(first) + ' ' + height + ' Z';
+            return <Fragment key={index}>
+              <Path d={area} fill={color} fillOpacity={theme.isDarkMode ? 0.12 : 0.09} />
+              <Path d={line} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+            </Fragment>;
+          })}
+          <Circle cx={x(latest)} cy={y(latest)} r={5} fill={color} fillOpacity={0.2} />
           <Circle cx={x(latest)} cy={y(latest)} r={3.5} fill={color} />
         </Svg>
       )}
@@ -55,6 +63,6 @@ const styles = StyleSheet.create({
   container: { flexGrow: 1, paddingTop: spacing.sm, zIndex: 1 },
   compact: { paddingTop: spacing.xs },
   plot: { flexGrow: 1 },
-  captionRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: spacing.sm },
-  caption: { fontSize: 12, fontVariant: ['tabular-nums'] },
+  captionRow: { paddingTop: spacing.xs, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: spacing.sm },
+  caption: { fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },
 });

@@ -4,7 +4,7 @@ import { resolveLogPhoto } from '../services/plantLogPhotos';
 import { useAccountWorkspace } from './AccountWorkspace';
 import { isStoredLogPhoto } from '../utils/logPhotoData';
 
-const FALLBACK_IMAGE = require('../../assets/images/slide1.jpg');
+const FALLBACK_IMAGE = require('../../assets/images/slide2.jpg');
 
 /** Catalog images can fall back to a greenhouse image; evidence photos stay blank. */
 export default function SafeImage({ source, onError, useFallback = true, ...props }: ImageProps & { useFallback?: boolean }) {

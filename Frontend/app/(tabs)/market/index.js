@@ -1,3 +1,4 @@
+import { BotanicalSprig } from '../../../src/components/BotanicalSprig';
 import { useState, useCallback, useMemo } from 'react';
 import { View, Text, StyleSheet, FlatList, RefreshControl, Platform, useWindowDimensions } from 'react-native';
 import { Link, useFocusEffect, useRouter } from 'expo-router';
@@ -170,6 +171,7 @@ export default function MarketScreen() {
           ListEmptyComponent={
             !firstLoad && (!error || !canBrowse) ? (
               <View style={styles.emptyContainer}>
+                <BotanicalSprig width={96} />
                 <Text style={styles.emptyTitle}>{canBrowse
                   ? filtersApplied ? 'No matching listings' : 'No listings available'
                   : 'Sign in to see available produce'}</Text>

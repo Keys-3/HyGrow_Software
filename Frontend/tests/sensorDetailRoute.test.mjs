@@ -96,5 +96,5 @@ test('sensor detail uses the same line chart component as dashboard cards', () =
   const route = renderRoute('temperature');
   const detail = JSON.stringify(route.type(route.props));
   assert.match(detail, /"type":"SensorTrend","props":\{"readings":\[\]/);
-  assert.match(detail, /"plotHeight":224/);
+  assert.match(detail, /"plotHeight":320/);
 });

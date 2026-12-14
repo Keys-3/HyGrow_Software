@@ -1,216 +1,155 @@
-/**
- * HyGrow — Nature-Tech SaaS Design System & Tokens
- *
- * Visual Identity: Modern Nature-Tech SaaS
- * - Primary: Deep Forest Green (#0A4D3C) or Neutral Grey (#E0E5ED)
- * - Secondary: Sage Green (#4D7C6F) or Neutral Grey (#AAA)
- * - Background: White (#FFFFFF) or Graphite (#2A2E37)
- * - Cards: Pure White with neutral dividers
- * - Typography: Inter / Geist aesthetic with tight negative tracking
- * - Clean minimal data visualization and enterprise component states
- */
-
 import { Platform, TextStyle } from 'react-native';
 import useAppStore from '../store/useAppStore';
 
 export const darkColors = {
-  leaf: '#2F9E6B',
-  sage: '#363940',
-  sage2: '#2C2F37',
-  activeTint: '#424B58',
-  studioAccent: '#8AE3BB',
-  studioAction: '#E0E5ED',
-  studioActionText: '#16181D',
-  studioRail: ['#191B20', '#111216', '#101115'] as const,
-  studioPanel: ['#2B2E36', '#1B1D23'] as const,
-  purple: '#A855F7',
-  purpleTint: '#2A1B3B',
+  leaf: '#86CCA3',
+  highlight: '#292929',
+  warm: '#2C2C2C',
+  sage: '#323232',
+  sage2: '#282828',
+  activeTint: '#393939',
+  studioAccent: '#A7DFBC',
+  studioAction: '#E8E8E6',
+  studioActionText: '#1C1C1C',
+  purple: '#C9AFF0',
+  purpleTint: '#353535',
   // Accent is for foreground icons, links and data marks. Surface fills use neutral tokens.
-  accent: '#6EE7B7',
-  primary: '#E0E5ED',
-  primaryDark: '#939AA7',
-  primaryLight: '#EEF1F6',
+  accent: '#A7DFBC',
+  primary: '#E8E8E6',
+  primaryDark: '#B8B8B8',
+  primaryLight: '#F6F3EB',
   primaryGlow: 'rgba(210, 210, 210, 0.14)',
-  action: '#E0E5ED',
-  actionText: '#16181D',
-  
-  secondary: '#AAAAAA',
-  secondaryDark: '#777777',
-  secondaryLight: '#C2C2C2',
+  action: '#E8E8E6',
+  actionText: '#1C1C1C',
 
-  success: '#10B981',
-  warning: '#F59E0B',
-  danger: '#EF4444',
-  info: '#38BDF8',
-  
-  // Charcoal backgrounds and translucent surfaces
-  globalBackground: ['#181819', '#101011', '#09090A'] as const,
-  background: '#101011',
-  ambientGlow: 'rgba(0, 0, 0, 0)',
-  
+  secondary: '#B8B8B8',
+  secondaryDark: '#919191',
+  secondaryLight: '#D1D1D1',
+
+  success: '#91D5B1',
+  warning: '#F0C483',
+  danger: '#FF9991',
+  info: '#94C8EA',
+
+  // Matte charcoal. Keep color in foreground accents and data marks.
+  background: '#181818',
+
   // Elevated Surfaces
-  surface: '#303540',
-  surfaceLight: '#3B424E',
-  surfaceMuted: '#343A45',
-  surfaceGlass: 'rgba(29, 32, 39, 0.94)',
-  
+  surface: '#242424',
+  surfaceLight: '#323232',
+  surfaceMuted: '#2A2A2A',
+
   // Text
-  text: '#F3F5F8',
-  textSecondary: '#CDD2DC',
-  textMuted: '#A9B0BD',
-  
+  text: '#F6F3EB',
+  textSecondary: '#D3D0C8',
+  textMuted: '#B6B3AB',
+
   // Borders and dividers
-  border: '#373B45',
-  borderStrong: '#515662',
-  borderActive: '#10B981',
-  card: '#303540',
-  cardBackground: '#303540',
+  border: '#393939',
+  borderStrong: '#505050',
+  borderActive: '#A7DFBC',
+  card: '#242424',
+  cardBackground: '#242424',
   overlay: 'rgba(0, 0, 0, 0.75)',
-  tabBar: 'rgba(29, 32, 39, 0.93)',
-  tabBarBorder: '#373B45',
+  tabBar: '#242424',
+  tabBarBorder: '#393939',
 
   // Sensor accent colors
   sensor: {
-    temperature: '#F97316',
-    humidity: '#06B6D4',
-    ph: '#C084FC',
-    tds: '#A3E635',
-    waterLevel: '#10B981',
-    lightIntensity: '#F59E0B',
-    vpd: '#EC4899',
-    waterTemp: '#38BDF8',
-    co2: '#14B8A6',
-  },
-  
-  // Refined Gradients
-  gradients: {
-    primary: ['#111216', '#24272E'],
-    primaryVertical: ['#1D2027', '#111216'],
-    heroGlow: ['rgba(255, 255, 255, 0.06)', 'rgba(255, 255, 255, 0.02)', 'transparent'],
-    temperature: ['#F97316', '#EA580C'],
-    humidity: ['#06B6D4', '#0284C7'],
-    ph: ['#A855F7', '#7E22CE'],
-    waterLevel: ['#10B981', '#059669'],
-    lightIntensity: ['#F59E0B', '#B45309'],
-    vpd: ['#EC4899', '#BE185D'],
-    waterTemp: ['#0284C7', '#0369A1'],
-    co2: ['#14B8A6', '#0F766E'],
+    temperature: '#F4A397',
+    humidity: '#98BAF2',
+    ph: '#94D6AF',
+    tds: '#EAC080',
+    waterLevel: '#85D4D1',
+    lightIntensity: '#E9D989',
+    vpd: '#D3A6E6',
+    waterTemp: '#91CFEC',
+    co2: '#B9D88D',
   },
 
-  cardGradients: { default: ['#2B2E36', '#1B1D23'] },
+  successLight: '#323232',
+  warningLight: '#323232',
+  dangerLight: '#323232',
+  infoLight: '#323232',
 
-  successLight: 'rgba(210, 210, 210, 0.12)',
-  warningLight: 'rgba(245, 158, 11, 0.15)',
-  dangerLight: 'rgba(239, 68, 68, 0.15)',
-  infoLight: 'rgba(56, 189, 248, 0.15)',
-  
-  successDark: '#10B981',
-  warningDark: '#F59E0B',
-  dangerDark: '#EF4444',
+  successDark: '#91D5B1',
+  warningDark: '#F0C483',
+  dangerDark: '#FF9991',
   dangerBorder: 'rgba(239, 68, 68, 0.35)',
 };
 
 export const lightColors = {
-  leaf: '#2F9E6B',
-  sage: '#EAEAEA',
-  sage2: '#B5B5B5',
-  activeTint: '#E6F2EC',
-  studioAccent: '#0E4F3B',
-  studioAction: 'rgba(14, 79, 59, 0.86)',
-  studioActionText: '#FFFFFF',
-  studioRail: ['rgba(255, 255, 255, 0.42)', 'rgba(255, 252, 244, 0.30)', 'rgba(222, 206, 177, 0.24)'] as const,
-  studioPanel: ['rgba(255, 255, 255, 0.29)', 'rgba(255, 248, 232, 0.14)'] as const,
-  purple: '#A855F7',
-  purpleTint: '#F1E4FD',
-  // Brand accents: Deep Forest Green
-  accent: '#0E4F3B',
-  primary: '#0E4F3B', // Deep forest green from the AI Tools reference
-  primaryDark: '#0A3E2F',
-  primaryLight: '#2F9E6B',
+  leaf: '#317957',
+  highlight: '#E4EEDB',
+  warm: '#F7E8D1',
+  sage: '#E5EBE4',
+  sage2: '#CFDAD1',
+  activeTint: '#DDEBD8',
+  studioAccent: '#205C43',
+  studioAction: '#205C43',
+  studioActionText: '#FFFDF5',
+  purple: '#80559C',
+  purpleTint: '#F0E8F7',
+  // Brand accents
+  accent: '#205C43',
+  primary: '#205C43',
+  primaryDark: '#194732',
+  primaryLight: '#39805C',
   primaryGlow: 'rgba(14, 79, 59, 0.14)',
-  
+
   // Neutral secondary controls
-  secondary: '#EAEAEA',
-  secondaryDark: '#B5B5B5',
-  secondaryLight: '#B5B5B5',
+  secondary: '#E9EAE6',
+  secondaryDark: '#A5AAA5',
+  secondaryLight: '#D9DBD6',
 
-  action: 'rgba(14, 79, 59, 0.86)',
-  actionText: '#FFFFFF',
+  action: '#205C43',
+  actionText: '#FFFDF5',
 
-  success: '#0A5C44',
-  warning: '#D97706',
-  danger: '#DC2626',
-  info: '#0284C7',
-  
-  // Warm cream canvas
-  globalBackground: ['#F9F2E4', '#D5E0D3', '#E7D4B9'] as const,
-  background: '#F5EDDE',
-  ambientGlow: 'transparent',
-  
+  success: '#226044',
+  warning: '#8C560B',
+  danger: '#B73535',
+  info: '#235F8A',
+
+  // Warm paper and ivory cards
+  background: '#F3F0E5',
+
   // Elevated Surfaces
-  surface: 'rgba(255, 255, 255, 0.44)',
-  surfaceLight: 'rgba(255, 252, 244, 0.48)',
-  surfaceMuted: 'rgba(133, 113, 82, 0.09)',
-  surfaceGlass: 'rgba(255, 252, 244, 0.52)',
-  
+  surface: '#FFFDF5',
+  surfaceLight: '#ECEDE0',
+  surfaceMuted: '#F8F5EB',
+
   // Text
-  text: '#191919',
-  textSecondary: '#575757',
-  textMuted: '#575757',
-  
+  text: '#232D25',
+  textSecondary: '#4F5B51',
+  textMuted: '#606859',
+
   // Borders & Dividers
-  border: '#D9CEBB',
-  borderStrong: '#BDBDBD',
-  borderActive: '#0A4D3C',
-  card: 'rgba(255, 255, 255, 0.32)',
-  cardBackground: 'rgba(255, 255, 255, 0.32)',
+  border: '#DDDCCE',
+  borderStrong: '#C0C5B4',
+  borderActive: '#205C43',
+  card: '#FFFDF5',
+  cardBackground: '#FFFDF5',
   overlay: 'rgba(10, 25, 18, 0.45)',
-  tabBar: 'rgba(255, 252, 244, 0.62)',
-  tabBarBorder: '#E4E4E4',
+  tabBar: '#FFFDF5',
+  tabBarBorder: '#DDDCCE',
 
   sensor: {
-    temperature: '#EA580C',
-    humidity: '#0284C7',
-    ph: '#7C3AED',
-    tds: '#4D7C0F',
-    waterLevel: '#0A4D3C',
-    lightIntensity: '#D97706',
-    vpd: '#DB2777',
-    waterTemp: '#0EA5E9',
-    co2: '#0D9488',
-  },
-  
-  gradients: {
-    primary: ['#0A4D3C', '#1E6B55'],
-    primaryVertical: ['#0A4D3C', '#06372B'],
-    heroGlow: ['rgba(10, 77, 60, 0.12)', 'rgba(77, 124, 111, 0.03)', 'transparent'],
-    temperature: ['#EA580C', '#C2410C'],
-    humidity: ['#0284C7', '#0369A1'],
-    ph: ['#7C3AED', '#6D28D9'],
-    waterLevel: ['#0A4D3C', '#136F58'],
-    lightIntensity: ['#D97706', '#B45309'],
-    vpd: ['#DB2777', '#BE185D'],
-    waterTemp: ['#0EA5E9', '#0284C7'],
-    co2: ['#0D9488', '#0F766E'],
-  },
-
-  cardGradients: {
-    default: ['rgba(255, 255, 255, 0.30)', 'rgba(255, 250, 238, 0.16)'],
-    temperature: ['rgba(234, 88, 12, 0.06)', 'rgba(234, 88, 12, 0.01)'],
-    humidity: ['rgba(2, 132, 199, 0.06)', 'rgba(2, 132, 199, 0.01)'],
-    ph: ['rgba(124, 58, 237, 0.06)', 'rgba(124, 58, 237, 0.01)'],
-    waterLevel: ['rgba(10, 77, 60, 0.06)', 'rgba(10, 77, 60, 0.01)'],
-    lightIntensity: ['rgba(217, 119, 6, 0.06)', 'rgba(217, 119, 6, 0.01)'],
-    vpd: ['rgba(219, 39, 119, 0.06)', 'rgba(219, 39, 119, 0.01)'],
-    waterTemp: ['rgba(14, 165, 233, 0.06)', 'rgba(14, 165, 233, 0.01)'],
-    co2: ['rgba(13, 148, 136, 0.06)', 'rgba(13, 148, 136, 0.01)'],
+    temperature: '#AA493B',
+    humidity: '#3563A1',
+    ph: '#267251',
+    tds: '#925714',
+    waterLevel: '#196E72',
+    lightIntensity: '#82620B',
+    vpd: '#8D509F',
+    waterTemp: '#236992',
+    co2: '#517134',
   },
 
   successLight: 'rgba(10, 77, 60, 0.10)',
   warningLight: 'rgba(217, 119, 6, 0.10)',
   dangerLight: 'rgba(220, 38, 38, 0.10)',
   infoLight: 'rgba(2, 132, 199, 0.10)',
-  
+
   successDark: '#0A4D3C',
   warningDark: '#B45309',
   dangerDark: '#991B1B',
@@ -245,14 +184,18 @@ export const buttonLabelAlignment = {
   includeFontPadding: false,
 } satisfies TextStyle;
 
+export const displayFont = Platform.select({ web: 'Fraunces, Georgia, serif', ios: 'Georgia', android: 'serif' });
+
 export const typography: Record<string, TextStyle> = {
   display: {
+    fontFamily: displayFont,
     fontSize: 40,
-    fontWeight: '800',
+    fontWeight: '700',
     letterSpacing: -1.2,
     lineHeight: 46,
   },
   h1: {
+    fontFamily: displayFont,
     fontSize: 30,
     fontWeight: '700',
     letterSpacing: -0.7,

@@ -1,9 +1,8 @@
 import React, { useMemo } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Search, X, Boxes, ShoppingBag, ClipboardList } from 'lucide-react-native';
 import { PressableScale } from './PressableScale';
-import { borderRadius, spacing, useThemeColors } from '../theme/theme';
+import { borderRadius, displayFont, spacing, useThemeColors } from '../theme/theme';
 
 type HeaderProps = { title: string; subtitle: string; actionLabel?: string; onAction?: () => void; actionIcon?: React.ReactNode; busy?: boolean; primary?: boolean; children?: React.ReactNode; meta?: string };
 export function CommercePageHeader({ title, subtitle, actionLabel, onAction, actionIcon, busy, primary, children, meta }: HeaderProps) {
@@ -14,7 +13,6 @@ export function CommercePageHeader({ title, subtitle, actionLabel, onAction, act
   const HeaderIcon = title === 'Inventory' ? Boxes : title === 'Orders' ? ClipboardList : ShoppingBag;
   return <View style={[styles.header, compact && styles.headerCompact]}
     {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
-    {Platform.OS !== 'web' && <LinearGradient pointerEvents="none" colors={colors.studioPanel} style={StyleSheet.absoluteFill} />}
     <View style={[styles.headerTop, compact && styles.headerStack]}>
       <View style={styles.copy}>
         <View style={styles.titleRow}>
@@ -53,7 +51,7 @@ export function CommerceToolbar({ search, onSearch, searchLabel, filters, select
       {!!search && <PressableScale accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => onSearch('')} style={styles.clear}><X size={17} color={colors.textMuted} /></PressableScale>}
     </View>
     {rows.map(row => <View key={row[0].key} style={styles.filters}>
-      {row.map(filter => <PressableScale key={filter.key} accessibilityRole="button" accessibilityLabel={filter.label + (filter.count === undefined ? '' : ', ' + filter.count)} accessibilityState={{ selected: selected === filter.key }} {...(Platform.OS === 'web' ? { 'aria-pressed': selected === filter.key, dataSet: { hygrowGlassChrome: selected === filter.key ? undefined : 'true' } } : {})} onPress={() => onSelect(filter.key)} style={[styles.filter, compact && styles.filterCompact, selected === filter.key && styles.selectedFilter]}>
+      {row.map(filter => <PressableScale key={filter.key} accessibilityRole="button" accessibilityLabel={filter.label + (filter.count === undefined ? '' : ', ' + filter.count)} accessibilityState={{ selected: selected === filter.key }} {...(Platform.OS === 'web' ? { 'aria-pressed': selected === filter.key } : {})} onPress={() => onSelect(filter.key)} style={[styles.filter, compact && styles.filterCompact, selected === filter.key && styles.selectedFilter]}>
         <Text style={[styles.filterText, selected === filter.key && { color: colors.studioActionText }]}>{filter.label}{filter.count === undefined ? '' : ' (' + filter.count + ')'}</Text>
       </PressableScale>)}
     </View>)}
@@ -61,15 +59,15 @@ export function CommerceToolbar({ search, onSearch, searchLabel, filters, select
   </View>;
 }
 const createStyles = (colors: any) => StyleSheet.create({
-  header: { backgroundColor: colors.surface, borderWidth: 1, overflow: 'hidden', borderColor: colors.border, borderRadius: colors.isDarkMode ? borderRadius.lg : borderRadius.xxl, padding: spacing.xl, marginBottom: spacing.lg, minWidth: 0, maxWidth: '100%', gap: spacing.md },
+  header: { backgroundColor: colors.highlight, borderWidth: 1, overflow: 'hidden', borderColor: colors.border, borderRadius: colors.isDarkMode ? borderRadius.lg : borderRadius.xxl, padding: spacing.xl, marginBottom: spacing.lg, minWidth: 0, maxWidth: '100%', gap: spacing.md },
   headerCompact: { padding: spacing.md },
   headerTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minWidth: 0 },
   headerStack: { flexDirection: 'column', alignItems: 'stretch' },
   copy: { flexShrink: 1, flexGrow: 1, minWidth: 0, gap: spacing.sm },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minWidth: 0 },
-  iconTile: { width: 48, height: 48, borderRadius: 14, backgroundColor: colors.surfaceLight, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  iconTile: { width: 48, height: 48, borderRadius: 14, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   meta: { alignSelf: 'flex-start', fontSize: 12, lineHeight: 18, fontWeight: '600', color: colors.studioAccent, backgroundColor: colors.surfaceLight, paddingHorizontal: 10, paddingVertical: 5, borderRadius: borderRadius.full, overflow: 'hidden' },
-  title: { fontSize: 34, lineHeight: 42, fontWeight: '800', letterSpacing: -1.2, color: colors.text, flexShrink: 1 },
+  title: { fontFamily: displayFont, fontSize: 34, lineHeight: 42, fontWeight: '700', letterSpacing: -1.2, color: colors.text, flexShrink: 1 },
   subtitle: { fontSize: 14, lineHeight: 21, color: colors.textSecondary },
   actions: { flexDirection: 'row', alignItems: 'stretch', justifyContent: 'flex-end', gap: spacing.sm, minWidth: 0, maxWidth: '100%' },
   actionsCompact: { justifyContent: 'flex-start' },

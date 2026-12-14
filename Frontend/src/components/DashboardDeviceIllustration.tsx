@@ -35,8 +35,8 @@ export default function DashboardDeviceIllustration({ theme, width, deviceKey }:
       aria-hidden
     >
       <Svg width={width} height={height} viewBox="0 0 240 158" fill="none">
-        <Path d="M26 54a92 92 0 0 1 188 0" stroke={theme.primary} strokeOpacity=".38" strokeWidth="1.4" />
-        <Path d="M28 61v9m184-9v9" stroke={theme.primary} strokeOpacity=".38" strokeWidth="1.4" strokeLinecap="round" />
+        <Path d="M26 54a92 92 0 0 1 188 0" stroke={theme.accent} strokeOpacity=".38" strokeWidth="1.4" />
+        <Path d="M28 61v9m184-9v9" stroke={theme.accent} strokeOpacity=".38" strokeWidth="1.4" strokeLinecap="round" />
         <Path d="M37 147h166" stroke={theme.borderStrong} strokeWidth="1.4" strokeLinecap="round" />
         <Path d="M41 128v-20m158 22v-22" stroke={theme.textMuted} strokeWidth="1.6" />
         <Path d="M44 110h152" stroke={theme.borderStrong} strokeWidth="2" strokeLinecap="round" />
@@ -85,9 +85,9 @@ export default function DashboardDeviceIllustration({ theme, width, deviceKey }:
         >
           <Svg width={54 * scale} height={54 * scale} viewBox="0 0 54 54" style={{ position: 'absolute', left: -27 * scale, top: -50 * scale }}>
             <Path d="M27 32C13 32 6 23 6 10c13-1 21 7 21 22Zm0-5C42 27 48 18 48 7c-13-1-21 8-21 20Z"
-              fill={theme.primary} fillOpacity=".13" stroke={theme.primary} strokeWidth="2" strokeLinejoin="round" />
-            <Path d="M27 50V24" stroke={theme.primary} strokeWidth="2" strokeLinecap="round" />
-            <Path d="m27 32-14-15m14 10 14-13" stroke={theme.primary} strokeOpacity=".53" strokeWidth="1.25" strokeLinecap="round" />
+              fill={theme.accent} fillOpacity=".13" stroke={theme.accent} strokeWidth="2" strokeLinejoin="round" />
+            <Path d="M27 50V24" stroke={theme.accent} strokeWidth="2" strokeLinecap="round" />
+            <Path d="m27 32-14-15m14 10 14-13" stroke={theme.accent} strokeOpacity=".53" strokeWidth="1.25" strokeLinecap="round" />
           </Svg>
         </Animated.View>
       ))}

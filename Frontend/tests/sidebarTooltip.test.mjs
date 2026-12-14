@@ -131,7 +131,7 @@ test('pointer focus leaves the sidebar label transient and keyboard focus still 
 });
 
 test('the desktop rail gains room on wider screens while leaving labels collapsed', () => {
-  for (const [width, railWidth, itemSize] of [[768, 68, 44], [1200, 82, 48], [1600, 96, 52]]) {
+  for (const [width, railWidth, itemSize] of [[768, 62, 44], [1200, 70, 48], [1600, 78, 52]]) {
     const sidebar = mountSidebar(width);
     const metrics = navigation.getDesktopSidebarMetrics(width);
     assert.equal(metrics.railWidth, railWidth);

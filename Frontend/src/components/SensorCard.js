@@ -1,7 +1,6 @@
 import { targetStatus } from '../utils/plantThresholds';
 import { useMemo } from 'react';
 import { View, Text, StyleSheet, Platform } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import {
   Thermometer,
   Droplets,
@@ -39,7 +38,6 @@ export default function SensorCard({
   unit,
   label,
   color = '#10B981',
-  gradient,
   onPress,
   recentReadings = [],
   provenance,
@@ -76,24 +74,10 @@ export default function SensorCard({
   return (
     <PressableScale onPress={onPress} accessibilityRole="button" accessibilityState={{ busy: switching }}
       testID={`dashboard-sensor-${sensorKey}`} style={styles.cardContainer}>
-      <LinearGradient
-        colors={theme.cardGradients.default}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
+      <View
         style={styles.card}
         {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}
       >
-        <LinearGradient
-          colors={gradient || [color, `${color}40`]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 0 }}
-          style={styles.accentLine}
-        />
-
-        {!compact && <View style={styles.watermarkContainer} pointerEvents="none" aria-hidden>
-          <IconComponent color={color} size={64} opacity={0.06} />
-        </View>}
-
         <View style={styles.header}>
           <View style={styles.sensorLabel}>
             <View style={[styles.iconBadge, { backgroundColor: theme.isDarkMode ? theme.surfaceLight : `${color}18` }]}>
@@ -118,7 +102,7 @@ export default function SensorCard({
           <Text style={styles.adviceText}>{advice.short}</Text>
           <Text style={styles.adviceLink}>Open for steps</Text>
         </View>}
-      </LinearGradient>
+      </View>
     </PressableScale>
   );
 }
@@ -140,19 +124,6 @@ const createStyles = (theme, compact) =>
       position: 'relative',
       backgroundColor: theme.surface,
     },
-    accentLine: {
-      position: 'absolute',
-      top: 0,
-      left: 0,
-      right: 0,
-      height: 2,
-    },
-    watermarkContainer: {
-      position: 'absolute',
-      right: spacing.sm,
-      bottom: spacing.sm,
-      zIndex: 0,
-    },
     header: {
       flexDirection: 'row',
       justifyContent: 'space-between',
@@ -167,11 +138,11 @@ const createStyles = (theme, compact) =>
       alignItems: 'center',
       flexShrink: 1,
       minWidth: 0,
-      gap: spacing.xs,
+      gap: spacing.sm,
     },
     iconBadge: {
-      width: compact ? 20 : 28,
-      height: compact ? 20 : 28,
+      width: compact ? 24 : 32,
+      height: compact ? 24 : 32,
       borderRadius: borderRadius.md,
       justifyContent: 'center',
       alignItems: 'center',
@@ -179,7 +150,9 @@ const createStyles = (theme, compact) =>
     label: {
       ...typography.bodySmall,
       color: theme.textSecondary,
-      fontWeight: '500',
+      fontSize: 14,
+      lineHeight: 19,
+      fontWeight: '600',
       flexShrink: 1,
     },
     valueRow: {
@@ -198,7 +171,8 @@ const createStyles = (theme, compact) =>
     },
     value: {
       color: theme.text,
-      fontSize: compact ? 30 : 38,
+      fontVariant: ['tabular-nums'],
+      fontSize: compact ? 30 : 36,
       fontWeight: '800',
       letterSpacing: -0.8,
     },

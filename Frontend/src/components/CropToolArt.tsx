@@ -11,14 +11,14 @@ const growthPoints = [
   { x: 254, y: 38, peak: 0.77 },
 ];
 
-export const cropToolPalettes = {
+const cropToolPalettes = {
   light: {
-    scan: { start: '#183F32', end: '#245642', ink: '#D5F2D8', leaf: '#80B98D', field: '#214A39' },
-    harvest: { start: '#EDEADD', end: '#DCE8D4', ink: '#315540', leaf: '#729E71', field: '#F6F5E9' },
+    scan: { ink: '#285642', leaf: '#69A782', field: '#E2EEE7' },
+    harvest: { ink: '#315540', leaf: '#729E71', field: '#F6F5E9' },
   },
   dark: {
-    scan: { start: '#191919', end: '#303030', ink: '#E4E4E4', leaf: '#80B98D', field: '#272727' },
-    harvest: { start: '#242424', end: '#363636', ink: '#E4E4E4', leaf: '#99BE90', field: '#2D2D2D' },
+    scan: { ink: '#A7DFBC', leaf: '#85CB93', field: '#272727' },
+    harvest: { ink: '#F3C991', leaf: '#A7D6A2', field: '#2D2D2D' },
   },
 };
 

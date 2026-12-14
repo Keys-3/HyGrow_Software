@@ -233,7 +233,7 @@ export default function EditInventoryScreen() {
         <View style={styles.imagePreviewSection}>
           <View style={styles.imagePreviewWrap}>
             <SafeImage
-              source={getProduceImageSource(name, category, imageUrl)}
+              source={name.trim() || imageUrl.trim() ? getProduceImageSource(name, category, imageUrl) : require('../../../assets/images/slide2.jpg')}
               style={styles.imagePreview}
               resizeMode="cover"
             />

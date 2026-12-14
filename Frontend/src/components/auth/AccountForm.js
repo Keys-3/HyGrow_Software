@@ -1,7 +1,6 @@
 import { BrandIcon } from '../BrandIcon';
 import { Link, Redirect, useRouter } from 'expo-router';
 import Head from 'expo-router/head';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useContext, useState, useMemo, useRef } from 'react';
 import {
@@ -25,7 +24,7 @@ import useAppStore from '../../store/useAppStore';
 import CoolifyGoogleButton from '../CoolifyGoogleButton';
 import { GoogleMark } from '../GoogleMark';
 import { MobileNumberField } from '../MobileNumberField';
-import { borderRadius, buttonLabelAlignment, useThemeColors, spacing } from '../../theme/theme';
+import { borderRadius, buttonLabelAlignment, displayFont, useThemeColors, spacing } from '../../theme/theme';
 import { PressableScale } from '../PressableScale';
 import { SessionRestoreNotice } from '../SessionRestoreNotice';
 import { FloatingNotice } from '../FloatingNotice';
@@ -280,13 +279,13 @@ export default function AccountForm({ screen = 'login' }) {
             })}>
             <View style={[styles.welcomePanel, splitLayout && styles.welcomePanelWide]}
               {...(Platform.OS === 'web' && { dataSet: { hygrowAuthPanel: 'welcome' } })}>
-              <Image accessible={false} source={require('../../../assets/images/slide1.jpg')}
-                resizeMode="cover" style={styles.welcomeImage} />
-              <LinearGradient pointerEvents="none" colors={['#101413D9', '#17252091', '#101413EE']}
-                locations={[0, 0.42, 1]} style={StyleSheet.absoluteFill} />
-              <View style={styles.welcomeBrand}>
-                <BrandIcon size={34} />
-                <Text style={styles.welcomeBrandText}>HyGrow</Text>
+              <View style={styles.welcomePhoto}>
+                <Image accessible={false} source={require('../../../assets/images/slide2.jpg')}
+                  resizeMode="cover" style={styles.welcomeImage} />
+                <View style={styles.welcomeBrand}>
+                  <BrandIcon size={28} />
+                  <Text style={styles.welcomeBrandText}>HyGrow</Text>
+                </View>
               </View>
               <View style={styles.welcomeCopy}>
                 <Text style={[styles.welcomeTitle, splitLayout && styles.welcomeTitleWide]}>{welcomeTitle}</Text>
@@ -296,7 +295,7 @@ export default function AccountForm({ screen = 'login' }) {
                   <PressableScale accessibilityRole="button" style={styles.welcomeAction}
                     onPress={isLoginState ? () => router.push('/signup') : showLogin}>
                     <Text style={styles.welcomeActionText}>{isLoginState ? 'Sign up' : 'Sign in'}</Text>
-                    <ArrowRight size={16} color="#16372A" />
+                    <ArrowRight size={16} color={themeColors.accent} />
                   </PressableScale>
                 </View>}
               </View>
@@ -641,7 +640,7 @@ const createStyles = (colors, isMobile) =>
   StyleSheet.create({
     container: {
       flex: 1,
-      backgroundColor: 'transparent',
+      backgroundColor: colors.highlight,
     },
     centeredContainer: {
       flexGrow: 1,
@@ -658,41 +657,27 @@ const createStyles = (colors, isMobile) =>
       alignItems: 'center',
     },
     homeLinkText: { ...buttonLabelAlignment, color: colors.accent, fontWeight: '600', flexShrink: 1 },
-    authLayout: { width: '100%', maxWidth: 640, gap: spacing.md },
-    splitLayout: { maxWidth: 1160, flexDirection: 'row', alignItems: 'stretch', gap: spacing.lg },
+    authLayout: { width: '100%', maxWidth: 560, gap: spacing.md },
+    splitLayout: { maxWidth: 1120, flexDirection: 'row', alignItems: 'stretch', gap: spacing.lg },
     signInLayout: { flexDirection: 'row-reverse' },
-    welcomePanel: { position: 'relative', overflow: 'hidden', justifyContent: 'space-between',
-      minHeight: isMobile ? 170 : 210, padding: isMobile ? spacing.md : spacing.lg, gap: spacing.md,
-      borderRadius: isMobile ? 18 : 24, backgroundColor: '#18241F' },
-    welcomePanelWide: { flex: 0.85, minWidth: 0, minHeight: 490, padding: spacing.xl },
+    welcomePanel: { overflow: 'hidden', borderWidth: 1, borderColor: colors.border,
+      borderRadius: isMobile ? 18 : 24, backgroundColor: colors.warm },
+    welcomePanelWide: { flex: 0.92, minWidth: 0, minHeight: 440 },
+    welcomePhoto: { flexGrow: 1, minHeight: isMobile ? 84 : 155, padding: spacing.md, alignItems: 'flex-start' },
     welcomeImage: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
-    welcomeBrand: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-    welcomeBrandText: { color: '#FFFFFF', fontSize: 19, fontWeight: '800' },
-    welcomeCopy: { gap: spacing.sm, maxWidth: 390 },
-    welcomeTitle: { fontSize: 28, fontWeight: '800', color: '#FFFFFF', letterSpacing: -0.6 },
-    welcomeTitleWide: { fontSize: 48, letterSpacing: -1.4 },
-    welcomeDescription: { color: '#E7F6ED', fontSize: 15, lineHeight: 22 },
+    welcomeBrand: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, backgroundColor: colors.surface,
+      padding: spacing.sm, paddingRight: spacing.md, borderRadius: borderRadius.md },
+    welcomeBrandText: { color: colors.text, fontSize: 18, fontWeight: '800' },
+    welcomeCopy: { gap: spacing.xs, padding: isMobile ? spacing.md : spacing.lg },
+    welcomeTitle: { fontFamily: displayFont, fontSize: isMobile ? 24 : 30, fontWeight: '700', color: colors.text, letterSpacing: -0.6 },
+    welcomeTitleWide: { fontSize: 42, letterSpacing: -1.2 },
+    welcomeDescription: { color: colors.textSecondary, fontSize: isMobile ? 14 : 16, lineHeight: isMobile ? 19 : 23 },
     welcomeAccount: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, marginTop: spacing.sm },
     welcomeAction: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44,
-      paddingHorizontal: spacing.md, borderRadius: borderRadius.md, backgroundColor: '#DDF6E9' },
-    welcomeActionText: { color: '#16372A', fontSize: 14, fontWeight: '700' },
+      paddingHorizontal: spacing.md, borderRadius: borderRadius.md, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.borderStrong },
+    welcomeActionText: { color: colors.accent, fontSize: 14, fontWeight: '700' },
     formColumn: { flex: 1, minWidth: 0, width: undefined, justifyContent: 'center' },
-    cardWrapper: {
-      position: 'relative',
-      width: '100%',
-      maxWidth: 640,
-      borderRadius: isMobile ? 18 : 24,
-      ...(!isMobile && Platform.select({
-        web: { boxShadow: colors.isDarkMode ? '0 16px 44px #0008' : '0 16px 44px #192b2022' },
-        default: {
-          shadowColor: '#000000',
-          shadowOffset: { width: 0, height: 10 },
-          shadowOpacity: 0.14,
-          shadowRadius: 24,
-          elevation: 8,
-        },
-      })),
-    },
+    cardWrapper: { width: '100%', maxWidth: 560 },
     googleButton: {
       minHeight: 48,
       flexDirection: 'row',
@@ -728,7 +713,7 @@ const createStyles = (colors, isMobile) =>
     scrollContent: {
       flexGrow: 1,
       paddingVertical: isMobile ? spacing.lg : 36,
-      paddingHorizontal: isMobile ? spacing.sm : 38,
+      paddingHorizontal: isMobile ? 12 : 36,
     },
     header: {
       alignItems: 'center',
@@ -738,7 +723,8 @@ const createStyles = (colors, isMobile) =>
     stepSegment: { height: 4, flex: 1, borderRadius: borderRadius.sm, backgroundColor: colors.borderStrong },
     stepComplete: { backgroundColor: colors.accent },
     title: {
-      fontSize: isMobile ? 29 : 34,
+      fontFamily: displayFont,
+      fontSize: isMobile ? 30 : 36,
       fontWeight: '800',
       color: colors.text,
       letterSpacing: -0.5,
@@ -864,18 +850,6 @@ const createStyles = (colors, isMobile) =>
       alignItems: 'center',
       justifyContent: 'center',
       marginTop: spacing.xs,
-      ...Platform.select({
-        web: {
-          boxShadow: `0 4px 14px ${colors.primary}40`,
-        },
-        default: {
-          shadowColor: colors.primary,
-          shadowOffset: { width: 0, height: 4 },
-          shadowOpacity: 0.3,
-          shadowRadius: 10,
-          elevation: 5,
-        },
-      }),
     },
     buttonInner: {
       maxWidth: '100%',
@@ -887,7 +861,7 @@ const createStyles = (colors, isMobile) =>
     primaryButtonText: {
       ...buttonLabelAlignment,
       flexShrink: 1,
-      color: colors.adapt('#090D16', colors.actionText),
+      color: colors.actionText,
       fontSize: 16,
       fontWeight: '700',
       letterSpacing: -0.2,

@@ -84,6 +84,7 @@ function SensorDetail({ sensorId, deviceId }) {
 
   if (current?.sensorStatus?.[SENSOR_HEALTH_KEYS[sensorId]]?.enabled === false) return <Redirect href="/dashboard" />;
   const config = SENSOR_CONFIG[sensorId];
+  const sensorColor = themeColors.sensor?.[sensorId] ?? config.color ?? themeColors.primary;
 
   const threshold = (targetContext?.thresholds ?? activeSet?.thresholds)?.[sensorId];
   const IconComponent = SENSOR_ICONS[sensorId] || Activity;
@@ -141,7 +142,7 @@ function SensorDetail({ sensorId, deviceId }) {
       <View
         style={[
           styles.valueAccent,
-          { backgroundColor: config.color || themeColors.primary },
+          { backgroundColor: sensorColor },
         ]}
       />
       <View style={styles.valueCardHeader}>
@@ -155,7 +156,7 @@ function SensorDetail({ sensorId, deviceId }) {
         </View>
       ) : (
         <View style={styles.valueMainRow}>
-          <Text style={[styles.currentValue, { color: config.color || themeColors.primary }]}>{display(currentValue)}</Text>
+          <Text style={[styles.currentValue, { color: sensorColor }]}>{display(currentValue)}</Text>
           {hasCurrentValue ? <Text style={styles.currentUnit}>{config.unit}</Text> : null}
         </View>
       )}
@@ -187,8 +188,8 @@ function SensorDetail({ sensorId, deviceId }) {
   const chartCard = (
     <View style={styles.chartContainer} testID="sensor-detail-chart">
       <Text accessibilityRole="header" style={styles.sectionTitle}>{config.label} trend</Text>
-      <SensorTrend readings={points} color={config.color || themeColors.primary} unit={config.unit}
-        plotHeight={compact ? 180 : 224} />
+      <SensorTrend readings={points} color={sensorColor} unit={config.unit}
+        plotHeight={compact ? 180 : wide ? 320 : 224} />
     </View>
   );
 
@@ -285,17 +286,17 @@ function SensorDetail({ sensorId, deviceId }) {
           <View
             style={[
               styles.sensorPill,
-              { backgroundColor: (config.color || themeColors.primary) + '15' },
+              { backgroundColor: themeColors.isDarkMode ? themeColors.surfaceLight : sensorColor + '15' },
             ]}
           >
             <IconComponent
               size={13}
-              color={config.color || themeColors.primary}
+              color={sensorColor}
             />
             <Text
               style={[
                 styles.sensorPillText,
-                { color: config.color || themeColors.primary },
+                { color: sensorColor },
               ]}
             >
               CHANNEL TELEMETRY
@@ -488,6 +489,7 @@ const createStyles = (theme, wide, compact, stackStats) =>
       flex: 1,
     },
     chartContainer: {
+      alignSelf: wide ? 'flex-start' : 'stretch',
       flexBasis: wide ? 0 : 'auto',
       flexGrow: 1,
       minWidth: 0,

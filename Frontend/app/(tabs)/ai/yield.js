@@ -163,7 +163,7 @@ function YieldEstimate({ device, actorId, workspace, focused, styles, theme, dev
           <Text style={styles.secondary}>{label}</Text>
           {editing ? <TextInput accessibilityLabel={label} keyboardType="numeric" editable={!loading} value={String(values[key] ?? '')}
             onChangeText={value => { setEdited(current => ({ ...current, [key]: value })); setResult(null); setError(''); }} style={styles.input} />
-            : <Text style={styles.value}>{typeof values[key] === 'number' ? Number(values[key].toFixed(2)) : values[key] || '—'}</Text>}
+            : <Text style={[styles.value, { color: theme.sensor?.[key] ?? theme.text }]}>{typeof values[key] === 'number' ? Number(values[key].toFixed(2)) : values[key] || '—'}</Text>}
           <Text style={sources[key] === 'device' ? styles.live : styles.secondary}>{sourceLabels[sources[key]]}</Text>
         </View>)}
       </View>

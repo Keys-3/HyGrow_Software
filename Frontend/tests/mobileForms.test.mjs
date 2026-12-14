@@ -10,7 +10,7 @@ function stylesFor(path, width, os = 'android') {
   const ast = parse(source, { sourceType: 'module', plugins: ['jsx'] });
   const declaration = ast.program.body.find((node) => node.type === 'VariableDeclaration' && node.declarations.some((item) => item.id.name === 'createStyles')).declarations.find((item) => item.id.name === 'createStyles');
   const factory = vm.runInNewContext('(' + source.slice(declaration.init.start, declaration.init.end) + ')', {
-    StyleSheet: { create: (styles) => styles }, typography: {}, Platform: { OS: os, select: (values) => values[os] || values.default || {} },
+    StyleSheet: { create: (styles) => styles }, typography: {}, displayFont: 'Georgia', Platform: { OS: os, select: (values) => values[os] || values.default || {} },
     spacing: { xs: 4, sm: 8, md: 16, lg: 24, xl: 32 }, borderRadius: { sm: 8, md: 12, lg: 16, xl: 24 },
     buttonLabelAlignment: { textAlign: 'center', includeFontPadding: false },
   });
@@ -31,7 +31,8 @@ test('signup phone role cards and contact fields fit without horizontal expansio
   }
   for (const [width, os] of [[834, 'ios'], [1194, 'ios'], [834, 'web'], [1440, 'web']]) {
     const styles = stylesFor('../src/components/auth/AccountForm.js', width, os);
-    assert.equal(styles.cardWrapper.maxWidth, 640);
+    assert.equal(styles.cardWrapper.maxWidth, 560);
+    assert.equal(styles.title.fontFamily, 'Georgia');
     assert.equal(styles.formContent.maxWidth, 504);
     assert.equal(styles.roleCard.flexDirection, 'row');
     assert.equal(styles.desktopIdentity, undefined);

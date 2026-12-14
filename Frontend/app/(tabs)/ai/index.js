@@ -2,8 +2,7 @@ import { useMemo } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Link, useRouter } from 'expo-router';
 import { ArrowRight, ArrowUpRight, Sparkles } from 'lucide-react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import { CropToolArt, cropToolPalettes } from '../../../src/components/CropToolArt';
+import { CropToolArt } from '../../../src/components/CropToolArt';
 import { PageScrollView } from '../../../src/components/layout/PageScrollView';
 import { PressableScale } from '../../../src/components/PressableScale';
 import useAppStore from '../../../src/store/useAppStore';
@@ -58,23 +57,18 @@ export default function AIToolsScreen() {
 
     {visibleTools.length > 0 && <View style={styles.grid} testID="crop-tools-panels">
       {visibleTools.map(tool => {
-        const palette = cropToolPalettes[theme.isDarkMode ? 'dark' : 'light'][tool.kind];
-        const lightText = tool.kind === 'scan' || theme.isDarkMode;
-        const textColor = Platform.OS === 'web' ? theme.text : lightText ? '#F2FAF3' : '#17392A';
-        const detailColor = Platform.OS === 'web' ? theme.textSecondary : lightText ? '#DFEDE0' : '#345141';
         return <PressableScale key={tool.kind} accessibilityRole="button" accessibilityLabel={tool.title}
           accessibilityHint={tool.description} testID={`crop-tool-${tool.kind}`} activeScale={0.988}
-          style={[styles.card, { backgroundColor: palette.start }]}
+          style={[styles.card, { backgroundColor: tool.kind === 'scan' ? theme.highlight : theme.warm }]}
           {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })} onPress={() => router.push(tool.route)}>
-          {Platform.OS !== 'web' && <LinearGradient colors={[palette.start, palette.end]} style={StyleSheet.absoluteFill} pointerEvents="none" />}
           <View style={styles.art} pointerEvents="none"><CropToolArt kind={tool.kind} /></View>
           <View style={styles.cardBody} pointerEvents="none">
             <View style={styles.cardCopy}>
-              <Text style={[styles.cardTitle, { color: textColor }]}>{tool.title}</Text>
-              <Text style={[styles.description, { color: detailColor }]}>{tool.description}</Text>
+              <Text style={[styles.cardTitle, { color: theme.text }]}>{tool.title}</Text>
+              <Text style={[styles.description, { color: theme.textSecondary }]}>{tool.description}</Text>
             </View>
-            <View style={[styles.cardArrow, { backgroundColor: lightText ? '#E0F5E329' : '#264B3520' }]}>
-              <ArrowRight color={textColor} size={20} strokeWidth={1.8} />
+            <View style={styles.cardArrow}>
+              <ArrowRight color={theme.accent} size={20} strokeWidth={1.8} />
             </View>
           </View>
         </PressableScale>;
@@ -104,9 +98,9 @@ const createStyles = (theme, wide, tablet, tabletPortrait) => StyleSheet.create(
   quickArrow: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.activeTint,
     borderRadius: borderRadius.md },
   grid: { flexGrow: 1, flexDirection: wide ? 'row' : 'column', alignItems: 'stretch', gap: wide ? spacing.lg : tablet ? spacing.md : 12 },
-  card: { flex: 1, minWidth: 0, minHeight: tabletPortrait ? 248 : wide ? (tablet ? 330 : 420) : 196,
+  card: { borderColor: theme.border, borderWidth: 1, flex: 1, minWidth: 0, minHeight: tabletPortrait ? 248 : wide ? (tablet ? 330 : 420) : 196,
     borderRadius: wide ? borderRadius.xxl : borderRadius.xl,
-    maxHeight: tabletPortrait ? 440 : undefined,
+    maxHeight: tabletPortrait ? 440 : wide ? 520 : 320,
     overflow: 'hidden', justifyContent: tabletPortrait ? 'center' : 'flex-end' },
   art: { position: 'absolute', overflow: 'hidden', ...(tabletPortrait
     ? { left: '41%', right: '10%', top: '8%', bottom: '8%' }
@@ -119,5 +113,5 @@ const createStyles = (theme, wide, tablet, tabletPortrait) => StyleSheet.create(
   cardTitle: { ...typography.h2, fontSize: wide && !tablet ? 32 : tablet ? 28 : 21,
     lineHeight: wide && !tablet ? 38 : tablet ? 34 : 26, fontWeight: '700' },
   description: { ...(wide || tablet ? typography.body : typography.bodySmall) },
-  cardArrow: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: borderRadius.full },
+  cardArrow: { backgroundColor: theme.activeTint, width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: borderRadius.full },
 });
