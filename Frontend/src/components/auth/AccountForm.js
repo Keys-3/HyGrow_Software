@@ -1,22 +1,18 @@
-import { BrandIcon } from '../BrandIcon';
-import { Link, Redirect, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { AuthStage, useAuthSize } from './AuthStage';
+import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import Head from 'expo-router/head';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCallback, useContext, useState, useMemo, useRef } from 'react';
 import {
   ActivityIndicator,
-  Image,
-  KeyboardAvoidingView,
+  Keyboard,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
-  useWindowDimensions,
 } from 'react-native';
-import { Eye, EyeOff, Mail, Lock, User as UserIcon, Tractor, ShoppingBag, MapPin, Warehouse, Shield, ArrowRight, ArrowLeft, CheckCircle2 } from 'lucide-react-native';
+import { Eye, EyeOff, Mail, Lock, User as UserIcon, Tractor, ShoppingBag, MapPin, ArrowRight, ArrowLeft, CheckCircle2 } from 'lucide-react-native';
 import useAuth, { signedInHomePath } from '../../hooks/useAuth';
 import { coolifyMinimumPasswordLength, SignupEmailInUseError, loginCoolifyGoogle, redeemCoolifyGoogleMobile } from '../../services/coolifyAccount';
 import { coolifyGoogleMobileAvailable, openCoolifyGoogleMobile } from '../../services/coolifyGoogleMobile';
@@ -24,7 +20,7 @@ import useAppStore from '../../store/useAppStore';
 import CoolifyGoogleButton from '../CoolifyGoogleButton';
 import { GoogleMark } from '../GoogleMark';
 import { MobileNumberField } from '../MobileNumberField';
-import { borderRadius, buttonLabelAlignment, displayFont, useThemeColors, spacing } from '../../theme/theme';
+import { useThemeColors, spacing } from '../../theme/theme';
 import { PressableScale } from '../PressableScale';
 import { SessionRestoreNotice } from '../SessionRestoreNotice';
 import { FloatingNotice } from '../FloatingNotice';
@@ -32,9 +28,8 @@ import { AuthEmailContext } from './AuthEmailContext';
 import { isValidSignupEmail } from '../../utils/signupEmail.mjs';
 
 const ROLES = [
-  { key: 'farmer', label: 'Farmer / Grower', icon: Tractor, description: 'IoT sensors & farm operations' },
+  { key: 'farmer', label: 'Grower', icon: Tractor, description: 'IoT sensors & farm operations' },
   { key: 'customer', label: 'Customer', icon: ShoppingBag, description: 'Direct-from-farm produce market' },
-  { key: 'admin', label: 'Admin', icon: Shield, description: 'Requires an admin passkey' },
 ];
 
 const AUTH_EXIT_DURATION = 220;
@@ -45,12 +40,8 @@ export default function AccountForm({ screen = 'login' }) {
   const shopTarget = shopping === 'cart' ? '/market/cart' : shopping === 'orders' ? '/orders'
     : shopping === 'account' ? '/settings?section=account' : null;
   const themeColors = useThemeColors();
-  const { width, fontScale = 1 } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
-  const isMobile = width < 600;
-  const splitLayout = width >= 1040 * Math.max(fontScale, 1);
-  const showHomeLink = Platform.OS === 'web' && width >= 768;
-  const styles = useMemo(() => createStyles(themeColors, isMobile), [themeColors, isMobile]);
+  const { width, short, tiny, insets, height } = useAuthSize();
+  const styles = useMemo(() => createStyles(themeColors, short, tiny, width), [themeColors,short,tiny,width]);
 
   const { login, signup, resetPassword, authInitialized, authRestoreError, retryAuthRestore, user, isAuthenticated } = useAuth();
 
@@ -70,10 +61,8 @@ export default function AccountForm({ screen = 'login' }) {
   const [email, setEmail] = useState('');
   const [signupEmailError, setSignupEmailError] = useState('');
   const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
   const [showSignupPassword, setShowSignupPassword] = useState(false);
   const [role, setRole] = useState(shopTarget ? 'customer' : 'farmer');
-  const [adminPasskey, setAdminPasskey] = useState('');
   const [phone, setPhone] = useState('');
   const [phoneRegion, setPhoneRegion] = useState('IN');
   const [address, setAddress] = useState('');
@@ -167,7 +156,7 @@ export default function AccountForm({ screen = 'login' }) {
 
   const canUseGoogleButton = coolifyGoogleMobileAvailable || Platform.OS === 'web';
   const renderGoogleButton = () => Platform.OS === 'web' ? (
-    <View style={{ minHeight: Math.max(44, 34 * fontScale) + spacing.md }}>
+    <View style={{ minHeight: tiny ? 44 : 60, marginTop: tiny ? -8 : 0 }}>
       <CoolifyGoogleButton mode={isLoginState ? 'signin' : 'signup'}
         onAvailable={() => setGoogleUnavailable(false)}
         onUnavailable={() => setGoogleUnavailable(true)}
@@ -201,7 +190,6 @@ export default function AccountForm({ screen = 'login' }) {
     setSignupEmailError(emailMessage);
     const message = !name.trim() ? 'Enter your full name.'
       : password.length < minimumPasswordLength ? `Choose a password with at least ${minimumPasswordLength} characters.`
-      : role === 'admin' && !adminPasskey ? 'Enter the admin passkey.'
       : '';
     setError(message);
     return !message && !emailMessage;
@@ -218,7 +206,6 @@ export default function AccountForm({ screen = 'login' }) {
         email: email.trim().toLowerCase(),
         password,
         role,
-        ...(role === 'admin' && { adminPasskey }),
         ...(!skipDetails && {
           ...({ phoneRegion, phoneNumber: phone.trim() }),
           address: address.trim() || undefined,
@@ -248,704 +235,158 @@ export default function AccountForm({ screen = 'login' }) {
 
   if (isAuthenticated && user) return <Redirect href={user.role === 'customer' && shopTarget ? shopTarget : signedInHomePath(user.role)} />;
 
-  const renderRoleSpecificFields = () => {
-    const fields = [
-      ...(role === 'farmer' ? [
-        { label: 'Farm name', value: farmName, setValue: setFarmName, icon: Warehouse, maxLength: 100 },
-        { label: 'Farm location', value: farmLocation, setValue: setFarmLocation, icon: MapPin, maxLength: 200 },
-      ] : []),
-      { label: role === 'farmer' ? 'Street address' : 'Delivery address', value: address, setValue: setAddress, icon: MapPin, maxLength: 500, autoComplete: 'street-address' },
-      { label: 'City', value: city, setValue: setCity, maxLength: 100, autoComplete: 'address-level2' },
-      { label: 'State', value: state, setValue: setState, maxLength: 100, autoComplete: 'address-level1' },
-      { label: 'Postal code', value: pincode, setValue: setPincode, maxLength: 20, autoComplete: 'postal-code' },
-      ...([]),
-    ];
-    return (
-      <View style={styles.fieldsGroup}>
-        {fields.map(({ label, value, setValue, icon: Icon, ...options }) => (
-          <View key={label} style={styles.inputWrapper}>
-            {Icon && <Icon size={18} color={themeColors.textMuted} style={styles.inputIcon} />}
-            <TextInput
-              accessibilityLabel={label}
-              style={[styles.inputWithIcon, !Icon && styles.inputWithoutIcon]}
-              placeholder={label}
-              placeholderTextColor={themeColors.textMuted}
-              value={value}
-              onChangeText={setValue}
-              {...options}
-            />
-          </View>
-        ))}
-        {<MobileNumberField region={phoneRegion} number={phone} onRegion={setPhoneRegion}
-          onNumber={setPhone} disabled={loading} />}
-      </View>
-    );
-  };
-
-  const title = resetOpen ? 'Forgot password' : isLoginState ? 'Sign in' : signupStep === 1 ? 'Create account'
-    : role === 'farmer' ? 'Farm details' : 'Delivery details';
-  const welcomeTitle = resetOpen ? 'Get back to your account' : isLoginState ? 'Welcome back' : 'Welcome to HyGrow';
-  const welcomeDescription = resetOpen ? 'We’ll help you get back to your HyGrow workspace.'
-    : 'Monitor your hydroponic crops or shop for fresh produce from local growers.';
-  const FormViewport = splitLayout ? ScrollView : View;
-  const formViewportProps = splitLayout ? {
-    style: styles.formViewport,
-    contentContainerStyle: styles.formViewportContent,
-    keyboardShouldPersistTaps: 'handled',
-  } : {};
-
-  return (
-    <>
-      <Head><title>{title} | HyGrow</title></Head>
-      <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView
-          contentContainerStyle={[styles.centeredContainer, {
-            paddingTop: insets.top + (isMobile ? spacing.lg : spacing.xl),
-            paddingBottom: insets.bottom + spacing.lg,
-          }]}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-        >
-          <View style={[styles.authLayout, splitLayout && styles.splitLayout, splitLayout && isLoginState && styles.signInLayout]}
-            testID="auth-layout" {...(Platform.OS === 'web' && {
-              dataSet: { hygrowAuthMode: isLoginState ? 'signin' : 'signup',
-                hygrowAuthPhase: leaving ? 'leaving' : 'entering', hygrowAuthWide: String(splitLayout) },
-            })}>
-            <View style={[styles.welcomePanel, splitLayout && styles.welcomePanelWide]}
-              {...(Platform.OS === 'web' && { dataSet: { hygrowAuthPanel: 'welcome' } })}>
-              <View style={styles.welcomePhoto}>
-                <Image accessible={false} source={require('../../../assets/images/slide2.jpg')}
-                  resizeMode="cover" style={styles.welcomeImage} />
-                <View style={styles.welcomeBrand}>
-                  <BrandIcon size={28} />
-                  <Text style={styles.welcomeBrandText}>HyGrow</Text>
-                </View>
-              </View>
-              <View style={styles.welcomeCopy}>
-                <Text style={[styles.welcomeTitle, splitLayout && styles.welcomeTitleWide]}>{welcomeTitle}</Text>
-                <Text style={styles.welcomeDescription}>{welcomeDescription}</Text>
-                {!resetOpen && (isLoginState || signupStep === 1) && <View style={styles.welcomeAccount}>
-                  <Text style={styles.welcomeDescription}>{isLoginState ? 'New to HyGrow?' : 'Already have an account?'}</Text>
-                  <PressableScale accessibilityRole="button" style={styles.welcomeAction}
-                    disabled={leaving || loading} onPress={isLoginState ? showSignup : showLogin}>
-                    <Text style={styles.welcomeActionText}>{isLoginState ? 'Sign up' : 'Sign in'}</Text>
-                    <ArrowRight size={16} color={themeColors.accent} />
-                  </PressableScale>
-                </View>}
-              </View>
-            </View>
-            <View style={[styles.cardWrapper, splitLayout && styles.formColumn]}
-              {...(Platform.OS === 'web' && { dataSet: { hygrowAuthPanel: 'form' } })}>
-            <FormViewport {...formViewportProps}>
-            {isLoginState ? (
-            <View style={[styles.cardFace, splitLayout && styles.cardFaceWide]}
-              {...(Platform.OS === 'web' && !splitLayout && { dataSet: { hygrowPanel: 'true' } })}>
-            <View style={styles.cardInner}>
-              <View style={styles.scrollContent}>
-                {/* Logo & Header */}
-                <View style={styles.header}>
-                  <Text role="heading" aria-level={1} style={styles.title}>{title}</Text>
-                  <Text style={styles.subtitle}>{resetOpen ? 'Enter your account email to get a password reset link.' : 'Use the email and password you chose at signup.'}</Text>
-                </View>
-
-                {/* Form Fields */}
-                <View style={styles.formContent}>
-                  <View style={styles.inputWrapper}>
-                    <Mail size={18} color={themeColors.textMuted} style={styles.inputIcon} />
-                    <TextInput
-                      style={styles.inputWithIcon}
-                      accessibilityLabel="Email address"
-                      placeholder="Email address"
-                      placeholderTextColor={themeColors.textMuted}
-                      value={loginEmail}
-                      onChangeText={value => {
-                        setLoginEmail(value);
-                        if (resetOpen) setResetSent(false);
-                      }}
-                      keyboardType="email-address"
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      autoComplete={resetOpen ? "email" : "username"}
-                      editable={!loading && !googleLoading}
-                      returnKeyType={resetOpen ? 'send' : 'next'}
-                      onSubmitEditing={resetOpen ? handleReset : () => loginPasswordField.current?.focus()}
-                    />
-                  </View>
-
-                  {resetOpen ? (
-                    <>
-                      <PressableScale
-                        style={styles.primaryButton}
-                        onPress={handleReset}
-                        disabled={loading}
-                        accessibilityRole="button"
-                        accessibilityState={{ busy: loading }}
-                      >
-                        <Text style={styles.primaryButtonText}>{loading ? 'Sending…' : 'Send reset link'}</Text>
-                      </PressableScale>
-                      <Pressable onPress={showLogin} disabled={loading} style={styles.resetAction} accessibilityRole="button">
-                        <Text style={styles.switchModeHighlight}>Back to sign in</Text>
-                      </Pressable>
-                    </>
-                  ) : (
-                  <>
-                  <View style={styles.inputWrapper}>
-                    <Lock size={18} color={themeColors.textMuted} style={styles.inputIcon} />
-                    <TextInput
-                      style={[styles.inputWithIcon, { paddingRight: 44 }]}
-                      ref={loginPasswordField}
-                      accessibilityLabel="Password"
-                      placeholder="Password"
-                      placeholderTextColor={themeColors.textMuted}
-                      value={loginPassword}
-                      onChangeText={setLoginPassword}
-                      secureTextEntry={!showLoginPassword}
-                      autoComplete="current-password"
-                      editable={!loading && !googleLoading}
-                      returnKeyType="go"
-                      onSubmitEditing={handleLogin}
-                    />
-                    <Pressable
-                      onPress={() => setShowLoginPassword(!showLoginPassword)}
-                      style={styles.eyeIcon}
-                      hitSlop={8}
-                      accessibilityRole="button"
-                      accessibilityLabel={showLoginPassword ? 'Hide password' : 'Show password'}
-                    >
-                      {showLoginPassword ? (
-                        <EyeOff color={themeColors.textMuted} size={18} />
-                      ) : (
-                        <Eye color={themeColors.textMuted} size={18} />
-                      )}
-                    </Pressable>
-                  </View>
-
-                  <Pressable
-                    onPress={() => router.push('/forgot-password')}
-                    disabled={loading || googleLoading}
-                    style={[styles.resetAction, styles.forgotAction]}
-                    accessibilityRole="button"
-                  >
-                    <Text style={styles.switchModeHighlight}>Forgot password?</Text>
-                  </Pressable>
-
-                  {/* Sign In Button */}
-                  <PressableScale
-                    style={styles.primaryButton}
-                    onPress={handleLogin}
-                    disabled={loading || googleLoading}
-                    activeScale={0.97}
-                    accessibilityRole="button"
-                  >
-                    {loading ? (
-                      <ActivityIndicator color={themeColors.actionText} />
-                    ) : (
-                      <View style={styles.buttonInner}>
-                        <Text style={styles.primaryButtonText}>Sign in</Text>
-                        <ArrowRight size={16} color={themeColors.actionText} />
-                      </View>
-                    )}
-                  </PressableScale>
-
-                  {renderGoogleButton()}
-
-                  {!splitLayout && <Pressable onPress={showSignup} style={styles.switchModeButton} accessibilityRole="button">
-                    <Text style={styles.switchModeText}>
-                      New to HyGrow? <Text style={styles.switchModeHighlight}>Create an account</Text>
-                    </Text>
-                  </Pressable>}
-                  </>
-                  )}
-                </View>
-              </View>
-            </View>
-          </View>
-          ) : (
-          <View style={[styles.cardFace, splitLayout && styles.cardFaceWide]}
-            {...(Platform.OS === 'web' && !splitLayout && { dataSet: { hygrowPanel: 'true' } })}>
-            <View style={styles.cardInner}>
-              <View style={styles.scrollContent}>
-                {/* Header */}
-                <View style={styles.header}>
-                  <Text role="heading" aria-level={1} style={styles.title}>{title}</Text>
-                  <Text style={styles.subtitle}>{role === 'admin' ? 'Administrator credentials' : signupStep === 1 ? 'Step 1 of 2 · Credentials' : 'Step 2 of 2 · Optional details'}</Text>
-                  {role !== 'admin' && <View style={styles.stepTrack} aria-hidden>
-                    <View style={[styles.stepSegment, styles.stepComplete]} />
-                    <View style={[styles.stepSegment, signupStep === 2 && styles.stepComplete]} />
-                  </View>}
-                </View>
-
-                <View style={styles.formContent}>
-                  {signupStep === 1 ? (
-                    <>
-                      {/* Role Selector */}
-                      <Text style={styles.inputGroupLabel}>How will you use HyGrow?</Text>
-                      <View style={styles.roleContainer} accessibilityRole="radiogroup" accessibilityLabel="How will you use HyGrow?">
-                        {ROLES.map((r) => {
-                          const IconComponent = r.icon;
-                          const isActive = role === r.key;
-                          return (
-                            <PressableScale
-                              key={r.key}
-                              style={[styles.roleCard, isActive && styles.roleCardActive]}
-                              onPress={() => { setRole(r.key); setError(''); if (r.key !== 'admin') setAdminPasskey(''); }}
-                              activeScale={0.97}
-                              accessibilityRole="radio"
-                              accessibilityLabel={r.label}
-                              accessibilityHint={r.description}
-                              aria-checked={isActive}
-                            >
-                              <View style={[styles.roleIconWrap, isActive && styles.roleIconWrapActive]}>
-                                <IconComponent size={20} color={isActive ? '#10B981' : themeColors.textMuted} />
-                              </View>
-                              <Text style={[styles.roleLabel, isActive && styles.roleLabelActive]}>
-                                {r.label}
-                              </Text>
-                            </PressableScale>
-                          );
-                        })}
-                      </View>
-
-                      <Text style={styles.roleDescription}>{ROLES.find(option => option.key === role)?.description}</Text>
-                      <View style={styles.inputWrapper}>
-                        <UserIcon size={18} color={themeColors.textMuted} style={styles.inputIcon} />
-                        <TextInput
-                          style={styles.inputWithIcon}
-                          accessibilityLabel="Full name"
-                          placeholder="Full name"
-                          placeholderTextColor={themeColors.textMuted}
-                          value={name}
-                          onChangeText={setName}
-                          autoComplete="name"
-                          maxLength={100}
-                        />
-                      </View>
-
-                      <View style={styles.inputWrapper}>
-                        <Mail size={18} color={themeColors.textMuted} style={styles.inputIcon} />
-                        <TextInput
-                          style={styles.inputWithIcon}
-                          accessibilityLabel="Email address"
-                          placeholder="Email address"
-                          placeholderTextColor={themeColors.textMuted}
-                          value={email}
-                          onChangeText={value => { setEmail(value); setSignupEmailError(''); }}
-                          onBlur={() => {
-                            if (email.trim() && !isValidSignupEmail(email)) setSignupEmailError('Enter a valid email address.');
-                          }}
-                          editable={!loading && !googleLoading}
-                          aria-invalid={Boolean(signupEmailError)}
-                          keyboardType="email-address"
-                          autoCapitalize="none"
-                          autoComplete="email"
-                          maxLength={254}
-                        />
-                      </View>
-                      {!!signupEmailError && <Text accessibilityLiveRegion="polite" style={styles.signupEmailError}>{signupEmailError}</Text>}
-
-                      <View style={styles.row}>
-                        <View style={[styles.inputWrapper, { flex: isMobile ? undefined : 1, flexGrow: isMobile ? 0 : 1, flexShrink: isMobile ? 0 : 1, flexBasis: isMobile ? 'auto' : 0, marginRight: isMobile ? 0 : spacing.sm }]}>
-                          <Lock size={16} color={themeColors.textMuted} style={styles.inputIcon} />
-                          <TextInput
-                            style={[styles.inputWithIcon, { paddingRight: 44 }]}
-                            accessibilityLabel="New password"
-                            placeholder={`Password (${minimumPasswordLength}+)`}
-                            placeholderTextColor={themeColors.textMuted}
-                            value={password}
-                            onChangeText={setPassword}
-                            secureTextEntry={!showSignupPassword}
-                            autoComplete="new-password"
-                            maxLength={128}
-                          />
-                          <Pressable onPress={() => setShowSignupPassword(value => !value)} hitSlop={8}
-                            accessibilityRole="button" accessibilityLabel={showSignupPassword ? 'Hide password' : 'Show password'}
-                            style={styles.eyeIcon}>
-                            {showSignupPassword ? <EyeOff size={18} color={themeColors.textMuted} /> : <Eye size={18} color={themeColors.textMuted} />}
-                          </Pressable>
-                        </View>
-                      </View>
-
-                      {role === 'admin' && <View style={styles.inputWrapper}>
-                        <Shield size={16} color={themeColors.textMuted} style={styles.inputIcon} />
-                        <TextInput
-                          style={styles.inputWithIcon}
-                          accessibilityLabel="Admin passkey"
-                          placeholder="Admin passkey"
-                          placeholderTextColor={themeColors.textMuted}
-                          value={adminPasskey}
-                          onChangeText={setAdminPasskey}
-                          secureTextEntry
-                          autoCapitalize="none"
-                          autoCorrect={false}
-                          autoComplete="off"
-                          maxLength={128}
-                        />
-                      </View>}
-                      <PressableScale
-                        style={styles.primaryButton}
-                        onPress={() => {
-                          if (role === 'admin') void handleSignup(true);
-                          else if (validateSignup()) setSignupStep(2);
-                        }}
-                        disabled={loading || googleLoading}
-                        accessibilityRole="button"
-                        activeScale={0.97}
-                      >
-                        {loading ? <ActivityIndicator color={themeColors.actionText} /> : (
-                          <View style={styles.buttonInner}>
-                            <Text style={styles.primaryButtonText}>{role === 'admin' ? 'Create admin account' : 'Continue'}</Text>
-                            <ArrowRight size={16} color={themeColors.actionText} />
-                          </View>
-                        )}
-                      </PressableScale>
-                    </>
-                  ) : (
-                    <>
-                      {renderRoleSpecificFields()}
-
-                      <View style={[styles.row, { marginTop: spacing.md }]}>
-                        <PressableScale
-                          style={[styles.secondaryButton, { flex: isMobile ? undefined : 1, flexGrow: isMobile ? 0 : 1, flexShrink: isMobile ? 0 : 1, flexBasis: isMobile ? 'auto' : 0, marginRight: isMobile ? 0 : spacing.sm }]}
-                          onPress={() => setSignupStep(1)}
-                          disabled={loading}
-                          accessibilityRole="button"
-                          activeScale={0.97}
-                        >
-                          <View style={styles.buttonInner}>
-                            <ArrowLeft size={16} color={themeColors.text} />
-                            <Text style={styles.secondaryButtonText}>Back</Text>
-                          </View>
-                        </PressableScale>
-
-                        <PressableScale
-                          style={[styles.primaryButton, { flex: 2 }]}
-                          onPress={() => handleSignup()}
-                          disabled={loading}
-                          accessibilityRole="button"
-                          activeScale={0.97}
-                        >
-                          {loading ? (
-                            <ActivityIndicator color={themeColors.actionText} />
-                          ) : (
-                            <View style={styles.buttonInner}>
-                              <Text style={styles.primaryButtonText}>Create account</Text>
-                              <CheckCircle2 size={16} color={themeColors.actionText} />
-                            </View>
-                          )}
-                        </PressableScale>
-                      </View>
-                      <Pressable onPress={() => handleSignup(true)} disabled={loading}
-                        style={styles.switchModeButton} accessibilityRole="button" accessibilityLabel="Skip details and create account">
-                        <Text style={styles.switchModeHighlight}>Skip for now</Text>
-                      </Pressable>
-                    </>
-                  )}
-
-                  {signupStep === 1 && role !== 'admin' && renderGoogleButton()}
-
-                  {/* Switch to Sign In */}
-                  {signupStep === 1 && !splitLayout && (
-                    <Pressable onPress={showLogin} style={styles.switchModeButton} accessibilityRole="button">
-                      <Text style={styles.switchModeText}>
-                        Already registered? <Text style={styles.switchModeHighlight}>Sign in</Text>
-                      </Text>
-                    </Pressable>
-                  )}
-                </View>
-              </View>
-            </View>
-          </View>
-            )}
-            </FormViewport>
-            </View>
-          </View>
-          {showHomeLink && <Link href="/" asChild>
-            <Pressable accessibilityRole="link" style={styles.homeLink}>
-              <ArrowLeft size={16} color={themeColors.accent} />
-              <Text style={styles.homeLinkText}>HyGrow website</Text>
-            </Pressable>
-          </Link>}
-        </ScrollView>
-        <FloatingNotice offset={insets.top + spacing.sm}
-          message={error || (resetSent ? 'If this email is verified for a HyGrow password account, you’ll receive a reset link.' : '')}
-          kind={error ? 'error' : 'success'} onDismiss={() => { setError(''); setResetSent(false); }} />
-      </KeyboardAvoidingView>
-    </>
+  const busy = loading || googleLoading;
+  const field = (label, value, update, Icon, props = {}, paired = false) => (
+    <View style={[styles.inputWrapper,paired && styles.paired]}>
+      {Icon && <Icon size={18} color={themeColors.textMuted}/>}
+      <TextInput style={styles.input} accessibilityLabel={label} placeholder={label}
+        placeholderTextColor={themeColors.textMuted} editable={!busy}
+        value={value} onChangeText={update} {...props}/>
+    </View>
   );
+  const passwordField = (creating = false) => {
+    const shown = creating ? showSignupPassword : showLoginPassword;
+    const toggle = creating ? setShowSignupPassword : setShowLoginPassword;
+    return <View style={styles.inputWrapper}>
+      <Lock size={18} color={themeColors.textMuted} />
+      <TextInput style={styles.input} ref={creating ? undefined : loginPasswordField}
+        accessibilityLabel={creating ? 'New password' : 'Password'}
+        placeholder={creating ? `Password · ${minimumPasswordLength}+ characters` : 'Password'}
+        placeholderTextColor={themeColors.textMuted} autoCapitalize="none" autoCorrect={false}
+        value={creating ? password : loginPassword} secureTextEntry={!shown}
+        autoComplete={creating ? 'new-password' : 'current-password'}
+        onChangeText={creating ? setPassword : setLoginPassword} maxLength={creating ? 128 : undefined}
+        returnKeyType={creating ? 'next' : 'go'} editable={!busy}
+        onSubmitEditing={creating ? advance : handleLogin} />
+      <Pressable accessibilityRole="button" accessibilityLabel={shown ? 'Hide password' : 'Show password'}
+        style={styles.eyeIcon} onPress={()=>toggle(!shown)}>
+        {shown ? <EyeOff color={themeColors.textSecondary} size={18}/> : <Eye color={themeColors.textSecondary} size={18}/>}
+      </Pressable>
+    </View>;
+  };
+  const action = (label, onPress) => <PressableScale accessibilityRole="button" accessibilityLabel={label}
+    onPress={onPress} disabled={busy} accessibilityState={{busy:loading,disabled:busy}} style={styles.primaryButton}>
+    {loading ? <ActivityIndicator color={themeColors.actionText}/> : <>
+      <Text style={styles.primaryButtonText}>{label}</Text>
+      <ArrowRight size={17} color={themeColors.actionText} />
+    </>}
+  </PressableScale>;
+  const link = (label, onPress, prefix = '') => <Pressable accessibilityRole="button"
+    accessibilityLabel={label} onPress={onPress} disabled={busy} style={styles.link}>
+    <Text style={styles.linkText}>{prefix}<Text style={styles.highlight}>{label}</Text></Text>
+  </Pressable>;
+  const advance = () => { if (!busy && validateSignup()) { Keyboard.dismiss(); setSignupStep(2); } };
+  const details = !isLoginState && signupStep === 2;
+  const title = resetOpen ? 'Forgot password?' : isLoginState ? 'Sign in' : !details ? 'Create account'
+    : role === 'farmer' ? 'Farm details' : 'Delivery details';
+  const description = resetOpen ? 'Enter your email and we’ll send a reset link.'
+    : isLoginState ? shopTarget ? 'Sign in to continue shopping.' : null
+    : details ? 'Step 2 of 2 · Optional details' : 'Step 1 of 2 · Choose how you’ll use HyGrow.';
+  const signupEmail = field('Email address',email,value=>{setEmail(value);setSignupEmailError('');},Mail,{
+    keyboardType:'email-address',autoCapitalize:'none',autoComplete:'email',autoCorrect:false,maxLength:254,
+    'aria-invalid':Boolean(signupEmailError),
+    onBlur:()=>{if(email.trim()&&!isValidSignupEmail(email)) setSignupEmailError('Enter a valid email address.');},
+  });
+  const addressFields = <>
+    {role === 'farmer' && <View style={styles.row}>
+      {field('Farm name',farmName,setFarmName,undefined,{maxLength:100},true)}
+      {field('Farm location',farmLocation,setFarmLocation,undefined,{maxLength:200},true)}
+    </View>}
+    {field(role === 'farmer' ? 'Street address' : 'Delivery address',address,setAddress,MapPin,{maxLength:500,autoComplete:'street-address'})}
+    <View style={styles.row}>
+      {field('City',city,setCity,undefined,{maxLength:100,autoComplete:'address-level2'},true)}
+      {field('State',state,setState,undefined,{maxLength:100,autoComplete:'address-level1'},true)}
+      {tiny && field('Postal code',pincode,setPincode,undefined,{maxLength:20,autoComplete:'postal-code'},true)}
+    </View>
+    {!tiny && field('Postal code',pincode,setPincode,undefined,{maxLength:20,autoComplete:'postal-code'})}
+    <MobileNumberField region={phoneRegion} number={phone} onRegion={setPhoneRegion} onNumber={setPhone} disabled={busy}/>
+  </>;
+  return <>
+    <Head><title>{title} | HyGrow</title></Head>
+    <AuthStage title={title} description={description} leaving={leaving}
+      mode={resetOpen?'recover':isLoginState?'signin':'signup'}
+      notice={<FloatingNotice offset={insets.top + spacing.sm}
+        message={error || (short && !isLoginState && signupEmailError) || (resetSent ? 'If this email is verified for a HyGrow password account, you’ll receive a reset link.' : '')}
+        kind={error || signupEmailError ? 'error' : 'success'} onDismiss={()=>{setError('');setSignupEmailError('');setResetSent(false);}}/>}>
+      <View style={styles.fields}>
+        {isLoginState ? <>
+          {field('Email address', loginEmail, value=>{setLoginEmail(value);setResetSent(false);},Mail,{
+            keyboardType:'email-address',autoCapitalize:'none',autoCorrect:false,autoComplete:resetOpen?'email':'username',
+            returnKeyType:resetOpen?'send':'next',onSubmitEditing:resetOpen?handleReset:()=>loginPasswordField.current?.focus(),
+          })}
+          {resetOpen ? <>
+            {action(resetSent?'Resend link':'Send reset link',handleReset)}
+            {link('Back to sign in',showLogin)}
+          </> : <>
+            {passwordField()}
+            <View style={styles.forgot}>{link('Forgot password?',()=>navigateAccount('/forgot-password'))}</View>
+            {action('Sign in', handleLogin)}
+          </>}
+        </> : details ? <>
+          {addressFields}
+          <View style={styles.row}>
+            <PressableScale accessibilityRole="button" accessibilityLabel="Back" disabled={busy} style={styles.secondary}
+              onPress={()=>setSignupStep(1)}><ArrowLeft color={themeColors.text} size={17}/><Text style={styles.label}>Back</Text></PressableScale>
+            <View style={{flex:1}}>{action('Create account',()=>handleSignup())}</View>
+          </View>
+          {link('Skip for now',()=>handleSignup(true))}
+        </> : <>
+          <View style={styles.row} accessibilityRole="radiogroup" accessibilityLabel="How will you use HyGrow?">
+            {ROLES.map(({key,label,icon:Icon,description:hint})=>{
+              const selected = key===role;
+              return <PressableScale key={key} style={[styles.role,selected && styles.selected]}
+                accessibilityRole="radio" accessibilityLabel={label} accessibilityHint={hint}
+                accessibilityState={{checked:selected}} aria-checked={selected} disabled={busy}
+                onPress={()=>{setRole(key);setError('');}}>
+                <Icon size={18} color={selected?themeColors.accent:themeColors.textSecondary}/>
+                <Text style={[styles.label,selected && styles.highlight]}>{label}</Text>
+                {selected && width>=360 && <CheckCircle2 size={16} color={themeColors.accent}/>}
+              </PressableScale>;
+            })}
+          </View>
+          {field('Full name',name,setName,UserIcon,{autoComplete:'name',maxLength:100})}
+          {signupEmail}
+          {Boolean(signupEmailError) && !error && !short && <Text style={styles.fieldError} accessibilityRole="alert">{signupEmailError}</Text>}
+          {passwordField(true)}
+          {action('Continue',advance)}
+        </>}
+      </View>
+      {!resetOpen && !details && height >= 280 && <>
+        {height>=310 && renderGoogleButton()}
+        {isLoginState ? link('Create an account',showSignup,'New to HyGrow? ') : link('Sign in',showLogin,'Already registered? ')}
+      </>}
+    </AuthStage>
+  </>;
 }
 
-const createStyles = (colors, isMobile) =>
-  StyleSheet.create({
-    container: {
-      flex: 1,
-      backgroundColor: colors.highlight,
-    },
-    centeredContainer: {
-      flexGrow: 1,
-      justifyContent: 'center',
-      alignItems: 'center',
-      paddingHorizontal: isMobile ? 16 : spacing.lg,
-    },
-    homeLink: {
-      minHeight: 44,
-      marginTop: spacing.md,
-      flexDirection: 'row',
-      gap: spacing.sm,
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-    homeLinkText: { ...buttonLabelAlignment, color: colors.accent, fontWeight: '600', flexShrink: 1 },
-    authLayout: { width: '100%', maxWidth: 560, gap: spacing.md },
-    splitLayout: { maxWidth: 1120, height: 650, flexDirection: 'row', alignItems: 'stretch', gap: spacing.lg },
-    signInLayout: { flexDirection: 'row-reverse' },
-    welcomePanel: { overflow: 'hidden', borderWidth: 1, borderColor: colors.border,
-      borderRadius: isMobile ? 18 : 24, backgroundColor: colors.warm },
-    welcomePanelWide: { flex: 1, minWidth: 0 },
-    welcomePhoto: { flexGrow: 1, minHeight: isMobile ? 84 : 155, padding: spacing.md, alignItems: 'flex-start' },
-    welcomeImage: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
-    welcomeBrand: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, backgroundColor: colors.surface,
-      padding: spacing.sm, paddingRight: spacing.md, borderRadius: borderRadius.md },
-    welcomeBrandText: { color: colors.text, fontSize: 18, fontWeight: '800' },
-    welcomeCopy: { gap: spacing.xs, padding: isMobile ? spacing.md : spacing.lg },
-    welcomeTitle: { fontFamily: displayFont, fontSize: isMobile ? 24 : 30, fontWeight: '700', color: colors.text, letterSpacing: -0.6 },
-    welcomeTitleWide: { fontSize: 42, letterSpacing: -1.2 },
-    welcomeDescription: { color: colors.textSecondary, fontSize: isMobile ? 14 : 16, lineHeight: isMobile ? 19 : 23 },
-    welcomeAccount: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, marginTop: spacing.sm },
-    welcomeAction: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44,
-      paddingHorizontal: spacing.md, borderRadius: borderRadius.md, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.borderStrong },
-    welcomeActionText: { color: colors.accent, fontSize: 14, fontWeight: '700' },
-    formColumn: { flex: 1, minWidth: 0, width: undefined, borderWidth: 1, borderColor: colors.border,
-      borderRadius: 24, backgroundColor: colors.surface, overflow: 'hidden' },
-    formViewport: { flex: 1 },
-    formViewportContent: { flexGrow: 1, justifyContent: 'center' },
-    cardWrapper: { width: '100%', maxWidth: 560 },
-    googleButton: {
-      minHeight: 48,
-      flexDirection: 'row',
-      gap: spacing.sm,
-      alignItems: 'center',
-      justifyContent: 'center',
-      borderWidth: 1,
-      borderColor: colors.borderStrong,
-      borderRadius: borderRadius.md,
-      backgroundColor: colors.surface,
-      marginTop: spacing.sm,
-      paddingHorizontal: spacing.md,
-    },
-    googleButtonText: {
-      ...buttonLabelAlignment,
-      color: colors.text,
-      fontWeight: '700',
-      fontSize: 15,
-    },
-    googleStatus: { position: 'absolute', top: spacing.md, bottom: 0, left: 0, right: 0, justifyContent: 'center' },
-    googleError: { color: colors.textSecondary, textAlign: 'center', fontSize: 13, lineHeight: 17 },
-    cardFace: {
-      width: '100%',
-      borderRadius: isMobile ? 18 : 24,
-      backgroundColor: colors.surface,
-      borderWidth: 1,
-      borderColor: colors.border,
-      overflow: 'hidden',
-    },
-    cardInner: {
-      width: '100%',
-    },
-    cardFaceWide: { backgroundColor: 'transparent', borderWidth: 0 },
-    scrollContent: {
-      flexGrow: 1,
-      paddingVertical: isMobile ? spacing.lg : 36,
-      paddingHorizontal: isMobile ? 12 : 36,
-    },
-    header: {
-      alignItems: 'center',
-      marginBottom: isMobile ? spacing.md : spacing.lg,
-    },
-    stepTrack: { flexDirection: 'row', gap: spacing.xs, marginTop: spacing.sm, width: 104 },
-    stepSegment: { height: 4, flex: 1, borderRadius: borderRadius.sm, backgroundColor: colors.borderStrong },
-    stepComplete: { backgroundColor: colors.accent },
-    title: {
-      fontFamily: displayFont,
-      fontSize: isMobile ? 30 : 36,
-      fontWeight: '800',
-      color: colors.text,
-      letterSpacing: -0.5,
-      textAlign: 'center',
-      marginBottom: 6,
-    },
-    subtitle: {
-      fontSize: 14,
-      color: colors.textSecondary,
-      textAlign: 'center',
-      lineHeight: 18,
-      maxWidth: 340,
-    },
-    formContent: {
-      width: isMobile ? '96%' : '100%',
-      maxWidth: 504,
-      alignSelf: 'center',
-    },
-    fieldsGroup: {
-      marginBottom: spacing.sm,
-    },
-    sectionSubtitle: {
-      fontSize: 13,
-      fontWeight: '700',
-      color: colors.textSecondary,
-      textTransform: 'uppercase',
-      letterSpacing: 0.8,
-      marginBottom: 10,
-    },
-    inputGroupLabel: {
-      fontSize: 13,
-      fontWeight: '700',
-      color: colors.textSecondary,
-      letterSpacing: 0.5,
-      marginBottom: 8,
-    },
-    roleContainer: {
-      flexDirection: 'row',
-      gap: isMobile ? 6 : 10,
-      marginBottom: spacing.xs,
-    },
-    roleDescription: { color: colors.textSecondary, fontSize: 13, lineHeight: 18, marginBottom: spacing.md },
-    roleCard: {
-      flex: 1,
-      flexDirection: isMobile ? 'column' : 'row',
-      alignItems: 'center',
-      gap: 8,
-      paddingVertical: 12,
-      paddingHorizontal: isMobile ? 6 : 12,
-      borderRadius: 12,
-      borderWidth: 1,
-      borderColor: colors.border,
-      backgroundColor: colors.surfaceLight,
-
-      minWidth: 0, justifyContent: 'center'
-    },
-    roleCardActive: {
-      backgroundColor: colors.primary + '18',
-      borderColor: colors.primary,
-    },
-    roleIconWrap: {
-      width: 32,
-      height: 32,
-      borderRadius: 8,
-      backgroundColor: colors.background,
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-    roleIconWrapActive: {
-      backgroundColor: colors.primary + '25',
-    },
-    roleLabel: {
-      fontSize: isMobile ? 12 : 14,
-      fontWeight: '600',
-      color: colors.textSecondary,
-
-      textAlign: 'center', flexShrink: 1
-    },
-    roleLabelActive: {
-      color: colors.accent,
-      fontWeight: '700',
-    },
-    inputWrapper: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      minHeight: 50,
-      backgroundColor: colors.surfaceLight,
-      borderWidth: 1,
-      borderColor: colors.border,
-      borderRadius: 12,
-      marginBottom: spacing.md,
-      position: 'relative',
-
-      minWidth: 0, maxWidth: '100%'
-    },
-    inputIcon: {
-      marginLeft: 14,
-    },
-    signupEmailError: { color: colors.danger, fontSize: 13, marginBottom: spacing.md },
-    inputWithIcon: {
-      flex: 1,
-      paddingVertical: 13,
-      paddingLeft: 10,
-      paddingRight: 42,
-      fontSize: 15,
-      color: colors.text,
-
-      minWidth: 0
-    },
-    inputWithoutIcon: { paddingLeft: 14, paddingRight: 14 },
-    eyeIcon: {
-      position: 'absolute',
-      right: 14,
-      padding: 4,
-    },
-    row: {
-      flexDirection: isMobile ? 'column' : 'row',
-    },
-    primaryButton: {
-      backgroundColor: colors.action,
-      paddingVertical: 14,
-      borderRadius: 12,
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginTop: spacing.xs,
-    },
-    buttonInner: {
-      maxWidth: '100%',
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 8,
-    },
-    primaryButtonText: {
-      ...buttonLabelAlignment,
-      flexShrink: 1,
-      color: colors.actionText,
-      fontSize: 16,
-      fontWeight: '700',
-      letterSpacing: -0.2,
-    },
-    secondaryButton: {
-      backgroundColor: colors.surfaceLight,
-      borderWidth: 1,
-      borderColor: colors.border,
-      paddingVertical: 14,
-      borderRadius: 12,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    secondaryButtonText: {
-      ...buttonLabelAlignment,
-      flexShrink: 1,
-      color: colors.text,
-      fontSize: 15,
-      fontWeight: '600',
-    },
-    switchModeButton: {
-      marginTop: spacing.lg,
-      alignItems: 'center',
-      paddingVertical: 8,
-    },
-    resetAction: {
-      minHeight: 44,
-      justifyContent: 'center',
-      alignSelf: 'center',
-    },
-    forgotAction: {
-      alignSelf: 'flex-end',
-      marginTop: -spacing.sm,
-    },
-    switchModeText: {
-      fontSize: 14,
-      color: colors.textSecondary,
-
-      textAlign: 'center'
-    },
-    switchModeHighlight: {
-      color: colors.accent,
-      fontWeight: '700',
-    },
+const createStyles = (c, short, tiny, width) => {
+  const height = tiny ? 40 : short ? 46 : 54;
+  const space = tiny ? 5 : short ? 10 : 14;
+  const row = {flexDirection:'row',alignItems:'center',justifyContent:'center',gap:8};
+  const button = {...row, minHeight:height, borderRadius:14, paddingHorizontal:12};
+  const outline = {borderColor:c.borderStrong,borderWidth:1};
+  return StyleSheet.create({
+    fields:{gap:space},
+    inputWrapper:{...row,...outline,minHeight:height,paddingLeft:width<360?10:15,paddingRight:10,
+      borderRadius:14,backgroundColor:c.surface, minWidth:0},
+    paired:{flex:1,paddingHorizontal:10},
+    input:{flex:1,minWidth:0,fontSize:16,color:c.text,minHeight:height-2,padding:0},
+    eyeIcon:{height:42,width:42,marginRight:-7,alignItems:'center',justifyContent:'center'},
+    fieldError:{color:c.danger,fontSize:14},
+    forgot:{alignSelf:'flex-end',marginVertical:tiny?-5:short?-7:-10},
+    primaryButton:{...button,backgroundColor:c.action},
+    primaryButtonText:{textAlign:'center',includeFontPadding:false,color:c.actionText,fontSize:14,fontWeight:'700'},
+    secondary:{...button,...outline},
+    row:{...row,alignItems:'stretch'},
+    role:{...button,...outline,minWidth:0,flex:1,paddingHorizontal:6,backgroundColor:c.surface},
+    selected:{borderColor:c.accent,backgroundColor:c.activeTint},
+    label:{color:c.text,fontSize:14,fontWeight:'700'},
+    link:{alignItems:'center',justifyContent:'center',minHeight:tiny?32:44},
+    linkText:{fontSize:14,color:c.textSecondary,textAlign:'center'},
+    highlight:{fontWeight:'700',color:c.accent},
+    googleButton:{...button,...outline,marginTop:space},
+    googleButtonText:{color:c.text,fontSize:14,fontWeight:'600'},
+    googleStatus:{justifyContent:'center',...StyleSheet.absoluteFill},
+    googleError:{color:c.textSecondary,fontSize:14,textAlign:'center'},
   });
+};

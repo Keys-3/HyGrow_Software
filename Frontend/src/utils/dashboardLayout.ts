@@ -13,6 +13,18 @@ export function dashboardSensorRows(count: number, width: number, gap: number, f
 
 export const DASHBOARD_SENSOR_MIN_HEIGHT = 244;
 
+// Reserve a full touch target for pagination only when all rows cannot fit.
+// Never clip a warning or shrink text to squeeze it into a short viewport.
+export function dashboardPageLayout(count: number, height: number, gap: number, fontScale: number) {
+  const minimum = Math.ceil(98 * Math.max(1, fontScale));
+  const rowSpace = (rows: number) => rows * (minimum + gap) - gap;
+  const paged = height > 0 && count > 1 && rowSpace(count) > height;
+  const available = height - (paged ? 52 : 0);
+  const perPage = paged ? Math.max(1, Math.floor((available + gap) / (minimum + gap))) : Math.max(1, count);
+  const pageCount = Math.max(1, Math.ceil(count / perPage));
+  return { perPage, pageCount, tight: height > 0 && (available + gap) / perPage - gap < 175 * Math.max(1, fontScale) };
+}
+
 // Keep the grower's chosen order within each severity group.
 export function sensorPriority({ status, health, value }: {
   status: string; health?: string; value: number | null;

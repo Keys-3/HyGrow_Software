@@ -62,14 +62,6 @@ input, textarea { caret-color: var(--hg-ink); }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  [data-hygrow-auth-wide="true"][data-hygrow-auth-mode="signup"] [data-hygrow-auth-panel="form"],
-  [data-hygrow-auth-wide="true"][data-hygrow-auth-mode="signin"] [data-hygrow-auth-panel="welcome"] {
-    --hg-auth-offset: -52%;
-  }
-  [data-hygrow-auth-wide="true"][data-hygrow-auth-mode="signup"] [data-hygrow-auth-panel="welcome"],
-  [data-hygrow-auth-wide="true"][data-hygrow-auth-mode="signin"] [data-hygrow-auth-panel="form"] {
-    --hg-auth-offset: 52%;
-  }
   [data-hygrow-auth-phase="entering"] [data-hygrow-auth-panel] {
     animation: hg-auth-flow-in 360ms cubic-bezier(.2, .74, .24, 1) both;
   }
@@ -80,12 +72,12 @@ input, textarea { caret-color: var(--hg-ink); }
     animation: hg-auth-flow-out 220ms cubic-bezier(.45, 0, .7, .45) both;
   }
   @keyframes hg-auth-flow-in {
-    from { opacity: 0; transform: translateX(var(--hg-auth-offset, 0%)); }
+    from { opacity: 0; transform: translateY(9px); }
     to { opacity: 1; transform: translateX(0); }
   }
   @keyframes hg-auth-flow-out {
     from { opacity: 1; transform: translateX(0); }
-    to { opacity: 0; transform: translateX(var(--hg-auth-offset, 0%)); }
+    to { opacity: 0; transform: translateY(-7px); }
   }
 }
 

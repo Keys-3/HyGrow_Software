@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, AppState, Modal, StyleSheet, Text, View } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import { useReducedMotion } from 'react-native-reanimated';
-import { ChevronLeft, ChevronRight, Maximize2, Pause, Play, X } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useThemeColors } from '../theme/theme';
 import { getCropImage } from '../utils/cropImages';
@@ -33,7 +33,7 @@ export default function ProductGallery({ product, paused }: { product:Product; p
   const insets = useSafeAreaInsets();
   const [current,setCurrent] = useState(0);
   const [failed,setFailed] = useState<number[]>([]);
-  const [playing,setPlaying] = useState(!reduced);
+  const [interacted,setInteracted] = useState(false);
   const [foreground,setForeground] = useState(AppState.currentState === 'active');
   const [zoom,setZoom] = useState(false);
   const fade = useRef(new Animated.Value(1)).current;
@@ -46,10 +46,10 @@ export default function ProductGallery({ product, paused }: { product:Product; p
     return () => subscription.remove();
   }, []);
   useEffect(() => {
-    if (!focused || !foreground || !playing || paused || zoom || n < 2) return;
+    if (!focused || !foreground || reduced || interacted || paused || zoom || n < 2) return;
     const timer = setInterval(() => setCurrent(i => (i + 1) % n), 6500);
     return () => clearInterval(timer);
-  }, [n, focused, foreground, playing, paused, zoom]);
+  }, [n, focused, foreground, reduced, interacted, paused, zoom]);
   useEffect(() => {
     if (reduced) return;
     fade.setValue(0.65);
@@ -57,7 +57,7 @@ export default function ProductGallery({ product, paused }: { product:Product; p
     motion.start();
     return () => motion.stop();
   }, [index, fade, reduced]);
-  const choose = (i:number) => { setPlaying(false); setCurrent((i + n) % n); };
+  const choose = (i:number) => { setInteracted(true); setCurrent((i + n) % n); };
   const control = (label:string, Icon:typeof X, press:() => void) =>
     <PressableScale accessibilityRole="button" accessibilityLabel={label} onPress={press}
       style={[styles.icon,{ backgroundColor:c.surface }]}><Icon size={18} color={c.text} /></PressableScale>;
@@ -67,17 +67,15 @@ export default function ProductGallery({ product, paused }: { product:Product; p
   </>;
   const photo = images[index];
   return <View style={{ gap:8 }}>
-    <View style={[styles.frame,{ backgroundColor:c.surfaceLight }]}>
-      <Animated.View style={[StyleSheet.absoluteFill,{ opacity:fade }]}>
+    <PressableScale accessibilityRole="button" testID="market-product-photo" activeScale={1}
+      accessibilityLabel={`View ${product.title} full screen, ${photo.label} ${index + 1} of ${n}`}
+      onPress={() => { setInteracted(true); setZoom(true); }}
+      style={[styles.frame,{ backgroundColor:c.surfaceLight }]}>
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill,{ opacity:fade }]}>
         <SafeImage source={photo.source} style={styles.image} resizeMode="cover"
-          accessibilityLabel={product.title + ' · ' + photo.label + ' ' + (index + 1) + ' of ' + n}
           onError={() => { if (photo.id) setFailed(prev => [...prev,photo.id]); }} />
       </Animated.View>
-      <View style={styles.actions}>
-        {n > 1 && control(playing ? 'Pause photos' : 'Play photos', playing ? Pause : Play, () => setPlaying(!playing))}
-        {control('Enlarge photo', Maximize2, () => { setPlaying(false); setZoom(true); })}
-      </View>
-    </View>
+    </PressableScale>
     <View style={styles.row}>
       {n > 1 && images.map((item,i) => <PressableScale key={item.id} onPress={() => choose(i)}
         accessibilityRole="button" accessibilityState={{ selected:index === i }} accessibilityLabel={'Show photo ' + (i + 1)}
@@ -101,7 +99,6 @@ export default function ProductGallery({ product, paused }: { product:Product; p
 const styles = StyleSheet.create({
   frame:{ width:'100%', aspectRatio:1.6, borderRadius:18, overflow:'hidden' },
   image:{ width:'100%', height:'100%' },
-  actions:{ position:'absolute', top:10, right:10, flexDirection:'row', gap:8 },
   row:{ flexDirection:'row', alignItems:'center', gap:6, flexWrap:'wrap' },
   icon:{ width:44, height:44, borderRadius:22, alignItems:'center', justifyContent:'center' },
   thumb:{ width:48, height:46, padding:2, borderRadius:11, borderWidth:2 },

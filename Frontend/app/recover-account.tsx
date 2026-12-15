@@ -1,13 +1,10 @@
-import { BotanicalSprig } from '../src/components/BotanicalSprig';
+import { AuthStage } from '../src/components/auth/AuthStage';
 import { useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import Head from 'expo-router/head';
 import { CommonActions } from 'expo-router/react-navigation';
-import { BrandIcon } from '../src/components/BrandIcon';
-import { PageScrollView } from '../src/components/layout/PageScrollView';
 import { PressableScale } from '../src/components/PressableScale';
-import { SettingsCard } from '../src/components/SettingsLayout';
 import { confirmCoolifyAccountLink, coolifyMinimumPasswordLength, restoreCoolifyAccount } from '../src/services/coolifyAccount';
 import useAppStore from '../src/store/useAppStore';
 import { borderRadius, spacing, typography, useThemeColors } from '../src/theme/theme';
@@ -86,14 +83,9 @@ export default function RecoverAccount() {
     else router.replace('/login');
   }
 
-  return <PageScrollView contentContainerStyle={styles.page} automaticallyAdjustKeyboardInsets>
+  return <AuthStage title={title} description={instructions} mode="recover">
     <Head><meta name="referrer" content="no-referrer" /></Head>
-    <SettingsCard style={styles.card}>
-      <View style={styles.heading}>
-        <View style={styles.emblem}><BotanicalSprig width={72} /><BrandIcon size={44} /><BotanicalSprig width={72} mirror /></View>
-        <Text role="heading" aria-level={1} style={[typography.h1, { color: theme.text, textAlign: 'center' }]}>{title}</Text>
-        <Text style={[typography.body, { color: theme.textSecondary, textAlign: 'center' }]}>{instructions}</Text>
-      </View>
+    <View style={styles.card}>
       {valid && resetting && <>
         <TextInput accessibilityLabel="New password" placeholder="New password" placeholderTextColor={theme.textMuted}
           value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" maxLength={128}
@@ -109,15 +101,12 @@ export default function RecoverAccount() {
           {busy ? 'Please wait…' : valid ? (resetting ? 'Reset password' : 'Confirm') : (linkToSettings ? 'Back to security settings' : 'Go to sign-in')}
         </Text>
       </PressableScale>
-    </SettingsCard>
-  </PageScrollView>;
+    </View>
+  </AuthStage>;
 }
 
 const styles = StyleSheet.create({
-  page: { flexGrow: 1, justifyContent: 'center', padding: spacing.md, maxWidth: 592 },
-  emblem: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  heading: { alignItems: 'center', gap: spacing.sm, marginBottom: spacing.sm },
-  card: { padding: spacing.lg, gap: spacing.md, width: '100%' },
+  card: { gap: spacing.md, width: '100%' },
   field: { ...typography.body, minHeight: 48, borderWidth: 1, borderRadius: borderRadius.md, paddingHorizontal: spacing.md },
   action: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: borderRadius.md, padding: spacing.sm },
   actionText: { ...typography.body, fontWeight: '700' },

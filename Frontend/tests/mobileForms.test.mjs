@@ -15,27 +15,25 @@ function stylesFor(path, width, os = 'android') {
     buttonLabelAlignment: { textAlign: 'center', includeFontPadding: false },
   });
   const colors = new Proxy({ adapt: (light) => light }, { get: (target, key) => target[key] ?? '#123456' });
-  return factory(colors, path.endsWith('/AccountForm.js') ? width < 600 : width);
+  return path.endsWith('/AccountForm.js') ? factory(colors, width < 360, false, width) : factory(colors, width);
 }
 
 test('signup phone role cards and contact fields fit without horizontal expansion', () => {
   for (const os of ['android', 'ios', 'web']) for (const width of [320, 360, 390, 430]) {
     const styles = stylesFor('../src/components/auth/AccountForm.js', width, os);
-    assert.equal(styles.roleCard.flexDirection, 'column');
-    assert.equal(styles.roleCard.minWidth, 0);
-    assert.equal(styles.inputWithIcon.minWidth, 0);
-    assert.equal(styles.row.flexDirection, 'column');
-    assert.equal(styles.formContent.width, '96%');
+    assert.equal(styles.role.flex, 1);
+    assert.equal(styles.role.minWidth, 0);
+    assert.equal(styles.input.minWidth, 0);
+    assert.equal(styles.paired.flex, 1);
+    assert.equal(styles.inputWrapper.minWidth, 0);
     assert.equal(styles.primaryButtonText.textAlign, 'center');
     assert.equal(styles.primaryButtonText.includeFontPadding, false);
   }
   for (const [width, os] of [[834, 'ios'], [1194, 'ios'], [834, 'web'], [1440, 'web']]) {
     const styles = stylesFor('../src/components/auth/AccountForm.js', width, os);
-    assert.equal(styles.cardWrapper.maxWidth, 560);
-    assert.equal(styles.title.fontFamily, 'Georgia');
-    assert.equal(styles.formContent.maxWidth, 504);
-    assert.equal(styles.roleCard.flexDirection, 'row');
-    assert.equal(styles.desktopIdentity, undefined);
+    assert.equal(styles.role.flexDirection, 'row');
+    assert.equal(styles.role.minHeight, 54);
+    assert.equal(styles.row.flexDirection, 'row');
   }
 });
 
@@ -80,5 +78,10 @@ test('the account form mounts its interactive content independently of the app b
   const form = ast.program.body.find(node => node.type === 'ExportDefaultDeclaration').declaration;
   const layout = form.body.body.at(-1).argument;
   const children = layout.children.filter(node => node.type === 'JSXElement');
-  assert.ok(children.some(node => node.openingElement.name.name === 'KeyboardAvoidingView'));
+  assert.ok(children.some(node => node.openingElement.name.name === 'AuthStage'));
+  const stage = fs.readFileSync(new URL('../src/components/auth/AuthStage.js', import.meta.url), 'utf8');
+  assert.match(stage, /<KeyboardAvoidingView/);
+  assert.doesNotMatch(stage + source, /<ScrollView|<Image|adminPasskey|key: 'admin'/);
+  assert.match(source, /key: 'farmer'/);
+  assert.match(source, /key: 'customer'/);
 });

@@ -4,7 +4,7 @@ import { plantTrendPoints } from '../src/utils/plantTrendPoints.ts';
 import { plantTrendDistribution } from '../src/utils/plantTrendDistribution.ts';
 import { createFarmDayStart, nextCalendarDay, plantLogWindow } from '../src/utils/plantLogWindow.ts';
 import { recentDashboardHistory } from '../src/utils/dashboardTelemetry.ts';
-import { dashboardSensorRows, sensorPriority } from '../src/utils/dashboardLayout.ts';
+import { dashboardPageLayout, dashboardSensorRows, sensorPriority } from '../src/utils/dashboardLayout.ts';
 
 test('pie chart counts measured points with their own target and preserves missing target history', () => {
   const points = [
@@ -140,4 +140,12 @@ test('dashboard puts urgent readings first without shuffling ties or treating st
   ];
   readings.sort((a, b) => sensorPriority(a) - sensorPriority(b));
   assert.deepEqual(readings.map(item => item.key), ['ph', 'humidity', 'level', 'water', 'air', 'light']);
+});
+
+test('dashboard fits the reading grid to the measured space and keeps short pages reachable', () => {
+  assert.deepEqual(dashboardPageLayout(2, 416, 16, 1), { perPage: 2, pageCount: 1, tight: false });
+  assert.deepEqual(dashboardPageLayout(3, 320, 8, 1), { perPage: 3, pageCount: 1, tight: true });
+  assert.deepEqual(dashboardPageLayout(8, 420, 8, 1), { perPage: 3, pageCount: 3, tight: true });
+  assert.equal(dashboardPageLayout(7, 140, 8, 1.3).pageCount, 7);
+  assert.equal(dashboardPageLayout(0, 0, 8, 1).pageCount, 1);
 });
