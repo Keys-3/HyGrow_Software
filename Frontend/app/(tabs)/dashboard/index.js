@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Activity, ArrowRight, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, ClipboardList, CloudOff, Settings2, WifiOff, X } from 'lucide-react-native';
 import { useIsFocused, useRouter } from 'expo-router';
+import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DashboardAlerts } from '../../../src/components/DashboardAlerts';
@@ -21,11 +22,11 @@ import { refreshOwnedDevices } from '../../../src/store/deviceDirectory';
 import { borderRadius, buttonLabelAlignment, spacing, typography, useThemeColors } from '../../../src/theme/theme';
 import { getDesktopSidebarMetrics } from '../../../src/utils/appNavigation';
 import { SENSOR_CONFIG } from '../../../src/utils/constants';
-import { formatSensorValue } from '../../../src/utils/helpers';
+import { formatSensorValue, getSensorStatus } from '../../../src/utils/helpers';
 import { targetStatus } from '../../../src/utils/plantThresholds';
 import { SENSOR_CHANNELS } from '../../../src/utils/sensorPreferences';
 import { alertEligible, formatSampleAge, freshness, SENSOR_HEALTH_KEYS, telemetrySourceName } from '../../../src/utils/telemetry';
-import { dashboardPageLayout, dashboardSensorRows } from '../../../src/utils/dashboardLayout';
+import { dashboardPageLayout, dashboardSensorRows, sensorPriority } from '../../../src/utils/dashboardLayout';
 import { dashboardTrendPoints, recentDashboardHistory } from '../../../src/utils/dashboardTelemetry';
 
 const dashboardLabels = { ...SENSOR_CHANNELS, tds: 'Total dissolved solids', vpd: 'Vapor pressure deficit' };
@@ -49,6 +50,69 @@ function ReadingTimestamp({ reading, style }) {
   </Text>;
 }
 
+function SensorPages({ rows, width, perPage, pageCount, styles, accent, onLayout, children: renderRow }) {
+  const scroll = useRef(null);
+  const drag = useRef(null);
+  const [currentPage, setPage] = useState(0);
+  const reduced = useReducedMotion();
+  if (pageCount === 1) return (
+    <View style={styles.grid} testID="dashboard-sensor-grid" onLayout={onLayout}>
+      {rows.map(row => renderRow(row, true))}
+    </View>
+  );
+
+  const navigate = step => {
+    const next = (currentPage + step + pageCount) % pageCount;
+    scroll.current?.scrollTo({ x: next * width, y: 0, animated: !reduced && Math.abs(next - currentPage) === 1 });
+  };
+  // Touch and trackpads use native scrolling. A mouse drag should never open the chart.
+  const mouse = Platform.OS !== 'web' ? {} : {
+    onPointerDown: event => {
+      if (event.pointerType === 'mouse' && event.button === 0) drag.current = { x: event.clientX, y: event.clientY };
+    },
+    onPointerMove: event => {
+      const start = drag.current;
+      if (!start || !event.buttons || start.captured) return;
+      const dx = Math.abs(event.clientX - start.x);
+      if (dx > 9 && dx > Math.abs(event.clientY - start.y)) {
+        start.captured = true;
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }
+    },
+    onPointerCancel: () => { drag.current = null; },
+    onPointerUp: event => {
+      const start = drag.current;
+      drag.current = null;
+      if (start?.captured && Math.abs(event.clientX - start.x) > 36) navigate(event.clientX < start.x ? 1 : -1);
+    },
+  };
+  return <>
+    <View style={styles.pages} onLayout={onLayout} testID="dashboard-sensor-grid" {...mouse}>
+      <ScrollView horizontal pagingEnabled ref={scroll} showsHorizontalScrollIndicator={false}
+        testID="dashboard-sensor-pager" directionalLockEnabled scrollEventThrottle={32}
+        onScroll={({ nativeEvent }) => setPage(Math.max(0, Math.min(pageCount - 1, Math.round(nativeEvent.contentOffset.x / width))))}>
+        {Array.from({ length: pageCount }, (_, i) => (
+          <View key={i} style={[styles.grid, { width }]} aria-hidden={i !== currentPage}
+            importantForAccessibility={i === currentPage ? 'auto' : 'no-hide-descendants'}>
+            {rows.slice(i * perPage, (i + 1) * perPage).map(row => renderRow(row, i === currentPage))}
+          </View>
+        ))}
+      </ScrollView>
+    </View>
+    <View style={styles.pager}>
+      <PressableScale accessibilityRole="button" accessibilityLabel="Previous sensors" style={styles.pageButton}
+        onPress={() => navigate(-1)}>
+        <ChevronLeft size={18} color={accent} />
+      </PressableScale>
+      <Text style={styles.secondary} accessibilityLiveRegion="polite">Sensors · {currentPage + 1} of {pageCount}</Text>
+      <PressableScale accessibilityRole="button" accessibilityLabel="Next sensors" style={styles.pageButton}
+        onPress={() => navigate(1)}>
+        <ChevronRight size={18} color={accent} />
+      </PressableScale>
+    </View>
+  </>;
+}
+
 export default function DashboardScreen() {
   const router = useRouter();
   const focused = useIsFocused();
@@ -63,7 +127,6 @@ export default function DashboardScreen() {
   const [viewport, setViewport] = useState(0);
   const [readingsTop, setReadingsTop] = useState(0);
   const [gridTop, setGridTop] = useState(0);
-  const [page, setPage] = useState(0);
   const [contentWidth, setContentWidth] = useState(null);
   const [showDeviceChooser, setShowDeviceChooser] = useState(false);
   const closeChooser = useRef(null);
@@ -112,21 +175,26 @@ export default function DashboardScreen() {
       : mode !== 'auto' ? telemetrySourceName(mode) + ' unavailable' : isLastKnown ? 'Saved readings' : 'Device offline'
     : directoryUnavailable ? 'Device list unavailable' : noDevices ? 'No device paired' : 'Loading devices';
 
+  const thresholds = targetContext?.thresholds ?? activeSet?.thresholds;
   const sensors = useMemo(() => {
     const recent = recentDashboardHistory(history);
-    return visibleSensorKeys.filter(key => SENSOR_CONFIG[key]).map(key => {
+    const readings = visibleSensorKeys.filter(key => SENSOR_CONFIG[key]).map(key => {
       const config = SENSOR_CONFIG[key];
       const value = current?.[key] ?? null;
+      const range = thresholds?.[key];
+      const status = !live || switchingTo ? 'unknown' : range ? targetStatus(value, range)
+        : thresholds ? 'unknown' : getSensorStatus(key, value);
       return {
-        key, config, value,
+        key, config, value, status, health: current?.sensorStatus?.[SENSOR_HEALTH_KEYS[key]]?.state,
         points: dashboardTrendPoints(recent, key),
       };
     });
-  }, [history, visibleSensorKeys, current]);
+    if (live && !switchingTo) readings.sort((a, b) => sensorPriority(a) - sensorPriority(b));
+    return readings;
+  }, [history, visibleSensorKeys, current, thresholds, live, switchingTo]);
 
-  const thresholds = targetContext?.thresholds ?? activeSet?.thresholds;
   const targets = live && !switchingTo ? sensors.filter(({ key }) => thresholds?.[key] && alertEligible(current, key)) : [];
-  const outside = targets.filter(({ key, value }) => targetStatus(value, thresholds[key]) !== 'normal');
+  const outside = targets.filter(({ status }) => status === 'warning' || status === 'critical');
   const [outsideOnly, setOutsideOnly] = useState(false);
   const filtering = outsideOnly && outside.length > 0;
   useEffect(() => { setOutsideOnly(false); }, [activeSet?.id, focused]);
@@ -143,9 +211,6 @@ export default function DashboardScreen() {
   const gridHeight = viewport - readingsTop - gridTop - Math.max(desktop ? spacing.sm : spacing.md, bottom);
   const { perPage, pageCount, tight: compactHeight } = dashboardPageLayout(sensorRows.length, gridHeight, cardGap, fontScale);
   const tight = compactHeight || (short && pageCount > 1);
-  useEffect(() => setPage(0), [activeSet?.id, filtering, perPage]);
-  const currentPage = Math.min(page, pageCount - 1);
-  const visibleRows = sensorRows.slice(currentPage * perPage, (currentPage + 1) * perPage);
   const canAdjust = Boolean(activeSet?.deviceId);
   if (!desktop && !activeSet && loading) return <DashboardLoadingSkeleton />;
 
@@ -303,24 +368,28 @@ export default function DashboardScreen() {
               </PressableScale>
             </View> : null}
             {firstLoad && sensors.length > 0 ? <View style={styles.grid} accessibilityState={{ busy: true }} onLayout={event => setGridTop(Math.ceil(event.nativeEvent.layout.y))}>
-              {visibleRows.map(row => <View key={row[0].key} style={styles.sensorRow}>
+              {sensorRows.slice(0, perPage).map(row => <View key={row[0].key} style={styles.sensorRow}>
                 {row.map(({ key }) => <View key={key} style={styles.gridItem}>
                   <SkeletonLoader height={tight ? 98 : 156} radius={borderRadius.lg} />
                 </View>)}
               </View>)}
             </View> : null}
-            {(current || switchingTo) && sensors.length > 0 && <View style={styles.grid} testID="dashboard-sensor-grid"
-              onLayout={event => setGridTop(Math.ceil(event.nativeEvent.layout.y))}>
-              {visibleRows.map(row => <View key={row[0].key} style={[styles.sensorRow, styles.liveSensorRow]}>
-                {row.map(({ key, config, value, points }) => <View key={key} style={[styles.gridItem, filtering && styles.filteredCard]}>
+            {(current || switchingTo) && sensors.length > 0 && <SensorPages
+              key={[activeSet?.id, filtering, perPage, pageCount, availableWidth].join(':')}
+              rows={sensorRows} width={availableWidth} perPage={perPage} pageCount={pageCount}
+              styles={styles} accent={theme.accent} onLayout={event => setGridTop(Math.ceil(event.nativeEvent.layout.y))}>
+              {(row, active) => <View key={row[0].key} style={[styles.sensorRow, styles.liveSensorRow]}>
+                {row.map(({ key, config, value, points, status, health }) => <View key={key} style={[styles.gridItem, filtering && styles.filteredCard]}>
                   <SensorCard
+                    active={active}
                     compact={compactCards}
                     tight={tight}
                     thresholds={thresholds}
                     stale={!live}
                     switching={Boolean(switchingTo)}
                     provenance={isLastKnown && !switchingTo ? 'Saved' : undefined}
-                    health={current?.sensorStatus?.[SENSOR_HEALTH_KEYS[key]]?.state}
+                    status={status}
+                    health={health}
                     adviceEligible={live && !switchingTo && alertEligible(current, key)}
                     sensorKey={key}
                     value={value}
@@ -333,19 +402,9 @@ export default function DashboardScreen() {
                     onPress={() => router.push({ pathname: '/dashboard/[sensorId]', params: { sensorId: key, ...(workspace && activeSet?.deviceId && { deviceId: activeSet.deviceId }) } })}
                   />
                 </View>)}
-              </View>)}
-            </View>}
-            {(current || switchingTo) && pageCount > 1 && <View style={styles.pager}>
-              <PressableScale accessibilityRole="button" accessibilityLabel="Previous sensors" style={styles.pageButton}
-                onPress={() => setPage((currentPage + pageCount - 1) % pageCount)}>
-                <ChevronLeft size={18} color={theme.accent} />
-              </PressableScale>
-              <Text style={styles.secondary} accessibilityLiveRegion="polite">Sensors · {currentPage + 1} of {pageCount}</Text>
-              <PressableScale accessibilityRole="button" accessibilityLabel="Next sensors" style={styles.pageButton}
-                onPress={() => setPage((currentPage + 1) % pageCount)}>
-                <ChevronRight size={18} color={theme.accent} />
-              </PressableScale>
-            </View>}
+              </View>}
+            </SensorPages>}
+
           </View>}
         </View>
       </ScrollView>
@@ -452,6 +511,7 @@ function createStyles(theme, desktop, inset, cardGap, safeBottom) {
     noticeTitle: { ...typography.h4, color: theme.text },
     readings: { flexGrow: 1, gap: spacing.sm },
     sectionTitle: { ...typography.h2, fontSize: 20, color: theme.text },
+    pages: { flexGrow: 1, minWidth: 0, width: '100%' },
     grid: { flexGrow: 1, gap: cardGap },
     sensorRow: { flexDirection: 'row', gap: cardGap },
     liveSensorRow: { flexGrow: 1, alignItems: 'stretch' },

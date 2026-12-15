@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { plantTrendPoints } from '../src/utils/plantTrendPoints.ts';
 import { createFarmDayStart, nextCalendarDay, plantLogWindow } from '../src/utils/plantLogWindow.ts';
 import { recentDashboardHistory } from '../src/utils/dashboardTelemetry.ts';
-import { dashboardPageLayout, dashboardSensorRows } from '../src/utils/dashboardLayout.ts';
+import { dashboardPageLayout, dashboardSensorRows, sensorPriority } from '../src/utils/dashboardLayout.ts';
 
 test('dashboard charts discard a two-day browser gap and keep gaps within the recent readings', () => {
   const hour = 3600_000;
@@ -121,4 +121,17 @@ test('dashboard fits the reading grid to the measured space and keeps short page
   assert.deepEqual(dashboardPageLayout(8, 420, 8, 1), { perPage: 3, pageCount: 3, tight: true });
   assert.equal(dashboardPageLayout(7, 140, 8, 1.3).pageCount, 7);
   assert.equal(dashboardPageLayout(0, 0, 8, 1).pageCount, 1);
+});
+
+test('dashboard puts urgent readings first without shuffling ties or treating startup as a fault', () => {
+  const readings = [
+    { key: 'air', status: 'normal', value: 21 },
+    { key: 'humidity', status: 'warning', value: 74 },
+    { key: 'water', status: 'unknown', health: 'error', value: null },
+    { key: 'light', status: 'unknown', health: 'waiting', value: null },
+    { key: 'ph', status: 'critical', value: 9 },
+    { key: 'level', status: 'warning', value: 18 },
+  ];
+  readings.sort((a, b) => sensorPriority(a) - sensorPriority(b));
+  assert.deepEqual(readings.map(item => item.key), ['ph', 'humidity', 'level', 'water', 'air', 'light']);
 });

@@ -28,7 +28,7 @@ export default function SensorTrend({ readings, color, unit, compact = false, sa
   return (
     <View style={[styles.container, compact && styles.compact, inline && styles.inline]}>
       <View {...(Platform.OS === 'web' && { dataSet: { hygrowTrend: 'true' } })}
-        style={[styles.plot, { minHeight: plotHeight ?? (compact ? 26 : HEIGHT), maxHeight: plotHeight ?? 104 }]} onLayout={event => {
+        style={[styles.plot, { minHeight: plotHeight ?? (compact ? 26 : HEIGHT), maxHeight: plotHeight }]} onLayout={event => {
         const { width, height } = event.nativeEvent.layout;
         setPlot({ width, height });
       }}>

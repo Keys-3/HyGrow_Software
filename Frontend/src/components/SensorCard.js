@@ -1,4 +1,3 @@
-import { targetStatus } from '../utils/plantThresholds';
 import { useMemo } from 'react';
 import { View, Text, StyleSheet, Platform } from 'react-native';
 import {
@@ -13,7 +12,7 @@ import {
   Wind,
 } from 'lucide-react-native';
 import { useThemeColors, spacing, borderRadius, typography } from '../theme/theme';
-import { getSensorStatus, getStatusColor, getStatusLabel } from '../utils/helpers';
+import { getStatusColor, getStatusLabel } from '../utils/helpers';
 import PressableScale from './PressableScale';
 import StatusBadge from './StatusBadge';
 import SensorTrend from './SensorTrend';
@@ -33,6 +32,7 @@ const SENSOR_ICONS = {
 
 export default function SensorCard({
   sensorKey,
+  active = true,
   value,
   displayValue = value,
   unit,
@@ -44,6 +44,7 @@ export default function SensorCard({
   stale = false,
   switching = false,
   health,
+  status,
   thresholds,
   adviceEligible = false,
   compact = false,
@@ -54,9 +55,6 @@ export default function SensorCard({
 
   const available = typeof value === 'number' && Number.isFinite(value);
   const range = thresholds?.[sensorKey];
-  const status = !available || stale || provenance ? 'unknown' : range
-    ? targetStatus(value, range)
-    : thresholds ? 'unknown' : getSensorStatus(sensorKey, value);
   const statusColor = getStatusColor(status, theme);
   const advice = criticalSensorAdvice(sensorKey, value ?? null, range, adviceEligible && status === 'critical');
   const IconComponent = SENSOR_ICONS[sensorKey] || Thermometer;
@@ -75,7 +73,7 @@ export default function SensorCard({
   );
 
   return (
-    <PressableScale onPress={onPress} accessibilityRole="button" accessibilityState={{ busy: switching }}
+    <PressableScale onPress={onPress} tabIndex={active ? 0 : -1} accessibilityRole="button" accessibilityState={{ busy: switching }}
       testID={`dashboard-sensor-${sensorKey}`} style={styles.cardContainer}>
       <View
         style={[styles.card, status === 'critical' && { borderColor: theme.danger }, status === 'warning' && { borderColor: theme.warning }]}

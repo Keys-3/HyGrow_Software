@@ -22,3 +22,13 @@ export function dashboardPageLayout(count: number, height: number, gap: number, 
   const pageCount = Math.max(1, Math.ceil(count / perPage));
   return { perPage, pageCount, tight: height > 0 && (available + gap) / perPage - gap < 175 * Math.max(1, fontScale) };
 }
+
+// Keep the grower's chosen order within each severity group.
+export function sensorPriority({ status, health, value }: {
+  status: string; health?: string; value: number | null;
+}) {
+  if (status === 'critical') return 0;
+  if (status === 'warning') return 1;
+  if (health === 'failing' || health === 'error' || (health !== 'waiting' && !Number.isFinite(value))) return 2;
+  return 3;
+}

@@ -482,8 +482,11 @@ export default function SettingsScreen() {
           <View style={styles.detailStack} testID="settings-account-groups">
             <SettingsGroup title="Profile">{accountProfile}</SettingsGroup>
             <SettingsGroup title="Account information">{accountInformation}</SettingsGroup>
-            {isCustomer ? <SettingsGroup title="Delivery">
-              <SettingsRow first title="Delivery addresses" icon={MapPin} onPress={() => openSection('addresses')} />
+            {isCustomer ? <SettingsGroup title="Account settings">
+              {accountLinks.map(({ section: destination, title, icon, iconColor }, index) => (
+                <SettingsRow key={destination} first={index === 0} title={title} icon={icon} iconColor={iconColor}
+                  onPress={() => openSection(destination)} />
+              ))}
             </SettingsGroup> : <SettingsGroup title="Address and location">{locationDetails}</SettingsGroup>}
           </View>
         </View>
@@ -562,9 +565,13 @@ export default function SettingsScreen() {
 
   return (
     <SettingsPage key={section || 'overview'} title={titles[section] || (isCustomer ? 'My account' : 'Settings')}
-      testID="settings-page" backLabel={isCustomer ? 'My account' : 'Settings'} keyboardAware={section === 'addresses' || section === 'notifications' || section === 'security' || (section === 'account' && isEditingProfile)}
+      testID="settings-page" backLabel={isCustomer ? 'Profile' : 'Settings'} keyboardAware={section === 'addresses' || section === 'notifications' || section === 'security' || (section === 'account' && isEditingProfile)}
       contentContainerStyle={section ? styles.detailPage : desktop ? styles.desktopPage : undefined}
-      onBack={section ? () => Platform.OS !== 'web' && router.canGoBack() ? router.back() : router.replace('/settings') : undefined}>
+      onBack={section && !(isCustomer && section === 'account') ? () => {
+        if (isCustomer) router.replace({ pathname: '/settings', params: { section: 'account' } });
+        else if (Platform.OS !== 'web' && router.canGoBack()) router.back();
+        else router.replace('/settings');
+      } : undefined}>
       {section ? details : desktop ? desktopOverview : mobileOverview}
       {!section && <PressableScale testID="settings-sign-out" accessibilityRole="button" style={styles.signOutFooter}
         onPress={openSignOut}>

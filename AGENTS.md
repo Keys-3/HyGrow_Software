@@ -19,6 +19,7 @@
 - Use black, neutral grey, or charcoal for dark-mode surfaces, cards, gradients, and control backgrounds. Green belongs in foreground accents and chart marks.
 - Keep interface copy short. Let headings, control labels, and visual states carry the message. Include setup instructions where the user needs them.
 - Use production screenshots to identify the feature. Check the actual build or deployed revision before reporting verification. Use fixtures or test accounts to validate write paths and confirmations without changing real user records.
+- For UI changes, share a local HTML screenshot gallery in the final reply. Capture each affected screen and key state from the new build on desktop and phone in both themes where supported. Group by screen with changed views first and clickable full-size images. Label older references, use safe fixture data, and keep generated previews outside Git.
 
 ## Verify the result
 
