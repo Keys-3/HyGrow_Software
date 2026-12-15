@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { HttpError } from '../utils/errors.js';
-import { decodeImage, imageType } from '../utils/tempFile.js';
+import { prepareImageUpload } from '../utils/imageUpload.js';
 import { emptyCrop, requireDeviceMember, updateDeviceMember } from './deviceAccess.js';
 import { LIGHT_SENSOR_MAX } from '../utils/cropTargets.js';
 import { estimateStageFields } from '../utils/cropStages.js';
@@ -304,8 +304,9 @@ export function createCycleService(db, { now = Date.now, latestTelemetrySample }
       }
       const hasImage = Object.hasOwn(input, 'imageBase64');
       if (hasImage && !db.cropPhoto) throw new HttpError(400, 'Photo uploads are unavailable.');
-      const bytes = hasImage ? decodeImage(input.imageBase64) : null;
-      const photoHash = bytes ? createHash('sha256').update(bytes).digest('hex') : undefined;
+      const photo = hasImage ? await prepareImageUpload(input.imageBase64) : null;
+      const bytes = photo?.bytes;
+      const photoHash = photo?.sourceHash;
       const notes = bytes && (input.notes === undefined || (typeof input.notes === 'string' && !input.notes.trim()))
         ? '' : requiredText(input.notes, 'Notes', 2000);
       const stage = input.stage === undefined || input.stage === '' ? '' : requiredText(input.stage, 'Stage', 60);
@@ -341,7 +342,7 @@ export function createCycleService(db, { now = Date.now, latestTelemetrySample }
             ...(photoHash && { photoHash }), notes, stage, ...estimated, timestamp: new Date(time).toISOString(), dateString };
           transaction.create(noteRef, observation);
           if (bytes) transaction.createCropPhoto({
-            uid, deviceId, cycleId: ref.id, observationId: observation.id, mimeType: 'image/' + imageType(bytes),
+            uid, deviceId, cycleId: ref.id, observationId: observation.id, mimeType: photo.mimeType,
             bytes, createdAt: new Date(time), permanent: input.permanentPhoto === true,
           });
           return observation;
@@ -365,7 +366,8 @@ export function createCycleService(db, { now = Date.now, latestTelemetrySample }
       if (!deleting && (!input || Array.isArray(input) || typeof input !== 'object' ||
         Object.keys(input).some(key => !['notes', 'stage', 'imageBase64'].includes(key)))) throw new HttpError(400, 'Invalid crop observation.');
       const removePhoto = !deleting && input.imageBase64 === null;
-      const bytes = !deleting && !removePhoto && Object.hasOwn(input, 'imageBase64') ? decodeImage(input.imageBase64) : null;
+      const photo = !deleting && !removePhoto && Object.hasOwn(input, 'imageBase64') ? await prepareImageUpload(input.imageBase64) : null;
+      const bytes = photo?.bytes;
       const note = await db.runTransaction(async transaction => {
         const cycle = requireDeviceCycle((await transaction.get(ref)).data(), deviceId);
         const saved = (await transaction.get(noteRef)).data();
@@ -388,9 +390,9 @@ export function createCycleService(db, { now = Date.now, latestTelemetrySample }
         }
         const { stageSource, stageDay, ...record } = saved;
         const updated = { ...record, notes, stage, ...(stage ? {} : estimateStageFields(cycle, saved.dateString)),
-          ...(bytes && { photoHash: createHash('sha256').update(bytes).digest('hex'), photoVersion: randomUUID() }) };
+          ...(bytes && { photoHash: photo.sourceHash, photoVersion: randomUUID() }) };
         if (bytes) transaction.createCropPhoto({ uid, deviceId, cycleId: ref.id, observationId: noteRef.id,
-          bytes, mimeType: 'image/' + imageType(bytes), createdAt: new Date(now()), permanent: true });
+          bytes, mimeType: photo.mimeType, createdAt: new Date(now()), permanent: true });
         if (removePhoto) {
           delete updated.photoHash;
           delete updated.photoVersion;

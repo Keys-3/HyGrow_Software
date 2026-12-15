@@ -7,7 +7,7 @@ import { PressableScale } from './PressableScale';
 import { useMarketCart } from './MarketCart';
 import { useThemeColors } from '../theme/theme';
 import { money, priorPrice, packSize } from '../utils/marketShop';
-import { getProduceImageSource } from '../utils/produceImages';
+import { marketThumbnail } from '../utils/marketThumbnail';
 
 export function QuantityControl({ listing, full = false, compact = false }) {
   const c = useThemeColors();
@@ -38,11 +38,11 @@ function MarketListingCard({ listing, canBuy, compact, now }) {
   const previous = priorPrice(listing, now);
   const unit = packSize(listing.unit);
   const price = money(listing.price);
-  return <View style={[styles.card, compact && { padding:8, borderRadius:17 }]} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel:'true', productCard:'true' } })}>
+  return <View style={[styles.card, compact && { padding:7, borderRadius:17 }]} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel:'true', productCard:'true' } })}>
     <Link href={{ pathname:'/market/[listingId]', params:{ listingId:listing.id } }} asChild>
       <PressableScale accessibilityRole="link" accessibilityLabel={`View ${listing.title}, ${price} per ${unit}${listing.is_demo ? ', preview only' : ''}`} style={styles.detail}>
         <View style={styles.image}>
-          <SafeImage source={getProduceImageSource(listing.title, listing.category, listing.image_url)}
+          <SafeImage source={marketThumbnail(listing.title, listing.category, listing.image_url)}
             style={styles.cover} resizeMode="cover" />
           {(listing.is_demo || !!previous || listing.stock <= 3) && <View style={styles.tag}><Text style={styles.tagText}>
             {listing.is_demo ? 'Preview' : previous ? 'Save ' + money(previous - listing.price) : 'Only ' + listing.stock + ' left'}
@@ -73,7 +73,7 @@ const createStyles = c => StyleSheet.create({
   card:{ flex:1, width:'100%', maxWidth:304, alignSelf:'center', padding:10, borderWidth:1, borderColor:c.border, backgroundColor:c.surface, borderRadius:19, overflow:'hidden' },
   detail:{ flexGrow:1 },
   cover:{ width:'100%', height:'100%', position:'absolute' },
-  image:{ width:'100%', aspectRatio:1.42, borderRadius:8, overflow:'hidden', backgroundColor:c.surfaceLight },
+  image:{ width:'100%', aspectRatio:1.32, borderRadius:8, overflow:'hidden', backgroundColor:c.surfaceLight },
   tag:{ position:'absolute', left:6, top:6, paddingHorizontal:8, paddingVertical:4, borderRadius:6, backgroundColor:c.surface },
   tagText:{ fontSize:12, fontWeight:'800', color:c.accent },
   body:{ paddingHorizontal:3, paddingTop:10, gap:3 },

@@ -1,7 +1,7 @@
 import SignupPasswords from './SignupPasswords';
 import { signupPasswordError } from '../../utils/signupPassword.mjs';
 import { AuthStage, useAuthSize } from './AuthStage';
-import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { Redirect, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import Head from 'expo-router/head';
 import { useCallback, useContext, useState, useMemo, useRef } from 'react';
 import {
@@ -38,6 +38,7 @@ const AUTH_EXIT_DURATION = 220;
 
 export default function AccountForm({ screen = 'login' }) {
   const router = useRouter();
+  const focused = useIsFocused();
   const { shopping } = useLocalSearchParams();
   const shopTarget = shopping === 'cart' ? '/market/cart' : shopping === 'orders' ? '/orders'
     : shopping === 'account' ? '/settings?section=account' : null;
@@ -162,7 +163,8 @@ export default function AccountForm({ screen = 'login' }) {
   const canUseGoogleButton = coolifyGoogleMobileAvailable || Platform.OS === 'web';
   const renderGoogleButton = () => Platform.OS === 'web' ? (
     <View style={{ minHeight: tiny ? 44 : 60, marginTop: tiny ? -8 : 0 }}>
-      <CoolifyGoogleButton mode={isLoginState ? 'signin' : 'signup'}
+      {/* Google has one active credential callback. Keep prefetched forms out of it. */}
+      {focused && <CoolifyGoogleButton mode={isLoginState ? 'signin' : 'signup'}
         onAvailable={() => setGoogleUnavailable(false)}
         onUnavailable={() => setGoogleUnavailable(true)}
         onError={error => setError(error.message || 'Could not sign in with Google.')}
@@ -170,7 +172,7 @@ export default function AccountForm({ screen = 'login' }) {
           setError('');
           const account = await loginCoolifyGoogle(credential, nonce, isLoginState ? undefined : role);
           useAppStore.getState().login(account);
-        }} />
+        }} />}
       {googleUnavailable && <View style={styles.googleStatus} pointerEvents="none">
         <Text style={styles.googleError} accessibilityLiveRegion="polite">Google sign-in is unavailable. Use email instead.</Text>
       </View>}

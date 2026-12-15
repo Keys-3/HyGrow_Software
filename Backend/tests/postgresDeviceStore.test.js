@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import assert from 'node:assert/strict';
 import { createHmac, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -191,7 +192,7 @@ test('PostgreSQL preserves concurrent writes, dedupe expiry, and the enrolled de
     assert.equal((await service.listObservations(owner, deviceId, cycle.id)).length, 1);
     assert.equal((await service.logs(owner, deviceId, cycle.id))[0].sampleCount, 1);
     await service.changeObservation(owner, deviceId, cycle.id, snapshot.id);
-    const tinyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jna4AAAAASUVORK5CYII=', 'base64');
+    const tinyPng = await sharp({ create: { width: 10, height: 8, channels: 3, background: 'green' } }).png().toBuffer();
     const photoBytes = Buffer.concat([tinyPng, Buffer.alloc(65_536)]);
     const photoInput = { id: randomUUID(), notes: 'First leaf', stage: 'Seedling', imageBase64: photoBytes.toString('base64') };
     const deviceRouter = createDeviceSetupRouter({ database: async () => db, service: () => service,
@@ -215,9 +216,12 @@ test('PostgreSQL preserves concurrent writes, dedupe expiry, and the enrolled de
     } finally { await new Promise(resolve => server.close(resolve)); }
     assert.equal(note.photoExpiresAt, '2027-02-28T12:00:00.000Z');
     assert.deepEqual(await service.createObservation(owner, deviceId, cycle.id, photoInput), note);
-    assert.equal((await pool.query('SELECT octet_length(image_bytes) AS bytes FROM hygrow_crop_photos')).rows[0].bytes, photoBytes.length);
-    assert.deepEqual(await service.observationPhoto(owner, deviceId, cycle.id, note.id),
-      { mimeType: 'image/png', imageBase64: photoInput.imageBase64 });
+    const photo = await service.observationPhoto(owner, deviceId, cycle.id, note.id);
+    const stored = Buffer.from(photo.imageBase64, 'base64');
+    assert.equal(photo.mimeType, 'image/webp');
+    assert.equal((await sharp(stored).metadata()).format, 'webp');
+    assert.ok(stored.length < photoBytes.length);
+    assert.equal((await pool.query('SELECT octet_length(image_bytes) AS bytes FROM hygrow_crop_photos')).rows[0].bytes, stored.length);
     await assert.rejects(service.observationPhoto(randomUUID(), deviceId, cycle.id, note.id), { status: 404 });
     await assert.rejects(service.observationPhoto(owner, deviceId, 'wrong-cycle', note.id), { status: 404 });
     clock = Date.parse(note.photoExpiresAt);
@@ -237,6 +241,7 @@ test('PostgreSQL preserves concurrent writes, dedupe expiry, and the enrolled de
     assert.equal(edited.notes, 'Updated after harvest');
     assert.equal(edited.photoExpiresAt, undefined);
     assert.notEqual(edited.imageUrl, note.imageUrl);
+    assert.equal((await service.observationPhoto(owner, deviceId, cycle.id, note.id)).mimeType, 'image/webp');
     assert.equal(await db.pruneExpiredCropPhotos(new Date(clock + 365 * 86_400_000)), 0);
     const withoutPhoto = await service.changeObservation(owner, deviceId, cycle.id, note.id, {
       notes: edited.notes, stage: '', imageBase64: null,

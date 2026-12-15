@@ -32,9 +32,17 @@ function render(path, page) {
         JSON.stringify({ '@context': 'https://schema.org', '@type': 'WebSite', name: 'HyGrow', url: canonical }) +
         '</script>');
     }
+    // Start only the public catalog while the browser downloads the application.
+    if (path === '/market') {
+      head.push('<script>if (window.fetch && window.AbortSignal && AbortSignal.timeout) {' +
+        'window.__hgCatalog={started:Date.now(),request:fetch("/api/marketplace/listings",{' +
+        'credentials:"omit",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(5500)' +
+        '}).catch(function(){return null})}}</script>');
+    }
     head.push('<style>.public-summary{box-sizing:border-box;width:100%;overflow:auto;padding:3rem max(1.5rem,8vw);' +
-      'background:#fff;color:#191919;font:1rem/1.55 system-ui,sans-serif}.public-summary h1{font-size:clamp(2rem,6vw,4rem);line-height:1.1}' +
-      '.public-summary nav{display:flex;flex-wrap:wrap;gap:.5rem 1.25rem}.public-summary a{color:#0e4f3b}</style>');
+      'background:#faf5eb;color:#2c251e;font:1rem/1.55 system-ui,sans-serif}.public-summary h1{font-size:clamp(2rem,6vw,4rem);line-height:1.1}' +
+      '.public-summary nav{display:flex;flex-wrap:wrap;gap:.5rem 1.25rem}.public-summary a{color:#89400c}' +
+      '@media(prefers-color-scheme:dark){.public-summary{background:#101010;color:#faf7ef}.public-summary a{color:#ffc181}}</style>');
   }
   let html = template.replace(/<meta\s+(?:name="description"|property="og:(?:title|url|description)")\s+[^>]+>\s*/g, '');
   html = html.replace(/<title>[^<]*<\/title>/, () => head.join('\n    '));

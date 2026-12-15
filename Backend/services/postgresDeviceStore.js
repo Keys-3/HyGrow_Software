@@ -1,3 +1,4 @@
+import { assertWebpUpload } from '../utils/imageUpload.js';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { queueTelemetrySql, telemetryOutboxSchema } from './sensorTelemetryArchive.js';
@@ -259,6 +260,7 @@ export function createPostgresDeviceStore(pool, { archiveTelemetry = false } = {
               },
             }),
             createCropPhoto({ uid, deviceId, cycleId, observationId, mimeType, bytes, createdAt, permanent = false }) {
+              assertWebpUpload(bytes, mimeType);
               writes.push({ operation: 'createCropPhoto', parameters: [uid, deviceId, cycleId, observationId, mimeType, bytes, createdAt, permanent] });
             },
           };

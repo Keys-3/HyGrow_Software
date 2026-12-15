@@ -14,7 +14,7 @@ import useAppStore from '../../../src/store/useAppStore';
 import type { DeliveryAddress } from '../../../src/store/slices/authSlice';
 import { displayFont, useThemeColors } from '../../../src/theme/theme';
 import { cartSummary, checkoutAmounts, money, packSize, type CheckoutTerms } from '../../../src/utils/marketShop';
-import { getProduceImageSource } from '../../../src/utils/produceImages';
+import { marketThumbnail } from '../../../src/utils/marketThumbnail';
 
 type Review = Pick<ReturnType<typeof cartSummary>, 'payable' | 'total' | 'savings' | 'units'> & { address:DeliveryAddress; charges?:CheckoutTerms };
 
@@ -85,7 +85,7 @@ export default function MarketCartScreen() {
               <View style={s.row}>
                 {!!product && <PressableScale accessibilityRole="button" accessibilityLabel={'View ' + product.title}
                   onPress={() => router.push({ pathname:'/market/[listingId]', params:{ listingId:id } })}>
-                  <SafeImage source={getProduceImageSource(product.title, product.category, product.image_url)} style={s.thumb} resizeMode="cover" />
+                  <SafeImage source={marketThumbnail(product.title, product.category, product.image_url)} style={s.thumb} resizeMode="cover" />
                 </PressableScale>}
                 <View style={[s.fill, { gap:3 }]}>
                   <Text style={s.product}>{product?.title ?? title}</Text>

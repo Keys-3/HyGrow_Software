@@ -55,9 +55,12 @@ export function packSize(unit: string) {
 }
 
 // Keep a single result at the same size as a full row, including at desktop zoom.
+export const catalogWidth = 1504;
+export const railWidth = 205;
+
 export function marketLayout(width: number) {
   const sidebar = width >= 960;
-  const content = Math.min(1384, width) - (sidebar ? 265 : 0);
+  const content = Math.min(catalogWidth, width) - (sidebar ? railWidth + 44 : 0);
   const columns = content >= 1070 ? 5 : content >= 850 ? 4 : content >= 640 ? 3 : content >= 310 ? 2 : 1;
   return { sidebar, columns, compact: content / columns < 214 };
 }
@@ -92,6 +95,7 @@ export function searchProducts<T extends Product>(products: T[], filters: typeof
     if (filters.deal === 'medium' && (item.price < 50 || item.price > 100)) return false;
     if (filters.category && item.category.toLowerCase() !== filters.category.toLowerCase()) return false;
     if (filters.deal === 'drops' && !priorPrice(item, now)) return false;
+    if (!words[0]) return true;
     const text = [item.title, item.category, item.farmer_name, item.unit].join(' ').toLowerCase();
     return words.every(word => text.includes(word));
   });

@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
@@ -45,7 +46,7 @@ test('PostgreSQL persists scoped chat titles and removes them with the conversat
 });
 
 const requests = [
-  ['/api/disease-detect', { imageBase64: 'iVBORw0KGgo=' }],
+  ['/api/disease-detect', { imageBase64: (await sharp({ create: { width: 4, height: 3, channels: 3, background: 'green' } }).png().toBuffer()).toString('base64') }],
   ['/growth', { temperature: 24, humidity: 65, tds: 900, ph: 6 }],
   ['/api/chat', { message: 'How much light does lettuce need?' }],
   ['/chat', { message: 'How much light does lettuce need?' }],
@@ -63,7 +64,8 @@ function fixture({ count = 1 } = {}) {
   }) });
   app.use(createPostgresAiRouter({ authenticate, getRedis, providers: {
     async detectDisease(file) {
-      assert.equal((await readFile(file)).length, 8);
+      assert.ok(file.endsWith('.webp'));
+      assert.equal((await sharp(await readFile(file)).metadata()).format, 'webp');
       calls.push('disease');
       return { data: ['Healthy'] };
     },

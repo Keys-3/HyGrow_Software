@@ -2,7 +2,7 @@ import express from 'express';
 import path from 'node:path';
 import { getTransport } from '../services/mailTransport.js';
 import { contactMessageHtml } from '../services/transactionalEmails.js';
-import { decodeImage, imageType } from '../utils/tempFile.js';
+import { prepareImageUpload } from '../utils/imageUpload.js';
 import { text } from '../utils/validation.js';
 import { HttpError } from '../utils/errors.js';
 export function createContactRouter(deps = {}) {
@@ -12,11 +12,13 @@ export function createContactRouter(deps = {}) {
     if (body.to) throw new HttpError(400, 'Recipients cannot be specified.');
     const attachments = body.attachments ?? [];
     if (!Array.isArray(attachments) || attachments.length > 1) throw new HttpError(400, 'At most one image attachment is allowed.');
-    const safeAttachments = attachments.map(attachment => {
+    const safeAttachments = [];
+    for (const attachment of attachments) {
       if (!attachment || Object.keys(attachment).some(key => !['filename', 'content', 'encoding'].includes(key)) || attachment.encoding !== 'base64') throw new HttpError(400, 'Only inline images are allowed.');
-      const content = decodeImage(attachment.content);
-      return { filename: path.posix.basename(path.win32.basename(text(attachment.filename, 'filename', 200))), content, contentType: `image/${imageType(content)}` };
-    });
+      const name = path.posix.basename(path.win32.basename(text(attachment.filename, 'filename', 200)));
+      const photo = await prepareImageUpload(attachment.content);
+      safeAttachments.push({ filename: (path.parse(name).name || 'image') + photo.extension, content: photo.bytes, contentType: photo.mimeType });
+    }
     const subject = text(body.subject, 'subject', 200);
     const message = text(body.text, 'message', 10000);
     const replyTo = text(body.replyTo, 'email', 254);

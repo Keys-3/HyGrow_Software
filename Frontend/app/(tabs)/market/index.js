@@ -5,7 +5,7 @@ import { AlertCircle, ArrowDownUp, Check, ChevronRight, LayoutGrid, PackageOpen,
 import { useThemeColors, displayFont } from '../../../src/theme/theme';
 import { useAccountWorkspace } from '../../../src/components/AccountWorkspace';
 import SafeImage from '../../../src/components/SafeImage';
-import { getProduceImageSource } from '../../../src/utils/produceImages';
+import { marketThumbnail } from '../../../src/utils/marketThumbnail';
 import MarketListingCard from '../../../src/components/MarketListingCard';
 import SkeletonLoader from '../../../src/components/SkeletonLoader';
 import { PressableScale } from '../../../src/components/PressableScale';
@@ -14,11 +14,8 @@ import { ShopDeals } from '../../../src/components/ShopDeals';
 import { ProduceSearch } from '../../../src/components/MarketNavigation';
 import useInventory from '../../../src/hooks/useInventory';
 import useAppStore from '../../../src/store/useAppStore';
-import { dealLabels, defaultSearch, marketLayout, money, orderOptions, searchProducts } from '../../../src/utils/marketShop';
+import { catalogWidth, railWidth, dealLabels, defaultSearch, marketLayout, money, orderOptions, searchProducts } from '../../../src/utils/marketShop';
 import { canOpenMarketInventory, canOpenMarketOrders } from '../../../src/utils/appNavigation';
-
-const catalogWidth = 1384;
-const railWidth = 215;
 
 export default function MarketScreen() {
   const router = useRouter();
@@ -50,7 +47,7 @@ export default function MarketScreen() {
     const timer = setTimeout(() => setNow(Date.now()), Math.min(7 * 86400000, Math.max(1, next - Date.now() + 10)));
     return () => clearTimeout(timer);
   }, [listings, now]);
-  const { categories, count } = useMemo(() => {
+  const { categories, count, products, forSale } = useMemo(() => {
     const groups = new Map();
     const results = searchProducts(listings, { ...filters, category:'' }, now);
     for (const item of results) {
@@ -58,21 +55,24 @@ export default function MarketScreen() {
       if (!groups.has(key)) groups.set(key, { item, count:0 });
       groups.get(key).count++;
     }
-    return { categories:[...groups.values()], count:results.length };
+    const category = filters.category.toLowerCase();
+    const products = category ? results.filter(item => item.category.toLowerCase() === category) : results;
+    const forSale = products.reduce((n, item) => item.is_demo ? n : n + 1, 0);
+    return { categories:[...groups.values()], count:results.length, products, forSale };
   }, [listings, filters, now]);
+  const byId = useMemo(() => new Map(listings.map(item => [item.id, item])), [listings]);
   const basket = items.reduce((summary, line) => {
-    const product = listings.find(p => p.id === line.id);
+    const product = byId.get(line.id);
     if (product && !product.is_demo) {
       summary.packs += line.quantity;
       summary.total += Math.round(product.price * 100) * line.quantity;
     }
     return summary;
   }, { packs:0, total:0 });
-  const products = useMemo(() => searchProducts(listings, filters, now), [listings, filters, now]);
   const filtered = filters.query.trim() || filters.category || filters.deal;
   useEffect(() => { list.current?.scrollToOffset({ offset:0, animated:false }); }, [filters]);
 
-  const render = useCallback(({ item }) => <View style={{ width: (100 / columns) + '%', padding: mobile ? 5 : 7 }}>
+  const render = useCallback(({ item }) => <View style={{ width: (100 / columns) + '%', padding: mobile ? 4 : 6 }}>
     <MarketListingCard listing={item} compact={compact} canBuy={canBuy} now={now} />
   </View>, [columns, mobile, compact, canBuy, now]);
   const option = (label, selected, onPress) => <PressableScale key={label} onPress={onPress}
@@ -87,7 +87,7 @@ export default function MarketScreen() {
       const selected = name === filters.category;
       return <PressableScale key={name} accessibilityRole="button" accessibilityLabel={(name || 'All produce') + ', ' + total} accessibilityState={{ selected }}
         onPress={() => filter({ category:name })} style={[styles.category, !sidebar && styles.tab, selected && styles.highlight]}>
-        {item ? <SafeImage source={getProduceImageSource(item.title, name, item.image_url)}
+        {item ? <SafeImage source={marketThumbnail(item.title, name, item.image_url)}
           style={sidebar ? styles.thumb : styles.smallThumb} resizeMode="cover" /> :
           <View style={sidebar ? styles.thumb : styles.smallThumb}><LayoutGrid size={sidebar ? 21 : 18} color={selected ? c.accent : c.textSecondary} /></View>}
         <Text style={[styles.option, { flexShrink:1 }, selected && styles.link]}>{name || 'All produce'}</Text>
@@ -108,7 +108,7 @@ export default function MarketScreen() {
         <Text style={styles.option}>Orders</Text></PressableScale>}
     </View>}
     <View style={styles.catalog}>
-      {sidebar && <ScrollView showsVerticalScrollIndicator={false} style={styles.rail} contentContainerStyle={styles.railBody}>
+      {sidebar && <ScrollView role="region" aria-label="Browse categories" showsVerticalScrollIndicator={false} style={styles.rail} contentContainerStyle={styles.railBody}>
         {!!categoriesMenu && <>
           <Text accessibilityRole="header" style={styles.railLabel}>Categories</Text>
           {categoriesMenu}
@@ -129,18 +129,18 @@ export default function MarketScreen() {
           </PressableScale>}
         </View>}
       </ScrollView>}
-      <FlatList showsVerticalScrollIndicator={false} style={{ flex:1, minWidth:0 }} ref={list} testID="produce-list" keyboardShouldPersistTaps="handled"
+      <FlatList role="region" aria-label="Product catalog" showsVerticalScrollIndicator={false} style={{ flex:1, minWidth:0 }} ref={list} testID="produce-list" keyboardShouldPersistTaps="handled"
         key={columns} numColumns={columns} data={products} keyExtractor={item => item.id} renderItem={render}
-        contentContainerStyle={[styles.grid, sidebar && styles.besideRail, mobile && { paddingHorizontal:8, paddingTop:12 }]}
-        ListHeaderComponent={<View style={[styles.heading, mobile && { paddingHorizontal:5, gap:5 }]}>
-          <View style={styles.row}>
+        contentContainerStyle={[styles.grid, sidebar && styles.besideRail, mobile && { paddingHorizontal:6, paddingTop:10 }]}
+        ListHeaderComponent={<View style={[styles.heading, mobile && { paddingHorizontal:4, gap:5 }]}>
+          <View role="group" aria-label="Results and sorting" style={styles.row}>
             <View style={{ flex:1, gap:4 }}>
               <Text accessibilityRole="header" aria-level={1} style={[styles.title, mobile && { fontSize:24 }]}>
                 {filters.deal ? dealLabels[filters.deal] : filters.query.trim() ? 'Search results' : filters.category || 'Fresh produce'}
               </Text>
               <Text style={styles.sub} accessibilityLiveRegion="polite">{firstLoad ? 'Loading produce…'
                 : filters.deal === 'drops' ? 'Prices lowered by growers in the last 7 days.'
-                : products.length + (products.length === 1 ? ' product' : ' products') + (products.some(item => item.is_demo) ? ' · Includes previews' : ' · Cash on delivery')}</Text>
+                : products.length + (products.length === 1 ? ' product' : ' products') + (forSale < products.length ? ' · ' + forSale + ' for sale' : ' · Cash on delivery')}</Text>
             </View>
             {sort}
           </View>
@@ -156,10 +156,6 @@ export default function MarketScreen() {
           {!!filtered && <View style={styles.row}>
             <Text style={[styles.sub,{ flex:1 }]}>{[filters.category, dealLabels[filters.deal], filters.query.trim()].filter(Boolean).join(' · ')}</Text>
             <PressableScale style={styles.refresh} accessibilityRole="button" onPress={reset}><Text style={styles.link}>Clear filters</Text></PressableScale>
-          </View>}
-          {!filtered && !sortOpen && !filters.sort && !!products.length && <View style={styles.row}>
-            <Text accessibilityRole="header" aria-level={2} style={[styles.railLabel,{ paddingLeft:0, paddingBottom:0 }]}>Shop all</Text>
-            <Text style={styles.sub}>{products.filter(p => !p.is_demo).length} for sale</Text>
           </View>}
           {!!error && <View style={styles.row}><AlertCircle color={c.danger} size={20} />
             <Text accessibilityRole="alert" style={[styles.sub,{ flex:1 }]}>{error}</Text>
@@ -189,9 +185,9 @@ const createStyles = c => StyleSheet.create({
       default:{ maxWidth:catalogWidth },
     }) },
   besideRail:{ maxWidth:catalogWidth - railWidth },
-  grid:{ width:'100%', maxWidth:catalogWidth, paddingHorizontal:22, paddingTop:22, paddingBottom:36 },
+  grid:{ width:'100%', maxWidth:catalogWidth, paddingHorizontal:16, paddingTop:16, paddingBottom:36 },
   rail:{ width:railWidth, flexGrow:0, flexShrink:0, borderRightWidth:1, borderColor:c.border },
-  railBody:{ flexGrow:1, paddingLeft:22, paddingRight:12, paddingTop:26, paddingBottom:22, gap:5 },
+  railBody:{ flexGrow:1, paddingLeft:18, paddingRight:10, paddingTop:20, paddingBottom:22, gap:5 },
   count:{ marginLeft:'auto', fontSize:12, color:c.textSecondary, fontVariant:['tabular-nums'] },
   railLink:{ flexDirection:'row', alignItems:'center', minHeight:54, gap:8, paddingHorizontal:8, borderRadius:12 },
   basket:{ marginTop:'auto', paddingTop:10, borderTopWidth:1, borderColor:c.border },
@@ -204,14 +200,14 @@ const createStyles = c => StyleSheet.create({
   tab:{ minHeight:44, paddingHorizontal:9, gap:6, maxWidth:220 },
   tabs:{ gap:4, paddingVertical:2 },
   seller:{ width:'100%', maxWidth:catalogWidth, alignSelf:'center', paddingHorizontal:18, paddingVertical:12, flexDirection:'row', gap:10 },
-  heading:{ paddingHorizontal:7, paddingBottom:10, gap:8 },
+  heading:{ paddingHorizontal:6, paddingBottom:6, gap:8 },
   row:{ flexDirection:'row', alignItems:'center', justifyContent:'space-between', gap:10 },
   title:{ fontFamily:displayFont, fontSize:30, fontWeight:'700', color:c.text, letterSpacing:-1.3 },
   sub:{ fontSize:14, color:c.textSecondary, lineHeight:20 },
   refresh:{ minHeight:44, minWidth:44, alignItems:'center', justifyContent:'center' },
   chip:{ minHeight:44, paddingHorizontal:8, gap:5, flexDirection:'row', alignItems:'center', justifyContent:'center', backgroundColor:'transparent', borderWidth:1, borderColor:c.border, borderRadius:22 },
   chosen:{ backgroundColor:c.action, borderColor:c.action },
-  option:{ color:c.text, fontWeight:'600', fontSize:14 },
+  option:{ color:c.text, fontWeight:'700', fontSize:14 },
   selected:{ color:c.actionText },
   link:{ color:c.accent, fontSize:14, fontWeight:'700' },
   sort:{ flexDirection:'row', flexWrap:'wrap', justifyContent:'center', gap:8 },

@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import test from 'node:test';
@@ -41,13 +42,15 @@ async function fixture(t, { redisUnavailable = false, behindCoolifyProxy = false
 test('public Coolify contact uses the fixed recipient and validates request and image fields', async t => {
   const { request, deliveries } = await fixture(t);
   const response = await request({ ...form, attachments: [{
-    encoding: 'base64', filename: '../evidence.png', content: 'iVBORw0KGgo=',
+    encoding: 'base64', filename: '../evidence.png', content: (await sharp({ create: { width: 4, height: 3, channels: 3, background: 'green' } }).png().toBuffer()).toString('base64'),
   }] });
   assert.equal(response.status, 200);
   assert.equal(response.body.messageId, 'fixture-id');
   assert.equal(deliveries[0].to, 'support@example.test');
   assert.equal(deliveries[0].replyTo, form.replyTo);
-  assert.equal(deliveries[0].attachments[0].filename, 'evidence.png');
+  assert.equal(deliveries[0].attachments[0].filename, 'evidence.webp');
+  assert.equal(deliveries[0].attachments[0].contentType, 'image/webp');
+  assert.equal((await sharp(deliveries[0].attachments[0].content).metadata()).format, 'webp');
   assert.equal(deliveries[0].disableFileAccess, true);
   assert.equal((await request({ ...form, to: 'outside@example.test' })).status, 400);
   assert.equal((await request({ ...form, text: 'x'.repeat(7 * 1024 * 1024) })).status, 413);

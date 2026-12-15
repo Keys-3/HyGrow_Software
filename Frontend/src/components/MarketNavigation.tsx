@@ -9,7 +9,7 @@ import { useMarketCart } from './MarketCart';
 import { useThemeSwitch } from './transitions/ThemeTransition';
 import { useNavigationTransition } from './transitions/ScreenTransitionProvider';
 import { displayFont, useThemeColors } from '../theme/theme';
-import { defaultSearch } from '../utils/marketShop';
+import { catalogWidth, defaultSearch } from '../utils/marketShop';
 
 type Colors = ReturnType<typeof useThemeColors>;
 
@@ -112,7 +112,7 @@ export function MarketNavigation({ bottom = false, signedIn }: { bottom?: boolea
 
 const createStyles = (c: Colors) => StyleSheet.create({
   top: { backgroundColor:c.surface, borderBottomWidth:1, borderColor:c.border },
-  inner: { width:'100%', maxWidth:1384, alignSelf:'center', paddingHorizontal:32, paddingVertical:10 },
+  inner: { width:'100%', maxWidth:catalogWidth, alignSelf:'center', paddingHorizontal:32, paddingVertical:10 },
   row: { flexDirection:'row', alignItems:'center', gap:14 },
   small: { paddingHorizontal:16, paddingVertical:6 },
   brand: { minHeight:44, flexDirection:'row', gap:8, alignItems:'center' },
