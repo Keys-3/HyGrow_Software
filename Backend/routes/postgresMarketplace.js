@@ -1,3 +1,4 @@
+import { checkoutTerms } from '../services/postgresMarketplace.js';
 import { json, Router } from 'express';
 import { workspaceAccount } from '../middleware/adminWorkspace.js';
 import { createRateLimit } from '../middleware/rateLimit.js';
@@ -7,8 +8,8 @@ export function createPostgresMarketplaceRouter({ marketplace, authenticate, bro
   const browse = browseLimits ?? [createRateLimit({ max: 120 })];
   const write = writeLimits ?? [createRateLimit({ max: 60 })];
   router.use(json({ limit: '16kb', strict: true }));
-  router.get('/listings', ...browse, async (_req, res) => res.json({ listings: await marketplace.listings() }));
-  router.get('/listings/:id', ...browse, async (req, res) => res.json({ listing: await marketplace.listing(req.params.id) }));
+  router.get('/listings', ...browse, async (_req, res) => res.json({ listings: await marketplace.listings(), charges: checkoutTerms }));
+  router.get('/listings/:id', ...browse, async (req, res) => res.json({ listing: await marketplace.listing(req.params.id), charges: checkoutTerms }));
 
   router.use(authenticate, ...write, workspaceAccess);
   router.get('/inventory/listings', async (req, res) => res.json({ listings: await marketplace.listingsForFarmer(workspaceAccount(req)) }));
@@ -26,6 +27,7 @@ export function createPostgresMarketplaceRouter({ marketplace, authenticate, bro
   });
   router.get('/orders', async (req, res) => res.json({ orders: await marketplace.orders(workspaceAccount(req)) }));
   router.get('/orders/:id', async (req, res) => res.json({ order: await marketplace.order(workspaceAccount(req), req.params.id) }));
+  router.post('/orders/cart', async (req, res) => res.status(201).json({ orders: await marketplace.createCartOrders(req.user, req.body) }));
   router.post('/orders', async (req, res) => res.status(201).json({ order: await marketplace.createOrder(req.user, req.body) }));
   router.patch('/orders/:id/status', async (req, res) => res.json({ order: await marketplace.updateOrderStatus(workspaceAccount(req), req.params.id, req.body) }));
   return router;

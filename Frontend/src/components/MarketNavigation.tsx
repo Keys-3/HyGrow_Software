@@ -68,7 +68,7 @@ export function MarketNavigation({ bottom = false, signedIn }: { bottom?: boolea
       const cart = key === 'cart';
       const ink = cart && !compact ? colors.actionText : selected ? colors.accent : colors.text;
       const open = () => {
-        if (!signedIn && (key === 'account' || key === 'orders')) {
+        if (!signedIn && key === 'account') {
           router.push({ pathname: '/login', params: { shopping: key } });
           return;
         }

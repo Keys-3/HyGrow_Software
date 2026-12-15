@@ -1,3 +1,4 @@
+import { CheckoutBill } from '../../../src/components/CheckoutBill';
 import { PackageOpen } from 'lucide-react-native';
 import SafeImage from '../../../src/components/SafeImage';
 import { useState } from 'react';
@@ -236,10 +237,8 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
             );
           })}
           <View style={styles.divider} />
-          <View style={styles.totalRow}>
-            <Text style={styles.totalLabel}>Total</Text>
-            <Text style={styles.totalAmount}>₹{order.total_amount.toFixed(2)}</Text>
-          </View>
+          <CheckoutBill subtotal={order.items?.reduce((sum, item) => sum + item.total_price, 0) ?? order.total_amount}
+            charges={order.charges} exempt={!!order.exempt_hsn} receiptTotal={order.total_amount} />
           <View style={styles.divider} />
           <View style={styles.paymentRow}>
             <Text style={styles.paymentLabel}>Payment Method</Text>
@@ -534,20 +533,6 @@ const createStyles = (colors: any, narrow: boolean) => StyleSheet.create({
     height: 1,
     backgroundColor: colors.border,
     marginVertical: spacing.md,
-  },
-  totalRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  totalLabel: {
-    ...typography.body,
-    fontWeight: '600',
-    color: colors.text,
-  },
-  totalAmount: {
-    ...typography.h2,
-    color: colors.accent,
   },
   paymentRow: {
     flexDirection: 'row',

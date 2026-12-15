@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultSearch, marketLayout, matchesOrderStatus, packSize, mergeLines, priorPrice, relatedProduce, restoreLines, searchProducts } from '../src/utils/marketShop.ts';
+import { checkoutAmounts, cartSummary, defaultSearch, marketLayout, matchesOrderStatus, packSize, mergeLines, priorPrice, relatedProduce, restoreLines, searchProducts } from '../src/utils/marketShop.ts';
 
 const items = [
   { id:'a', title:'Sweet basil', farmer_name:'River Farm', farmer_id:'river', category:'Herbs', price:70, previous_price:100, deal_until:'2026-12-08T00:00:00Z', stock:3 },
@@ -65,4 +65,25 @@ test('recommendations keep in-stock grower listings ahead of previews and omit t
   const preview = { ...items[0], is_demo:true, id:'preview', farmer_id:null };
   assert.deepEqual(relatedProduce([preview, ...items],items[0],4).map(p => p.id),['c','b','preview']);
   assert.equal(relatedProduce(items,items[0],1).length,1);
+});
+
+test('checkout totals use live prices in paise, exclude previews and block changed stock', () => {
+  const basket = [{ id:'a', quantity:3 }, { id:'b', quantity:2 }, { id:'c', quantity:1 }];
+  const stock = [{ ...items[0], price:19.95 }, { ...items[1], price:10.05 }, { ...items[2], is_demo:true }];
+  const ready = cartSummary(basket, stock, Date.parse('2026-12-05'));
+  assert.equal(ready.units, 5);
+  assert.equal(ready.total, 79.95);
+  assert.equal(ready.savings, 240.15);
+  assert.equal(ready.blocked, false);
+  assert.deepEqual(ready.payable.map(p => p.id), ['a','b']);
+  assert.equal(cartSummary(basket, stock.slice(1)).blocked, true);
+  assert.equal(cartSummary([{ id:'b', quantity:3 }], stock).blocked, true);
+  assert.equal(cartSummary([basket[2]], stock).payable.length, 0);
+});
+
+test('bill counts each charge once in paise and measures the minimum against discounted items', () => {
+  assert.deepEqual(checkoutAmounts(12.25), { tax:0, delivery:0, handling:0, minimum:0, remaining:0, total:12.25 });
+  const terms = { tax_added_paise:115, delivery_paise:1000, handling_paise:50, minimum_order_paise:5000 };
+  assert.deepEqual(checkoutAmounts(40.05, terms), { tax:1.15, delivery:10, handling:0.5, minimum:50, remaining:9.95, total:51.7 });
+  assert.equal(checkoutAmounts(50, terms).remaining, 0);
 });

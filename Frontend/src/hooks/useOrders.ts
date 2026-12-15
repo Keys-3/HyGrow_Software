@@ -1,3 +1,4 @@
+import type { CheckoutTerms } from '../utils/marketShop';
 export interface OrderItem {
   id: string;
   order_id: string;
@@ -28,6 +29,8 @@ export interface Order {
   seller_id?: string;
   status: 'pending' | 'confirmed' | 'processing' | 'out_for_delivery' | 'delivered' | 'cancelled' | 'returned';
   total_amount: number;
+  charges?: CheckoutTerms;
+  exempt_hsn?: string | null;
   shipping_address?: string;
   shipping_city?: string;
   shipping_state?: string;

@@ -138,7 +138,8 @@ jobs:
       EXPO_PRECOMPILED_FLAVOR: release
     # The standard Intel pool still builds the arm64 iPhone artifact with the iPhoneOS SDK.
     runs-on: macos-26-intel
-    timeout-minutes: 45
+    # Allow cold Xcode builds the same time budget as Android.
+    timeout-minutes: 60
 
     steps:
       - name: Checkout repository

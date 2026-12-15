@@ -36,9 +36,12 @@ function httpFixture(t, marketplace, users) {
 
 test('published listings are public while inventory and orders require sign-in', async t => {
   const request = httpFixture(t, { listings: async () => [] });
-  assert.deepEqual(await request('/listings'), { status: 200, body: { listings: [] } });
+  assert.deepEqual(await request('/listings'), { status: 200, body: { listings: [], charges:{
+    tax_added_paise:0, delivery_paise:0, handling_paise:0, minimum_order_paise:0,
+  } } });
   assert.equal((await request('/inventory')).status, 401);
   assert.equal((await request('/orders')).status, 401);
+  assert.equal((await request('/orders/cart', { method:'POST', body:{} })).status, 401);
 });
 
 test('the store rejects device and Customer inventory writes and rejects injected fields', async () => {
@@ -50,6 +53,20 @@ test('the store rejects device and Customer inventory writes and rejects injecte
   await assert.rejects(marketplace.updateInventory(farmer, randomUUID(), { image_url: 'https://alice:private@example.test/photo' }), { status: 400 });
   await assert.rejects(marketplace.createOrder(farmer, {}), { status: 403 });
   await assert.rejects(marketplace.updateOrderStatus(farmer, randomUUID(), { status: ['cancelled'] }), { status: 400 });
+});
+
+test('cart checkout requires a customer and distinct priced items with separate retry keys', async () => {
+  const market = createPostgresMarketplace({});
+  const user = { uid:randomUUID(), role:'customer' };
+  const item = { listing_id:randomUUID(), quantity:2, expected_unit_price:18, idempotency_key:randomUUID() };
+  const delivery = { shipping_address:'Test street', shipping_city:'City', shipping_state:'State', shipping_pincode:'12345' };
+  await assert.rejects(market.createCartOrders({ ...user, role:'farmer' }, {}), { status:403 });
+  for (const items of [[], [null], [item, { ...item, listing_id: randomUUID() }],
+    [item, { ...item, listing_id:item.listing_id.toUpperCase(), idempotency_key:randomUUID() }],
+    [{ ...item, quantity:0 }], [{ ...item, seller_id:randomUUID() }], [{ ...item, shipping_city:'Other' }],
+    [{ listing_id:item.listing_id, quantity:1, idempotency_key:item.idempotency_key }]]) {
+    await assert.rejects(market.createCartOrders(user, { ...delivery, items }), { status:400 });
+  }
 });
 
 test('PostgreSQL publishes Farmer-owned inventory and keeps stock and COD orders consistent', {
@@ -143,6 +160,32 @@ test('PostgreSQL publishes Farmer-owned inventory and keeps stock and COD orders
     await assert.rejects(market.createOrder(customer, { ...purchase, listing_id: previews[0].id,
       idempotency_key: randomUUID() }), { status: 404 });
     assert.deepEqual(await market.inventory(farmer), []);
+    // Fail the second lock after the first line has been written. No partial checkout may survive.
+    const produce = await Promise.all([farmer, otherFarmer].map(async (owner, index) => {
+      const record = await market.createInventory(owner, { name:index ? 'Tomato' : 'Lettuce', category:'Vegetables', quantity:3, unit:'kg', price_per_unit:35 });
+      return market.publishListing(owner, record.id);
+    }));
+    const basket = { shipping_address:'Test street', shipping_city:'City', shipping_state:'State', shipping_pincode:'12345',
+      items:produce.map(p => ({ listing_id:p.id, quantity:2, expected_unit_price:p.price, idempotency_key:randomUUID() }))
+        .sort((a,b) => a.listing_id.localeCompare(b.listing_id)) };
+    const [one, two] = basket.items;
+    for (const change of [{ quantity:4 }, { expected_unit_price:34 }]) {
+      await assert.rejects(market.createCartOrders(otherCustomer, { ...basket, items:[one, { ...two, ...change }] }), { status:409 });
+      assert.equal((await market.listing(one.listing_id)).stock, 3);
+      assert.deepEqual(await market.orders(otherCustomer), []);
+    }
+    await assert.rejects(market.createCartOrders(otherCustomer, { ...basket, items:[one, { ...two, listing_id:previews[0].id }] }), { status:404 });
+    const [cart, repeated] = await Promise.all([market.createCartOrders(otherCustomer, basket),
+      market.createCartOrders(otherCustomer, { ...basket, items:[two,one] })]);
+    assert.equal(cart.length, 2);
+    assert.deepEqual(cart.map(order => order.exempt_hsn).sort(), ['0702','0705']);
+    assert.equal(cart.reduce((n,o) => n + o.total_amount, 0), 140);
+    assert.ok(cart.every(o => o.charges.delivery_paise === 0 && o.charges.tax_added_paise === 0 && o.charges.handling_paise === 0));
+    assert.deepEqual(cart.map(o => o.id), repeated.map(o => o.id));
+    assert.equal((await market.listing(one.listing_id)).stock, 1);
+    assert.equal((await market.listing(two.listing_id)).stock, 1);
+    await assert.rejects(market.createCartOrders(otherCustomer, { ...basket, items:[one] }), { status:409 });
+    for (const order of cart) await market.updateOrderStatus(otherCustomer, order.id, { status:'cancelled' });
     await permanentlyDeleteAccount(pool, customer.uid, 'fixture-2@example.test');
     const retained = await market.order(farmer, first.id);
     assert.equal(retained.customer_id, null);
@@ -193,4 +236,12 @@ test('preview seed is explicit, repeatable and separate from orderable inventory
     return { rowCount: items.length };
   } };
   assert.equal(await seedMarketPreviews(fake), 10);
+});
+
+test('only classified fresh produce carries the exempt HSN on public listings', async () => {
+  const base = { category:'Vegetables', unit:'kg', price_paise:3000 };
+  const rows = ['Tomato','Lettuce','Tomato sauce','Lettuce seedlings','Basil'].map(name => ({ ...base, name }));
+  rows.push({ ...rows[0], description:'Preserved in oil' }, { ...rows[1], category:'Plants' });
+  const market = createPostgresMarketplace({ query:async () => ({ rows }) });
+  assert.deepEqual((await market.listings()).map(p => p.exempt_hsn), ['0702','0705',null,null,null,null,null]);
 });

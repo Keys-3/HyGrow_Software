@@ -1,6 +1,6 @@
 export type Product = {
   id: string; title: string; category: string; farmer_name?: string; farmer_id?: string | null; unit: string;
-  is_demo?: boolean; price: number; stock: number; image_url?: string | null; previous_price?: number; deal_until?: string;
+  exempt_hsn?:string | null; is_demo?: boolean; price: number; stock: number; image_url?: string | null; previous_price?: number; deal_until?: string;
 };
 export type BasketLine = { id: string; title: string; quantity: number };
 export const orderOptions = ['Featured', 'Price low to high', 'Price high to low'] as const;
@@ -12,6 +12,42 @@ export const defaultSearch = {
 const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 });
 export const money = (price: number) => rupees.format(price);
 export const unitName = (unit: string) => unit?.replace(/^per\s+/i, '') || 'unit';
+
+export type CheckoutTerms = {
+  tax_added_paise:number; delivery_paise:number; handling_paise:number; minimum_order_paise:number;
+};
+
+export function checkoutAmounts(subtotal:number, charges?:CheckoutTerms) {
+  // Older servers returned item-only totals without the breakdown.
+  const tax = charges?.tax_added_paise ?? 0;
+  const delivery = charges?.delivery_paise ?? 0;
+  const handling = charges?.handling_paise ?? 0;
+  const minimum = charges?.minimum_order_paise ?? 0;
+  const items = Math.round(subtotal * 100);
+  return {
+    tax:tax/100, delivery:delivery/100, handling:handling/100, minimum:minimum/100,
+    total:(items+tax+delivery+handling)/100, remaining:Math.max(0, minimum-items)/100,
+  };
+}
+
+export function cartSummary(items: BasketLine[], catalog: Product[], now = Date.now()) {
+  const lines = items.map(item => {
+    const product = catalog.find(p => p.id === item.id && p.stock > 0);
+    const unitPrice = product ? Math.round(product.price * 100) : 0;
+    return { ...item, product, amount: unitPrice * item.quantity / 100 };
+  });
+  const payable = lines.flatMap(line => line.product && !line.product.is_demo ? [{ ...line, product:line.product }] : []);
+  let units = 0, cost = 0, savings = 0;
+  for (const { product, quantity } of payable) {
+    const price = Math.round(product.price * 100);
+    const prior = priorPrice(product, now);
+    units += quantity;
+    cost += quantity * price;
+    if (prior) savings += quantity * (Math.round(prior * 100) - price);
+  }
+  const blocked = lines.some(({ quantity, product }) => !product || (!product.is_demo && quantity > Math.min(product.stock, 10000)));
+  return { lines, payable, units, total:cost / 100, savings:savings / 100, blocked };
+}
 
 export function packSize(unit: string) {
   const size = unitName(unit);

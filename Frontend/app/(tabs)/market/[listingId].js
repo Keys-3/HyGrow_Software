@@ -1,3 +1,4 @@
+import { CheckoutBill } from '../../../src/components/CheckoutBill';
 import { AddressCard, AddressFields, addressesFor, blankAddress, addressIssue, shippingLine, saveAddresses } from '../../../src/components/DeliveryAddresses';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useWindowDimensions, View, Text, StyleSheet, ScrollView, ActivityIndicator, Modal, KeyboardAvoidingView, Platform } from 'react-native';
@@ -7,7 +8,7 @@ import { randomUUID } from 'expo-crypto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useThemeColors, displayFont } from '../../../src/theme/theme';
 import ProductGallery from '../../../src/components/ProductGallery';
-import { money, packSize, priorPrice, relatedProduce, unitName } from '../../../src/utils/marketShop';
+import { checkoutAmounts, money, packSize, priorPrice, relatedProduce, unitName } from '../../../src/utils/marketShop';
 import useAppStore from '../../../src/store/useAppStore';
 import useInventory from '../../../src/hooks/useInventory';
 import { PressableScale } from '../../../src/components/PressableScale';
@@ -24,6 +25,7 @@ export default function ListingDetailScreen() {
   const { width, fontScale } = useWindowDimensions();
   const styles = createStyles(c, width / fontScale);
   const insets = useSafeAreaInsets();
+  const [charges, setCharges] = useState();
   const [listing, setListing] = useState(null);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -52,10 +54,10 @@ export default function ListingDetailScreen() {
     setError('');
     setListing(null);
     void requestCoolifyMarketplace('/listings/' + listingId, { signal: request.signal })
-      .then(({ listing: item }) => {
+      .then(({ listing: item, charges: terms }) => {
         if (request.signal.aborted) return;
         if (item?.id !== listingId) setError('This listing is no longer available.');
-        else setListing(item);
+        else { setCharges(terms); setListing(item); }
       }).catch(err => { if (!request.signal.aborted) setError(err.message); });
     return () => request.abort();
   }, [listingId, retry]);
@@ -85,9 +87,11 @@ export default function ListingDetailScreen() {
   const previous = priorPrice(listing);
   const unit = unitName(listing.unit);
   const limit = Math.min(10000, listing.stock);
-  const total = money(listing.price * amount);
+  const subtotal = listing.price * amount;
+  const bill = checkoutAmounts(subtotal, charges);
+  const total = money(bill.total);
   const placeOrder = async () => {
-    if (!canBuy || busy.current || useAppStore.getState().user?.id !== user.id) return;
+    if (!canBuy || bill.remaining || busy.current || useAppStore.getState().user?.id !== user.id) return;
     const message = addressIssue(form);
     if (message) { setProblem(message); return; }
     if (remember && !form.label.trim()) { setProblem('Enter an address label.'); return; }
@@ -216,6 +220,7 @@ export default function ListingDetailScreen() {
                 <PressableScale style={styles.icon} accessibilityLabel="Increase quantity" accessibilityRole="button" disabled={sending || amount >= limit}
                   onPress={() => setAmount(q => q + 1)}><Plus color={c.accent} size={18} /></PressableScale>
               </View>
+              <CheckoutBill subtotal={subtotal} charges={charges} exempt={!!listing.exempt_hsn} savings={previous ? (previous-listing.price)*amount : 0} units={amount} />
               <Text style={styles.label}>Deliver to</Text>
               {saved.map((address, index) => <AddressCard key={index} index={index} address={address}
                 selected={selected === index} onSelect={() => { if (!sending) { setSelected(index); setRemember(false); setProblem(''); } }} />)}
@@ -235,7 +240,7 @@ export default function ListingDetailScreen() {
             <View style={styles.summary}>
               {!!problem && <Text accessibilityRole="alert" style={styles.problem}>{problem}</Text>}
               <Text style={styles.label} accessibilityLiveRegion="polite">Cash on delivery · {total}</Text>
-              <PressableScale accessibilityRole="button" disabled={sending} style={styles.action} onPress={placeOrder}>
+              <PressableScale accessibilityRole="button" disabled={sending || !!bill.remaining} style={styles.action} onPress={placeOrder}>
                 <Text style={styles.actionLabel}>{sending ? 'Placing order…' : 'Place order'}</Text>
               </PressableScale>
             </View>

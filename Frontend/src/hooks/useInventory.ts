@@ -1,3 +1,4 @@
+import type { CheckoutTerms } from '../utils/marketShop';
 import { AppState } from 'react-native';
 import { useCallback, useRef, useState } from 'react';
 import { useAccountWorkspace } from '../components/AccountWorkspace';
@@ -22,7 +23,10 @@ interface InventoryItem {
 }
 
 interface MarketListing {
+  exempt_hsn?: string | null;
   is_demo?: boolean;
+  previous_price?: number;
+  deal_until?: string;
   id: string;
   inventory_id: string | null;
   farmer_id: string | null;
@@ -61,6 +65,7 @@ export default function useInventory() {
   const [listings, setListings] = useState<MarketListing[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [charges, setCharges] = useState<CheckoutTerms>();
   const workspace = useAccountWorkspace();
   const ownFarmer = useAppStore(state => state.isAuthenticated && state.user?.role === 'farmer' ? state.user.id : null);
   const owner = workspace ? (workspace.account.role === 'farmer' ? workspace.account.id : null) : ownFarmer;
@@ -114,8 +119,9 @@ export default function useInventory() {
       setError(null);
     }
     try {
-      const result = await requestCoolifyMarketplace<{ listings: MarketListing[] }>('/listings', { signal: controller.signal });
+      const result = await requestCoolifyMarketplace<{ listings: MarketListing[]; charges?: CheckoutTerms }>('/listings', { signal: controller.signal });
       if (!controller.signal.aborted) {
+        setCharges(result.charges);
         setListings(result.listings.filter(listing => Number.isFinite(listing.stock) && listing.stock > 0));
         setError(null);
       }
@@ -171,7 +177,7 @@ export default function useInventory() {
   }
 
   return {
-    inventory: loadedOwner.current === owner ? inventory : [], listings, loading, error,
+    inventory: loadedOwner.current === owner ? inventory : [], listings, charges, loading, error,
     fetchInventory, refreshInventory, fetchMarketListings, subscribeToMarketListings,
     addInventoryItem, updateInventoryItem, deleteInventoryItem, listItemToMarket, unlistInventoryItem,
   };

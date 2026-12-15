@@ -73,6 +73,7 @@ export const postgresMarketplaceSchema = `
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (order_id, status)
   );
+  ALTER TABLE hygrow_market_orders ADD COLUMN IF NOT EXISTS exempt_hsn varchar(4);
   ALTER TABLE hygrow_market_orders ALTER COLUMN customer_id DROP NOT NULL,
     ALTER COLUMN seller_id DROP NOT NULL, ALTER COLUMN inventory_id DROP NOT NULL;
   ALTER TABLE hygrow_market_order_tracking ALTER COLUMN updated_by DROP NOT NULL;
@@ -140,13 +141,24 @@ function inventoryItem(row) {
     is_listed: row.listed_at !== null, listing_id: row.listing_id, created_at: row.created_at, updated_at: row.updated_at };
 }
 
+// Notification 10/2025-Central Tax (Rate), entries 28 and 31 (fresh or chilled).
+// Only label the plain fresh vegetables sold by weight. Never infer an exemption
+// from a category alone, e.g. tomato sauce, seedlings or a prepared salad.
+function exemptHsn(row) {
+  if (row.is_demo || row.category?.toLowerCase() !== 'vegetables' ||
+      !/^(?:kg|kilogram|g)$/i.test(row.unit) || row.description?.trim()) return null;
+  if (/^(?:fresh )?tomato(?:es)?$/i.test(row.name)) return '0702';
+  if (/^(?:fresh )?lettuce$/i.test(row.name)) return '0705';
+  return null;
+}
+
 function marketListing(row) {
   const until = row.price_dropped_at && new Date(row.price_dropped_at).getTime() + 7 * 86400000;
   const reduced = until > Date.now() && row.previous_price_paise > row.price_paise;
   return { id: row.listing_id, inventory_id: row.id, farmer_id: row.farmer_id, title: row.name, description: row.description,
     ...(row.is_demo && { is_demo: true }),
     ...(reduced && { previous_price: row.previous_price_paise / 100, deal_until: new Date(until).toISOString() }),
-    category: row.category, price: row.price_paise / 100, price_per_unit: row.price_paise / 100, currency: 'INR',
+    exempt_hsn: exemptHsn(row), category: row.category, price: row.price_paise / 100, price_per_unit: row.price_paise / 100, currency: 'INR',
     unit: row.unit, stock: row.quantity, image_url: row.image_url, is_active: true, farmer_name: row.farmer_name,
     farmer_rating: 0, created_at: row.listed_at, updated_at: row.updated_at };
 }
@@ -170,6 +182,11 @@ function orderInput(body) {
   };
 }
 
+// The current COD order stores exactly quantity × unit price. No extra charges are collected.
+export const checkoutTerms = Object.freeze({
+  tax_added_paise: 0, delivery_paise: 0, handling_paise: 0, minimum_order_paise: 0,
+});
+
 const statusTransitions = {
   pending: ['confirmed', 'cancelled'], confirmed: ['processing', 'cancelled'], processing: ['out_for_delivery', 'cancelled'],
   out_for_delivery: ['delivered'], delivered: [], cancelled: [],
@@ -180,7 +197,7 @@ function orderResult(row, tracking = []) {
     product_name: row.product_name, product_description: row.product_description, unit: row.unit, quantity: row.quantity,
     price_per_unit: row.price_paise / 100, total_price: row.price_paise * row.quantity / 100, created_at: row.created_at };
   return { id: row.id, customer_id: row.customer_id, seller_id: row.seller_id, seller_ids: [row.seller_id], status: row.status,
-    payment_method: 'COD', total_amount: item.total_price, currency: 'INR', shipping_address: row.shipping_address,
+    exempt_hsn: row.exempt_hsn, payment_method: 'COD', charges: checkoutTerms, total_amount: item.total_price, currency: 'INR', shipping_address: row.shipping_address,
     shipping_city: row.shipping_city, shipping_state: row.shipping_state, shipping_pincode: row.shipping_pincode,
     notes: row.notes, created_at: row.created_at, updated_at: row.updated_at, items: [item], tracking };
 }
@@ -212,6 +229,62 @@ async function readOrderRetry(client, customer, key, hash) {
   const order = rows[0];
   if (order && order.request_hash !== hash) throw new HttpError(409, 'This retry key already belongs to another order request.');
   return order;
+}
+
+function cartInputs(body) {
+  const shipping = ['shipping_address', 'shipping_city', 'shipping_state', 'shipping_pincode'];
+  const fields = ['listing_id', 'quantity', 'expected_unit_price', 'idempotency_key'];
+  if (!Array.isArray(body?.items) || !body.items.length || body.items.length > 100 ||
+      Object.keys(body).some(key => key !== 'items' && !shipping.includes(key))) {
+    throw new HttpError(400, 'Supply delivery details and 1 to 100 cart items.');
+  }
+  const { items, ...delivery } = body;
+  const ids = new Set();
+  const keys = new Set();
+  const inputs = items.map(line => {
+    if (!line || typeof line !== 'object' || Array.isArray(line) || Object.keys(line).some(key => !fields.includes(key))
+        || !Object.hasOwn(line, 'expected_unit_price')) throw new HttpError(400, 'Invalid cart item.');
+    const input = orderInput({ ...delivery, ...line });
+    input.listingId = input.listingId.toLowerCase();
+    input.key = input.key.toLowerCase();
+    if (ids.has(input.listingId) || keys.has(input.key)) throw new HttpError(400, 'Duplicate cart item or retry key.');
+    ids.add(input.listingId);
+    keys.add(input.key);
+    return input;
+  });
+  // Acquire inventory locks in a consistent order across simultaneous checkouts.
+  return inputs.sort((a, b) => a.listingId.localeCompare(b.listingId));
+}
+
+async function placeOrder(client, customer, input, hash) {
+  const prior = await readOrderRetry(client, customer, input.key, hash);
+  if (prior) return readOrder(client, prior);
+  const { rows: candidates } = await client.query(`${activeListings} AND item.listing_id = $1 FOR UPDATE OF item`, [input.listingId]);
+  const duplicate = await readOrderRetry(client, customer, input.key, hash);
+  if (duplicate) return readOrder(client, duplicate);
+  const item = requireRow(candidates[0], 'Listing');
+  if (input.expectedUnitPrice !== undefined && input.expectedUnitPrice !== item.price_paise) {
+    throw new HttpError(409, 'The price changed. Review the new price before ordering.');
+  }
+  if (item.quantity < input.quantity) throw new HttpError(409, 'Insufficient stock.');
+  if (item.price_paise * input.quantity > 1_000_000_000) throw new HttpError(400, 'Order total is too large.');
+  const { rows } = await client.query(`INSERT INTO hygrow_market_orders (id, customer_id, seller_id, inventory_id, listing_id,
+      idempotency_key, request_hash, product_name, product_description, unit, quantity, price_paise, shipping_address,
+      shipping_city, shipping_state, shipping_pincode, notes, exempt_hsn)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+    ON CONFLICT (customer_id, idempotency_key) DO NOTHING RETURNING *`,
+  [randomUUID(), customer, item.farmer_id, item.id, item.listing_id, input.key, hash, item.name, item.description,
+    item.unit, input.quantity, item.price_paise, input.address, input.city, input.state, input.pincode, input.notes, exemptHsn(item)]);
+  if (!rows.length) {
+    const existing = await readOrderRetry(client, customer, input.key, hash);
+    if (!existing) throw new HttpError(409, 'The order could not be resolved. Retry with the same key.');
+    return readOrder(client, existing);
+  }
+  const order = rows[0];
+  await client.query('UPDATE hygrow_market_inventory SET quantity = quantity - $2, updated_at = now() WHERE id = $1',
+    [item.id, input.quantity]);
+  await addTracking(client, order.id, 'pending', customer, 'Order placed.');
+  return readOrder(client, order);
 }
 
 function addTracking(client, id, status, actor, notes) {
@@ -338,35 +411,18 @@ export function createPostgresMarketplace(pool) {
       const customer = userId(user, 'customer');
       const input = orderInput(body);
       const hash = createHash('sha256').update(JSON.stringify(input)).digest('hex');
+      return transaction(pool, client => placeOrder(client, customer, input, hash));
+    },
+
+    async createCartOrders(user, body) {
+      const customer = userId(user, 'customer');
+      const inputs = cartInputs(body);
+      // Bind every retry key to the complete basket. No retry can silently add or remove a line.
+      const hash = createHash('sha256').update(JSON.stringify(inputs)).digest('hex');
       return transaction(pool, async client => {
-        const prior = await readOrderRetry(client, customer, input.key, hash);
-        if (prior) return readOrder(client, prior);
-        const { rows: candidates } = await client.query(`${activeListings} AND item.listing_id = $1 FOR UPDATE OF item`, [input.listingId]);
-        const duplicate = await readOrderRetry(client, customer, input.key, hash);
-        if (duplicate) return readOrder(client, duplicate);
-        const item = requireRow(candidates[0], 'Listing');
-        if (input.expectedUnitPrice !== undefined && input.expectedUnitPrice !== item.price_paise) {
-          throw new HttpError(409, 'The price changed. Reopen this listing to review the new price before ordering.');
-        }
-        if (item.quantity < input.quantity) throw new HttpError(409, 'Insufficient stock.');
-        if (item.price_paise * input.quantity > 1_000_000_000) throw new HttpError(400, 'Order total is too large.');
-        const { rows } = await client.query(`INSERT INTO hygrow_market_orders (id, customer_id, seller_id, inventory_id, listing_id,
-            idempotency_key, request_hash, product_name, product_description, unit, quantity, price_paise, shipping_address,
-            shipping_city, shipping_state, shipping_pincode, notes)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
-          ON CONFLICT (customer_id, idempotency_key) DO NOTHING RETURNING *`,
-        [randomUUID(), customer, item.farmer_id, item.id, item.listing_id, input.key, hash, item.name, item.description,
-          item.unit, input.quantity, item.price_paise, input.address, input.city, input.state, input.pincode, input.notes]);
-        if (!rows.length) {
-          const existing = await readOrderRetry(client, customer, input.key, hash);
-          if (!existing) throw new HttpError(409, 'The order could not be resolved. Retry with the same key.');
-          return readOrder(client, existing);
-        }
-        const order = rows[0];
-        await client.query('UPDATE hygrow_market_inventory SET quantity = quantity - $2, updated_at = now() WHERE id = $1',
-          [item.id, input.quantity]);
-        await addTracking(client, order.id, 'pending', customer, 'Order placed.');
-        return readOrder(client, order);
+        const orders = [];
+        for (const input of inputs) orders.push(await placeOrder(client, customer, input, hash));
+        return orders;
       });
     },
 

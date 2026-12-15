@@ -88,13 +88,13 @@ export default function TabLayout() {
 
   const canManageFarm = isAuthenticated && user?.role === 'farmer';
   const isAdmin = isAuthenticated && user?.role === 'admin';
-  const shopper = user?.role === 'customer' || (!isAuthenticated && route === 'market');
+  const shopper = user?.role === 'customer' || (!isAuthenticated && (route === 'market' || route === 'orders'));
   const canViewFarm = canManageFarm || isAdmin;
   if (route === 'plant-photo' && !isAdmin) {
     return <Redirect href={isAuthenticated ? (canManageFarm ? '/dashboard' : '/settings') : '/login'} />;
   }
   const farmerRoute = ['dashboard', 'plants', 'plant-log', 'plant-start', 'plant-photo', 'ai', 'inventory', 'analytics', 'manage-devices', 'device-thresholds'].includes(route);
-  const signedInRoute = farmerRoute || route === 'orders' || route === 'settings';
+  const signedInRoute = farmerRoute || route === 'settings';
   if (!isAuthenticated && signedInRoute) return <Redirect href="/login" />;
   if (farmerRoute && !canViewFarm) return <Redirect href="/market" />;
   const isWeb = Platform.OS === 'web';
@@ -185,9 +185,9 @@ export default function TabLayout() {
             <AppNavigator.Screen name="device-thresholds" options={{ title: 'Sensor limits' }} />
           </AppNavigator.Protected>
           <AppNavigator.Screen name="market" options={{ title: 'Marketplace' }} />
+          <AppNavigator.Screen name="orders" options={{ title: 'Orders' }} />
           <AppNavigator.Protected guard={isAuthenticated}>
             <AppNavigator.Screen name="settings" options={{ title: 'Settings' }} />
-            <AppNavigator.Screen name="orders" options={{ title: 'Orders' }} />
           </AppNavigator.Protected>
           <AppNavigator.Protected guard={canViewFarm}>
             <AppNavigator.Screen name="inventory" options={{ title: 'Inventory' }} />
