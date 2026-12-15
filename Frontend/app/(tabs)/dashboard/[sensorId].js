@@ -1,9 +1,10 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ScrollView,
   View,
   Text,
   StyleSheet,
+  Platform,
   useWindowDimensions,
 } from 'react-native';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
@@ -27,9 +28,10 @@ import { alertEligible, sensorNote, SENSOR_HEALTH_KEYS } from '../../../src/util
 import { dashboardTrendPoints, recentDashboardHistory } from '../../../src/utils/dashboardTelemetry';
 import { canonicalSensorChannel, isSensorEnabled } from '../../../src/utils/sensorPreferences';
 import SensorTrend from '../../../src/components/SensorTrend';
+import { TrendChartPicker, TrendPie } from '../../../src/components/TrendPie';
 import { useAccountWorkspace } from '../../../src/components/AccountWorkspace';
 import { useMultiSensorSets } from '../../../src/hooks/useMultiSensorSets';
-import { targetStatus } from '../../../src/utils/plantThresholds';
+import { isPlantDay, targetStatus } from '../../../src/utils/plantThresholds';
 import { criticalSensorAdvice } from '../../../src/utils/criticalSensorAdvice';
 import useAppStore from '../../../src/store/useAppStore';
 import {
@@ -56,6 +58,7 @@ const SENSOR_ICONS = {
   lightIntensity: Sun,
   vpd: Wind,
 };
+const panelProps = Platform.OS === 'web' ? { dataSet: { hygrowPanel: 'true' } } : {};
 
 export default function SensorDetailScreen() {
   const { sensorId, deviceId } = useLocalSearchParams();
@@ -66,12 +69,13 @@ export default function SensorDetailScreen() {
   if (!channel || !isSensorEnabled(channel, sensorPreferences)) {
     return <Redirect href="/dashboard" />;
   }
-  return <SensorDetail sensorId={channel} deviceId={typeof deviceId === 'string' ? deviceId : undefined} />;
+  return <SensorDetail key={channel} sensorId={channel} deviceId={typeof deviceId === 'string' ? deviceId : undefined} />;
 }
 
 function SensorDetail({ sensorId, deviceId }) {
   const router = useRouter();
   const themeColors = useThemeColors();
+  const [chartType, setChartType] = useState('line');
   const { width, fontScale } = useWindowDimensions();
   const wide = width >= 1000 * Math.max(1, fontScale);
   const compact = width < 600;
@@ -81,12 +85,23 @@ function SensorDetail({ sensorId, deviceId }) {
   const { activeSet, activeTelemetry: current, history, stale, error, loading, isLastKnown, source, targetContext } = useMultiSensorSets(deviceId);
   const recent = useMemo(() => recentDashboardHistory(history), [history]);
   const points = useMemo(() => dashboardTrendPoints(recent, sensorId), [recent, sensorId]);
+  const piePoints = useMemo(() => points.map((point, index) => ({ ...point, observedAt: recent[index].point.observedAt })), [points, recent]);
+  const targetHours = useMemo(() => targetContext && new Intl.DateTimeFormat('en-GB', {
+    hour: '2-digit', hourCycle: 'h23', timeZone: targetContext.timeZone,
+  }), [targetContext?.timeZone]);
 
   if (current?.sensorStatus?.[SENSOR_HEALTH_KEYS[sensorId]]?.enabled === false) return <Redirect href="/dashboard" />;
   const config = SENSOR_CONFIG[sensorId];
   const sensorColor = themeColors.sensor?.[sensorId] ?? config.color ?? themeColors.primary;
 
   const threshold = (targetContext?.thresholds ?? activeSet?.thresholds)?.[sensorId];
+  const rangeFor = ({ observedAt }) => {
+    if (!targetContext || !targetHours) return threshold;
+    if (!Number.isFinite(observedAt)) return undefined;
+    const { day, night, dayStartHour, nightStartHour } = targetContext;
+    return (isPlantDay(new Date(observedAt), targetHours, dayStartHour, nightStartHour) ? day : night)[sensorId];
+  };
+  const plotHeight = compact ? 180 : wide ? 320 : 224;
   const IconComponent = SENSOR_ICONS[sensorId] || Activity;
 
   const currentValue = current?.[sensorId] ?? null;
@@ -130,7 +145,7 @@ function SensorDetail({ sensorId, deviceId }) {
   const highOnly = sensorId === 'lightIntensity' && targetContext?.period === 'night';
   const advice = criticalSensorAdvice(sensorId, currentValue, threshold,
     !stale && !isLastKnown && source !== 'unavailable' && alertEligible(current, sensorId));
-  const adviceCard = advice && <View style={styles.adviceCard} testID="critical-sensor-steps">
+  const adviceCard = advice && <View style={styles.adviceCard} testID="critical-sensor-steps" {...panelProps}>
     <Text accessibilityRole="header" style={styles.adviceTitle}>{advice.direction === 'low' ? 'Bring this reading up' : 'Bring this reading down'}</Text>
     <Text style={styles.adviceText}>{display(currentValue)} {config.unit} is {advice.direction === 'low' ? 'below' : 'above'} the crop target.</Text>
     {advice.steps.map((step, index) => <Text key={step} style={styles.adviceText}>{index + 1}. {step}</Text>)}
@@ -138,7 +153,7 @@ function SensorDetail({ sensorId, deviceId }) {
   </View>;
 
   const latestCard = (
-    <View style={styles.valueCard} testID="sensor-detail-reading">
+    <View style={styles.valueCard} testID="sensor-detail-reading" {...panelProps}>
       <View
         style={[
           styles.valueAccent,
@@ -186,10 +201,13 @@ function SensorDetail({ sensorId, deviceId }) {
   );
 
   const chartCard = (
-    <View style={styles.chartContainer} testID="sensor-detail-chart">
+    <View style={styles.chartContainer} testID="sensor-detail-chart" {...panelProps}>
       <Text accessibilityRole="header" style={styles.sectionTitle}>{config.label} trend</Text>
-      <SensorTrend readings={points} color={sensorColor} unit={config.unit}
-        plotHeight={compact ? 180 : wide ? 320 : 224} />
+      <TrendChartPicker value={chartType} onChange={setChartType} />
+      {firstLoad ? <SkeletonLoader height={plotHeight} /> : chartType === 'pie' ? <>
+        <TrendPie points={piePoints} label={config.label} rangeFor={rangeFor} testID="sensor-detail-pie" minHeight={plotHeight} />
+        {validValues.length > 0 && <Text style={styles.thresholdLabel}>Recent samples compared with configured day and night targets.</Text>}
+      </> : <SensorTrend readings={points} color={sensorColor} unit={config.unit} plotHeight={plotHeight} />}
     </View>
   );
 
@@ -198,7 +216,7 @@ function SensorDetail({ sensorId, deviceId }) {
       <View style={styles.detailColumn}>
         <Text style={styles.sectionTitle}>Reading statistics</Text>
         <View style={styles.statsGrid} testID="sensor-detail-stats">
-          <View style={styles.statCard}>
+          <View style={styles.statCard} {...panelProps}>
             <View style={styles.statIconRow}>
               <TrendingDown size={14} color={themeColors.textSecondary} />
               <Text style={styles.statLabel}>Minimum</Text>
@@ -208,7 +226,7 @@ function SensorDetail({ sensorId, deviceId }) {
             </Text>
           </View>
 
-          <View style={styles.statCard}>
+          <View style={styles.statCard} {...panelProps}>
             <View style={styles.statIconRow}>
               <Activity size={14} color={themeColors.accent} />
               <Text style={styles.statLabel}>Average</Text>
@@ -218,7 +236,7 @@ function SensorDetail({ sensorId, deviceId }) {
             </Text>
           </View>
 
-          <View style={styles.statCard}>
+          <View style={styles.statCard} {...panelProps}>
             <View style={styles.statIconRow}>
               <TrendingUp size={14} color={themeColors.textSecondary} />
               <Text style={styles.statLabel}>Maximum</Text>
@@ -233,7 +251,7 @@ function SensorDetail({ sensorId, deviceId }) {
       {threshold && (
         <View style={styles.detailColumn}>
           <Text style={styles.sectionTitle}>{targetContext ? (targetContext.period === 'day' ? 'Day targets' : 'Night targets') : 'Sensor targets'}</Text>
-          <View style={styles.thresholdCard}>
+          <View style={styles.thresholdCard} {...panelProps}>
             {!highOnly && <View style={styles.thresholdRow}>
               <Text style={styles.thresholdLabel}>Minimum target</Text>
               <Text style={styles.thresholdValue}>
@@ -489,6 +507,7 @@ const createStyles = (theme, wide, compact, stackStats) =>
       flex: 1,
     },
     chartContainer: {
+      gap: spacing.sm,
       alignSelf: wide ? 'flex-start' : 'stretch',
       flexBasis: wide ? 0 : 'auto',
       flexGrow: 1,

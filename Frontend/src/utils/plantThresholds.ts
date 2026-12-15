@@ -33,12 +33,16 @@ export function validateThresholdPolicy(policy: ThresholdPolicy) {
     if (!Number.isFinite(limits.min) || !Number.isFinite(limits.max) || limits.min >= limits.max) throw new Error('Every target needs a numeric minimum lower than its maximum.');
   }
 }
+export function isPlantDay(date: Date, hours: Intl.DateTimeFormat, dayStartHour: number, nightStartHour: number) {
+  const hour = Number(hours.format(date));
+  return dayStartHour < nightStartHour ? hour >= dayStartHour && hour < nightStartHour : hour >= dayStartHour || hour < nightStartHour;
+}
 export function getPlantTargets(plant: any, date = new Date()) {
   const policy = plant?.thresholdPolicy as ThresholdPolicy | undefined;
   const timeZone = policy?.timeZone || 'Asia/Kolkata';
   const dayStartHour = policy?.dayStartHour ?? 6, nightStartHour = policy?.nightStartHour ?? 18;
-  const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone }).format(date));
-  const isDay = dayStartHour < nightStartHour ? hour >= dayStartHour && hour < nightStartHour : hour >= dayStartHour || hour < nightStartHour;
+  const hours = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone });
+  const isDay = isPlantDay(date, hours, dayStartHour, nightStartHour);
   const primaryName = String(plant?.crop || plant?.name || '');
   const category = String(plant?.category || plant?.plantCategory || '').toLowerCase();
   const known = findCropPreset(primaryName) || findCropPreset(String(plant?.variety || ''));

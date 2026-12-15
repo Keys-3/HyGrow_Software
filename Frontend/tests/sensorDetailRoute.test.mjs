@@ -6,7 +6,7 @@ import ts from 'typescript';
 import { canonicalSensorChannel, isSensorEnabled } from '../src/utils/sensorPreferences.ts';
 import { SENSOR_HEALTH_KEYS, sensorNote } from '../src/utils/telemetry.ts';
 import * as dashboardTelemetry from '../src/utils/dashboardTelemetry.ts';
-import { targetStatus } from '../src/utils/plantThresholds.ts';
+import { isPlantDay, targetStatus } from '../src/utils/plantThresholds.ts';
 import { criticalSensorAdvice } from '../src/utils/criticalSensorAdvice.ts';
 
 const src = readFileSync(new URL('../app/(tabs)/dashboard/[sensorId].js', import.meta.url), 'utf8');
@@ -14,12 +14,12 @@ const { outputText } = ts.transpileModule(src, {
   compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS },
 });
 
-function renderRoute(sensorId, preferences = {}, current = null, activeSet, targetContext, eligible = false) {
+function renderRoute(sensorId, preferences = {}, current = null, activeSet, targetContext, eligible = false, chartType = 'line') {
   const jsx = (type, props) => ({ type, props });
   const modules = {
     'react/jsx-runtime': { jsx, jsxs: jsx },
-    react: { useMemo: callback => callback() },
-    'react-native': { useWindowDimensions: () => ({ width: 1024, fontScale: 1 }), StyleSheet: { create: styles => styles } },
+    react: { useMemo: callback => callback(), useState: () => [chartType, () => {}] },
+    'react-native': { Platform: { OS: 'web' }, useWindowDimensions: () => ({ width: 1024, fontScale: 1 }), StyleSheet: { create: styles => styles } },
     'expo-router': { Redirect: 'Redirect', useRouter: () => ({}), useLocalSearchParams: () => ({ sensorId }) },
     '../../../src/store/useAppStore': select => select({
       farmerFeatures: { sensors: preferences },
@@ -30,8 +30,9 @@ function renderRoute(sensorId, preferences = {}, current = null, activeSet, targ
     '../../../src/utils/telemetry': { SENSOR_HEALTH_KEYS, sensorNote, alertEligible: () => eligible },
     '../../../src/utils/criticalSensorAdvice': { criticalSensorAdvice },
     '../../../src/utils/dashboardTelemetry': dashboardTelemetry,
-    '../../../src/utils/plantThresholds': { targetStatus },
+    '../../../src/utils/plantThresholds': { isPlantDay, targetStatus },
     '../../../src/components/SensorTrend': 'SensorTrend',
+    '../../../src/components/TrendPie': { TrendChartPicker: 'TrendChartPicker', TrendPie: 'TrendPie' },
     '../../../src/components/AccountWorkspace': { useAccountWorkspace: () => null },
     '../../../src/hooks/useMultiSensorSets': { useMultiSensorSets: () => ({
       activeSet, targetContext, activeTelemetry: current, source: current ? 'cloud' : 'unavailable', history: [],
@@ -97,4 +98,22 @@ test('sensor detail uses the same line chart component as dashboard cards', () =
   const detail = JSON.stringify(route.type(route.props));
   assert.match(detail, /"type":"SensorTrend","props":\{"readings":\[\]/);
   assert.match(detail, /"plotHeight":320/);
+});
+
+test('sensor detail pie uses the configured target period at each observation', () => {
+  const dayRange = { min: 21, max: 26 };
+  const nightRange = { min: 17, max: 20 };
+  const route = renderRoute('temperature', {}, null, undefined, {
+    timeZone: 'Asia/Kolkata', dayStartHour: 6, nightStartHour: 18,
+    day: { temperature: dayRange }, night: { temperature: nightRange },
+  }, false, 'pie');
+  function findPie(node) {
+    if (Array.isArray(node)) return node.map(findPie).find(Boolean);
+    if (node?.type === 'TrendPie') return node;
+    return node?.props?.children && findPie(node.props.children);
+  }
+  const pie = findPie(route.type(route.props));
+  assert.equal(pie.props.rangeFor({ observedAt: Date.parse('2026-12-15T06:00:00Z') }), dayRange);
+  assert.equal(pie.props.rangeFor({ observedAt: Date.parse('2026-12-15T15:00:00Z') }), nightRange);
+  assert.equal(pie.props.rangeFor({ observedAt: NaN }), undefined);
 });

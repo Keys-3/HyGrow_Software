@@ -106,12 +106,16 @@ input, textarea { caret-color: var(--hg-ink); }
     transition: background-color .18s ease;
   }
   [data-hygrow-panel] {
-    animation: hg-panel-enter .25s ease-out backwards;
+    animation: hg-panel-enter .42s cubic-bezier(.22,.7,.28,1) var(--hg-tile-delay, 0ms) backwards;
   }
   @keyframes hg-panel-enter {
-    from { translate: 0 5px; }
-    to { translate: 0 0; }
+    0% { opacity: .35; translate: 0 -20px; }
+    75% { opacity: 1; translate: 0 2px; }
+    100% { opacity: 1; translate: 0 0; }
   }
+  :nth-child(4n + 2 of [data-hygrow-panel]), [data-testid="dashboard-sensor-grid"] > * > :nth-child(4n + 2) { --hg-tile-delay: 45ms; }
+  :nth-child(4n + 3 of [data-hygrow-panel]), [data-testid="dashboard-sensor-grid"] > * > :nth-child(4n + 3) { --hg-tile-delay: 90ms; }
+  :nth-child(4n of [data-hygrow-panel]), [data-testid="dashboard-sensor-grid"] > * > :nth-child(4n) { --hg-tile-delay: 135ms; }
   [data-hygrow-panel] [data-hygrow-panel] { animation: none; }
   .hg-trend-pie { animation: hg-trend-pie-enter .45s ease-out both; }
   @keyframes hg-trend-pie-enter {
