@@ -19,7 +19,7 @@ test('shop combines multiword grower search, categories, stock, price ceiling an
 test('budget items are independent of price drops, and deals expire', () => {
   assert.deepEqual(search({ deal:'drops' }), ['a']);
   assert.deepEqual(search({ deal:'small' }), ['b']);
-  assert.deepEqual(search({ deal:'medium', grower:'river' }), ['a']);
+  assert.deepEqual(search({ deal:'medium', query:'river' }), ['a']);
   const prices = [49.99,50,99.99,100,100.01].map(price => ({ ...items[0], price }));
   assert.deepEqual(searchProducts(prices,{...defaultSearch, deal:'medium'}).map(x => x.price),[50,99.99,100]);
   assert.equal(priorPrice(items[0], Date.parse('2026-12-08')), undefined);
@@ -36,9 +36,9 @@ test('a guest cart joins an account once and never supplies prices or addresses'
   assert.deepEqual(restoreLines('oops'), []);
 });
 
-test('demo products can be filtered out and pack sizes stay explicit', () => {
+test('preview products are searchable and pack sizes stay explicit', () => {
   const demos = [...items, { ...items[0], id:'sample', is_demo:true, unit:'250 g' }];
-  assert.deepEqual(searchProducts(demos, { ...defaultSearch, orderable:true }).map(x => x.id), ['a','b','c']);
+  assert.deepEqual(searchProducts(demos, defaultSearch).map(x => x.id), ['a','b','c','sample']);
   assert.equal(searchProducts(demos, { ...defaultSearch, query:'250 g' })[0].id, 'sample');
   assert.equal(packSize('per kg'), '1 kg');
   assert.equal(packSize('250 g'), '250 g');

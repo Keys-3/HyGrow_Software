@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { View, Text, StyleSheet, FlatList, ScrollView, useWindowDimensions } from 'react-native';
+import { View, Text, StyleSheet, FlatList, ScrollView, Platform, useWindowDimensions } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { AlertCircle, ArrowDownUp, Check, ChevronRight, LayoutGrid, PackageOpen, ShoppingBasket, Store, SearchX, Tags } from 'lucide-react-native';
+import { AlertCircle, ArrowDownUp, Check, ChevronRight, LayoutGrid, PackageOpen, ShoppingBasket, SearchX, Tags } from 'lucide-react-native';
 import { useThemeColors, displayFont } from '../../../src/theme/theme';
 import { useAccountWorkspace } from '../../../src/components/AccountWorkspace';
 import SafeImage from '../../../src/components/SafeImage';
@@ -16,6 +16,9 @@ import useInventory from '../../../src/hooks/useInventory';
 import useAppStore from '../../../src/store/useAppStore';
 import { dealLabels, defaultSearch, marketLayout, money, orderOptions, searchProducts } from '../../../src/utils/marketShop';
 import { canOpenMarketInventory, canOpenMarketOrders } from '../../../src/utils/appNavigation';
+
+const catalogWidth = 1384;
+const railWidth = 215;
 
 export default function MarketScreen() {
   const router = useRouter();
@@ -47,19 +50,15 @@ export default function MarketScreen() {
     const timer = setTimeout(() => setNow(Date.now()), Math.min(7 * 86400000, Math.max(1, next - Date.now() + 10)));
     return () => clearTimeout(timer);
   }, [listings, now]);
-  const { categories, count, growers } = useMemo(() => {
+  const { categories, count } = useMemo(() => {
     const groups = new Map();
-    const sellers = new Map();
     const results = searchProducts(listings, { ...filters, category:'' }, now);
     for (const item of results) {
       const key = item.category.toLowerCase();
       if (!groups.has(key)) groups.set(key, { item, count:0 });
       groups.get(key).count++;
     }
-    for (const item of listings) {
-      if (item.farmer_id && !item.is_demo && item.farmer_name) sellers.set(item.farmer_id, item.farmer_name);
-    }
-    return { categories:[...groups.values()], count:results.length, growers:[...sellers] };
+    return { categories:[...groups.values()], count:results.length };
   }, [listings, filters, now]);
   const basket = items.reduce((summary, line) => {
     const product = listings.find(p => p.id === line.id);
@@ -69,9 +68,8 @@ export default function MarketScreen() {
     }
     return summary;
   }, { packs:0, total:0 });
-  const hasDemos = listings.some(item => item.is_demo);
   const products = useMemo(() => searchProducts(listings, filters, now), [listings, filters, now]);
-  const filtered = filters.query.trim() || filters.category || filters.deal || filters.orderable || filters.grower;
+  const filtered = filters.query.trim() || filters.category || filters.deal;
   useEffect(() => { list.current?.scrollToOffset({ offset:0, animated:false }); }, [filters]);
 
   const render = useCallback(({ item }) => <View style={{ width: (100 / columns) + '%', padding: mobile ? 5 : 7 }}>
@@ -97,7 +95,6 @@ export default function MarketScreen() {
       </PressableScale>;
     })}
   </>;
-  const available = hasDemos && option(mobile ? 'Orderable only' : 'Available to order', filters.orderable, () => filter({ orderable:!filters.orderable }));
   const sort = <PressableScale style={styles.chip} accessibilityRole="button"
     accessibilityLabel={'Sort produce, ' + orderOptions[filters.sort]} accessibilityState={{ expanded:sortOpen }}
     onPress={() => setSortOpen(!sortOpen)}>
@@ -115,20 +112,9 @@ export default function MarketScreen() {
         {!!categoriesMenu && <>
           <Text accessibilityRole="header" style={styles.railLabel}>Categories</Text>
           {categoriesMenu}
-          <View style={styles.divider} />
         </>}
-        {!!growers.length && <>
-          <Text accessibilityRole="header" style={styles.railLabel}>Shop by grower</Text>
-          {growers.map(([id, name]) => <PressableScale key={id} accessibilityRole="button"
-            accessibilityState={{ selected:filters.grower === id }} style={[styles.grower, filters.grower === id && styles.highlight]}
-            onPress={() => filter({ grower:filters.grower === id ? '' : id })}>
-            <Store size={16} color={c.accent} /><Text numberOfLines={2} style={[styles.option, { flex:1 }]}>{name}</Text>
-            {filters.grower === id && <Check size={16} color={c.accent} />}
-          </PressableScale>)}
-        </>}
-        {hasDemos && <View style={styles.availability}>{available}</View>}
         {canBuy && <View style={styles.basket}>
-          <PressableScale accessibilityRole="button" onPress={() => router.push('/market/cart')} style={styles.grower}>
+          <PressableScale accessibilityRole="button" onPress={() => router.push('/market/cart')} style={styles.railLink}>
             <ShoppingBasket size={18} color={c.accent} />
             <Text style={[styles.option,{ flex:1 }]}>Your cart</Text>
             <ChevronRight size={16} color={c.text} />
@@ -137,7 +123,7 @@ export default function MarketScreen() {
             ? basket.packs + (basket.packs === 1 ? ' item' : ' items') + ' · ' + money(basket.total / 100)
             : items.length ? 'No orderable items' : 'Your cart is empty'}</Text>
           <Text style={styles.payment}>Cash on delivery</Text>
-          {account?.role === 'customer' && <PressableScale accessibilityRole="button" style={styles.grower}
+          {account?.role === 'customer' && <PressableScale accessibilityRole="button" style={styles.railLink}
             onPress={() => router.push({ pathname:'/settings', params:{ section:'addresses' } })}>
             <Text style={styles.link}>Delivery addresses</Text>
           </PressableScale>}
@@ -145,23 +131,22 @@ export default function MarketScreen() {
       </ScrollView>}
       <FlatList showsVerticalScrollIndicator={false} style={{ flex:1, minWidth:0 }} ref={list} testID="produce-list" keyboardShouldPersistTaps="handled"
         key={columns} numColumns={columns} data={products} keyExtractor={item => item.id} renderItem={render}
-        contentContainerStyle={[styles.grid, mobile && { paddingHorizontal:8, paddingTop:12 }]}
+        contentContainerStyle={[styles.grid, sidebar && styles.besideRail, mobile && { paddingHorizontal:8, paddingTop:12 }]}
         ListHeaderComponent={<View style={[styles.heading, mobile && { paddingHorizontal:5, gap:5 }]}>
           <View style={styles.row}>
             <View style={{ flex:1, gap:4 }}>
-              <Text accessibilityRole="header" aria-level={1} style={styles.title}>
+              <Text accessibilityRole="header" aria-level={1} style={[styles.title, mobile && { fontSize:24 }]}>
                 {filters.deal ? dealLabels[filters.deal] : filters.query.trim() ? 'Search results' : filters.category || 'Fresh produce'}
               </Text>
               <Text style={styles.sub} accessibilityLiveRegion="polite">{firstLoad ? 'Loading produce…'
                 : filters.deal === 'drops' ? 'Prices lowered by growers in the last 7 days.'
                 : products.length + (products.length === 1 ? ' product' : ' products') + (products.some(item => item.is_demo) ? ' · Includes previews' : ' · Cash on delivery')}</Text>
             </View>
-            {!mobile && sort}
+            {sort}
           </View>
           {!filtered && !filters.sort && !sortOpen && <ShopDeals listings={listings} now={now} mobile={!sidebar || availableWidth < 1160} />}
           {!sidebar && !!categoriesMenu && <ScrollView horizontal showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.tabs}>{categoriesMenu}</ScrollView>}
-          {!sidebar && (hasDemos || mobile) && <View style={styles.filters}>{available}{mobile && sort}</View>}
 
           {sortOpen && <View style={styles.sort}>{orderOptions.map((label, i) =>
             <PressableScale accessibilityRole="button" key={label} accessibilityState={{ selected:filters.sort === i }}
@@ -169,12 +154,12 @@ export default function MarketScreen() {
               <Text style={styles.option}>{label}</Text>{i === filters.sort && <Check color={c.accent} size={16} />}
             </PressableScale>)}</View>}
           {!!filtered && <View style={styles.row}>
-            <Text style={[styles.sub,{ flex:1 }]}>{[filters.category, dealLabels[filters.deal], growers.find(([id]) => id === filters.grower)?.[1], filters.orderable && (mobile ? 'Orderable only' : 'Available to order'), filters.query.trim()].filter(Boolean).join(' · ')}</Text>
+            <Text style={[styles.sub,{ flex:1 }]}>{[filters.category, dealLabels[filters.deal], filters.query.trim()].filter(Boolean).join(' · ')}</Text>
             <PressableScale style={styles.refresh} accessibilityRole="button" onPress={reset}><Text style={styles.link}>Clear filters</Text></PressableScale>
           </View>}
           {!filtered && !sortOpen && !filters.sort && !!products.length && <View style={styles.row}>
             <Text accessibilityRole="header" aria-level={2} style={[styles.railLabel,{ paddingLeft:0, paddingBottom:0 }]}>Shop all</Text>
-            <Text style={styles.sub}>{products.filter(p => !p.is_demo).length} available to order</Text>
+            <Text style={styles.sub}>{products.filter(p => !p.is_demo).length} for sale</Text>
           </View>}
           {!!error && <View style={styles.row}><AlertCircle color={c.danger} size={20} />
             <Text accessibilityRole="alert" style={[styles.sub,{ flex:1 }]}>{error}</Text>
@@ -197,14 +182,19 @@ export default function MarketScreen() {
 
 const createStyles = c => StyleSheet.create({
   screen:{ flex:1, backgroundColor:c.background },
-  catalog:{ flex:1, width:'100%', alignSelf:'center', maxWidth:1384, flexDirection:'row' },
-  grid:{ width:'100%', paddingHorizontal:22, paddingTop:22, paddingBottom:36 },
-  rail:{ width:215, flexGrow:0, flexShrink:0, borderRightWidth:1, borderColor:c.border },
+  // Center the products, keeping the right gutter inside the browser's scrollable list.
+  catalog:{ flex:1, width:'100%', alignSelf:'center', flexDirection:'row',
+    ...Platform.select({
+      web:{ paddingLeft:'max(0px, (100% - ' + catalogWidth + 'px) / 2)' },
+      default:{ maxWidth:catalogWidth },
+    }) },
+  besideRail:{ maxWidth:catalogWidth - railWidth },
+  grid:{ width:'100%', maxWidth:catalogWidth, paddingHorizontal:22, paddingTop:22, paddingBottom:36 },
+  rail:{ width:railWidth, flexGrow:0, flexShrink:0, borderRightWidth:1, borderColor:c.border },
   railBody:{ flexGrow:1, paddingLeft:22, paddingRight:12, paddingTop:26, paddingBottom:22, gap:5 },
   count:{ marginLeft:'auto', fontSize:12, color:c.textSecondary, fontVariant:['tabular-nums'] },
-  grower:{ flexDirection:'row', alignItems:'center', minHeight:54, gap:8, paddingHorizontal:8, borderRadius:12 },
+  railLink:{ flexDirection:'row', alignItems:'center', minHeight:54, gap:8, paddingHorizontal:8, borderRadius:12 },
   basket:{ marginTop:'auto', paddingTop:10, borderTopWidth:1, borderColor:c.border },
-  availability:{ paddingHorizontal:8, marginTop:6, marginBottom:16, alignItems:'flex-start' },
   payment:{ fontSize:12, paddingHorizontal:8, paddingTop:5, color:c.textSecondary },
   railLabel:{ color:c.text, fontSize:16, fontWeight:'700', paddingLeft:4, paddingBottom:4 },
   category:{ minHeight:54, padding:8, flexDirection:'row', gap:7, alignItems:'center', borderRadius:13 },
@@ -213,14 +203,12 @@ const createStyles = c => StyleSheet.create({
   smallThumb:{ width:28, height:28, borderRadius:10, alignItems:'center', justifyContent:'center' },
   tab:{ minHeight:44, paddingHorizontal:9, gap:6, maxWidth:220 },
   tabs:{ gap:4, paddingVertical:2 },
-  divider:{ height:1, backgroundColor:c.border, marginVertical:14 },
-  seller:{ width:'100%', maxWidth:1384, alignSelf:'center', paddingHorizontal:18, paddingVertical:12, flexDirection:'row', gap:10 },
+  seller:{ width:'100%', maxWidth:catalogWidth, alignSelf:'center', paddingHorizontal:18, paddingVertical:12, flexDirection:'row', gap:10 },
   heading:{ paddingHorizontal:7, paddingBottom:10, gap:8 },
   row:{ flexDirection:'row', alignItems:'center', justifyContent:'space-between', gap:10 },
   title:{ fontFamily:displayFont, fontSize:30, fontWeight:'700', color:c.text, letterSpacing:-1.3 },
   sub:{ fontSize:14, color:c.textSecondary, lineHeight:20 },
   refresh:{ minHeight:44, minWidth:44, alignItems:'center', justifyContent:'center' },
-  filters:{ flexGrow:1, flexShrink:1, flexWrap:'wrap', flexDirection:'row', gap:6, paddingVertical:4, paddingHorizontal:0 },
   chip:{ minHeight:44, paddingHorizontal:8, gap:5, flexDirection:'row', alignItems:'center', justifyContent:'center', backgroundColor:'transparent', borderWidth:1, borderColor:c.border, borderRadius:22 },
   chosen:{ backgroundColor:c.action, borderColor:c.action },
   option:{ color:c.text, fontWeight:'600', fontSize:14 },

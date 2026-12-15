@@ -284,7 +284,7 @@ function TrendChart({ points, metric, selectedDate, onDate, target, cropTargets,
       onLayout={event => {
         const next = Math.round(event.nativeEvent.layout.width);
         if (next > 0) setLayoutWidth(next);
-      }} style={[{ width: '100%', minHeight: height, borderRadius: borderRadius.sm }, web && { outlineColor: theme.primary, outlineOffset: 2 }]}>
+      }} style={{ width: '100%', minHeight: height, borderRadius: borderRadius.sm }}>
       <Svg width="100%" height={height} viewBox={'0 0 ' + width + ' ' + height} pointerEvents="none"
         {...(web ? { 'aria-hidden': true } : { accessible: false })}>
         {zones.map(({ start, end, range }, index) => {

@@ -43,7 +43,7 @@ export default function AccountForm({ screen = 'login' }) {
   const router = useRouter();
   const { shopping } = useLocalSearchParams();
   const shopTarget = shopping === 'cart' ? '/market/cart' : shopping === 'orders' ? '/orders'
-    : shopping === 'account' ? '/settings' : null;
+    : shopping === 'account' ? '/settings?section=account' : null;
   const themeColors = useThemeColors();
   const { width, fontScale = 1 } = useWindowDimensions();
   const insets = useSafeAreaInsets();

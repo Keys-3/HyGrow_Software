@@ -306,21 +306,34 @@ export default function AskAIScreen() {
   const sidebarExpanded = wideSidebar ? showSidebar : historyOpen;
   const SidebarIcon = sidebarExpanded ? PanelLeftClose : PanelLeft;
 
+  const backToTools = () => {
+    Keyboard.dismiss();
+    setHistoryOpen(false);
+    router.dismissTo('/ai');
+  };
+
   const historyPanel = (
     <>
       <View style={styles.historyHeader}>
         <Text role="heading" aria-level={2} style={styles.historyTitle}>Conversations</Text>
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel="New chat"
-          style={styles.historyNew} onPress={newChat} disabled={chat.isBusy}>
-          <Plus color={themeColors.accent} size={20} />
-          {showSidebar && <Text style={styles.promptText}>New chat</Text>}
-        </TouchableOpacity>
         {!showSidebar && <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close conversations"
           style={styles.iconButton} onPress={() => setHistoryOpen(false)}>
           <X color={themeColors.accent} size={20} />
         </TouchableOpacity>}
       </View>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.historyList} testID="ask-hygrow-history">
+        <View style={styles.historyActions}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="New chat"
+            style={styles.historyNew} onPress={newChat} disabled={chat.isBusy}>
+            <Plus color={themeColors.accent} size={20} />
+            <Text style={styles.promptText}>New chat</Text>
+          </TouchableOpacity>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back to AI Tools" onPress={backToTools}
+            style={styles.historyBack}>
+            <ArrowLeft size={18} color={themeColors.textSecondary} />
+            <Text style={styles.backLabel}>Back to AI Tools</Text>
+          </TouchableOpacity>
+        </View>
         {chat.conversations.map(item => {
           const selected = chat.selectedConversationId === item.id;
           return <View key={item.id} style={[styles.historyCard, selected && styles.selectedHistory]}>
@@ -388,10 +401,6 @@ export default function AskAIScreen() {
       onLayout={Platform.OS === 'ios' ? measureKeyboardFrame : undefined}>
       <KeyboardAvoidingView style={styles.container} enabled={focused && Platform.OS === 'ios'}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={keyboardOffset ?? 0}>
-        <View style={styles.backBar}><TouchableOpacity accessibilityRole="button" accessibilityLabel="Back to AI Tools"
-          style={styles.backLink} onPress={() => router.dismissTo('/ai')}>
-          <ArrowLeft size={18} color={themeColors.accent} /><Text style={styles.historyLabel}>AI Tools</Text>
-        </TouchableOpacity></View>
         <View style={styles.workspace} testID="ask-hygrow-workspace">
           {showSidebar && <>
             <View nativeID="ask-hygrow-history-rail" style={[styles.historyRail, { width: historyWidth }]}>{historyPanel}</View>
@@ -419,6 +428,10 @@ export default function AskAIScreen() {
           <View style={styles.conversationPanel}>
             <View
               style={styles.headerRow} testID={showSidebar ? 'ask-hygrow-header' : 'ask-hygrow-mobile-header'}>
+              {!sidebarExpanded && <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back to AI Tools"
+                onPress={backToTools} style={styles.iconButton}>
+                <ArrowLeft color={themeColors.text} size={21} />
+              </TouchableOpacity>}
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={sidebarExpanded ? 'Hide conversations' : 'Show conversations'}
                 accessibilityState={{ expanded: sidebarExpanded }} testID="ask-conversations-toggle"
                 onPress={() => {
@@ -666,14 +679,15 @@ const createStyles = (theme, compact, showSidebar) => StyleSheet.create({
     borderWidth: 1, borderColor: theme.borderStrong, backgroundColor: theme.surfaceMuted },
   historyRail: { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border,
     borderRadius: borderRadius.xl, overflow: 'hidden' },
-  historyGrip: { width: spacing.md, flexShrink: 0, borderRadius: borderRadius.sm, alignItems: 'center', justifyContent: 'center',
+  historyGrip: { width: 24, flexShrink: 0, borderRadius: borderRadius.sm, alignItems: 'center', justifyContent: 'center',
     ...(Platform.OS === 'web' && { cursor: 'col-resize', touchAction: 'none', userSelect: 'none' }) },
   historyGripLine: { width: 2, height: 48, borderRadius: borderRadius.full, backgroundColor: theme.borderStrong },
   historyGripActive: { backgroundColor: theme.primary },
-  historyHeader: { minHeight: 68, flexDirection: showSidebar ? 'column' : 'row',
-    alignItems: showSidebar ? 'stretch' : 'center', gap: spacing.sm, padding: spacing.md,
-    borderBottomWidth: 1, borderColor: theme.border },
-  historyTitle: { ...typography.h3, flexGrow: showSidebar ? 0 : 1, color: theme.text },
+  historyHeader: { flexDirection:'row', alignItems:'center', gap:spacing.sm, paddingHorizontal:spacing.md,
+    paddingTop:showSidebar ? spacing.md : spacing.sm },
+  historyTitle: { ...typography.h3, fontSize: 18, flex:1, color:theme.text },
+  historyActions: { gap:spacing.xs, paddingHorizontal:spacing.sm, paddingBottom:spacing.sm,
+    borderBottomWidth:1, borderBottomColor:theme.border },
   historyNew: { minWidth: 44, minHeight: 44, flexDirection: 'row', gap: spacing.xs, alignItems: 'center',
     justifyContent: 'center', borderRadius: borderRadius.md, backgroundColor: theme.activeTint },
   historyList: { padding: spacing.sm, gap: spacing.xs },
@@ -684,12 +698,13 @@ const createStyles = (theme, compact, showSidebar) => StyleSheet.create({
     paddingVertical: spacing.sm, paddingLeft: spacing.sm, borderRadius: borderRadius.md, userSelect: 'none' },
   historyDelete: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: borderRadius.md },
   selectedHistory: { backgroundColor: theme.activeTint },
-  backBar: { paddingHorizontal: spacing.md, borderBottomWidth: 1, borderBottomColor: theme.border },
   backLink: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, alignSelf: 'flex-start', minHeight: 44 },
+  historyBack: { flexDirection:'row', alignItems:'center', justifyContent:'center', gap:spacing.sm, minHeight:44 },
+  backLabel: { ...typography.bodySmall, fontSize: 14, color:theme.textSecondary, fontWeight:'600', flexShrink:1 },
   renameInput: { color: theme.text, backgroundColor: theme.surfaceLight, borderWidth: 1, borderColor: theme.border,
     borderRadius: borderRadius.md, paddingHorizontal: spacing.md, minHeight: 44 },
-  historyLabel: { ...typography.bodySmall, color: theme.accent, flex: 1, minWidth: 0 },
-  historyEmpty: { ...typography.bodySmall, padding: spacing.sm, color: theme.textSecondary },
+  historyLabel: { ...typography.bodySmall, fontSize: 14, color: theme.accent, flex: 1, minWidth: 0 },
+  historyEmpty: { ...typography.bodySmall, fontSize: 14, padding: spacing.sm, color: theme.textSecondary },
   historyOverlay: { flex: 1, justifyContent: 'flex-end', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.4)' },
   historySheet: { backgroundColor: theme.surface, width: '100%', maxWidth: 520, maxHeight: '76%', minHeight: 178,
     borderTopLeftRadius: borderRadius.xl, borderTopRightRadius: borderRadius.xl, paddingBottom: spacing.lg },
@@ -713,12 +728,12 @@ const createStyles = (theme, compact, showSidebar) => StyleSheet.create({
   },
   headerTitle: {
     ...typography.h3,
-    fontSize: compact ? 20 : 23,
+    fontSize: compact ? 20 : 24,
     color: theme.text,
   },
   headerButton: { borderRadius: borderRadius.md, backgroundColor: theme.surfaceLight },
   headerCopy: { flex: 1, minWidth: 0 },
-  headerDevice: { ...typography.bodySmall, color: theme.textSecondary, flexShrink: 1 },
+  headerDevice: { ...typography.bodySmall, fontSize: 14, color: theme.textSecondary, flexShrink: 1 },
   deviceLabel: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs, maxWidth: '42%', borderRadius: borderRadius.full, backgroundColor: theme.surfaceLight },
   chatList: { flex: 1, minHeight: 0, ...(Platform.OS === 'web' && { overflowAnchor: 'none' }) },
@@ -747,8 +762,8 @@ const createStyles = (theme, compact, showSidebar) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  starterTitle: { ...typography.h2, fontFamily: typography.h1?.fontFamily, lineHeight: compact ? 30 : 38, color: theme.text, textAlign: 'center', fontSize: compact ? 23 : 30 },
-  starterCopy: { ...typography.body, color: theme.textSecondary, maxWidth: 420, textAlign: 'center' },
+  starterTitle: { ...typography.h2, fontFamily: typography.h1?.fontFamily, lineHeight: compact ? 30 : 38, color: theme.text, textAlign: 'center', fontSize: compact ? 24 : 30 },
+  starterCopy: { ...typography.body, fontSize: compact ? 14 : 16, color: theme.textSecondary, maxWidth: 420, textAlign: 'center' },
   notice: { ...typography.bodySmall, color: theme.textSecondary, padding: spacing.md, backgroundColor: theme.surface,
     borderRadius: borderRadius.lg, borderWidth: 1, borderColor: theme.border },
   chatFollowUps: { gap: spacing.sm },
@@ -758,7 +773,11 @@ const createStyles = (theme, compact, showSidebar) => StyleSheet.create({
   retryPrompt: { alignSelf: 'flex-start' },
   starterQuestions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.xs },
   starterActions: { justifyContent: 'center', marginTop: spacing.md, alignSelf: 'stretch' },
-  starterAction: { minHeight: 52, paddingHorizontal: spacing.md, borderRadius: borderRadius.lg },
+  starterAction: {
+    minHeight: 52, paddingHorizontal: compact ? spacing.sm : spacing.md, paddingVertical: spacing.xs,
+    borderRadius: borderRadius.lg, backgroundColor: 'transparent',
+    ...(compact && { flexBasis: '47%', flexGrow: 1, gap: spacing.xs }),
+  },
   prompt: {
     minHeight: 44,
     flexDirection: 'row',
@@ -771,7 +790,7 @@ const createStyles = (theme, compact, showSidebar) => StyleSheet.create({
     borderColor: theme.borderStrong,
     borderRadius: borderRadius.full,
   },
-  promptText: { ...typography.bodySmall, color: theme.accent, fontWeight: '700', flexShrink: 1 },
+  promptText: { ...typography.bodySmall, fontSize: 14, color: theme.accent, fontWeight: '700', flexShrink: 1 },
   messageBubble: {
     flexDirection: 'row',
     marginBottom: spacing.md,

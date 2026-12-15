@@ -6,7 +6,7 @@ export type BasketLine = { id: string; title: string; quantity: number };
 export const orderOptions = ['Featured', 'Price low to high', 'Price high to low'] as const;
 export const dealLabels = { drops:'Price drops', small:'Under ₹50', medium:'₹50–₹100' };
 export const defaultSearch = {
-  query: '', category: '', grower: '', orderable: false, sort: 0,
+  query: '', category: '', sort: 0,
   deal: '' as keyof typeof dealLabels | '',
 };
 const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 });
@@ -87,8 +87,7 @@ export function relatedProduce<T extends Product>(catalog: T[], current: Product
 export function searchProducts<T extends Product>(products: T[], filters: typeof defaultSearch, now = Date.now()) {
   const words = filters.query.trim().toLowerCase().split(/\s+/);
   const result = products.filter(item => {
-    if (filters.orderable && item.is_demo) return false;
-    if (item.stock < 1 || (filters.grower && item.farmer_id !== filters.grower)) return false;
+    if (item.stock < 1) return false;
     if (filters.deal === 'small' && item.price >= 50) return false;
     if (filters.deal === 'medium' && (item.price < 50 || item.price > 100)) return false;
     if (filters.category && item.category.toLowerCase() !== filters.category.toLowerCase()) return false;

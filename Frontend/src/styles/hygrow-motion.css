@@ -42,11 +42,16 @@ html, body { min-height:100%; margin:0; background:var(--hg-bg); color:var(--hg-
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   [data-testid^="dashboard-sensor-"] [data-hygrow-panel] { transition: border-color .16s ease-out; }
 }
-[role="slider"]:focus-visible, [role="switch"]:focus-visible { outline: 2px solid var(--hg-rail-marker); outline-offset: 3px; }
-input, textarea { caret-color:var(--hg-rail-icon-active); }
-:is([role="button"], [role="link"], a, button, input, textarea):focus-visible {
-  outline: 2px solid var(--hg-rail-marker);
-  outline-offset: 2px;
+/* A single keyboard cue, without an extra rectangle around nested controls. */
+:focus { outline: none; }
+input, textarea { caret-color: var(--hg-ink); }
+:focus-visible:not([tabindex="-1"]) {
+  box-shadow: inset 0 -3px 0 #778593;
+}
+/* The composer already changes the border of the whole field. */
+[data-testid="ask-hygrow-composer"]:focus-visible { box-shadow: none; }
+@media (forced-colors: active) {
+  :focus-visible:not([tabindex="-1"]) { border-bottom: 3px solid Highlight; }
 }
 @media (hover: hover) {
   [data-hygrow-panel][role="button"]:hover,
@@ -86,10 +91,6 @@ input, textarea { caret-color:var(--hg-rail-icon-active); }
 
 /* Panels keep their component's fill in both themes. */
 [data-hygrow-panel]:is([aria-current="page"], [aria-pressed="true"]) { border-color: var(--hg-rail-marker); }
-[data-hygrow-rail-item]:focus-visible {
-  outline: 2px solid var(--hg-rail-marker);
-  outline-offset: 1px;
-}
 @media (prefers-reduced-motion: no-preference) {
   [data-hygrow-trend] > svg { animation: hg-trend-enter .38s ease-out; }
   [data-hygrow-crop] { animation: hg-crop-enter .32s ease-out; }
@@ -157,11 +158,6 @@ input, textarea { caret-color:var(--hg-rail-icon-active); }
 @media (prefers-reduced-motion:no-preference) {
   [data-public-page-focused="true"] + [data-testid="public-page-content"] { animation:hg-public-page-in .18s ease-out; }
 }
-[data-testid^="public-header-"] [role="button"]:focus-visible,
-[data-testid="gallery-controls"] [role="button"]:focus-visible {
-  outline:2px solid var(--hg-ink);
-  outline-offset:2px;
-}
 
 @media (max-height:700px) {
   [data-hygrow-rail] { top:12px !important; bottom:12px !important; }
@@ -226,7 +222,6 @@ input, textarea { caret-color:var(--hg-rail-icon-active); }
 .hg-chip:hover { background: var(--hg-hover) !important; }
 .hg-chip:hover .hg-chip-text { color: var(--hg-rail-icon-active) !important; }
 
-:focus:not(:focus-visible) { outline: none; }
 [data-testid="ask-hygrow-composer"] { field-sizing: content; }
 [data-testid="ask-hygrow-composer"]:focus { transform: none; }
 @media (hover: none) { .hg-card-description { opacity: .84 !important; max-height: 60px !important; margin-top: 8px !important; } }

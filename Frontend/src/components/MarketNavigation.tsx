@@ -55,21 +55,22 @@ export function MarketNavigation({ bottom = false, signedIn }: { bottom?: boolea
   }, [count, pulse, reduced, compact, bottom]);
   if (bottom && !compact) return null;
   const tab = pathname === '/market/cart' ? 'cart' : pathname.startsWith('/orders') ? 'orders'
-    : pathname === '/settings' ? 'account' : 'shop';
+    : pathname === '/settings' || pathname === '/market/profile' ? 'account' : 'shop';
   const destinations = [
     { key:'shop', label:'Shop', Icon: Store, href:'/market' },
     { key:'orders', label:'Orders', Icon: Package, href:'/orders' },
-    { key:'account', label:signedIn ? 'Account' : 'Sign in', Icon: CircleUserRound, href:'/settings' },
     { key:'cart', label:'Cart', Icon: ShoppingBasket, href:'/market/cart' },
+    { key:'account', label:'Profile', Icon: CircleUserRound, href:'/market/profile' },
   ];
   const nav = <View accessibilityRole="navigation" aria-label="Shopping" style={[styles.nav, compact && styles.navMobile]}>
     {destinations.map(({ key, href, label, Icon }) => {
       const selected = tab === key;
       const cart = key === 'cart';
+      const profile = key === 'account';
       const ink = cart && !compact ? colors.actionText : selected ? colors.accent : colors.text;
       const open = () => {
-        if (!signedIn && key === 'account') {
-          router.push({ pathname: '/login', params: { shopping: key } });
+        if (profile && signedIn) {
+          router.navigate({ pathname:'/settings', params:{ section:'account' } });
           return;
         }
         if (href === '/market') filter(defaultSearch);
@@ -77,14 +78,14 @@ export function MarketNavigation({ bottom = false, signedIn }: { bottom?: boolea
       };
       return <PressableScale key={key} testID={'store-' + key} accessibilityRole="button"
         accessibilityState={{ selected }} accessibilityLabel={cart ? 'Cart, ' + count + (count === 1 ? ' item' : ' items') : label} onPress={open}
-        style={[styles.navLink, compact && styles.navItem, cart && !compact && styles.cart, selected && (!cart || compact) && styles.active]}>
+        style={[styles.navLink, compact && styles.navItem, cart && !compact && styles.cart, profile && !compact && styles.icon, selected && (!cart || compact) && styles.active]}>
         <Animated.View style={cart && { transform:[{ scale:pulse }] }}>
-          <Icon color={ink} size={compact ? 21 : 18} />
+          <Icon color={ink} size={profile ? 24 : compact ? 21 : 18} />
           {cart && compact && count > 0 && <Text style={styles.count}>{count > 99 ? '99+' : count}</Text>}
         </Animated.View>
-        <Text accessibilityLiveRegion={cart ? "polite" : undefined} style={{ color: ink, fontSize: compact ? 12 : 14, fontWeight: selected || cart ? '800' : '600' }}>
+        {(!profile || compact) && <Text accessibilityLiveRegion={cart ? "polite" : undefined} style={{ color: ink, fontSize: compact ? 12 : 14, fontWeight: selected || cart ? '800' : '600' }}>
           {label}{cart && !compact && count > 0 ? ' · ' + count : ''}
-        </Text>
+        </Text>}
       </PressableScale>;
     })}
   </View>;
