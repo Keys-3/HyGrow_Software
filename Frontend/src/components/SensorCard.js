@@ -33,7 +33,6 @@ const SENSOR_ICONS = {
 
 export default function SensorCard({
   sensorKey,
-  active = true,
   value,
   displayValue = value,
   unit,
@@ -73,7 +72,7 @@ export default function SensorCard({
   );
 
   return (
-    <PressableScale onPress={onPress} tabIndex={active ? 0 : -1} accessibilityRole="button" accessibilityState={{ busy: switching }}
+    <PressableScale onPress={onPress} accessibilityRole="button" accessibilityState={{ busy: switching }}
       testID={`dashboard-sensor-${sensorKey}`} style={styles.cardContainer}>
       <View
         style={[styles.card, status === 'critical' && { borderColor: theme.danger }, status === 'warning' && { borderColor: theme.warning }]}
@@ -98,7 +97,7 @@ export default function SensorCard({
             {compact && statusBadge}
           </View>
 
-          <SensorTrend saved={Boolean(provenance)} readings={recentReadings} color={color} unit={unit} compact={compact} plotHeight={compact ? 48 : 60} />
+          <SensorTrend saved={Boolean(provenance)} readings={recentReadings} color={color} unit={unit} compact={compact} plotHeight={compact ? 64 : 78} />
         </View>
         {!!advice && <View style={styles.advice} testID="critical-sensor-tip">
           <Text style={styles.adviceLabel}>{advice.direction === 'low' ? 'Critically low' : 'Critically high'}</Text>

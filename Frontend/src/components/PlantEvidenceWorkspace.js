@@ -363,7 +363,8 @@ function TrendPie({ points, metric, rangeFor }) {
   const edge = angle => [80 + 76 * Math.sin(angle), 80 - 76 * Math.cos(angle)].join(' ');
   let angle = 0;
   return <View style={pieStyles.layout} testID="plant-trend-pie">
-    <Svg width={160} height={160} viewBox="0 0 160 160" accessible={false} aria-hidden={true}>
+    <Svg width={160} height={160} viewBox="0 0 160 160"
+      {...(Platform.OS === 'web' ? { 'aria-hidden': true } : { accessible: false })}>
       <G {...(Platform.OS === 'web' && { className: 'hg-trend-pie' })}>
         {segments.map(({ count, color, label }) => {
           if (count === total) return <Circle key={label} cx={80} cy={80} r={76} fill={color} />;
