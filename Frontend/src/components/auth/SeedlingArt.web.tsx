@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useIsFocused } from 'expo-router';
 import { useGardenMotion } from '../useGarden.web';
+import { useThemeColors } from '../../theme/theme';
 import SeedlingVector from './SeedlingVector';
 
 export default function SeedlingArt() {
@@ -8,6 +9,23 @@ export default function SeedlingArt() {
   const [ready,setReady] = useState(false);
   const focused = useIsFocused();
   const reduced = useGardenMotion();
+  const { isDarkMode } = useThemeColors();
+  const lastTheme = useRef(isDarkMode);
+  const turn = useRef({ start: 0, from: 0, angle: 0, end: 0 });
+  useEffect(() => {
+    const changed = lastTheme.current !== isDarkMode;
+    lastTheme.current = isDarkMode;
+    if (!focused || reduced || !ready) {
+      turn.current = { start: 0, from: 0, angle: 0, end: 0 };
+    } else if (changed && document.documentElement.dataset.hgThemeChange) {
+      // Only a deliberate toggle turns the model. Start where an interrupted turn left off.
+      const spin = turn.current;
+      spin.from = spin.angle;
+      spin.end += 2 * Math.PI;
+      spin.start = performance.now();
+    }
+  }, [isDarkMode, focused, reduced, ready]);
+
   useEffect(()=>{
     const canvas=ref.current;
     if (!canvas || !focused || !window.ResizeObserver) return;
@@ -17,8 +35,14 @@ export default function SeedlingArt() {
     const paint=(now:number)=>{
       frame=0;
       if (disposed || !art || document.hidden) return;
-      if (!last || now-last>=40) {
-        art.draw(reduced?0:now/1000,tilt);
+      const spin = turn.current;
+      const turning = spin.angle < spin.end;
+      if (turning || !last || now-last>=40) {
+        if (turning) {
+          const t = Math.min(1, Math.max(0, (now - spin.start) / 1350));
+          spin.angle = t === 1 ? spin.end : spin.from + (spin.end - spin.from) * t * t * (3 - 2 * t);
+        }
+        art.draw(reduced?0:now/1000,tilt,spin.angle);
         last=now;
       }
       if (!reduced) frame=requestAnimationFrame(paint);

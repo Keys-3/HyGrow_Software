@@ -97,6 +97,8 @@ export default function AccountForm({ screen = 'login' }) {
       navigate();
       return;
     }
+    // Prepare the destination during the exit so a lazy route never replaces the plant with a blank screen.
+    router.prefetch(target);
     setLeaving(true);
     transitionTimer.current = setTimeout(navigate, AUTH_EXIT_DURATION);
   };

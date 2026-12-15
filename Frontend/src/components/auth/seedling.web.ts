@@ -100,9 +100,9 @@ export function seedling(canvas: HTMLCanvasElement) {
       renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.65));
       renderer.setSize(w,h,false);
     },
-    draw(time:number, target:number) {
+    draw(time:number, target:number, turn:number) {
       tilt+=(target-tilt)*.09;
-      plant.rotation.y = tilt * .34 + Math.sin(time*.48)*.095;
+      plant.rotation.y = turn + tilt * .34 + Math.sin(time*.48)*.095;
       foliage.forEach(({branch,angle},i)=>{branch.rotation.z=angle+Math.sin(time*.83+i)*.019;});
       renderer.render(scene,camera);
     },

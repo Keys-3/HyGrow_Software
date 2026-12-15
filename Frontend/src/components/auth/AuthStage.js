@@ -57,7 +57,7 @@ export function AuthStage({ children, title, description, leaving=false, mode='s
   return <KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':undefined} style={{flex:1, backgroundColor:c.background, ...(Platform.OS==='web' && {maxHeight:visible})}}>
     <View testID="auth-layout" style={{flex:1,flexDirection:wide?'row':'column',paddingTop:insets.top,paddingBottom:insets.bottom,
       paddingLeft:insets.left,paddingRight:insets.right}}
-      {...Platform.OS==='web' && {dataSet:{hygrowAuthPhase:leaving?'leaving':'entering'}}}>
+      {...Platform.OS==='web' && {dataSet:{hygrowAuthMode:mode,hygrowAuthPhase:leaving?'leaving':'entering'}}}>
       {wide && <View style={[styles.studio,{backgroundColor:c.isDarkMode?'#1b1b1b':c.surfaceLight,
         width:tiny?'36%':'48%',paddingHorizontal:Math.min(54,width*.038),paddingVertical:short?10:26}]}>
         {header}

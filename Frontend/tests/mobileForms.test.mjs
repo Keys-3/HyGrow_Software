@@ -85,3 +85,18 @@ test('the account form mounts its interactive content independently of the app b
   assert.match(source, /key: 'farmer'/);
   assert.match(source, /key: 'customer'/);
 });
+
+test('direct visits to each auth page load the app shell on Coolify', () => {
+  const config = fs.readFileSync(new URL('../../deploy/nginx.coolify.conf', import.meta.url), 'utf8');
+  const routes = [...config.matchAll(/location ~ (\S+) \{([^}]+)\}/g)]
+    .filter(([, , block]) => block.includes('try_files /app-shell.html'))
+    .map(([, rule]) => new RegExp(rule));
+  const servesShell = path => routes.some(route => route.test(path));
+  for (const file of fs.readdirSync(new URL('../app/(auth)/', import.meta.url))) {
+    if (!/^[^_].*\.[jt]sx?$/.test(file)) continue;
+    const path = '/' + file.split('.')[0];
+    assert.ok(servesShell(path), path);
+    assert.ok(servesShell(path + '/'), path + '/');
+    assert.ok(!servesShell(path + '-unknown'));
+  }
+});
