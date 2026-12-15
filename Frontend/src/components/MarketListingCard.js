@@ -40,12 +40,12 @@ function MarketListingCard({ listing, canBuy, compact, now }) {
   const price = money(listing.price);
   return <View style={[styles.card, compact && { padding:8, borderRadius:17 }]} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel:'true', productCard:'true' } })}>
     <Link href={{ pathname:'/market/[listingId]', params:{ listingId:listing.id } }} asChild>
-      <PressableScale accessibilityRole="link" accessibilityLabel={`View ${listing.title}, ${price} per ${unit}${listing.is_demo ? ', demo only' : ''}`} style={styles.detail}>
+      <PressableScale accessibilityRole="link" accessibilityLabel={`View ${listing.title}, ${price} per ${unit}${listing.is_demo ? ', preview only' : ''}`} style={styles.detail}>
         <View style={styles.image}>
           <SafeImage source={getProduceImageSource(listing.title, listing.category, listing.image_url)}
             style={styles.cover} resizeMode="cover" />
           {(listing.is_demo || !!previous || listing.stock <= 3) && <View style={styles.tag}><Text style={styles.tagText}>
-            {listing.is_demo ? 'Demo' : previous ? 'Save ' + money(previous - listing.price) : 'Only ' + listing.stock + ' left'}
+            {listing.is_demo ? 'Preview' : previous ? 'Save ' + money(previous - listing.price) : 'Only ' + listing.stock + ' left'}
           </Text></View>}
         </View>
         <View style={styles.body}>

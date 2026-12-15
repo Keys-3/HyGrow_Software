@@ -28,7 +28,7 @@ export default function MarketCartScreen() {
   const complete = orderable.length > 0 && orderable.every(line => line.product && line.quantity <= line.product.stock);
   const signIn = () => router.push({ pathname:'/login', params:{ shopping:'cart' } });
 
-  return <ScrollView contentContainerStyle={[styles.content, compact && { padding:16 }]}>
+  return <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.content, compact && { padding:16 }]}>
     <Text accessibilityRole="header" aria-level={1} style={styles.heading}>Your cart</Text>
     {!ready || (items.length > 0 && loading) ? <Text style={styles.copy}>Checking availability…</Text>
       : !items.length ? <View style={styles.empty}>
@@ -40,16 +40,16 @@ export default function MarketCartScreen() {
         </PressableScale>
       </View> : error ? <View style={styles.empty}>
         <Text accessibilityRole="alert" style={styles.copy}>{error}</Text>
-        <PressableScale accessibilityRole="button" style={styles.action} onPress={fetchMarketListings}><Text style={styles.actionLabel}>Try again</Text></PressableScale>
+        <PressableScale accessibilityRole="button" style={styles.action} onPress={() => fetchMarketListings()}><Text style={styles.actionLabel}>Try again</Text></PressableScale>
       </View> : <>
         {orderable.length > 0 && <Text style={styles.copy}>{orderable.length > 1 ? 'Check out each product separately. ' : ''}Pay cash on delivery.</Text>}
-        {lines.some(line => line.product?.is_demo) && <Text style={styles.copy}>Demo items are for preview only. They’re excluded from your total and checkout.</Text>}
+        {lines.some(line => line.product?.is_demo) && <Text style={styles.copy}>Preview items aren’t included in your total or checkout.</Text>}
         {lines.map(({ id, title, quantity, product }) => <View key={id} style={styles.line}>
           <View style={styles.row}>
             {!!product && <SafeImage source={getProduceImageSource(product.title, product.category, product.image_url)} style={styles.thumb} />}
             <View style={{ flex:1, gap:5 }}>
               <Text style={styles.name}>{product?.title ?? title}</Text>
-              <Text style={styles.copy}>{product?.is_demo ? 'Demo · Preview only' : product ? product.farmer_name : 'No longer available'}</Text>
+              <Text style={styles.copy}>{product?.is_demo ? 'Preview only' : product ? product.farmer_name : 'No longer available'}</Text>
               {!!product && <Text style={styles.copy}>{money(product.price)} / {unitName(product.unit)}</Text>}
             </View>
             <PressableScale accessibilityRole="button" accessibilityLabel={'Remove ' + title + ' from cart'} style={styles.remove}

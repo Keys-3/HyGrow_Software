@@ -37,6 +37,8 @@ export const postgresMarketplaceSchema = `
     price_paise integer NOT NULL CHECK (price_paise > 0),
     listed_at timestamptz NOT NULL DEFAULT now()
   );
+  ALTER TABLE hygrow_market_previews
+    ADD COLUMN IF NOT EXISTS grower_name varchar(100) NOT NULL DEFAULT 'HyGrow Gardens';
   CREATE TABLE IF NOT EXISTS hygrow_market_orders (
     id uuid PRIMARY KEY,
     customer_id uuid NOT NULL REFERENCES hygrow_accounts(uid),
@@ -89,7 +91,7 @@ const publicListings = `
   FROM (${activeListings}) AS inventory
   UNION ALL
   SELECT listing_id, NULL, NULL, name, description, category, quantity, unit, price_paise,
-    NULL, NULL, NULL, listed_at, listed_at, 'HyGrow Demo Farm', true
+    NULL, NULL, NULL, listed_at, listed_at, grower_name, true
   FROM hygrow_market_previews`;
 
 const inventoryFields = {

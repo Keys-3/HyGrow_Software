@@ -137,6 +137,7 @@ test('PostgreSQL publishes Farmer-owned inventory and keeps stock and COD orders
     assert.equal(await seedMarketPreviews(pool), 0);
     const previews = await market.listings();
     assert.equal(previews.length, 10);
+    assert.ok(previews.every(product => product.farmer_name === 'HyGrow Gardens'));
     assert.ok(previews.every(product => product.is_demo && !product.inventory_id && !product.farmer_id));
     assert.deepEqual(await market.listing(previews[0].id), previews[0]);
     await assert.rejects(market.createOrder(customer, { ...purchase, listing_id: previews[0].id,

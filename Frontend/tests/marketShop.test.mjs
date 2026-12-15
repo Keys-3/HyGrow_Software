@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultSearch, marketLayout, matchesOrderStatus, packSize, mergeLines, priorPrice, restoreLines, searchProducts } from '../src/utils/marketShop.ts';
+import { defaultSearch, marketLayout, matchesOrderStatus, packSize, mergeLines, priorPrice, relatedProduce, restoreLines, searchProducts } from '../src/utils/marketShop.ts';
 
 const items = [
-  { id:'a', title:'Sweet basil', farmer_name:'River Farm', category:'Herbs', price:70, previous_price:100, deal_until:'2026-12-08T00:00:00Z', stock:3 },
+  { id:'a', title:'Sweet basil', farmer_name:'River Farm', farmer_id:'river', category:'Herbs', price:70, previous_price:100, deal_until:'2026-12-08T00:00:00Z', stock:3 },
   { id:'b', title:'Spinach', farmer_name:'Test Farm', category:'Vegetables', price:45, stock:2 },
   { id:'c', title:'Basil', farmer_name:'Local Grower', category:'Herbs', price:100, stock:1 },
   { id:'d', title:'Tomato', farmer_name:'River Farm', category:'Vegetables', price:60, stock:0 },
@@ -11,13 +11,17 @@ const items = [
 const search = filters => searchProducts(items, { ...defaultSearch, ...filters }, Date.parse('2026-12-03')).map(item => item.id);
 test('shop combines multiword grower search, categories, stock, price ceiling and sorting', () => {
   assert.deepEqual(search({ query:'  BASIL River ' }), ['a']);
-  assert.deepEqual(search({ category:'herbs', budget:true }), ['a']);
+  assert.deepEqual(search({ category:'herbs', deal:'medium' }), ['a','c']);
   assert.deepEqual(search({ sort:1 }), ['b','a','c']);
   assert.deepEqual(search({ sort:2 }), ['c','a','b']);
   assert.deepEqual(search({}), ['a','b','c']);
 });
 test('budget items are independent of price drops, and deals expire', () => {
-  assert.deepEqual(search({ deals:true }), ['a']);
+  assert.deepEqual(search({ deal:'drops' }), ['a']);
+  assert.deepEqual(search({ deal:'small' }), ['b']);
+  assert.deepEqual(search({ deal:'medium', grower:'river' }), ['a']);
+  const prices = [49.99,50,99.99,100,100.01].map(price => ({ ...items[0], price }));
+  assert.deepEqual(searchProducts(prices,{...defaultSearch, deal:'medium'}).map(x => x.price),[50,99.99,100]);
   assert.equal(priorPrice(items[0], Date.parse('2026-12-08')), undefined);
   assert.equal(priorPrice({ ...items[0], previous_price:50 }, Date.parse('2026-12-02')), undefined);
 });
@@ -55,4 +59,10 @@ test('In progress covers the complete order lifecycle before delivery', () => {
     assert.equal(matchesOrderStatus(status, status), true);
   }
   assert.equal(matchesOrderStatus('shipped', 'out_for_delivery'), true);
+});
+
+test('recommendations keep in-stock grower listings ahead of previews and omit the open listing', () => {
+  const preview = { ...items[0], is_demo:true, id:'preview', farmer_id:null };
+  assert.deepEqual(relatedProduce([preview, ...items],items[0],4).map(p => p.id),['c','b','preview']);
+  assert.equal(relatedProduce(items,items[0],1).length,1);
 });

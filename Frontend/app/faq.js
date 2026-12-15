@@ -52,7 +52,7 @@ const FAQ_DATA = [
   { id:'mkt-3', category:'Marketplace & Orders', question:'How do I track an order?',
     answer:'Choose Orders in the market, then open a purchase to see its status and delivery details.' },
   { id:'mkt-4', category:'Marketplace & Orders', question:'How do Deals work?',
-    answer:'Deals shows products that growers reduced in price over the past seven days. Under ₹100 filters by the current price per unit, whether or not it dropped.' },
+    answer:'Find Deals in Shop. Choose a price range to compare packs, or select Price drops when a grower has lowered a price in the last seven days. Preview items can’t be ordered.' },
 ];
 
 const CATEGORIES = ['All', 'Hardware & IoT', 'AI & Diagnostics', 'Marketplace & Orders'];

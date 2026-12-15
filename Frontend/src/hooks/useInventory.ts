@@ -1,3 +1,4 @@
+import { AppState } from 'react-native';
 import { useCallback, useRef, useState } from 'react';
 import { useAccountWorkspace } from '../components/AccountWorkspace';
 import useAppStore from '../store/useAppStore';
@@ -103,15 +104,21 @@ export default function useInventory() {
     return () => inventoryRequest.current?.abort();
   }, [refreshInventory]);
 
-  const fetchMarketListings = useCallback(async () => {
+  const fetchMarketListings = useCallback(async (background = false) => {
+    if (background && marketRequest.current) return;
     marketRequest.current?.abort();
     const controller = new AbortController();
     marketRequest.current = controller;
-    setLoading(true);
-    setError(null);
+    if (!background) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const result = await requestCoolifyMarketplace<{ listings: MarketListing[] }>('/listings', { signal: controller.signal });
-      if (!controller.signal.aborted) setListings(result.listings.filter(listing => Number.isFinite(listing.stock) && listing.stock > 0));
+      if (!controller.signal.aborted) {
+        setListings(result.listings.filter(listing => Number.isFinite(listing.stock) && listing.stock > 0));
+        setError(null);
+      }
     } catch (failure) {
       if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Could not load market listings.');
     } finally {
@@ -122,7 +129,18 @@ export default function useInventory() {
 
   const subscribeToMarketListings = useCallback(() => {
     void fetchMarketListings();
-    return () => marketRequest.current?.abort();
+    const refresh = () => {
+      if (AppState.currentState === 'active') void fetchMarketListings(true);
+    };
+    const timer = setInterval(refresh, 60_000);
+    const resume = AppState.addEventListener('change', state => {
+      if (state === 'active') void fetchMarketListings(true);
+    });
+    return () => {
+      clearInterval(timer);
+      resume.remove();
+      marketRequest.current?.abort();
+    };
   }, [fetchMarketListings]);
 
   function write<T>(path: string, method: 'POST' | 'PATCH' | 'DELETE', body?: unknown) {

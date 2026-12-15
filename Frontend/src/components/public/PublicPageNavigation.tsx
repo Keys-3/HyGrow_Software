@@ -21,6 +21,40 @@ export function usePublicAccountDestination() {
 
 type LinkPress = Parameters<NonNullable<ComponentProps<typeof Link>['onPress']>>[0];
 
+// Keep the outgoing page visible until Expo commits the focused tour.
+function showHome(navigate: () => void) {
+  if (document.hidden || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    navigate();
+    return;
+  }
+  const root = document.documentElement;
+  const cleanup = () => { delete root.dataset.hgHome; };
+  if (!document.startViewTransition) {
+    root.dataset.hgHome = 'enter';
+    navigate();
+    window.setTimeout(cleanup, 600);
+    return;
+  }
+  root.dataset.hgHome = 'crossfade';
+  const transition = document.startViewTransition(() => new Promise<void>(resolve => {
+    const finish = () => {
+      observer.disconnect();
+      window.clearTimeout(timeout);
+      resolve();
+    };
+    const observe = () => {
+      if (document.querySelector('.hg-tour[data-home-active="true"]')) finish();
+    };
+    const observer = new MutationObserver(observe);
+    const timeout = window.setTimeout(finish, 850);
+    observer.observe(root, { childList:true, subtree:true, attributes:true, attributeFilter:['data-home-active'] });
+    navigate();
+    observe();
+  }));
+  void transition.ready.catch(() => {});
+  void transition.finished.then(cleanup, cleanup);
+}
+
 export function usePublicPageNavigation() {
   const { name } = useRoute();
   const focused = useIsFocused();
@@ -53,7 +87,10 @@ export function usePublicPageNavigation() {
       // Keep the active page visible while Metro loads the destination.
       event.preventDefault();
       void loadPage().catch(() => undefined).then(() => {
-        if (id === requestId.current) router.push(href, { inTransition: true });
+        if (id !== requestId.current) return;
+        const navigate = () => router.push(href, { inTransition: true });
+        if (href === '/') showHome(navigate);
+        else navigate();
       });
     },
   });

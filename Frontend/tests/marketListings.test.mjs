@@ -12,7 +12,13 @@ function harness({ coolify = false, workspace = null, api = async () => { throw 
   let activeUser = workspace?.actorId ?? farmer.id;
   const snapshot = () => ({ docs: docs.map((data, index) => ({ id: 'listing-' + index, ref: 'market_listings/listing-' + index, data: () => data })) });
   const canonical = { id: 'stock', farmer_id: 'farmer', name: 'Real harvest', description: '', category: 'Herbs', price_per_unit: 30, quantity: 5, unit: 'kg' };
+  let tick, resume;
+  const appState = { currentState:'active', addEventListener: (_, handler) => {
+    resume = handler;
+    return { remove: () => { resume = undefined; } };
+  } };
   const modules = {
+    'react-native': { AppState:appState },
     react: { useState: (initial) => { const i = index++; values[i] = initial; return [initial, (value) => { values[i] = value; }]; }, useCallback: (fn) => fn, useRef: initial => ({ current: initial }) },
     'firebase/auth': { onAuthStateChanged: () => () => {} },
     'firebase/firestore': { Timestamp: class {}, collection: (_, path) => path, query: (...args) => args, where: (...args) => args, orderBy: (...args) => args,
@@ -28,9 +34,12 @@ function harness({ coolify = false, workspace = null, api = async () => { throw 
     '../utils/marketListings': { isInventoryMarketListing },
     '../utils/produceImages': { getPublicProducePhotoUrl: value => value?.startsWith('https://') ? value : null },
   };
-  const module = { exports: {} }; vm.runInNewContext(code, { module, exports: module.exports, require: (name) => { if (!modules[name]) throw new Error(name); return modules[name]; }, console, AbortController });
+  const module = { exports: {} }; vm.runInNewContext(code, { module, exports: module.exports, require: (name) => { if (!modules[name]) throw new Error(name); return modules[name]; }, console, AbortController,
+    setInterval(fn, delay) { assert.equal(delay, 60000); tick = fn; return 1; },
+    clearInterval() { tick = undefined; },
+  });
   const hook = module.exports.default();
-  return { hook, values, writes, records: (records) => { docs = records; }, emit: async () => listener.success(snapshot()), fail: () => listener.error(new Error('Unavailable')), missing: () => { missingInventory = true; }, setStock: value => { canonical.quantity = value; }, setPhoto: value => { canonical.image_url = value; }, switchAccount: uid => { activeUser = uid; } };
+  return { hook, tick: () => tick?.(), change: state => { appState.currentState = state; resume?.(state); }, values, writes, records: (records) => { docs = records; }, emit: async () => listener.success(snapshot()), fail: () => listener.error(new Error('Unavailable')), missing: () => { missingInventory = true; }, setStock: value => { canonical.quantity = value; }, setPhoto: value => { canonical.image_url = value; }, switchAccount: uid => { activeUser = uid; } };
 }
 
 
@@ -85,4 +94,26 @@ test('inventory requests use the selected farmer while retaining the admin sessi
   h.switchAccount('other-session');
   await assert.rejects(h.hook.updateInventoryItem('item', { quantity: 8 }), /session changed/);
   assert.equal(requests.length, 2);
+});
+
+test('shop refreshes quietly while active, on foreground and stops on blur', async () => {
+  let requests = 0;
+  const app = harness({ api: async () => ({ listings:[{ id:'sample', stock:++requests }] }) });
+  const done = () => new Promise(resolve => setImmediate(resolve));
+  const stop = app.hook.subscribeToMarketListings();
+  await done();
+  app.tick();
+  assert.equal(app.values[2], false);
+  await done();
+  assert.equal(app.values[1][0].stock, 2);
+  app.change('background');
+  app.tick();
+  assert.equal(requests, 2);
+  app.change('active');
+  await done();
+  assert.equal(requests, 3);
+  stop();
+  app.tick();
+  app.change('active');
+  assert.equal(requests, 3);
 });

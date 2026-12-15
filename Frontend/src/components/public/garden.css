@@ -123,3 +123,18 @@
 .hg-tour .slides,.hg-tour .visual{min-width:0}
 @media(max-height:540px) and (max-width:900px){.hg-tour .story{grid-template-columns:minmax(0,54fr) minmax(0,46fr)}}
 @media(min-width:901px){.hg-tour h1{font-size:clamp(52px,min(6.2vw,11.5svh),100px)}}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-hg-home="crossfade"]::view-transition-old(root) {
+    animation: hg-public-exit 240ms ease-in both;
+  }
+  :root[data-hg-home="crossfade"]::view-transition-new(root),
+  :root[data-hg-home="enter"] .hg-tour[data-home-active="true"] {
+    animation: hg-home-arrive 380ms cubic-bezier(.2,.7,.25,1) both;
+  }
+  @keyframes hg-public-exit { to { opacity: 0; transform: scale(.99); } }
+  @keyframes hg-home-arrive {
+    from { opacity: 0; transform: translateY(12px) scale(1.012); }
+    to { opacity: 1; transform: none; }
+  }
+}

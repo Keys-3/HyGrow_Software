@@ -1,7 +1,7 @@
 import { useMemo, useEffect, useRef } from 'react';
 import { Link, usePathname, useRouter } from 'expo-router';
 import { Animated, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
-import { CircleUserRound, Moon, Package, Search, ShoppingBasket, Store, Sun, Tags, X } from 'lucide-react-native';
+import { CircleUserRound, Moon, Package, Search, ShoppingBasket, Store, Sun, X } from 'lucide-react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { BrandIcon } from './BrandIcon';
 import { PressableScale } from './PressableScale';
@@ -37,7 +37,7 @@ export function MarketNavigation({ bottom = false, signedIn }: { bottom?: boolea
   const { width, fontScale } = useWindowDimensions();
   const compact = width / fontScale < 940;
   const shop = pathname === '/market';
-  const { items, filters, filter } = useMarketCart();
+  const { items, filter } = useMarketCart();
   const count = items.reduce((n, item) => n + item.quantity, 0);
   const pulse = useRef(new Animated.Value(1)).current;
   const lastCount = useRef(count);
@@ -55,10 +55,9 @@ export function MarketNavigation({ bottom = false, signedIn }: { bottom?: boolea
   }, [count, pulse, reduced, compact, bottom]);
   if (bottom && !compact) return null;
   const tab = pathname === '/market/cart' ? 'cart' : pathname.startsWith('/orders') ? 'orders'
-    : pathname === '/settings' ? 'account' : filters.deals ? 'deals' : 'shop';
+    : pathname === '/settings' ? 'account' : 'shop';
   const destinations = [
     { key:'shop', label:'Shop', Icon: Store, href:'/market' },
-    { key:'deals', label:'Deals', Icon: Tags, href:'/market' },
     { key:'orders', label:'Orders', Icon: Package, href:'/orders' },
     { key:'account', label:signedIn ? 'Account' : 'Sign in', Icon: CircleUserRound, href:'/settings' },
     { key:'cart', label:'Cart', Icon: ShoppingBasket, href:'/market/cart' },
@@ -73,7 +72,7 @@ export function MarketNavigation({ bottom = false, signedIn }: { bottom?: boolea
           router.push({ pathname: '/login', params: { shopping: key } });
           return;
         }
-        if (href === '/market') filter({ ...defaultSearch, deals: key === 'deals' });
+        if (href === '/market') filter(defaultSearch);
         navigate(href, label, 'sidebar');
       };
       return <PressableScale key={key} testID={'store-' + key} accessibilityRole="button"

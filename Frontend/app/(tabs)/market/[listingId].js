@@ -1,20 +1,20 @@
 import { AddressCard, AddressFields, addressesFor, blankAddress, addressIssue, shippingLine, saveAddresses } from '../../../src/components/DeliveryAddresses';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useWindowDimensions, View, Text, StyleSheet, ScrollView, ActivityIndicator, Modal, KeyboardAvoidingView, Platform } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowLeft, Banknote, Check, Minus, Plus, Store, X } from 'lucide-react-native';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { ArrowLeft, Banknote, Check, MapPin, Minus, Plus, Store, X } from 'lucide-react-native';
 import { randomUUID } from 'expo-crypto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useThemeColors, displayFont } from '../../../src/theme/theme';
-import { getProduceImageSource } from '../../../src/utils/produceImages';
-import { money, priorPrice, unitName } from '../../../src/utils/marketShop';
+import ProductGallery from '../../../src/components/ProductGallery';
+import { money, packSize, priorPrice, relatedProduce, unitName } from '../../../src/utils/marketShop';
 import useAppStore from '../../../src/store/useAppStore';
-import SafeImage from '../../../src/components/SafeImage';
+import useInventory from '../../../src/hooks/useInventory';
 import { PressableScale } from '../../../src/components/PressableScale';
 import { useNavigationTransition } from '../../../src/components/transitions/ScreenTransitionProvider';
 import { requestCoolifyMarketplace } from '../../../src/services/coolifyMarketplace';
 import { useMarketCart } from '../../../src/components/MarketCart';
-import { QuantityControl } from '../../../src/components/MarketListingCard';
+import MarketListingCard, { QuantityControl } from '../../../src/components/MarketListingCard';
 
 export default function ListingDetailScreen() {
   const { listingId, checkout } = useLocalSearchParams();
@@ -29,6 +29,8 @@ export default function ListingDetailScreen() {
   const [retry, setRetry] = useState(0);
   const user = useAppStore(state => state.user);
   const cart = useMarketCart();
+  const { listings, subscribeToMarketListings } = useInventory();
+  useFocusEffect(useCallback(() => subscribeToMarketListings(), [subscribeToMarketListings]));
   const line = cart.items.find(item => item.id === listingId);
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState(1);
@@ -43,7 +45,7 @@ export default function ListingDetailScreen() {
   const busy = useRef(false);
   const key = useRef(null);
   const opened = useRef(false);
-  const back = () => router.canGoBack() ? router.back() : router.replace('/market');
+  const back = () => router.dismissTo('/market');
 
   useEffect(() => {
     const request = new AbortController();
@@ -77,6 +79,9 @@ export default function ListingDetailScreen() {
   </View>;
 
   const canBuy = !listing.is_demo && user?.role === 'customer' && listing.farmer_id !== user.id;
+  const suggestedCount = width / fontScale >= 1120 ? 5 : width / fontScale >= 850 ? 4 : width / fontScale >= 630 ? 3 : width / fontScale >= 310 ? 2 : 1;
+  const recommendations = relatedProduce(listings, listing, suggestedCount);
+  const compact = width / fontScale < 800;
   const previous = priorPrice(listing);
   const unit = unitName(listing.unit);
   const limit = Math.min(10000, listing.stock);
@@ -115,34 +120,50 @@ export default function ListingDetailScreen() {
     if (placed) navigate('/orders', 'Orders', 'tab');
   };
   const finish = () => navigate('/orders', 'Orders', 'tab');
-  return <ScrollView contentContainerStyle={styles.page}>
+  return <ScrollView testID="market-detail" showsVerticalScrollIndicator={false} contentContainerStyle={styles.page}>
     <PressableScale accessibilityRole="button" onPress={back} style={styles.back}>
-      <ArrowLeft size={18} color={c.accent} /><Text style={styles.link}>Back</Text>
+      <ArrowLeft size={18} color={c.accent} /><Text style={styles.link}>Back to shop</Text>
     </PressableScale>
     <View style={styles.product}>
       <View style={styles.photo}>
-        <SafeImage source={getProduceImageSource(listing.title, listing.category, listing.image_url)}
-          accessibilityLabel={listing.title} style={styles.image} resizeMode="cover" />
+        <ProductGallery key={listing.id} product={listing} paused={open} />
       </View>
       <View style={styles.details}>
-        <Text style={styles.link}>{listing.category}</Text>
+        <View style={styles.inline}>
+          <Text style={styles.link}>{listing.category}</Text>
+          <Text style={styles.body}>·</Text>
+          <Text style={styles.body}>{listing.is_demo ? 'Preview' : listing.stock <= 3 ? 'Only ' + listing.stock + ' left' : 'In stock'}</Text>
+        </View>
         <Text accessibilityRole="header" aria-level={1} style={styles.title}>{listing.title}</Text>
         <View style={styles.inline}><Store size={17} color={c.textSecondary} /><Text style={styles.body}>{listing.farmer_name || 'Local grower'}</Text></View>
         <View style={styles.inline}>
-          <Text style={styles.price}>{money(listing.price)}<Text style={styles.body}> / {unit}</Text></Text>
+          <Text style={styles.price}>{money(listing.price)}<Text style={styles.body}> / {packSize(unit)}</Text></Text>
           {!!previous && <Text style={styles.old}>{money(previous)}</Text>}
           {!!previous && <Text style={styles.link}>Save {money(previous - listing.price)}</Text>}
         </View>
-        <Text style={styles.body}>{listing.stock} {/^\d/.test(unit) ? 'packs' : unit} available</Text>
         {!!listing.description && <Text style={styles.body}>{listing.description}</Text>}
-        {listing.is_demo ? <Text style={styles.link}>Demo item · You can try it in your cart, but it can’t be ordered.</Text> :
-          <View style={styles.inline}><Banknote size={18} color={c.textSecondary} /><Text style={styles.body}>Cash on delivery</Text></View>}
+        {listing.is_demo ? <Text style={styles.body}>Preview only · You can add this to your cart, but it isn’t available for delivery.</Text> :
+          <View style={styles.purchaseInfo}>
+            <View style={styles.inline}>
+              <Banknote size={18} color={c.textSecondary} /><Text style={styles.body}>Cash on delivery</Text>
+            </View>
+            {canBuy && <PressableScale accessibilityRole="button" style={styles.back}
+              onPress={() => router.push({ pathname:'/settings', params:{ section:'addresses' } })}>
+              <MapPin color={c.accent} size={17} />
+              <Text style={[styles.link, { flexShrink:1 }]}>{saved[0]?.city ? 'Deliver to ' + saved[0].city : 'Add delivery address'}</Text>
+            </PressableScale>}
+            {!!line && <Text accessibilityLiveRegion="polite" style={styles.label}>
+              {line.quantity} × {packSize(unit)} in cart · {money(line.quantity * listing.price)}
+            </Text>}
+          </View>}
         {user?.id === listing.farmer_id && <PressableScale style={styles.action} accessibilityRole="button"
           onPress={() => navigate('/inventory', 'Inventory', 'tab')}><Text style={styles.actionLabel}>Manage listing</Text></PressableScale>}
-        {listing.is_demo ? (!user || user.role === 'customer') && <QuantityControl listing={listing} full /> : placed && open ? null : placed ? <PressableScale style={styles.action} accessibilityRole="button" onPress={finish}>
-          <Text style={styles.actionLabel}>View orders</Text></PressableScale> : (!user || canBuy) && <>
-          <QuantityControl listing={listing} full />
-          <PressableScale style={styles.action} accessibilityRole="button" disabled={!cart.ready || !listing.stock}
+        {placed && !open ? <PressableScale style={styles.action} accessibilityRole="button" onPress={finish}>
+          <Text style={styles.actionLabel}>View orders</Text>
+        </PressableScale> : !placed && (!user || user.role === 'customer') && <View style={[styles.buy, compact && { flexDirection:'column' }]}>
+          <View style={!compact && { flex:1 }}><QuantityControl listing={listing} full /></View>
+          {!listing.is_demo && (!user || canBuy) && <PressableScale style={[styles.action, !compact && { flex:1 }]}
+            accessibilityRole="button" disabled={!cart.ready || !listing.stock}
             onPress={() => {
               if (!user) {
                 cart.add(listing);
@@ -153,10 +174,23 @@ export default function ListingDetailScreen() {
               setOpen(true);
             }}>
             <Text style={styles.actionLabel}>{!user ? 'Sign in to buy' : line ? 'Checkout' : 'Buy now'}</Text>
-          </PressableScale>
-        </>}
+          </PressableScale>}
+        </View>}
       </View>
     </View>
+
+    {recommendations.length > 0 && <View style={styles.suggestions}>
+      <View style={styles.inline}>
+        <Text accessibilityRole="header" aria-level={2} style={[styles.recommendTitle, { flex:1 }]}>You may also like</Text>
+        <PressableScale accessibilityRole="button" style={styles.back}
+          onPress={() => router.navigate('/market')}><Text style={styles.link}>View all</Text></PressableScale>
+      </View>
+      <View style={{ flexDirection:'row', gap:compact ? 10 : 14 }}>
+        {recommendations.map(item => <View key={item.id} style={{ flex:1, minWidth:0, maxWidth:240 }}>
+          <MarketListingCard listing={item} compact={compact || width / fontScale / suggestedCount < 250} canBuy={!user || user.role === 'customer'} now={Date.now()} />
+        </View>)}
+      </View>
+    </View>}
 
     <Modal visible={open} animationType="fade" transparent onRequestClose={close}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -173,12 +207,12 @@ export default function ListingDetailScreen() {
             <Text style={styles.body}>{listing.title} · {total} due on delivery</Text>
             <PressableScale style={styles.action} onPress={close} accessibilityRole="button"><Text style={styles.actionLabel}>View orders</Text></PressableScale>
           </View> : <>
-            <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
               <Text style={styles.label}>{listing.title} · {money(listing.price)} / {unit}</Text>
               <View style={styles.inline}>
                 <PressableScale style={styles.icon} accessibilityLabel="Decrease quantity" accessibilityRole="button" disabled={sending || amount <= 1}
                   onPress={() => setAmount(q => q - 1)}><Minus color={c.accent} size={18} /></PressableScale>
-                <Text style={styles.label}>{amount} {unit}</Text>
+                <Text style={styles.label}>{amount} × {packSize(unit)}</Text>
                 <PressableScale style={styles.icon} accessibilityLabel="Increase quantity" accessibilityRole="button" disabled={sending || amount >= limit}
                   onPress={() => setAmount(q => q + 1)}><Plus color={c.accent} size={18} /></PressableScale>
               </View>
@@ -214,13 +248,16 @@ export default function ListingDetailScreen() {
 
 const createStyles = (c, width) => StyleSheet.create({
   center:{ flex:1, padding:20, gap:14, justifyContent:'center', alignItems:'center' },
-  page:{ width:'100%', maxWidth:1170, alignSelf:'center', padding:width < 720 ? 16 : 32, gap:16 },
+  page:{ width:'100%', maxWidth:1200, alignSelf:'center', paddingHorizontal:width < 720 ? 14 : 32, paddingBottom:40, paddingTop:12, gap:12 },
   back:{ minHeight:44, flexDirection:'row', alignSelf:'flex-start', alignItems:'center', gap:8 },
   link:{ fontSize:15, color:c.accent, fontWeight:'700' },
-  product:{ flexDirection:width < 800 ? 'column' : 'row', gap:width < 800 ? 22 : 46, alignItems:'center' },
-  photo:width < 800 ? { width:'100%', aspectRatio:1.6 } : { flex:1.2, aspectRatio:1.2 },
-  image:{ width:'100%', height:'100%', position:'absolute', borderRadius:20, backgroundColor:c.surfaceLight },
-  details:{ gap:16, minWidth:0, ...(width < 800 ? { width:'100%' } : { flex:1 }) },
+  product:{ flexDirection:width < 800 ? 'column' : 'row', gap:width < 800 ? 14 : 42, alignItems:'center' },
+  photo:width < 800 ? { width:'100%' } : { flex:1.15, minWidth:0 },
+  purchaseInfo:{ borderTopWidth:1, borderColor:c.border, paddingTop:14, gap:5 },
+  buy:{ flexDirection:'row', gap:10 },
+  suggestions:{ marginTop:14, gap:12, borderTopWidth:1, borderColor:c.border, paddingTop:12 },
+  recommendTitle:{ fontSize:width < 720 ? 22 : 26, fontWeight:'700', fontFamily:displayFont, color:c.text, letterSpacing:-.6 },
+  details:{ gap:12, minWidth:0, ...(width < 800 ? { width:'100%' } : { flex:1 }) },
   title:{ fontSize:width < 720 ? 32 : 44, fontFamily:displayFont, fontWeight:'700', color:c.text, letterSpacing:-1 },
   price:{ fontSize:26, fontWeight:'800', color:c.text },
   old:{ textDecorationLine:'line-through', fontSize:17, color:c.textMuted },

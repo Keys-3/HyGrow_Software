@@ -1,10 +1,14 @@
 export type Product = {
-  id: string; title: string; category: string; farmer_name?: string; unit: string;
+  id: string; title: string; category: string; farmer_name?: string; farmer_id?: string | null; unit: string;
   is_demo?: boolean; price: number; stock: number; image_url?: string | null; previous_price?: number; deal_until?: string;
 };
 export type BasketLine = { id: string; title: string; quantity: number };
 export const orderOptions = ['Featured', 'Price low to high', 'Price high to low'] as const;
-export const defaultSearch = { query: '', category: '', deals: false, budget: false, orderable: false, sort: 0 };
+export const dealLabels = { drops:'Price drops', small:'Under ₹50', medium:'₹50–₹100' };
+export const defaultSearch = {
+  query: '', category: '', grower: '', orderable: false, sort: 0,
+  deal: '' as keyof typeof dealLabels | '',
+};
 const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 });
 export const money = (price: number) => rupees.format(price);
 export const unitName = (unit: string) => unit?.replace(/^per\s+/i, '') || 'unit';
@@ -34,13 +38,25 @@ export function priorPrice(item: Product, now = Date.now()) {
     ? item.previous_price : undefined;
 }
 
+// Suggestions use current stock, never purchase histories or invented popularity.
+export function relatedProduce<T extends Product>(catalog: T[], current: Product, limit: number) {
+  const rank = (item: T) =>
+    (item.is_demo ? 0 : 4) +
+    (item.category.toLowerCase() === current.category.toLowerCase() ? 2 : 0) +
+    (item.farmer_id && item.farmer_id === current.farmer_id ? 1 : 0);
+  return catalog.filter(item => item.id !== current.id && item.stock > 0)
+    .sort((a, b) => rank(b) - rank(a)).slice(0, limit);
+}
+
 export function searchProducts<T extends Product>(products: T[], filters: typeof defaultSearch, now = Date.now()) {
   const words = filters.query.trim().toLowerCase().split(/\s+/);
   const result = products.filter(item => {
     if (filters.orderable && item.is_demo) return false;
-    if (item.stock < 1 || (filters.budget && item.price >= 100)) return false;
+    if (item.stock < 1 || (filters.grower && item.farmer_id !== filters.grower)) return false;
+    if (filters.deal === 'small' && item.price >= 50) return false;
+    if (filters.deal === 'medium' && (item.price < 50 || item.price > 100)) return false;
     if (filters.category && item.category.toLowerCase() !== filters.category.toLowerCase()) return false;
-    if (filters.deals && !priorPrice(item, now)) return false;
+    if (filters.deal === 'drops' && !priorPrice(item, now)) return false;
     const text = [item.title, item.category, item.farmer_name, item.unit].join(' ').toLowerCase();
     return words.every(word => text.includes(word));
   });

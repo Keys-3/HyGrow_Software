@@ -76,7 +76,7 @@ export function HeroBotanicalVisual() {
   </Link>);
   const farmer = account.role === 'farmer' || account.role === 'admin';
   const logo = isDarkMode ? require('../../assets/branding/hygrow-brand-dark.png') : require('../../assets/branding/hygrow-brand-light.png');
-  return <div className="hg-tour" data-look={isDarkMode ? 'dark' : 'light'} ref={root} data-testid="public-page-content">
+  return <div className="hg-tour" data-home-active={focused} data-look={isDarkMode ? 'dark' : 'light'} ref={root} data-testid="public-page-content">
     <header data-testid={'public-header-' + routeName}>
       <div className="mast">
         <a className="brand" href="#station" onClick={jump} aria-label="HyGrow home">
