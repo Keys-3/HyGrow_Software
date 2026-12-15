@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type ComponentPropsWithRef, type MouseEvent } from 'react';
 import { Link } from 'expo-router';
 import { ArrowRight, Droplet, Menu, Moon, Pause, Play, ShoppingBag, Sprout, Sun, X } from 'lucide-react-native';
 import { useThemeColors } from '../theme/theme';
@@ -9,6 +9,11 @@ import './public/garden.css';
 
 const chapters = [['station', 'Station'], ['water', 'Sensors'], ['grow', 'Growth']] as const;
 const links = [['/products', 'Technology'], ['/blogs', 'Research'], ['/faq', 'FAQ'], ['/contact', 'Contact']] as const;
+
+// Expo Router supplies both onPress and onClick to a web slot. The anchor uses onClick.
+function GardenLinkAnchor({ onPress: _onPress, ...props }: ComponentPropsWithRef<'a'> & { onPress?: unknown }) {
+  return <a {...props} />;
+}
 const channels = [
   { name: 'Water pH', unit: '', light: 2, data: [5.9, 6.1, 6, 6.2, 6.2, 6, 6.1, 6, 6, 5.9, 5.9, 6, 6.1] },
   { name: 'Dissolved solids', unit: ' ppm', light: 3, data: [565, 585, 590, 570, 580, 605, 610, 640, 650, 645, 630, 635, 620] },
@@ -72,7 +77,7 @@ export function HeroBotanicalVisual() {
     target?.scrollIntoView({ block: 'start', behavior: reduced ? 'instant' : 'smooth' });
   };
   const pages = links.map(([href, label]) => <Link href={href} asChild key={href}>
-    <a onMouseEnter={() => warm(href)} onFocus={() => warm(href)}>{label}</a>
+    <GardenLinkAnchor onMouseEnter={() => warm(href)} onFocus={() => warm(href)}>{label}</GardenLinkAnchor>
   </Link>);
   const farmer = account.role === 'farmer' || account.role === 'admin';
   const logo = isDarkMode ? require('../../assets/branding/hygrow-brand-dark.png') : require('../../assets/branding/hygrow-brand-light.png');
@@ -89,16 +94,16 @@ export function HeroBotanicalVisual() {
         <div className="utilities" ref={menu} onKeyDown={e => {
           if (expanded && e.key === 'Escape') { setExpanded(false); more.current?.focus(); }
         }}>
-          {account.role !== 'customer' && <Link href="/market" asChild><a className="market"><ShoppingBag /> Marketplace</a></Link>}
+          {account.role !== 'customer' && <Link href="/market" asChild><GardenLinkAnchor className="market"><ShoppingBag /> Marketplace</GardenLinkAnchor></Link>}
           <button id="theme" aria-label={'Switch to ' + (isDarkMode ? 'light' : 'dark') + ' theme'} onClick={switchTheme}>
             {isDarkMode ? <Sun /> : <Moon />}
           </button>
-          <Link href={account.href} asChild><a className="sign">{account.label} <ArrowRight /></a></Link>
+          <Link href={account.href} asChild><GardenLinkAnchor className="sign">{account.label} <ArrowRight /></GardenLinkAnchor></Link>
           <button id="more" ref={more} aria-label="More links" aria-controls="links" aria-expanded={expanded}
             onClick={() => setExpanded(!expanded)}>{expanded ? <X /> : <Menu />}</button>
           <nav id="links" aria-label="More links" hidden={!expanded} onClick={() => setExpanded(false)}>
             {chapters.map(([id, name]) => <a className="jump" key={id} href={'#' + id} onClick={jump}>{name}</a>)}
-            {account.role !== 'customer' && <Link href="/market" asChild><a>Marketplace</a></Link>}
+            {account.role !== 'customer' && <Link href="/market" asChild><GardenLinkAnchor>Marketplace</GardenLinkAnchor></Link>}
             {pages}
           </nav>
         </div>
@@ -167,11 +172,11 @@ export function HeroBotanicalVisual() {
           <nav aria-label="Ways to get started" className="paths">
             <div>
               <Link href={farmer ? '/dashboard' : account.role === 'customer' ? '/orders' : '/signup'} asChild>
-                <a><b>{farmer ? 'Open dashboard' : account.role === 'customer' ? 'My orders' : 'Set up a farm'}</b><ArrowRight /></a>
+                <GardenLinkAnchor><b>{farmer ? 'Open dashboard' : account.role === 'customer' ? 'My orders' : 'Set up a farm'}</b><ArrowRight /></GardenLinkAnchor>
               </Link>
               <span>{farmer ? 'Check your stations and crops.' : account.role === 'customer' ? 'Track your purchases.' : 'Create a grower account and pair your station.'}</span>
             </div>
-            <div><Link href="/market" asChild><a><b>Shop local produce</b><ArrowRight /></a></Link>
+            <div><Link href="/market" asChild><GardenLinkAnchor><b>Shop local produce</b><ArrowRight /></GardenLinkAnchor></Link>
               <span>Find fresh harvests from nearby growers.</span></div>
           </nav>
         </div>
