@@ -313,8 +313,24 @@ const darkThemeColors = {
   adapt: (darkValue: string, _lightValue: string) => darkValue,
 };
 
-export function useThemeColors() {
-  return useAppStore((state) => state.isDarkMode ? darkThemeColors : lightThemeColors);
+// A lower-glare canvas separates the grower's panels without bright white fills.
+const dashboardLightColors = {
+  ...lightThemeColors,
+  background: '#ECEAE3',
+  surface: '#FAF9F3',
+  surfaceLight: '#EFEAE0',
+  surfaceMuted: '#F3F1EB',
+  text: '#302E2A',
+  textSecondary: '#484843',
+  textMuted: '#5C5A54',
+  border: '#C6C4BA',
+  borderStrong: '#918D82',
+  accent: '#77411E',
+};
+
+export function useThemeColors(scope?: 'dashboard') {
+  const light = scope === 'dashboard' ? dashboardLightColors : lightThemeColors;
+  return useAppStore((state) => state.isDarkMode ? darkThemeColors : light);
 }
 
 const theme = { colors, darkColors, lightColors, spacing, borderRadius, typography, shadows };

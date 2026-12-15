@@ -5,7 +5,7 @@ import { BrandIcon } from './BrandIcon';
 import SkeletonLoader from './SkeletonLoader';
 
 export function DashboardLoadingSkeleton({ withHeader = false }: { withHeader?: boolean }) {
-  const theme = useThemeColors();
+  const theme = useThemeColors('dashboard');
   const insets = useSafeAreaInsets();
   const { width, fontScale } = useWindowDimensions();
   const columns = width - 2 * spacing.md >= 280 * Math.max(fontScale, 1) + spacing.sm ? 2 : 1;

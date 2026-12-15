@@ -71,7 +71,7 @@ export default function TabLayout() {
   const adminSelection = useAdminSelection(isAuthenticated && user?.role === 'admin' ? user.id : undefined);
   const workspaceDevices = useRef(new Map()).current;
   const toggleTheme = useThemeSwitch();
-  const themeColors = useThemeColors();
+  const themeColors = useThemeColors(pathname === '/dashboard' ? 'dashboard' : undefined);
   const styles = useMemo(() => createStyles(themeColors), [themeColors]);
   const showDesktopNavigation = width >= 768;
   const shell = navigation?.routes[navigation.index]?.state;
@@ -126,6 +126,7 @@ export default function TabLayout() {
 
   const renderShell = (openDrawer, drawerExpanded) => (
     <View style={[styles.desktopContainer, {
+      ...(pathname === '/dashboard' && { backgroundColor: themeColors.background }),
       paddingTop: shopper || showDesktopNavigation ? insets.top : 0,
       // Let the dashboard scroll behind the home indicator and inset its last card.
       paddingBottom: pathname === '/dashboard' ? 0 : insets.bottom,

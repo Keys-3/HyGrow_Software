@@ -52,7 +52,7 @@ export default function SensorCard({
   adviceEligible = false,
   compact = false,
 }) {
-  const theme = useThemeColors();
+  const theme = useThemeColors('dashboard');
   const styles = useMemo(() => createStyles(theme, compact, tight), [theme, compact, tight]);
 
   const available = typeof value === 'number' && Number.isFinite(value);
@@ -100,7 +100,7 @@ export default function SensorCard({
             {compact && !tight && statusBadge}
           </View>
 
-          <SensorTrend saved={Boolean(provenance)} readings={recentReadings} color={color} unit={unit} compact={compact || tight} inline={tight} />
+          <SensorTrend captionColor={theme.textSecondary} saved={Boolean(provenance)} readings={recentReadings} color={color} unit={unit} compact={compact || tight} inline={tight} />
         </View>
         {!!advice && <View style={styles.advice} testID="critical-sensor-tip">
           <Text style={styles.adviceLabel}>{advice.direction === 'low' ? 'Critically low' : 'Critically high'}</Text>
@@ -179,7 +179,7 @@ const createStyles = (theme, compact, tight) =>
       color: theme.text,
       fontVariant: ['tabular-nums'],
       fontSize: tight ? 24 : compact ? 34 : 42,
-      fontWeight: '800',
+      fontWeight: theme.isDarkMode ? '800' : '700',
       letterSpacing: -0.8,
     },
     unit: {

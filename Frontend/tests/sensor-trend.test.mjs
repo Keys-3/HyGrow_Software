@@ -4,7 +4,7 @@ import { plantTrendPoints } from '../src/utils/plantTrendPoints.ts';
 import { plantTrendDistribution } from '../src/utils/plantTrendDistribution.ts';
 import { createFarmDayStart, nextCalendarDay, plantLogWindow } from '../src/utils/plantLogWindow.ts';
 import { recentDashboardHistory } from '../src/utils/dashboardTelemetry.ts';
-import { dashboardPageLayout, dashboardSensorRows, sensorPriority } from '../src/utils/dashboardLayout.ts';
+import { dashboardPageLayout, dashboardSensorRows, mobileReadingHeight, sensorPriority } from '../src/utils/dashboardLayout.ts';
 
 test('pie chart counts measured points with their own target and preserves missing target history', () => {
   const points = [
@@ -38,10 +38,11 @@ test('dashboard charts discard a two-day browser gap and keep gaps within the re
 test('dashboard fills each row and gives larger text room on narrow screens', () => {
   assert.deepEqual(dashboardSensorRows(7, 1380, 16, 1), [4, 3]);
   assert.deepEqual(dashboardSensorRows(7, 1020, 12, 1), [3, 2, 2]);
-  assert.deepEqual(dashboardSensorRows(7, 700, 12, 1), [2, 2, 2, 1]);
+  assert.deepEqual(dashboardSensorRows(7, 700, 12, 1), [1, 1, 1, 1, 1, 1, 1]);
   assert.deepEqual(dashboardSensorRows(7, 358, 8, 1), [1, 1, 1, 1, 1, 1, 1]);
   assert.deepEqual(dashboardSensorRows(3, 300, 8, 1.4), [1, 1, 1]);
   assert.deepEqual(dashboardSensorRows(7, 1196, 16, 1, true), [4, 3]);
+  assert.deepEqual(dashboardSensorRows(8, 940, 12, 1, true), [4, 4]);
   assert.deepEqual(dashboardSensorRows(8, 1040, 16, 1, true), [4, 4]);
   assert.deepEqual(dashboardSensorRows(9, 650, 12, 1, true), [3, 3, 3]);
   assert.deepEqual(dashboardSensorRows(7, 1040, 16, 1.3, true), [3, 2, 2]);
@@ -140,6 +141,23 @@ test('dashboard puts urgent readings first without shuffling ties or treating st
   ];
   readings.sort((a, b) => sensorPriority(a) - sensorPriority(b));
   assert.deepEqual(readings.map(item => item.key), ['ph', 'humidity', 'level', 'water', 'air', 'light']);
+});
+
+test('phone pages fit three readings, split a pair and limit a single card to two slots', () => {
+  assert.deepEqual(dashboardSensorRows(8, 398, 8, 1), Array(8).fill(1));
+  for (const n of [4, 5, 6, 7, 8, 9]) {
+    const { perPage, pageCount } = dashboardPageLayout(n, 612, 8, 1);
+    assert.equal(perPage, 3);
+    assert.equal(pageCount, Math.ceil(n / 3));
+  }
+  assert.equal(mobileReadingHeight(3, 476, 8, true), 136);
+  assert.equal(mobileReadingHeight(2, 476, 8, true), 208);
+  assert.equal(mobileReadingHeight(1, 476, 8, true), 280);
+  assert.equal(mobileReadingHeight(1, 424, 8, false), 280);
+  assert.equal(mobileReadingHeight(2, 424, 8, false), 208);
+  assert.equal(mobileReadingHeight(1, 0, 8, false), 0);
+  assert.equal(dashboardPageLayout(7, 330, 8, 1).perPage, 2);
+  assert.equal(dashboardPageLayout(7, 0, 8, 1).pageCount, 1);
 });
 
 test('dashboard fits the reading grid to the measured space and keeps short pages reachable', () => {

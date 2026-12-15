@@ -8,7 +8,7 @@ const HEIGHT = 36;
 const INSET = 5;
 const numberFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 
-export default function SensorTrend({ readings, color, unit, compact = false, saved = false, inline = false, plotHeight }) {
+export default function SensorTrend({ readings, color, unit, compact = false, saved = false, inline = false, plotHeight, captionColor }) {
   const theme = useThemeColors();
   const [plot, setPlot] = useState({ width: 0, height: 0 });
   const trend = useMemo(() => buildSensorTrend(readings), [readings]);
@@ -21,6 +21,8 @@ export default function SensorTrend({ readings, color, unit, compact = false, sa
   const maxLabel = trend ? numberFormat.format(trend.max) : null;
   const spanLabel = minLabel === maxLabel ? minLabel : `${minLabel}–${maxLabel}`;
   const observedRange = trend?.count > 1 ? `${spanLabel}${unit ? ` ${unit}` : ''}` : null;
+  // Compact cards can still show the measured range on wider charts.
+  const showRange = !compact || (!inline && width >= 224);
   const x = point => INSET + point.x * (width - INSET * 2);
   const y = point => INSET + point.y * (height - INSET * 2);
   const latest = trend?.segments.at(-1)?.at(-1);
@@ -53,8 +55,8 @@ export default function SensorTrend({ readings, color, unit, compact = false, sa
       )}
       </View>
       <View style={styles.captionRow}>
-        <Text style={[styles.caption, { color: theme.textSecondary }]}>{caption}</Text>
-        {!compact && observedRange ? <Text style={[styles.caption, { color: theme.textSecondary }]}>{observedRange}</Text> : null}
+        <Text style={[styles.caption, { color: captionColor ?? theme.textSecondary }]}>{caption}</Text>
+        {showRange && observedRange ? <Text style={[styles.caption, { color: captionColor ?? theme.textSecondary }]}>{observedRange}</Text> : null}
       </View>
     </View>
   );

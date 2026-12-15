@@ -83,7 +83,7 @@ export function Sidebar() {
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [keyboardFocusLabel, setKeyboardFocusLabel] = useState<string | null>(null);
   const [touchFocusLabel, setTouchFocusLabel] = useState<string | null>(null);
-  const themeColors = useThemeColors();
+  const themeColors = useThemeColors(pathname === '/dashboard' ? 'dashboard' : undefined);
 
   useEffect(() => {
     const clearLabels = () => {
