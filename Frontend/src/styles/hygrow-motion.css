@@ -48,6 +48,13 @@ input, textarea { caret-color: var(--hg-ink); }
 :focus-visible:not([tabindex="-1"]) {
   box-shadow: inset 0 -3px 0 #778593;
 }
+/* Keep the keyboard cue aligned with the whole auth field, including its icons. */
+@supports selector(:has(input)) {
+  [data-hygrow-auth-panel] input:focus-visible { box-shadow: none; }
+  [data-hygrow-auth-panel] div:has(> input:focus-visible) {
+    box-shadow: inset 0 0 0 1px var(--hg-mute);
+  }
+}
 /* The composer already changes the border of the whole field. */
 [data-testid="ask-hygrow-composer"]:focus-visible { box-shadow: none; }
 @media (forced-colors: active) {
@@ -68,6 +75,18 @@ input, textarea { caret-color: var(--hg-ink); }
   }
   [data-hygrow-auth-mode="signin"] {
     --hg-auth-shift: clamp(-72px, -5vw, -32px);
+  }
+  [data-hygrow-auth-art], [data-hygrow-auth-signature] {
+    animation: hg-auth-arrive 480ms cubic-bezier(.18,.78,.22,1) backwards;
+  }
+  [data-hygrow-auth-phase="leaving"] [data-hygrow-auth-art] {
+    animation: hg-auth-depart 220ms ease-in forwards;
+  }
+  @keyframes hg-auth-arrive {
+    from { opacity: 0; transform: translateY(12px) scale(.91); }
+  }
+  @keyframes hg-auth-depart {
+    to { opacity: 0; transform: translateY(-8px) scale(.94); }
   }
   [data-hygrow-auth-phase="entering"] [data-hygrow-auth-panel] {
     animation: hg-auth-flow-in 460ms cubic-bezier(.2, .74, .24, 1) backwards;

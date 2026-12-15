@@ -186,7 +186,7 @@ test('Google signup and explicit linking share PostgreSQL sessions and prevent r
     const accounts = createPostgresAccounts(pool);
     const google = service(pool, accounts);
     const passwordAccount = await accounts.register({
-      name: 'Farmer', email: 'farmer@example.test', role: 'farmer', password: 'fixture-password-only',
+      name: 'Farmer', email: 'farmer@example.test', role: 'farmer', password: 'Fixture-password-1',
     });
     assert.equal(passwordAccount.user.hasPassword, true);
     assert.equal(passwordAccount.user.googleLinked, false);

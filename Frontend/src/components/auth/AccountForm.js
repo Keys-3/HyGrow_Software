@@ -1,3 +1,5 @@
+import SignupPasswords from './SignupPasswords';
+import { signupPasswordError } from '../../utils/signupPassword.mjs';
 import { AuthStage, useAuthSize } from './AuthStage';
 import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import Head from 'expo-router/head';
@@ -40,8 +42,9 @@ export default function AccountForm({ screen = 'login' }) {
   const shopTarget = shopping === 'cart' ? '/market/cart' : shopping === 'orders' ? '/orders'
     : shopping === 'account' ? '/settings?section=account' : null;
   const themeColors = useThemeColors();
-  const { width, short, tiny, insets, height } = useAuthSize();
-  const styles = useMemo(() => createStyles(themeColors, short, tiny, width), [themeColors,short,tiny,width]);
+  const { width, short: small, tiny, insets, height } = useAuthSize();
+  const short = small || (screen === 'signup' && height < 780);
+  const styles = useMemo(() => createStyles(themeColors, short, tiny, width, screen === 'signup' && height < 635), [themeColors,short,tiny,width,screen,height]);
 
   const { login, signup, resetPassword, authInitialized, authRestoreError, retryAuthRestore, user, isAuthenticated } = useAuth();
 
@@ -61,7 +64,7 @@ export default function AccountForm({ screen = 'login' }) {
   const [email, setEmail] = useState('');
   const [signupEmailError, setSignupEmailError] = useState('');
   const [password, setPassword] = useState('');
-  const [showSignupPassword, setShowSignupPassword] = useState(false);
+  const [confirmation, setConfirmation] = useState('');
   const [role, setRole] = useState(shopTarget ? 'customer' : 'farmer');
   const [phone, setPhone] = useState('');
   const [phoneRegion, setPhoneRegion] = useState('IN');
@@ -191,8 +194,7 @@ export default function AccountForm({ screen = 'login' }) {
     const emailMessage = signupEmailError || (isValidSignupEmail(email) ? '' : 'Enter a valid email address.');
     setSignupEmailError(emailMessage);
     const message = !name.trim() ? 'Enter your full name.'
-      : password.length < minimumPasswordLength ? `Choose a password with at least ${minimumPasswordLength} characters.`
-      : '';
+      : signupPasswordError(password, confirmation, minimumPasswordLength);
     setError(message);
     return !message && !emailMessage;
   };
@@ -246,26 +248,17 @@ export default function AccountForm({ screen = 'login' }) {
         value={value} onChangeText={update} {...props}/>
     </View>
   );
-  const passwordField = (creating = false) => {
-    const shown = creating ? showSignupPassword : showLoginPassword;
-    const toggle = creating ? setShowSignupPassword : setShowLoginPassword;
-    return <View style={styles.inputWrapper}>
-      <Lock size={18} color={themeColors.textMuted} />
-      <TextInput style={styles.input} ref={creating ? undefined : loginPasswordField}
-        accessibilityLabel={creating ? 'New password' : 'Password'}
-        placeholder={creating ? `Password · ${minimumPasswordLength}+ characters` : 'Password'}
-        placeholderTextColor={themeColors.textMuted} autoCapitalize="none" autoCorrect={false}
-        value={creating ? password : loginPassword} secureTextEntry={!shown}
-        autoComplete={creating ? 'new-password' : 'current-password'}
-        onChangeText={creating ? setPassword : setLoginPassword} maxLength={creating ? 128 : undefined}
-        returnKeyType={creating ? 'next' : 'go'} editable={!busy}
-        onSubmitEditing={creating ? advance : handleLogin} />
-      <Pressable accessibilityRole="button" accessibilityLabel={shown ? 'Hide password' : 'Show password'}
-        style={styles.eyeIcon} onPress={()=>toggle(!shown)}>
-        {shown ? <EyeOff color={themeColors.textSecondary} size={18}/> : <Eye color={themeColors.textSecondary} size={18}/>}
-      </Pressable>
-    </View>;
-  };
+  const loginPasswordInput = <View style={styles.inputWrapper}>
+    <Lock size={18} color={themeColors.textMuted} />
+    <TextInput style={styles.input} ref={loginPasswordField} accessibilityLabel="Password"
+      placeholder="Password" placeholderTextColor={themeColors.textMuted} autoCapitalize="none" autoCorrect={false}
+      value={loginPassword} secureTextEntry={!showLoginPassword} autoComplete="current-password"
+      onChangeText={setLoginPassword} returnKeyType="go" editable={!busy} onSubmitEditing={handleLogin} />
+    <Pressable accessibilityRole="button" accessibilityLabel={showLoginPassword ? 'Hide password' : 'Show password'}
+      style={styles.eyeIcon} onPress={()=>setShowLoginPassword(!showLoginPassword)}>
+      {showLoginPassword ? <EyeOff color={themeColors.textSecondary} size={18}/> : <Eye color={themeColors.textSecondary} size={18}/>}
+    </Pressable>
+  </View>;
   const action = (label, onPress) => <PressableScale accessibilityRole="button" accessibilityLabel={label}
     onPress={onPress} disabled={busy} accessibilityState={{busy:loading,disabled:busy}} style={styles.primaryButton}>
     {loading ? <ActivityIndicator color={themeColors.actionText}/> : <>
@@ -305,7 +298,7 @@ export default function AccountForm({ screen = 'login' }) {
   </>;
   return <>
     <Head><title>{title} | HyGrow</title></Head>
-    <AuthStage title={title} description={description} leaving={leaving}
+    <AuthStage title={title} description={description} leaving={leaving} variant={isLoginState ? 'seedling' : role}
       mode={resetOpen?'recover':isLoginState?'signin':'signup'}
       notice={<FloatingNotice offset={insets.top + spacing.sm}
         message={error || (short && !isLoginState && signupEmailError) || (resetSent ? 'If this email is verified for a HyGrow password account, you’ll receive a reset link.' : '')}
@@ -320,7 +313,7 @@ export default function AccountForm({ screen = 'login' }) {
             {action(resetSent?'Resend link':'Send reset link',handleReset)}
             {link('Back to sign in',showLogin)}
           </> : <>
-            {passwordField()}
+            {loginPasswordInput}
             <View style={styles.forgot}>{link('Forgot password?',()=>navigateAccount('/forgot-password'))}</View>
             {action('Sign in', handleLogin)}
           </>}
@@ -349,7 +342,9 @@ export default function AccountForm({ screen = 'login' }) {
           {field('Full name',name,setName,UserIcon,{autoComplete:'name',maxLength:100})}
           {signupEmail}
           {Boolean(signupEmailError) && !error && !short && <Text style={styles.fieldError} accessibilityRole="alert">{signupEmailError}</Text>}
-          {passwordField(true)}
+          <SignupPasswords password={password} confirmation={confirmation} busy={busy} height={height} width={width}
+            onPassword={value=>{setPassword(value);setError('');}}
+            onConfirmation={value=>{setConfirmation(value);setError('');}} onSubmit={advance}/>
           {action('Continue',advance)}
         </>}
       </View>
@@ -361,9 +356,9 @@ export default function AccountForm({ screen = 'login' }) {
   </>;
 }
 
-const createStyles = (c, short, tiny, width) => {
-  const height = tiny ? 40 : short ? 46 : 54;
-  const space = tiny ? 5 : short ? 10 : 14;
+const createStyles = (c, short, tiny, width, dense = false) => {
+  const height = tiny ? 40 : dense ? 44 : short ? 46 : 54;
+  const space = tiny ? 5 : dense ? 6 : short ? 10 : 14;
   const row = {flexDirection:'row',alignItems:'center',justifyContent:'center',gap:8};
   const button = {...row, minHeight:height, borderRadius:14, paddingHorizontal:12};
   const outline = {borderColor:c.borderStrong,borderWidth:1};
@@ -373,7 +368,7 @@ const createStyles = (c, short, tiny, width) => {
       borderRadius:14,backgroundColor:c.surface, minWidth:0},
     paired:{flex:1,paddingHorizontal:10},
     input:{flex:1,minWidth:0,fontSize:16,color:c.text,minHeight:height-2,padding:0},
-    eyeIcon:{height:42,width:42,marginRight:-7,alignItems:'center',justifyContent:'center'},
+    eyeIcon:{height:tiny?38:44,width:44,marginRight:-7,alignItems:'center',justifyContent:'center'},
     fieldError:{color:c.danger,fontSize:14},
     forgot:{alignSelf:'flex-end',marginVertical:tiny?-5:short?-7:-10},
     primaryButton:{...button,backgroundColor:c.action},

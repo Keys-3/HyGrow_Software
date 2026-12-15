@@ -2,8 +2,10 @@ import { useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Link, Redirect } from 'expo-router';
 import Head from 'expo-router/head';
-import { KeyRound, Lock, Mail, User } from 'lucide-react-native';
+import { KeyRound, Mail, User } from 'lucide-react-native';
 
+import SignupPasswords from '../../src/components/auth/SignupPasswords';
+import { signupPasswordError } from '../../src/utils/signupPassword.mjs';
 import { AuthStage, useAuthSize } from '../../src/components/auth/AuthStage';
 import { FloatingNotice } from '../../src/components/FloatingNotice';
 import { PressableScale } from '../../src/components/PressableScale';
@@ -16,11 +18,12 @@ import { isValidSignupEmail } from '../../src/utils/signupEmail.mjs';
 // Deliberately unlisted. The registration API authorizes this role, not the route.
 export default function AdminEnrollment() {
   const { authInitialized, authRestoreError, retryAuthRestore, isAuthenticated, user, signup } = useAuth();
-  const { short, insets } = useAuthSize();
+  const { short, tiny, insets, width, height } = useAuthSize();
   const c = useThemeColors();
   const [name,setName] = useState('');
   const [email,setEmail] = useState('');
   const [password,setPassword] = useState('');
+  const [confirmation,setConfirmation] = useState('');
   const [code,setCode] = useState('');
   const [error,setError] = useState('');
   const [saving,setSaving] = useState(false);
@@ -33,7 +36,8 @@ export default function AdminEnrollment() {
     if (pending.current) return;
     if (!name.trim()) return setError('Enter your full name.');
     if (!isValidSignupEmail(email)) return setError('Enter a valid email address.');
-    if (password.length < coolifyMinimumPasswordLength) return setError(`Use at least ${coolifyMinimumPasswordLength} characters for your password.`);
+    const message = signupPasswordError(password, confirmation, coolifyMinimumPasswordLength);
+    if (message) return setError(message);
     if (!code) return setError('Enter the administrator passcode.');
     pending.current = true;
     setSaving(true);
@@ -60,10 +64,12 @@ export default function AdminEnrollment() {
     <Head><title>Administrator access | HyGrow</title><meta name="robots" content="noindex,nofollow"/></Head>
     <AuthStage title="Admin access" description="Create an administrator account with your passcode." mode="admin"
       notice={<FloatingNotice message={error} kind="error" offset={insets.top+8} onDismiss={()=>setError('')}/>}>
-      <View style={{gap:short?8:14}}>
+      <View style={{gap:tiny?5:short?8:14}}>
         {field('Full name',User,name,setName,{autoComplete:'name',autoCapitalize:'words',maxLength:100})}
         {field('Email address',Mail,email,setEmail,{autoComplete:'email',keyboardType:'email-address',maxLength:254})}
-        {field('New password',Lock,password,setPassword,{secureTextEntry:true,autoComplete:'new-password',maxLength:128})}
+        <SignupPasswords password={password} confirmation={confirmation} busy={saving} width={width} height={height}
+          onPassword={value=>{setPassword(value);setError('');}}
+          onConfirmation={value=>{setConfirmation(value);setError('');}}/>
         {field('Admin passcode',KeyRound,code,setCode,{secureTextEntry:true,autoComplete:'off',importantForAutofill:'no',maxLength:128,returnKeyType:'done',onSubmitEditing:submit})}
         <PressableScale accessibilityRole="button" accessibilityLabel="Create admin account" disabled={saving}
           onPress={submit} style={[styles.action,{backgroundColor:c.action,minHeight:short?44:54}]}>

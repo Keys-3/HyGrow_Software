@@ -282,7 +282,11 @@ export function createPostgresAccounts(pool, { now = () => new Date(), sessionLi
       } else if (Object.hasOwn(body, 'adminPasskey')) {
         throw new HttpError(400, 'An admin passkey is only used for admin registration.');
       }
-      const passwordHash = await hashPassword(checkedNewPassword(body.password));
+      const password = checkedNewPassword(body.password);
+      if (Array.from(password).length < 8 || !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password)) {
+        throw new HttpError(400, 'Use at least 8 characters with an uppercase letter, a lowercase letter and a number.');
+      }
+      const passwordHash = await hashPassword(password);
       const session = newSession();
       const result = await pool.query({
         name: 'hygrow-account-register',

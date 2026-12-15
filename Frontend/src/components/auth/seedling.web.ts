@@ -1,7 +1,7 @@
 import * as T from 'three';
 
 // Curved leaves have a raised spine, rolled edges and a tapered tip.
-function leafSurface(length: number, width: number) {
+export function leafSurface(length: number, width: number) {
   const geometry = new T.BufferGeometry();
   const vertices: number[] = [], triangles: number[] = [];
   for (let i = 0; i <= 24; i++) {
@@ -19,7 +19,7 @@ function leafSurface(length: number, width: number) {
   return geometry;
 }
 
-export function seedling(canvas: HTMLCanvasElement) {
+export function studio(canvas: HTMLCanvasElement) {
   const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
   const scene = new T.Scene();
   const camera = new T.OrthographicCamera(-2, 2, 2, -2, .1, 40);
@@ -44,6 +44,33 @@ export function seedling(canvas: HTMLCanvasElement) {
     const line = new T.CatmullRomCurve3(coords.map(([x,y,z]) => new T.Vector3(x,y,z)));
     return mesh(parent, new T.TubeGeometry(line,16,radius,6),color);
   }
+  let tilt=0;
+  return {
+    plant, mesh, curve,
+    resize() {
+      const w=canvas.clientWidth, h=canvas.clientHeight;
+      if(!w||!h)return;
+      const half=Math.max(1.94,1.72*h/w);
+      camera.top=half; camera.bottom=-half; camera.right=half*w/h; camera.left=-camera.right;
+      camera.updateProjectionMatrix();
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.65));
+      renderer.setSize(w,h,false);
+    },
+    draw(time:number, target:number, turn:number) {
+      tilt+=(target-tilt)*.09;
+      plant.rotation.y = turn + tilt * .34 + Math.sin(time*.48)*.095;
+      renderer.render(scene,camera);
+    },
+    dispose() {
+      scene.traverse(object=>{if(object instanceof T.Mesh)object.geometry.dispose();});
+      materials.forEach(m=>m.dispose());
+      renderer.dispose();
+    },
+  };
+}
+
+export function seedling(canvas: HTMLCanvasElement) {
+  const { plant, mesh, curve, draw, resize, dispose } = studio(canvas);
   // A turned clay planter, ribbed lower half and two rounded lips.
   const profile = [[0,-1.63],[.62,-1.63],[.68,-1.58],[.83,-.66],[.81,-.6],[.73,-.61],[.71,-.85],[0,-.86]];
   mesh(plant,new T.LatheGeometry(profile.map(([x,y])=>new T.Vector2(x,y)),80),0xc06139);
@@ -89,27 +116,11 @@ export function seedling(canvas: HTMLCanvasElement) {
     curve(branch,spine,.008,0xb2ca68);
     return {branch,angle};
   });
-  let tilt=0;
   return {
-    resize() {
-      const w=canvas.clientWidth, h=canvas.clientHeight;
-      if(!w||!h)return;
-      const half=Math.max(1.94,1.72*h/w);
-      camera.top=half; camera.bottom=-half; camera.right=half*w/h; camera.left=-camera.right;
-      camera.updateProjectionMatrix();
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.65));
-      renderer.setSize(w,h,false);
-    },
+    resize, dispose,
     draw(time:number, target:number, turn:number) {
-      tilt+=(target-tilt)*.09;
-      plant.rotation.y = turn + tilt * .34 + Math.sin(time*.48)*.095;
       foliage.forEach(({branch,angle},i)=>{branch.rotation.z=angle+Math.sin(time*.83+i)*.019;});
-      renderer.render(scene,camera);
-    },
-    dispose() {
-      scene.traverse(object=>{if(object instanceof T.Mesh)object.geometry.dispose();});
-      materials.forEach(m=>m.dispose());
-      renderer.dispose();
+      draw(time,target,turn);
     },
   };
 }

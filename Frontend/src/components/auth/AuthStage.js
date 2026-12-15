@@ -29,10 +29,11 @@ export function useAuthSize() {
   return {wide, visible, short: usable < 690, tiny: usable < 555, height: usable, width, insets};
 }
 
-export function AuthStage({ children, title, description, leaving=false, mode='signin', notice=null }) {
+export function AuthStage({ children, title, description, leaving=false, mode='signin', variant='seedling', notice=null }) {
   const c = useThemeColors();
   const toggle = useThemeSwitch();
-  const { wide, short, tiny, height, width, insets, visible } = useAuthSize();
+  const { wide, short:small, tiny, height, width, insets, visible } = useAuthSize();
+  const short = small || (mode === 'signup' && height < 780);
   const artSize = Math.floor(wide ? Math.min(590, width * .46, height * .63) : Math.min(246, height * .28));
   const recover = mode === 'recover';
   const signup = mode === 'signup';
@@ -48,11 +49,11 @@ export function AuthStage({ children, title, description, leaving=false, mode='s
       {c.isDarkMode ? <Sun size={20} color={c.text}/> : <Moon size={20} color={c.text}/>}
     </Pressable>
   </View>;
-  const mini = !wide && short && !tiny && (signup || mode==='admin');
+  const mini = !wide && !tiny && ((signup && height < 735) || (mode==='admin' && short));
   const artwork = <View pointerEvents="none" aria-hidden style={[styles.art, {width:artSize, height:artSize}, !wide && !mini && styles.mobileArt, mini && styles.mini]}>
     <View style={[styles.orbit,{borderColor:c.border, borderRadius:artSize}]} />
     <View style={[styles.shadow,{backgroundColor:c.isDarkMode?'#00000055':'#643d241a'}]} />
-    <SeedlingArt />
+    <SeedlingArt key={variant} variant={variant} />
   </View>;
   return <KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':undefined} style={{flex:1, backgroundColor:c.background, ...(Platform.OS==='web' && {maxHeight:visible})}}>
     <View testID="auth-layout" style={{flex:1,flexDirection:wide?'row':'column',paddingTop:insets.top,paddingBottom:insets.bottom,
@@ -62,10 +63,10 @@ export function AuthStage({ children, title, description, leaving=false, mode='s
         width:tiny?'36%':'48%',paddingHorizontal:Math.min(54,width*.038),paddingVertical:short?10:26}]}>
         {header}
         <View style={styles.scene}>{artwork}</View>
-        {!tiny && <View style={styles.signature}>
+        {!tiny && <View key={variant} style={styles.signature} {...Platform.OS==='web' && {dataSet:{hygrowAuthSignature:variant}}}>
           <Text adjustsFontSizeToFit numberOfLines={1} style={{fontFamily:displayFont,fontSize:Math.min(47,width*.033),
             color:c.text,letterSpacing:-.9,fontWeight:'700',textAlign:'center'}}>
-            {recover?'A fresh ':signup?'Grow with ':mode==='admin'?'Team ':'Welcome '}<Text style={{fontStyle:'italic',color:c.accent}}>{recover?'start.':signup?'us.':mode==='admin'?'access.':'back.'}</Text>
+            {recover?'A fresh ':signup?(variant==='customer'?'Shop ':'Grow with '):mode==='admin'?'Team ':'Welcome '}<Text style={{fontStyle:'italic',color:c.accent}}>{recover?'start.':signup?(variant==='customer'?'fresh.':'us.'):mode==='admin'?'access.':'back.'}</Text>
           </Text>
         </View>}
       </View>}
@@ -81,7 +82,7 @@ export function AuthStage({ children, title, description, leaving=false, mode='s
                 fontSize:tiny?26:short?29:wide?44:36,letterSpacing:-.85,flexShrink:1}}>{title}</Text>
               {mini && artwork}
               </View>}
-              {description && (height>440 || (recover && height>=340)) && <Text style={{color:c.textSecondary,fontSize:short?14:16,lineHeight:short?19:23}}>{description}</Text>}
+              {description && (!signup || height>=635) && (height>440 || (recover && height>=340)) && <Text style={{color:c.textSecondary,fontSize:short?14:16,lineHeight:short?19:23}}>{description}</Text>}
             </View>
             {children}
           </View>

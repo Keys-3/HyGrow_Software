@@ -2,9 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { useIsFocused } from 'expo-router';
 import { useGardenMotion } from '../useGarden.web';
 import { useThemeColors } from '../../theme/theme';
-import SeedlingVector from './SeedlingVector';
+import SeedlingVector, { type ArtVariant } from './SeedlingVector';
 
-export default function SeedlingArt() {
+async function loadArt(variant: ArtVariant) {
+  if (variant === 'farmer') return (await import('./greenhouse.web')).greenhouse;
+  if (variant === 'customer') return (await import('./harvest.web')).harvest;
+  return (await import('./seedling.web')).seedling;
+}
+
+export default function SeedlingArt({ variant = 'seedling' }: { variant?: ArtVariant }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [ready,setReady] = useState(false);
   const focused = useIsFocused();
@@ -31,18 +37,19 @@ export default function SeedlingArt() {
     if (!canvas || !focused || !window.ResizeObserver) return;
     setReady(false);
     let art: ReturnType<typeof import('./seedling.web').seedling> | undefined;
-    let disposed=false, frame=0, last=0, tilt=0;
+    let disposed=false, frame=0, last=0, tilt=0, entered=0;
     const paint=(now:number)=>{
       frame=0;
       if (disposed || !art || document.hidden) return;
       const spin = turn.current;
       const turning = spin.angle < spin.end;
-      if (turning || !last || now-last>=40) {
+      const entrance = reduced ? 0 : Math.max(0, 1 - (now - entered) / 660);
+      if (turning || entrance || !last || now-last>=40) {
         if (turning) {
           const t = Math.min(1, Math.max(0, (now - spin.start) / 1350));
           spin.angle = t === 1 ? spin.end : spin.from + (spin.end - spin.from) * t * t * (3 - 2 * t);
         }
-        art.draw(reduced?0:now/1000,tilt,spin.angle);
+        art.draw(reduced?0:now/1000,tilt,spin.angle - .78 * entrance ** 3);
         last=now;
       }
       if (!reduced) frame=requestAnimationFrame(paint);
@@ -52,9 +59,10 @@ export default function SeedlingArt() {
     const observer=new ResizeObserver(refresh);
     const stop=()=>{disposed=true;cancelAnimationFrame(frame);observer.disconnect();art?.dispose();art=undefined;};
     const lost=()=>{stop();setReady(false);};
-    import('./seedling.web').then(({seedling})=>{
+    loadArt(variant).then(create=>{
       if (disposed) return;
-      art=seedling(canvas);
+      art=create(canvas);
+      entered=performance.now();
       observer.observe(canvas);
       refresh();
       setReady(true);
@@ -68,9 +76,9 @@ export default function SeedlingArt() {
       document.removeEventListener('visibilitychange',refresh);
       window.removeEventListener('pointermove',move);
     };
-  },[reduced,focused]);
+  },[reduced,focused,variant]);
   return <div aria-hidden style={{position:'relative',width:'100%',height:'100%',pointerEvents:'none'}}>
-    {!ready && <SeedlingVector />}
-    <canvas ref={ref} data-testid="auth-seedling" style={{position:'absolute',inset:0,width:'100%',height:'100%',opacity:ready?1:0}} />
+    {!ready && <SeedlingVector variant={variant}/>}
+    <canvas ref={ref} data-hygrow-auth-art={ready ? variant : undefined} data-testid="auth-seedling" style={{position:'absolute',inset:0,width:'100%',height:'100%',opacity:ready?1:0}} />
   </div>;
 }

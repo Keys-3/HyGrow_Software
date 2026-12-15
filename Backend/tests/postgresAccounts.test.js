@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import test from 'node:test';
 import express from 'express';
-import { checkedAddresses, createPostgresAccounts, postgresAccountsSchema } from '../services/postgresAccounts.js';
+import { hashPassword, checkedAddresses, createPostgresAccounts, postgresAccountsSchema } from '../services/postgresAccounts.js';
 import { createPostgresAccountsRouter } from '../routes/postgresAccounts.js';
 import { errorHandler } from '../utils/errors.js';
 import { request } from './helpers.js';
 
 const defaultAccount = {
-  email: 'Grower@Example.test', password: '12345678', name: 'Grower', role: 'farmer', phone: '+91 55501',
+  email: 'Grower@Example.test', password: 'Grower12', name: 'Grower', role: 'farmer', phone: '+91 55501',
 };
 
 function fixture({ onRegistered, adminSignupPasskey } = {}) {
@@ -66,6 +66,19 @@ function fixture({ onRegistered, adminSignupPasskey } = {}) {
     request(app, path, body, { method, headers: token ? { authorization: `Bearer ${token}` } : {} });
   return { send, service, accounts, sessions, expire: () => { now = new Date(now.getTime() + 60_000); } };
 }
+
+test('password signup needs mixed case and a digit, and existing passwords still work', async () => {
+  const { send, accounts } = fixture();
+  for (const password of ['Sample1', 'green123', 'GREEN123', 'Greenery', 'Green!!@', 'Aa1🌿🌿🌿']) {
+    assert.equal((await send('/register', { ...defaultAccount, password })).status, 400);
+  }
+  assert.equal(accounts.size, 0);
+  const saved = await send('/register', defaultAccount);
+  assert.equal(saved.status, 201);
+  const oldPassword = '12345678';
+  accounts.get(saved.body.user.email).password_hash = await hashPassword(oldPassword);
+  assert.equal((await send('/login', { email: defaultAccount.email, password: oldPassword })).status, 200);
+});
 
 test('registration creates an empty account and stores password and session digests only', async () => {
   const { send, accounts, sessions } = fixture();

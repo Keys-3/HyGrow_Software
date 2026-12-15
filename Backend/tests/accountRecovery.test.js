@@ -77,7 +77,7 @@ test('PostgreSQL recovery requires verified mail, consumes reset links, and conf
   app.use(errorHandler);
   const startEmail = 'farmer@example.test';
   const newEmail = 'new-farmer@example.test';
-  const oldPassword = 'before-12345';
+  const oldPassword = 'Before-12345';
   const newPassword = 'after-abc12345';
   const account = await accounts.register({ email: startEmail, name: 'Test grower', role: 'farmer', password: oldPassword });
   const bearer = { authorization: 'Bearer ' + account.token };
