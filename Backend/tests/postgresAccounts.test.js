@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import test from 'node:test';
 import express from 'express';
-import { createPostgresAccounts, postgresAccountsSchema } from '../services/postgresAccounts.js';
+import { checkedAddresses, createPostgresAccounts, postgresAccountsSchema } from '../services/postgresAccounts.js';
 import { createPostgresAccountsRouter } from '../routes/postgresAccounts.js';
 import { errorHandler } from '../utils/errors.js';
 import { request } from './helpers.js';
@@ -116,6 +116,12 @@ test('PostgreSQL persists optional signup details and merges subsequent address 
     assert.deepEqual((await accounts.verifyToken(buyer.token)).profileDetails,
       { address: '456 Market Road', city: 'Pune', state: 'Maharashtra' });
     assert.equal((await accounts.verifyToken(registration.token)).profileDetails, undefined);
+    const home = { label:'Home', recipient:'Fixture', phone:'', address:'Test street', city:'Pune', state:'Maharashtra', pincode:'411001' };
+    const book = await accounts.saveAddresses(buyer.token, { addresses:[home], revision:0 });
+    assert.deepEqual(book.deliveryAddresses, [home]);
+    assert.equal(book.addressBookRevision, 1);
+    await assert.rejects(accounts.saveAddresses(buyer.token, { addresses:[], revision:0 }), { status:409 });
+    await assert.rejects(accounts.saveAddresses(registration.token, { addresses:[home], revision:0 }), { status:403 });
     await accounts.update(registration.token, { profileDetails: { farm_name: 'North Farm', farm_location: 'Pune' } });
     assert.equal((await accounts.verifyToken(registration.token)).profileDetails.farm_name, 'North Farm');
   } finally {
@@ -236,4 +242,14 @@ test('sign-ins on separate devices coexist and logout revokes only the current s
   assert.equal((await session(second.body.token)).status, 401);
   assert.equal((await send('/', { name: 'Late' }, { method: 'PATCH', token: second.body.token })).status, 401);
   assert.equal((await session('not-a-valid-format')).status, 401);
+});
+
+test('delivery addresses are validated and require the current owner session', async () => {
+  const store = createPostgresAccounts({ query: () => assert.fail('No unauthenticated writes') });
+  const valid = { label:' Home ', recipient:'Example', address:'123 Road', city:'Pune', state:'Maharashtra', pincode:'411001' };
+  await assert.rejects(store.saveAddresses(undefined,{ addresses:[valid], revision:0 }), { status:401 });
+  assert.equal(checkedAddresses([valid])[0].label, 'Home');
+  for (const invalid of [[{ ...valid, uid:'other' }], [{ ...valid, city:'' }], [{ ...valid, phone:'word' }], Array(11).fill(valid)]) {
+    assert.throws(() => checkedAddresses(invalid), { status:400 });
+  }
 });

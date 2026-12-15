@@ -20,10 +20,23 @@ export const postgresMarketplaceSchema = `
     updated_at timestamptz NOT NULL DEFAULT now(),
     CHECK (listed_at IS NULL OR (listing_id IS NOT NULL AND archived_at IS NULL))
   );
+  ALTER TABLE hygrow_market_inventory
+    ADD COLUMN IF NOT EXISTS previous_price_paise integer,
+    ADD COLUMN IF NOT EXISTS price_dropped_at timestamptz;
   CREATE INDEX IF NOT EXISTS hygrow_market_inventory_farmer_idx ON hygrow_market_inventory (farmer_id, created_at DESC, id)
     WHERE archived_at IS NULL;
   CREATE INDEX IF NOT EXISTS hygrow_market_inventory_listed_idx ON hygrow_market_inventory (listed_at DESC, listing_id)
     WHERE listed_at IS NOT NULL;
+  CREATE TABLE IF NOT EXISTS hygrow_market_previews (
+    listing_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    name varchar(100) UNIQUE NOT NULL,
+    description varchar(2000) NOT NULL,
+    category varchar(80) NOT NULL,
+    unit varchar(40) NOT NULL,
+    quantity integer NOT NULL CHECK (quantity > 0),
+    price_paise integer NOT NULL CHECK (price_paise > 0),
+    listed_at timestamptz NOT NULL DEFAULT now()
+  );
   CREATE TABLE IF NOT EXISTS hygrow_market_orders (
     id uuid PRIMARY KEY,
     customer_id uuid NOT NULL REFERENCES hygrow_accounts(uid),
@@ -64,10 +77,20 @@ export const postgresMarketplaceSchema = `
 `;
 
 const uuidPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-const inventoryColumns = 'id, farmer_id, name, description, category, quantity, unit, price_paise, image_url, listing_id, listed_at, created_at, updated_at';
+const inventoryColumns = 'id, farmer_id, name, description, category, quantity, unit, price_paise, previous_price_paise, price_dropped_at, image_url, listing_id, listed_at, created_at, updated_at';
 const activeListings = `SELECT item.*, farmer.name AS farmer_name FROM hygrow_market_inventory AS item
   JOIN hygrow_accounts AS farmer ON farmer.uid = item.farmer_id AND farmer.role = 'farmer'
   WHERE item.listed_at IS NOT NULL AND item.archived_at IS NULL AND item.quantity > 0`;
+
+// Only public catalog reads include previews. Checkout locks rows in real grower inventory.
+const publicListings = `
+  SELECT listing_id, id, farmer_id, name, description, category, quantity, unit, price_paise,
+    previous_price_paise, price_dropped_at, image_url, listed_at, updated_at, farmer_name, false AS is_demo
+  FROM (${activeListings}) AS inventory
+  UNION ALL
+  SELECT listing_id, NULL, NULL, name, description, category, quantity, unit, price_paise,
+    NULL, NULL, NULL, listed_at, listed_at, 'HyGrow Demo Farm', true
+  FROM hygrow_market_previews`;
 
 const inventoryFields = {
   name: value => text(value, 'produce name', 100),
@@ -116,7 +139,11 @@ function inventoryItem(row) {
 }
 
 function marketListing(row) {
+  const until = row.price_dropped_at && new Date(row.price_dropped_at).getTime() + 7 * 86400000;
+  const reduced = until > Date.now() && row.previous_price_paise > row.price_paise;
   return { id: row.listing_id, inventory_id: row.id, farmer_id: row.farmer_id, title: row.name, description: row.description,
+    ...(row.is_demo && { is_demo: true }),
+    ...(reduced && { previous_price: row.previous_price_paise / 100, deal_until: new Date(until).toISOString() }),
     category: row.category, price: row.price_paise / 100, price_per_unit: row.price_paise / 100, currency: 'INR',
     unit: row.unit, stock: row.quantity, image_url: row.image_url, is_active: true, farmer_name: row.farmer_name,
     farmer_rating: 0, created_at: row.listed_at, updated_at: row.updated_at };
@@ -196,7 +223,7 @@ export function createPostgresMarketplace(pool) {
 
   return {
     async listings() {
-      const { rows } = await pool.query(`${activeListings} ORDER BY listed_at DESC, listing_id LIMIT 100`);
+      const { rows } = await pool.query(`${publicListings} ORDER BY is_demo, listed_at DESC, listing_id LIMIT 100`);
       return rows.map(marketListing);
     },
 
@@ -208,7 +235,7 @@ export function createPostgresMarketplace(pool) {
     },
 
     async listing(id) {
-      const { rows } = await pool.query(`${activeListings} AND item.listing_id = $1`, [uuid(id, 'listing ID')]);
+      const { rows } = await pool.query(`SELECT * FROM (${publicListings}) AS catalog WHERE listing_id = $1 ORDER BY is_demo LIMIT 1`, [uuid(id, 'listing ID')]);
       return marketListing(requireRow(rows[0], 'Listing'));
     },
 
@@ -231,9 +258,24 @@ export function createPostgresMarketplace(pool) {
       const farmerId = userId(user, 'farmer');
       const fields = inventoryInput(body, true);
       const assignments = fields.map(([name], index) => `${name} = $${index + 3}`).join(', ');
+      // Compare against the published row in the same atomic update as the new price.
+      // A different product or unit must never inherit another item's comparison price.
+      const param = key => {
+        const index = fields.findIndex(([field]) => field === key);
+        return index < 0 ? key : '$' + (index + 3);
+      };
+      const price = param('price_paise');
+      const reset = ['name', 'category', 'unit'].map(key => key + ' IS DISTINCT FROM ' + param(key)).join(' OR ');
+      const history = (prior, value) => `CASE
+        WHEN listed_at IS NULL OR quantity = 0 OR ${param('quantity')} = 0 OR ${reset} THEN NULL
+        WHEN ${price} < price_paise THEN ${value}
+        WHEN ${price} = price_paise THEN ${prior}
+        ELSE NULL END`;
       const values = [uuid(id, 'inventory ID'), farmerId, ...fields.map(([, value]) => value)];
       const expected = expectedUpdatedAt ? ` AND date_trunc('milliseconds', updated_at) = $${values.push(expectedUpdatedAt)}::timestamptz` : '';
-      const { rows } = await pool.query(`UPDATE hygrow_market_inventory SET ${assignments}, updated_at = now()
+      const { rows } = await pool.query(`UPDATE hygrow_market_inventory SET ${assignments}, updated_at = now(),
+        previous_price_paise = ${history('previous_price_paise', 'price_paise')},
+        price_dropped_at = ${history('price_dropped_at', 'now()')}
         ${ownedInventory}${expected} RETURNING ${inventoryColumns}`, values);
       if (!rows[0] && expectedUpdatedAt) throw new HttpError(409, 'This inventory item changed. Review a new preview.');
       return inventoryItem(requireRow(rows[0], 'Inventory item'));
@@ -264,7 +306,7 @@ export function createPostgresMarketplace(pool) {
     async unpublishListing(user, id, expectedUpdatedAt = null) {
       const values = [uuid(id, 'inventory ID'), userId(user, 'farmer')];
       const expected = expectedUpdatedAt ? ` AND date_trunc('milliseconds', updated_at) = $${values.push(expectedUpdatedAt)}::timestamptz` : '';
-      const { rows } = await pool.query(`UPDATE hygrow_market_inventory SET listed_at = NULL, updated_at = now()
+      const { rows } = await pool.query(`UPDATE hygrow_market_inventory SET listed_at = NULL, previous_price_paise = NULL, price_dropped_at = NULL, updated_at = now()
         ${ownedInventory}${expected} RETURNING id`, values);
       if (!rows[0] && expectedUpdatedAt) throw new HttpError(409, 'This inventory item changed. Review a new preview.');
       requireRow(rows[0], 'Inventory item');

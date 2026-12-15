@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import test from 'node:test';
 import express from 'express';
+import { seedMarketPreviews } from '../scripts/seedMarketPreviews.js';
 import { createPostgresMarketplaceRouter } from '../routes/postgresMarketplace.js';
 import { postgresAccountsSchema } from '../services/postgresAccounts.js';
 import { createPostgresMarketplace, postgresMarketplaceSchema } from '../services/postgresMarketplace.js';
@@ -88,6 +89,14 @@ test('PostgreSQL publishes Farmer-owned inventory and keeps stock and COD orders
     await market.updateInventory(farmer, item.id, { price_per_unit: 14.75 });
     assert.equal((await market.listing(listing.id)).price, 14.75);
 
+    assert.equal((await market.listing(listing.id)).previous_price, undefined);
+    await market.updateInventory(farmer, item.id, { price_per_unit: 11 });
+    assert.equal((await market.listings())[0].previous_price, 14.75);
+    await market.updateInventory(farmer, item.id, { quantity: 3, price_per_unit: 11 });
+    assert.equal((await market.listing(listing.id)).previous_price, 14.75);
+    await market.updateInventory(farmer, item.id, { unit: 'bag' });
+    assert.equal((await market.listing(listing.id)).previous_price, undefined);
+    await market.updateInventory(farmer, item.id, { price_per_unit: 14.75, unit: 'bundle' });
     const purchase = {
       listing_id: listing.id, quantity: 2, shipping_address: 'Example line', shipping_city: 'City',
       shipping_state: 'State', shipping_pincode: '12345', idempotency_key: randomUUID(),
@@ -122,6 +131,15 @@ test('PostgreSQL publishes Farmer-owned inventory and keeps stock and COD orders
     assert.deepEqual(await market.listings(), []);
     assert.deepEqual(await market.inventory(farmer), []);
     assert.equal((await market.order(customer, first.id)).items[0].product_name, 'Methi');
+    assert.equal(await seedMarketPreviews(pool), 10);
+    assert.equal(await seedMarketPreviews(pool), 0);
+    const previews = await market.listings();
+    assert.equal(previews.length, 10);
+    assert.ok(previews.every(product => product.is_demo && !product.inventory_id && !product.farmer_id));
+    assert.deepEqual(await market.listing(previews[0].id), previews[0]);
+    await assert.rejects(market.createOrder(customer, { ...purchase, listing_id: previews[0].id,
+      idempotency_key: randomUUID() }), { status: 404 });
+    assert.deepEqual(await market.inventory(farmer), []);
     await permanentlyDeleteAccount(pool, customer.uid, 'fixture-2@example.test');
     const retained = await market.order(farmer, first.id);
     assert.equal(retained.customer_id, null);
@@ -147,4 +165,29 @@ test('publishing rejects sold-out inventory and public queries exclude zero stoc
  await assert.rejects(marketplace.publishListing(farmer,randomUUID()), {status:409});
  assert.equal(calls.length,1); assert.equal(calls[0].args[1],farmer.uid);
  await marketplace.listings(); assert.match(calls[1].sql,/item.quantity > 0/);
+});
+
+test('public prices expose only genuine recent reductions and orders still require authentication', async t => {
+  const row = { price_paise:3000, previous_price_paise:5000, price_dropped_at:new Date() };
+  const store = createPostgresMarketplace({ query: async () => ({ rows:[row] }) });
+  const request = httpFixture(t, store);
+  assert.equal((await request('/orders', { method:'POST', body:{} })).status, 401);
+  assert.equal((await store.listings())[0].previous_price, 50);
+  row.price_dropped_at = new Date(Date.now() - 8 * 86400000);
+  assert.equal((await store.listings())[0].previous_price, undefined);
+  row.price_dropped_at = new Date();
+  row.price_paise = 5100;
+  assert.equal((await store.listings())[0].previous_price, undefined);
+});
+
+test('preview seed is explicit, repeatable and separate from orderable inventory', async () => {
+  const fake = { query: async (sql, [data]) => {
+    assert.match(sql, /INSERT INTO hygrow_market_previews/);
+    assert.doesNotMatch(sql, /hygrow_market_inventory|hygrow_accounts|hygrow_market_orders/);
+    assert.match(sql, /ON CONFLICT .name. DO NOTHING/);
+    const items = JSON.parse(data);
+    assert.equal(new Set(items.map(([name]) => name)).size, 10);
+    return { rowCount: items.length };
+  } };
+  assert.equal(await seedMarketPreviews(fake), 10);
 });

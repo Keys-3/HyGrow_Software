@@ -192,11 +192,10 @@ jobs:
             ${{ runner.os }}-${{ runner.arch }}-pods-release-xcframeworks-${{ steps.xcode.outputs.version }}-
 
       - name: Set up the iOS compiler cache
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: '1'
         run: |
-          if ! command -v ccache >/dev/null && ! brew install ccache; then
-            echo '::warning::ccache is unavailable. Continuing with the standard compiler.'
+          # Intel runners can build Homebrew dependencies from source and exhaust the job timeout.
+          if ! command -v ccache >/dev/null; then
+            echo 'ccache is not preinstalled. Continuing with the standard compiler.'
             exit 0
           fi
           echo 'USE_CCACHE=1' >> "$GITHUB_ENV"

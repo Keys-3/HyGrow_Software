@@ -1,3 +1,5 @@
+import { MarketNavigation } from '../../src/components/MarketNavigation';
+import { useThemeSwitch } from '../../src/components/transitions/ThemeTransition';
 import { BrandIcon } from '../../src/components/BrandIcon';
 import { Redirect, Stack, Tabs, useIsFocused, usePathname, useRootNavigationState, useRouter } from 'expo-router';
 import { House, Menu, Moon, Sun } from 'lucide-react-native';
@@ -68,7 +70,7 @@ export default function TabLayout() {
   const detailTransition = useDetailScreenTransition();
   const adminSelection = useAdminSelection(isAuthenticated && user?.role === 'admin' ? user.id : undefined);
   const workspaceDevices = useRef(new Map()).current;
-  const toggleTheme = useAppStore((state) => state.toggleTheme);
+  const toggleTheme = useThemeSwitch();
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors), [themeColors]);
   const showDesktopNavigation = width >= 768;
@@ -86,6 +88,7 @@ export default function TabLayout() {
 
   const canManageFarm = isAuthenticated && user?.role === 'farmer';
   const isAdmin = isAuthenticated && user?.role === 'admin';
+  const shopper = user?.role === 'customer' || (!isAuthenticated && route === 'market');
   const canViewFarm = canManageFarm || isAdmin;
   if (route === 'plant-photo' && !isAdmin) {
     return <Redirect href={isAuthenticated ? (canManageFarm ? '/dashboard' : '/settings') : '/login'} />;
@@ -123,20 +126,21 @@ export default function TabLayout() {
 
   const renderShell = (openDrawer, drawerExpanded) => (
     <View style={[styles.desktopContainer, {
-      paddingTop: showDesktopNavigation ? insets.top : 0,
+      paddingTop: shopper || showDesktopNavigation ? insets.top : 0,
       // Let the dashboard scroll behind the home indicator and inset its last card.
       paddingBottom: pathname === '/dashboard' ? 0 : insets.bottom,
       paddingLeft: insets.left,
       paddingRight: insets.right,
     }]}>
-      {showDesktopNavigation && isAuthenticated && (
+      {!shopper && showDesktopNavigation && isAuthenticated && (
         <View style={[styles.desktopSidebarRail, { width: getDesktopSidebarMetrics(width).reservedWidth }]}>
           <Sidebar />
         </View>
       )}
-      <View style={[styles.content, showDesktopNavigation && styles.desktopWorkspace]}>
+      <View style={[styles.content, !shopper && showDesktopNavigation && styles.desktopWorkspace]}>
         {canManageFarm && <><DeviceDirectoryBootstrap /><LiveSensorConnection /></>}
-        {!showDesktopNavigation && (
+        {shopper && <MarketNavigation signedIn={isAuthenticated} />}
+        {!shopper && !showDesktopNavigation && (
           <View style={[styles.mobileTopBar, { paddingTop: Math.max(insets.top, 8) }]}>
             <PressableScale
               style={styles.mobileMenuBtn}
@@ -155,9 +159,9 @@ export default function TabLayout() {
             <View style={styles.mobileHeaderActions}>
               {canManageFarm ? <MobileDashboardIndicators /> : <PressableScale
                 style={styles.mobileThemeBtn}
-                onPress={() => {
+                onPress={(event) => {
                   playSelectionHaptic();
-                  toggleTheme();
+                  toggleTheme(event);
                 }}
                 activeScale={0.92}
                 accessibilityRole="button"
@@ -190,14 +194,15 @@ export default function TabLayout() {
             <AppNavigator.Screen name="analytics" />
           </AppNavigator.Protected>
         </AppNavigator>
+        {shopper && <MarketNavigation signedIn={isAuthenticated} bottom />}
       </View>
     </View>
   );
 
   return (
-    <MarketCartProvider key={(isAuthenticated && user?.id) || 'guest'}>
-      <MobileNavigationShell enabled={!showDesktopNavigation && isAuthenticated && isFocused} canSwipeOpen={isDrawerRoot}
-        keepSectionOnBack={showDesktopNavigation && isAuthenticated && isFocused && isDrawerRoot}>
+    <MarketCartProvider customerId={user?.role === 'customer' ? user.id : undefined} key={(isAuthenticated && user?.id) || 'guest'}>
+      <MobileNavigationShell enabled={!shopper && !showDesktopNavigation && isAuthenticated && isFocused} canSwipeOpen={!shopper && isDrawerRoot}
+        keepSectionOnBack={!shopper && showDesktopNavigation && isAuthenticated && isFocused && isDrawerRoot}>
         {renderShell}
       </MobileNavigationShell>
     </MarketCartProvider>

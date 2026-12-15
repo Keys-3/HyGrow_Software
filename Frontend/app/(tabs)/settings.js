@@ -1,3 +1,5 @@
+import { DeliveryAddresses } from '../../src/components/DeliveryAddresses';
+import { MapPin } from 'lucide-react-native';
 import { useState, useEffect, useId, useMemo } from 'react';
 import { nativeApplicationVersion } from 'expo-application';
 import appManifest from '../../app.json';
@@ -282,6 +284,7 @@ export default function SettingsScreen() {
   const roleLabel = user?.role === 'admin' ? 'Admin' : isCustomer ? 'Customer' : 'Farmer';
   const titles = {
     account: 'Account',
+    ...(isCustomer && { addresses: 'Delivery addresses' }),
     security: 'Sign-in and security',
     permissions: 'Permissions',
     support: 'App and support',
@@ -308,6 +311,7 @@ export default function SettingsScreen() {
     { icon: Bell, iconColor: themeColors.warning, title: titles.notifications, section: 'notifications', description: 'Warnings, critical alerts, and delivery' },
   ];
   const accountLinks = [
+    ...(isCustomer ? [{ icon:MapPin, title:titles.addresses, section:'addresses', description:'Add, edit or choose a default address' }] : []),
     { icon: ShieldCheck, title: titles.security, section: 'security', description: 'Google, password, and account access' },
     { icon: Camera, iconColor: themeColors.purple, title: titles.permissions, section: 'permissions', description: 'Camera, media, and notifications' },
     { icon: LifeBuoy, iconColor: themeColors.info, title: titles.support, section: 'support', description: 'App version and help' },
@@ -463,6 +467,7 @@ export default function SettingsScreen() {
     : null;
 
   const details = <>
+      {section === 'addresses' && isCustomer && <DeliveryAddresses user={user} />}
       {section === 'account' && (
         <View style={styles.detailStack} testID="account-details">
           <SettingsCard style={styles.accountSummary}>
@@ -477,9 +482,9 @@ export default function SettingsScreen() {
           <View style={styles.detailStack} testID="settings-account-groups">
             <SettingsGroup title="Profile">{accountProfile}</SettingsGroup>
             <SettingsGroup title="Account information">{accountInformation}</SettingsGroup>
-            <SettingsGroup title={isCustomer ? 'Delivery details' : 'Address and location'}>
-              {locationDetails}
-            </SettingsGroup>
+            {isCustomer ? <SettingsGroup title="Delivery">
+              <SettingsRow first title="Delivery addresses" icon={MapPin} onPress={() => openSection('addresses')} />
+            </SettingsGroup> : <SettingsGroup title="Address and location">{locationDetails}</SettingsGroup>}
           </View>
         </View>
       )}
@@ -556,8 +561,8 @@ export default function SettingsScreen() {
   </>;
 
   return (
-    <SettingsPage key={section || 'overview'} title={titles[section] || 'Settings'}
-      testID="settings-page" keyboardAware={section === 'notifications' || section === 'security' || (section === 'account' && isEditingProfile)}
+    <SettingsPage key={section || 'overview'} title={titles[section] || (isCustomer ? 'My account' : 'Settings')}
+      testID="settings-page" backLabel={isCustomer ? 'My account' : 'Settings'} keyboardAware={section === 'addresses' || section === 'notifications' || section === 'security' || (section === 'account' && isEditingProfile)}
       contentContainerStyle={section ? styles.detailPage : desktop ? styles.desktopPage : undefined}
       onBack={section ? () => Platform.OS !== 'web' && router.canGoBack() ? router.back() : router.replace('/settings') : undefined}>
       {section ? details : desktop ? desktopOverview : mobileOverview}

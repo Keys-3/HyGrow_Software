@@ -1,6 +1,7 @@
+import { ThemeTransition } from '../src/components/transitions/ThemeTransition';
 import { Stack, ThemeProvider, DarkTheme, DefaultTheme } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 import { Appearance, Platform, StyleSheet } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -51,7 +52,7 @@ export default function RootLayout() {
 
   const isAuthenticated = useAppStore(state => state.isAuthenticated);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (Platform.OS !== 'web') {
       Appearance.setColorScheme(isDarkMode ? 'dark' : 'light');
     } else if (typeof document !== 'undefined') {
@@ -67,31 +68,33 @@ export default function RootLayout() {
       <AuthBootstrap />
       <StatusBar style={isDarkMode ? 'light' : 'dark'} />
       <ThemeProvider value={navigationTheme}>
-        <ScreenTransitionProvider>
-          {Platform.OS === 'web' && <PublicPageSeo />}
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              contentStyle: { backgroundColor: 'transparent' },
-              animation: reduceMotion ? 'none' : 'fade',
-              animationDuration: 180,
-            }}
-          >
-            <Stack.Screen name="index" />
-            <Stack.Screen name="home" />
-            <Stack.Screen name="welcome" />
-            <Stack.Screen name="products" />
-            <Stack.Screen name="blogs" />
-            <Stack.Screen name="faq" />
-            <Stack.Screen name="contact" />
-            <Stack.Screen name="google-mobile" />
-            <Stack.Screen name="recover-account" />
-            <Stack.Screen name="logout" />
-            <Stack.Screen name="(auth)" />
-            <Stack.Screen name="(tabs)" options={{ gestureEnabled: !isAuthenticated }} />
-            <Stack.Screen name="(account)" />
-          </Stack>
-        </ScreenTransitionProvider>
+        <ThemeTransition>
+          <ScreenTransitionProvider>
+            {Platform.OS === 'web' && <PublicPageSeo />}
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                contentStyle: { backgroundColor: 'transparent' },
+                animation: reduceMotion ? 'none' : 'fade',
+                animationDuration: 180,
+              }}
+            >
+              <Stack.Screen name="index" />
+              <Stack.Screen name="home" />
+              <Stack.Screen name="welcome" />
+              <Stack.Screen name="products" />
+              <Stack.Screen name="blogs" />
+              <Stack.Screen name="faq" />
+              <Stack.Screen name="contact" />
+              <Stack.Screen name="google-mobile" />
+              <Stack.Screen name="recover-account" />
+              <Stack.Screen name="logout" />
+              <Stack.Screen name="(auth)" />
+              <Stack.Screen name="(tabs)" options={{ gestureEnabled: !isAuthenticated }} />
+              <Stack.Screen name="(account)" />
+            </Stack>
+          </ScreenTransitionProvider>
+        </ThemeTransition>
       </ThemeProvider>
     </GestureHandlerRootView>
   );

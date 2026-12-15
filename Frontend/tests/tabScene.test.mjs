@@ -47,6 +47,7 @@ function mountTabs(platform, { width = 1200, pathname = '/dashboard', index = 0,
     '../../src/hooks/useAdminSelection': { useAdminSelection: () => ({ account: adminSelection?.account, select() {} }) },
     '../../src/store/useAppStore': () => () => {},
     '../../src/theme/theme': { useThemeColors: () => ({}), borderRadius: {} },
+    '../../src/components/transitions/ThemeTransition': { useThemeSwitch: () => () => {} },
     '../../src/components/transitions/ScreenTransitionProvider': { useDetailScreenTransition: () => ({ animation: 'slide_from_right' }) },
     '../../src/utils/appNavigation': { accountForAdminSection, getDesktopSidebarMetrics, isPrimarySectionRoot, hasStackHistory },
   };
@@ -119,11 +120,13 @@ test('the compact drawer can swipe open on primary roots and leaves stacked scre
       { pathname: '/market/cart', role: 'customer', childIndex: 1 },
     ]) {
       const detail = mountTabs(platform, { width: 390, ...input });
-      assert.equal(detail.drawerAvailable, true);
+      assert.equal(detail.drawerAvailable, input.role !== 'customer');
       assert.equal(detail.canSwipeOpen, false);
     }
     const cartRoot = mountTabs(platform, { width: 390, pathname: '/market/cart', role: 'customer', childIndex: 0 });
-    assert.equal(cartRoot.canSwipeOpen, true);
+    // The customer tab bar is always visible. Keep the drawer gesture for grower workspaces.
+    assert.equal(cartRoot.drawerAvailable, false);
+    assert.equal(cartRoot.canSwipeOpen, false);
   }
   assert.equal(mountTabs('ios', { width: 1024 }).drawerAvailable, false);
   assert.equal(mountTabs('android', { width: 1024 }).keepSectionOnBack, true);

@@ -80,14 +80,14 @@ export const darkColors = {
 
 export const lightColors = {
   leaf: '#39674D',
-  highlight: '#F8EFDF',
+  highlight: '#FCF6EB',
   warm: '#F6E2C8',
-  sage: '#EFE3CF',
-  sage2: '#E7D6BF',
-  activeTint: '#F0DFC5',
+  sage: '#F5ECDD',
+  sage2: '#EDE1CF',
+  activeTint: '#F5E6D1',
   studioAccent: '#83441F',
   studioAction: '#302820',
-  studioActionText: '#FFFAF0',
+  studioActionText: '#FFFDF7',
   purple: '#80559C',
   purpleTint: '#F0E8F7',
   // Brand accents
@@ -103,7 +103,7 @@ export const lightColors = {
   secondaryLight: '#D9DBD6',
 
   action: '#302820',
-  actionText: '#FFFAF0',
+  actionText: '#FFFDF7',
 
   success: '#226044',
   warning: '#8C560B',
@@ -111,12 +111,12 @@ export const lightColors = {
   info: '#235F8A',
 
   // Warm ivory, parchment and copper
-  background: '#F5EBDC',
+  background: '#FAF4E9',
 
   // Elevated Surfaces
-  surface: '#FFFAF0',
-  surfaceLight: '#F0E5D4',
-  surfaceMuted: '#FAF1E3',
+  surface: '#FFFDF7',
+  surfaceLight: '#F4EDDF',
+  surfaceMuted: '#FCF7EF',
 
   // Text
   text: '#2B251F',
@@ -127,10 +127,10 @@ export const lightColors = {
   border: '#D9CBB8',
   borderStrong: '#AB9A85',
   borderActive: '#83441F',
-  card: '#FFFAF0',
-  cardBackground: '#FFFAF0',
+  card: '#FFFDF7',
+  cardBackground: '#FFFDF7',
   overlay: 'rgba(10, 25, 18, 0.45)',
-  tabBar: '#FFFAF0',
+  tabBar: '#FFFDF7',
   tabBarBorder: '#D9CBB8',
 
   sensor: {

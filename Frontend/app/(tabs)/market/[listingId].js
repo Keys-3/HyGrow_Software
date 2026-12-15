@@ -1,922 +1,241 @@
-import SafeImage from '../../../src/components/SafeImage';
-import { useState, useEffect, useRef } from 'react';
-import { useWindowDimensions, View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator, Modal, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
+import { AddressCard, AddressFields, addressesFor, blankAddress, addressIssue, shippingLine, saveAddresses } from '../../../src/components/DeliveryAddresses';
+import { useEffect, useRef, useState } from 'react';
+import { useWindowDimensions, View, Text, StyleSheet, ScrollView, ActivityIndicator, Modal, KeyboardAvoidingView, Platform } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowLeft, PackageOpen } from 'lucide-react-native';
+import { ArrowLeft, Banknote, Check, Minus, Plus, Store, X } from 'lucide-react-native';
 import { randomUUID } from 'expo-crypto';
-
-import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment } from '../../../src/theme/theme';
-import { formatDate } from '../../../src/utils/helpers';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useThemeColors, displayFont } from '../../../src/theme/theme';
 import { getProduceImageSource } from '../../../src/utils/produceImages';
+import { money, priorPrice, unitName } from '../../../src/utils/marketShop';
 import useAppStore from '../../../src/store/useAppStore';
-import CustomAlert from '../../../src/components/CustomAlert';
+import SafeImage from '../../../src/components/SafeImage';
+import { PressableScale } from '../../../src/components/PressableScale';
 import { useNavigationTransition } from '../../../src/components/transitions/ScreenTransitionProvider';
 import { requestCoolifyMarketplace } from '../../../src/services/coolifyMarketplace';
-import { MarketCartBar, useMarketCart } from '../../../src/components/MarketCart';
+import { useMarketCart } from '../../../src/components/MarketCart';
+import { QuantityControl } from '../../../src/components/MarketListingCard';
 
 export default function ListingDetailScreen() {
   const { listingId, checkout } = useLocalSearchParams();
   const router = useRouter();
-  const goBack = () => router.canGoBack() ? router.back() : router.replace('/market');
-  const navigateWithTransition = useNavigationTransition();
-  const themeColors = useThemeColors();
-  const { width } = useWindowDimensions();
-  const styles = createStyles(themeColors, width);
+  const navigate = useNavigationTransition();
+  const c = useThemeColors();
+  const { width, fontScale } = useWindowDimensions();
+  const styles = createStyles(c, width / fontScale);
+  const insets = useSafeAreaInsets();
   const [listing, setListing] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
-  const user = useAppStore((state) => state.user);
-
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+  const user = useAppStore(state => state.user);
   const cart = useMarketCart();
-  const inCart = cart.items.some(item => item.id === listingId);
-
-  const [isBuyModalVisible, setIsBuyModalVisible] = useState(false);
-
-  const [buyQuantity, setBuyQuantity] = useState(1);
-  const [address, setAddress] = useState('');
-  const [city, setCity] = useState('');
-  const [stateVal, setStateVal] = useState('');
-  const [pincode, setPincode] = useState('');
-  const [placingOrder, setPlacingOrder] = useState(false);
-  const checkoutKey = useRef(null);
-  const openedCartCheckout = useRef(false);
-  const [customAlert, setCustomAlert] = useState({ visible: false, title: '', message: '', buttons: [] });
+  const line = cart.items.find(item => item.id === listingId);
+  const [open, setOpen] = useState(false);
+  const [amount, setAmount] = useState(1);
+  const saved = addressesFor(user);
+  const [selected, setSelected] = useState(() => saved.length && !addressIssue(saved[0]) ? 0 : -1);
+  const [draft, setDraft] = useState(() => saved[0] || blankAddress(user));
+  const [remember, setRemember] = useState(false);
+  const form = saved[selected] ?? draft;
+  const [problem, setProblem] = useState('');
+  const [sending, setSending] = useState(false);
+  const [placed, setPlaced] = useState(false);
+  const busy = useRef(false);
+  const key = useRef(null);
+  const opened = useRef(false);
+  const back = () => router.canGoBack() ? router.back() : router.replace('/market');
 
   useEffect(() => {
-    if (user) {
-      setAddress(user.address || '');
-      setCity(user.city || '');
-      setStateVal(user.state || '');
-      setPincode(user.pincode || '');
-    }
-  }, [user, isBuyModalVisible]);
-
-  // Subscribe to listing changes in real-time
-  useEffect(() => {
-    if (!listingId) return;
-
-    setLoading(true);
-
     const request = new AbortController();
-    void requestCoolifyMarketplace('/listings/' + String(listingId), { signal: request.signal }).then(({ listing: data }) => {
-      if (request.signal.aborted) return;
-      if (!data) { setError('This listing is no longer available.'); return; }
-      setError(null);
-      setListing({ ...data, currency: '₹', createdAt: data.created_at, seller: { name: data.farmer_name } });
-    }).catch(error => {
-      if (!request.signal.aborted) setError(error.message);
-    }).finally(() => {
-      if (!request.signal.aborted) setLoading(false);
-    });
+    setError('');
+    setListing(null);
+    void requestCoolifyMarketplace('/listings/' + listingId, { signal: request.signal })
+      .then(({ listing: item }) => {
+        if (request.signal.aborted) return;
+        if (item?.id !== listingId) setError('This listing is no longer available.');
+        else setListing(item);
+      }).catch(err => { if (!request.signal.aborted) setError(err.message); });
     return () => request.abort();
-  }, [listingId]);
+  }, [listingId, retry]);
 
   useEffect(() => {
-    if (checkout !== 'cart' || openedCartCheckout.current || loading || error || !inCart ||
-        !user || listing?.id !== listingId || listing.farmer_id === user.id || !(listing.stock > 0) ||
-        (user.role !== 'customer')) return;
-    openedCartCheckout.current = true;
-    setIsBuyModalVisible(true);
-  }, [checkout, loading, error, inCart, user, listing, listingId]);
+    if (checkout !== 'cart' || opened.current || !line || !listing || listing.id !== listingId ||
+        listing.is_demo || user?.role !== 'customer' || user.id === listing.farmer_id || line.quantity > listing.stock) return;
+    opened.current = true;
+    setAmount(line.quantity);
+    setOpen(true);
+  }, [checkout, line, listing, listingId, user]);
 
-  if (loading) {
-    return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={themeColors.accent} />
-        <Text style={styles.loadingText}>Loading listing...</Text>
-      </View>
-    );
-  }
+  if (!listing) return <View style={styles.center}>
+    {error ? <>
+      <Text style={styles.body} accessibilityRole="alert">{error}</Text>
+      <PressableScale style={styles.action} accessibilityRole="button" onPress={() => setRetry(n => n + 1)}>
+        <Text style={styles.actionLabel}>Try again</Text>
+      </PressableScale>
+      <PressableScale style={styles.back} accessibilityRole="button" onPress={back}><Text style={styles.link}>Go back</Text></PressableScale>
+    </> : <ActivityIndicator color={c.accent} accessibilityLabel="Loading produce" />}
+  </View>;
 
-  if (error || !listing) {
-    return (
-      <View style={styles.errorContainer}>
-        <PackageOpen size={44} color={themeColors.accent} style={{ marginBottom: spacing.md }} />
-        <Text style={styles.errorText}>{error || 'Listing not found'}</Text>
-        <Pressable style={styles.errorBackBtn} onPress={goBack}>
-          <Text style={styles.errorBackBtnText}>Go Back</Text>
-        </Pressable>
-      </View>
-    );
-  }
-
-  const handleInitiateOrder = async () => {
-    if (!address.trim() || !city.trim() || !stateVal.trim() || !pincode.trim()) {
-      setCustomAlert({
-        visible: true,
-        title: 'Error',
-        message: 'Please fill in all shipping details.',
-        buttons: [{ text: 'OK', onPress: () => setCustomAlert(prev => ({ ...prev, visible: false })) }]
-      });
-      return;
-    }
-
-    await handlePlaceOrder();
-  };
-
-  const handlePlaceOrder = async () => {
-    if (!user?.id || useAppStore.getState().user?.id !== user.id) return;
+  const canBuy = !listing.is_demo && user?.role === 'customer' && listing.farmer_id !== user.id;
+  const previous = priorPrice(listing);
+  const unit = unitName(listing.unit);
+  const limit = Math.min(10000, listing.stock);
+  const total = money(listing.price * amount);
+  const placeOrder = async () => {
+    if (!canBuy || busy.current || useAppStore.getState().user?.id !== user.id) return;
+    const message = addressIssue(form);
+    if (message) { setProblem(message); return; }
+    if (remember && !form.label.trim()) { setProblem('Enter an address label.'); return; }
+    busy.current = true;
+    setSending(true);
+    setProblem('');
     try {
-      setPlacingOrder(true);
-
-      checkoutKey.current ??= randomUUID();
-      await requestCoolifyMarketplace('/orders', { method: 'POST', authenticated: true, body: {
-        listing_id: listing.id, quantity: buyQuantity, idempotency_key: checkoutKey.current, expected_unit_price: listing.price,
-        shipping_address: address.trim(), shipping_city: city.trim(),
-        shipping_state: stateVal.trim(), shipping_pincode: pincode.trim(),
+      if (selected < 0 && remember) {
+        await saveAddresses(user, [...saved, form]);
+        setSelected(saved.length);
+        setRemember(false);
+      }
+      if (useAppStore.getState().user?.id !== user.id) return;
+      key.current ??= randomUUID();
+      await requestCoolifyMarketplace('/orders', { method:'POST', authenticated:true, body:{
+        listing_id:listing.id, quantity:amount, idempotency_key:key.current, expected_unit_price:listing.price,
+        shipping_address:shippingLine(form), shipping_city:form.city.trim(), shipping_state:form.state.trim(),
+        shipping_pincode:form.pincode.trim(),
       } });
-
       if (useAppStore.getState().user?.id !== user.id) return;
       cart.remove(listing.id);
-      setCustomAlert({
-        visible: true,
-        title: 'Success',
-        message: 'Your order has been placed successfully!',
-        buttons: [{
-          text: 'OK',
-          onPress: () => {
-            setCustomAlert(prev => ({ ...prev, visible: false }));
-            setIsBuyModalVisible(false);
-            navigateWithTransition('/(tabs)/orders', 'Orders', 'tab');
-          }
-        }]
-      });
+      setPlaced(true);
     } catch (err) {
-      console.error('Order creation failed:', err);
-      setCustomAlert({
-        visible: true,
-        title: 'Error',
-        message: err.message || 'Failed to place order. Please try again.',
-        buttons: [{ text: 'OK', onPress: () => setCustomAlert(prev => ({ ...prev, visible: false })) }]
-      });
-    } finally {
-      setPlacingOrder(false);
-    }
+      setProblem(err.message || 'Could not place the order. Check your connection and try again.');
+    } finally { busy.current = false; setSending(false); }
   };
-
-  const imageSource = getProduceImageSource(listing.title, listing.category, listing.image_url);
-
-  return (
-    <View style={styles.container}>
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <Pressable onPress={goBack} style={styles.backBtn}>
-        <ArrowLeft size={16} color={themeColors.accent} />
-        <Text style={styles.backText}>Marketplace</Text>
-      </Pressable>
-
-      <SafeImage source={imageSource} style={styles.image} resizeMode="cover" />
-
-      <View style={styles.header}>
-        <View style={styles.badge}>
-          <Text style={styles.badgeText}>{listing.category}</Text>
-        </View>
-        <Text style={styles.title}>{listing.title}</Text>
-        <Text style={styles.price}>
-          {listing.currency}
-          {listing.price} <Text style={styles.unit}>{listing.unit}</Text>
-        </Text>
+  const close = () => {
+    if (busy.current) return;
+    setOpen(false);
+    if (placed) navigate('/orders', 'Orders', 'tab');
+  };
+  const finish = () => navigate('/orders', 'Orders', 'tab');
+  return <ScrollView contentContainerStyle={styles.page}>
+    <PressableScale accessibilityRole="button" onPress={back} style={styles.back}>
+      <ArrowLeft size={18} color={c.accent} /><Text style={styles.link}>Back</Text>
+    </PressableScale>
+    <View style={styles.product}>
+      <View style={styles.photo}>
+        <SafeImage source={getProduceImageSource(listing.title, listing.category, listing.image_url)}
+          accessibilityLabel={listing.title} style={styles.image} resizeMode="cover" />
       </View>
-
-      <View style={styles.sellerCard}>
-        <View style={styles.sellerHeader}>
-          <View style={styles.avatarPlaceholder}>
-            <Text style={styles.avatarText}>
-              {listing.seller.name.charAt(0)}
-            </Text>
-          </View>
-          <View style={styles.sellerInfo}>
-            <Text style={styles.sellerName}>{listing.seller.name}</Text>
-            {!!listing.seller.location && <Text style={styles.sellerLocation}>
-              📍 {listing.seller.location}
-            </Text>}
-          </View>
-          <View style={styles.ratingBadge}>
-          </View>
+      <View style={styles.details}>
+        <Text style={styles.link}>{listing.category}</Text>
+        <Text accessibilityRole="header" aria-level={1} style={styles.title}>{listing.title}</Text>
+        <View style={styles.inline}><Store size={17} color={c.textSecondary} /><Text style={styles.body}>{listing.farmer_name || 'Local grower'}</Text></View>
+        <View style={styles.inline}>
+          <Text style={styles.price}>{money(listing.price)}<Text style={styles.body}> / {unit}</Text></Text>
+          {!!previous && <Text style={styles.old}>{money(previous)}</Text>}
+          {!!previous && <Text style={styles.link}>Save {money(previous - listing.price)}</Text>}
         </View>
-      </View>
-
-      <View style={styles.detailsSection}>
-        <Text style={styles.sectionTitle}>Description</Text>
-        <Text style={styles.description}>
-          {listing.description || 'No description available.'}
-        </Text>
-
-        <View style={styles.metaRow}>
-          <Text style={styles.metaLabel}>Available Stock:</Text>
-          <Text style={styles.metaValue}>
-            {listing.stock} {listing.unit.replace(/^per\s+/i, '')}
-          </Text>
-        </View>
-        <View style={styles.metaRow}>
-          <Text style={styles.metaLabel}>Listed On:</Text>
-          <Text style={styles.metaValue}>
-            {formatDate(listing.createdAt)}
-          </Text>
-        </View>
-      </View>
-
-      {/* Button Row / Actions */}
-      {listing.farmer_id && user?.id && listing.farmer_id === user.id ? (
-        <View style={styles.buttonRow}>
-          <Pressable
-            style={[styles.contactBtn, { backgroundColor: themeColors.card, borderColor: themeColors.border, borderWidth: 1 }]}
-            onPress={() => navigateWithTransition('/(tabs)/inventory', 'Inventory', 'tab')}
-          >
-            <Text style={[styles.contactBtnText, { color: themeColors.text }]}>Manage Your Listing</Text>
-          </Pressable>
-        </View>
-      ) : (!user || user.role === 'customer') && (
-        <View style={styles.buttonRow}>
-
-          <Pressable
-            style={({ pressed }) => [
-              listing.stock > 0 ? styles.buyBtn : styles.disabledBtn,
-              pressed && styles.pressed,
-            ]}
+        <Text style={styles.body}>{listing.stock} {/^\d/.test(unit) ? 'packs' : unit} available</Text>
+        {!!listing.description && <Text style={styles.body}>{listing.description}</Text>}
+        {listing.is_demo ? <Text style={styles.link}>Demo item · You can try it in your cart, but it can’t be ordered.</Text> :
+          <View style={styles.inline}><Banknote size={18} color={c.textSecondary} /><Text style={styles.body}>Cash on delivery</Text></View>}
+        {user?.id === listing.farmer_id && <PressableScale style={styles.action} accessibilityRole="button"
+          onPress={() => navigate('/inventory', 'Inventory', 'tab')}><Text style={styles.actionLabel}>Manage listing</Text></PressableScale>}
+        {listing.is_demo ? (!user || user.role === 'customer') && <QuantityControl listing={listing} full /> : placed && open ? null : placed ? <PressableScale style={styles.action} accessibilityRole="button" onPress={finish}>
+          <Text style={styles.actionLabel}>View orders</Text></PressableScale> : (!user || canBuy) && <>
+          <QuantityControl listing={listing} full />
+          <PressableScale style={styles.action} accessibilityRole="button" disabled={!cart.ready || !listing.stock}
             onPress={() => {
               if (!user) {
-                setCustomAlert({
-                  visible: true,
-                  title: 'Sign In Required',
-                  message: 'Please sign in or create an account to place an order.',
-                  buttons: [
-                    { text: 'Cancel', onPress: () => setCustomAlert(prev => ({ ...prev, visible: false })) },
-                    { 
-                      text: 'Sign In', 
-                      onPress: () => {
-                        setCustomAlert(prev => ({ ...prev, visible: false }));
-                        navigateWithTransition('/login', 'Sign In', 'section');
-                      }
-                    }
-                  ]
-                });
+                cart.add(listing);
+                router.push({ pathname:'/login', params:{ shopping:'cart' } });
                 return;
               }
-              if (listing.stock > 0) {
-                checkoutKey.current = null;
-                setIsBuyModalVisible(true);
-
-              }
-            }}
-            disabled={listing.stock <= 0}
-          >
-            <Text style={styles.buyBtnText}>
-              {listing.stock > 0 ? 'Buy Now' : 'Out of Stock'}
-            </Text>
-          </Pressable>
-        </View>
-      )}
-
-      {user && listing.farmer_id !== user.id && (user.role === 'customer') && listing.stock > 0 && (
-        <Pressable accessibilityRole="button" style={styles.addToCart}
-          onPress={() => inCart
-            ? router.push('/market/cart')
-            : cart.add({ id: listing.id, title: listing.title })}>
-          <Text style={styles.contactBtnHalfText}>{inCart ? 'In cart' : 'Add to cart'}</Text>
-        </Pressable>
-      )}
-
-      {/* Checkout Modal */}
-      <Modal
-        visible={isBuyModalVisible}
-        animationType="slide"
-        transparent={true}
-        onRequestClose={() => setIsBuyModalVisible(false)}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
-        >
-          <ScrollView 
-            style={styles.modalContainer}
-            contentContainerStyle={styles.modalContent}
-            keyboardShouldPersistTaps="handled"
-          >
-            <Text style={styles.modalTitle}>Checkout produce</Text>
-
-            <View style={styles.modalItemDetails}>
-              <Text style={styles.modalItemTitle}>{listing.title}</Text>
-              <Text style={styles.modalItemSub}>Price: {listing.currency}{listing.price} {listing.unit}</Text>
-              <Text style={styles.modalItemSub}>Available Stock: {listing.stock} {listing.unit.replace(/^per\s+/i, '')}</Text>
-            </View>
-
-            {/* Quantity Selector */}
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Select Quantity</Text>
-              <View style={styles.qtyContainer}>
-                <Pressable 
-                  style={styles.qtyBtn} 
-                  onPress={() => setBuyQuantity(q => Math.max(1, q - 1))}
-                >
-                  <Text style={styles.qtyBtnText}>-</Text>
-                </Pressable>
-                <Text style={styles.qtyText}>{buyQuantity}</Text>
-                <Pressable 
-                  style={styles.qtyBtn} 
-                  onPress={() => setBuyQuantity(q => Math.min(listing.stock, q + 1))}
-                >
-                  <Text style={styles.qtyBtnText}>+</Text>
-                </Pressable>
-              </View>
-            </View>
-
-            {/* Shipping details */}
-            <Text style={styles.modalSectionTitle}>Shipping Information</Text>
-
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Address *</Text>
-              <TextInput
-                style={styles.textInput}
-                placeholder="Street address, apartment, sector..."
-                placeholderTextColor={themeColors.textMuted}
-                value={address}
-                onChangeText={setAddress}
-                accessibilityLabel="Shipping address"
-                autoComplete="street-address"
-                maxLength={500}
-              />
-            </View>
-
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>City *</Text>
-              <TextInput
-                style={styles.textInput}
-                placeholder="e.g. New Delhi"
-                placeholderTextColor={themeColors.textMuted}
-                value={city}
-                onChangeText={setCity}
-                accessibilityLabel="Shipping city"
-                autoComplete="address-level2"
-                maxLength={100}
-              />
-            </View>
-
-            <View style={styles.row}>
-              <View style={[styles.inputGroup, styles.formField]}>
-                <Text style={styles.inputLabel}>State *</Text>
-                <TextInput
-                  style={styles.textInput}
-                  placeholder="e.g. Delhi"
-                  placeholderTextColor={themeColors.textMuted}
-                  value={stateVal}
-                  onChangeText={setStateVal}
-                  accessibilityLabel="Shipping state"
-                  autoComplete="address-level1"
-                  maxLength={100}
-                />
-              </View>
-              <View style={[styles.inputGroup, styles.formField]}>
-                <Text style={styles.inputLabel}>Pincode *</Text>
-                <TextInput
-                  style={styles.textInput}
-                  placeholder="e.g. 110001"
-                  placeholderTextColor={themeColors.textMuted}
-                  value={pincode}
-                  onChangeText={setPincode}
-                  accessibilityLabel="Shipping postal code"
-                  autoComplete="postal-code"
-                  maxLength={20}
-                />
-              </View>
-            </View>
-
-            {/* Payment Method */}
-            <Text style={styles.modalSectionTitle}>Payment Method</Text>
-
-            <View style={styles.paymentMethodContainer}>
-              <View
-                style={[styles.paymentOption, styles.paymentOptionActive]}
-              >
-                <Text style={styles.paymentOptionEmoji}>💵</Text>
-                <Text style={[styles.paymentOptionText, styles.paymentOptionTextActive]}>Cash on Delivery</Text>
-              </View>
-
-            </View>
-
-            {/* Order Summary */}
-            <View style={styles.summaryContainer}>
-              <Text style={styles.summaryTitle}>Order Summary</Text>
-              <View style={styles.summaryRow}>
-                <Text style={styles.summaryLabel}>Items total:</Text>
-                <Text style={styles.summaryValue}>{listing.currency}{(listing.price * buyQuantity).toFixed(2)}</Text>
-              </View>
-              <View style={styles.summaryRow}>
-                <Text style={styles.summaryLabel}>Delivery charges:</Text>
-                <Text style={[styles.summaryValue, { color: themeColors.success }]}>FREE</Text>
-              </View>
-              <View style={styles.divider} />
-              <View style={styles.summaryRow}>
-                <Text style={styles.summaryTotalLabel}>Order Total:</Text>
-                <Text style={styles.summaryTotalValue}>{listing.currency}{(listing.price * buyQuantity).toFixed(2)}</Text>
-              </View>
-            </View>
-
-            {/* Action Buttons */}
-            <View style={styles.modalActions}>
-              <Pressable 
-                style={({ pressed }) => [styles.modalCancelBtn, pressed && styles.pressed]}
-                onPress={() => setIsBuyModalVisible(false)}
-                disabled={placingOrder}
-              >
-                <Text style={styles.modalCancelBtnText}>Cancel</Text>
-              </Pressable>
-
-              <Pressable 
-                style={({ pressed }) => [styles.modalConfirmBtn, pressed && styles.pressed]}
-                onPress={handleInitiateOrder}
-                disabled={placingOrder}
-              >
-                {placingOrder ? (
-                  <ActivityIndicator color={themeColors.background} size="small" />
-                ) : (
-                  <Text style={styles.modalConfirmBtnText}>Place Order</Text>
-                )}
-              </Pressable>
-            </View>
-          </ScrollView>
-        </KeyboardAvoidingView>
-      </Modal>
-
-      <CustomAlert 
-        visible={customAlert.visible}
-        title={customAlert.title}
-        message={customAlert.message}
-        buttons={customAlert.buttons}
-        onDismiss={() => setCustomAlert(prev => ({ ...prev, visible: false }))}
-      />
-
-      <View style={{ height: cart.items.length > 0 ? 90 : 40 }} />
-    </ScrollView>
-    <MarketCartBar />
+              setAmount(Math.min(line?.quantity || 1, limit));
+              setOpen(true);
+            }}>
+            <Text style={styles.actionLabel}>{!user ? 'Sign in to buy' : line ? 'Checkout' : 'Buy now'}</Text>
+          </PressableScale>
+        </>}
+      </View>
     </View>
-  );
+
+    <Modal visible={open} animationType="fade" transparent onRequestClose={close}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={[styles.overlay, { paddingTop:insets.top + 12, paddingBottom:insets.bottom + 12 }]}>
+        <View style={styles.modal}>
+          <View style={styles.heading}>
+            <Text accessibilityRole="header" style={styles.price}>{placed ? 'Order placed' : 'Checkout'}</Text>
+            <PressableScale style={styles.icon} accessibilityRole="button" accessibilityLabel="Close checkout" onPress={close} disabled={sending}>
+              <X size={20} color={c.text} />
+            </PressableScale>
+          </View>
+          {placed ? <View style={styles.success}>
+            <Check size={28} color={c.success} />
+            <Text style={styles.body}>{listing.title} · {total} due on delivery</Text>
+            <PressableScale style={styles.action} onPress={close} accessibilityRole="button"><Text style={styles.actionLabel}>View orders</Text></PressableScale>
+          </View> : <>
+            <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
+              <Text style={styles.label}>{listing.title} · {money(listing.price)} / {unit}</Text>
+              <View style={styles.inline}>
+                <PressableScale style={styles.icon} accessibilityLabel="Decrease quantity" accessibilityRole="button" disabled={sending || amount <= 1}
+                  onPress={() => setAmount(q => q - 1)}><Minus color={c.accent} size={18} /></PressableScale>
+                <Text style={styles.label}>{amount} {unit}</Text>
+                <PressableScale style={styles.icon} accessibilityLabel="Increase quantity" accessibilityRole="button" disabled={sending || amount >= limit}
+                  onPress={() => setAmount(q => q + 1)}><Plus color={c.accent} size={18} /></PressableScale>
+              </View>
+              <Text style={styles.label}>Deliver to</Text>
+              {saved.map((address, index) => <AddressCard key={index} index={index} address={address}
+                selected={selected === index} onSelect={() => { if (!sending) { setSelected(index); setRemember(false); setProblem(''); } }} />)}
+              {!!saved.length && <PressableScale accessibilityRole="radio" aria-checked={selected === -1} accessibilityState={{ checked:selected === -1 }}
+                style={styles.back} disabled={sending} onPress={() => { setProblem(''); setSelected(-1); setDraft(blankAddress(user)); }}>
+                <Plus size={17} color={c.accent} /><Text style={styles.link}>Use a different address</Text>
+              </PressableScale>}
+              {selected < 0 && <>
+                <AddressFields form={draft} onChange={value => { setProblem(''); setDraft(value); }} disabled={sending} withLabel={remember} />
+                {saved.length < 10 && <PressableScale style={styles.back} accessibilityRole="checkbox" aria-checked={remember}
+                  disabled={sending} accessibilityState={{ checked:remember }} onPress={() => setRemember(!remember)}>
+                  <View style={styles.box}>{remember && <Check color={c.accent} size={16} />}</View>
+                  <Text style={styles.label}>Save address to my account</Text>
+                </PressableScale>}
+              </>}
+            </ScrollView>
+            <View style={styles.summary}>
+              {!!problem && <Text accessibilityRole="alert" style={styles.problem}>{problem}</Text>}
+              <Text style={styles.label} accessibilityLiveRegion="polite">Cash on delivery · {total}</Text>
+              <PressableScale accessibilityRole="button" disabled={sending} style={styles.action} onPress={placeOrder}>
+                <Text style={styles.actionLabel}>{sending ? 'Placing order…' : 'Place order'}</Text>
+              </PressableScale>
+            </View>
+          </>}
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  </ScrollView>;
 }
 
-const createStyles = (colors, width = 1024) => StyleSheet.create({
-  loadingContainer: {
-    flex: 1,
-    backgroundColor: colors.background,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  loadingText: {
-    ...typography.body,
-    color: colors.textSecondary,
-    marginTop: spacing.md,
-  },
-  errorContainer: {
-    flex: 1,
-    backgroundColor: colors.background,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: spacing.xl,
-  },
-  errorText: {
-    ...typography.body,
-    color: colors.textSecondary,
-    textAlign: 'center',
-    marginBottom: spacing.lg,
-  },
-  errorBackBtn: {
-    backgroundColor: colors.primary,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    borderRadius: borderRadius.md,
-  },
-  errorBackBtnText: {
-    ...buttonLabelAlignment,
-    ...typography.body,
-    fontWeight: '600',
-    color: colors.background,
-  },
-  container: {
-    flex: 1,
-    backgroundColor: 'transparent',
-  },
-  content: {
-    padding: spacing.lg,
-    paddingTop: 60,
-    width: '100%',
-    maxWidth: 1120,
-    alignSelf: 'center',
-  },
-  backBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: spacing.md,
-    alignSelf: 'flex-start',
-  },
-  backText: {
-    color: colors.accent,
-    ...typography.body,
-    fontWeight: '600',
-  },
-  image: {
-    height: 250,
-    width: '100%',
-    borderRadius: borderRadius.lg,
-    marginBottom: spacing.lg,
-  },
-  header: {
-    marginBottom: spacing.lg,
-  },
-  badge: {
-    backgroundColor: colors.surfaceLight,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: borderRadius.full,
-    alignSelf: 'flex-start',
-    marginBottom: spacing.sm,
-  },
-  badgeText: {
-    ...typography.caption,
-    color: colors.accent,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-  },
-  title: {
-    ...typography.h1,
-    marginBottom: spacing.xs,
-    color: colors.text,
-  },
-  price: {
-    ...typography.h2,
-    color: colors.accent,
-  },
-  unit: {
-    ...typography.body,
-    color: colors.textSecondary,
-  },
-  sellerCard: {
-    backgroundColor: colors.surface,
-    padding: spacing.md,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    marginBottom: spacing.lg,
-  },
-  sellerHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  avatarPlaceholder: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: colors.primary + '20',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: spacing.md,
-  },
-  avatarText: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: colors.accent,
-  },
-  sellerInfo: {
-    flex: 1,
-  },
-  sellerName: {
-    ...typography.body,
-    fontWeight: '600',
-    marginBottom: 2,
-    color: colors.text,
-  },
-  sellerLocation: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
-  ratingBadge: {
-    backgroundColor: colors.surfaceLight,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: borderRadius.sm,
-  },
-  ratingText: {
-    ...typography.caption,
-    fontWeight: '600',
-  },
-  detailsSection: {
-    marginBottom: spacing.xl,
-  },
-  sectionTitle: {
-    ...typography.h2,
-    marginBottom: spacing.md,
-    color: colors.text,
-  },
-  description: {
-    ...typography.body,
-    color: colors.textSecondary,
-    lineHeight: 24,
-    marginBottom: spacing.lg,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    justifyContent: 'space-between',
-    paddingVertical: spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  metaLabel: {
-    ...typography.body,
-    color: colors.textSecondary,
-    flexShrink: 1,
-  },
-  metaValue: {
-    ...typography.body,
-    fontWeight: '600',
-    color: colors.text,
-  },
-  contactBtn: {
-    backgroundColor: colors.action,
-    padding: spacing.md,
-    borderRadius: borderRadius.md,
-    alignItems: 'center',
-  },
-  pressed: {
-    opacity: 0.8,
-  },
-  contactBtnText: {
-    ...buttonLabelAlignment,
-    ...typography.body,
-    fontWeight: '700',
-    color: colors.actionText,
-  },
-  buttonRow: {
-    flexDirection: 'row',
-    gap: spacing.md,
-    marginTop: spacing.md,
-  },
-  addToCart: {
-    minHeight: 44, marginTop: spacing.sm, alignItems: 'center', justifyContent: 'center',
-    borderWidth: 1, borderColor: colors.primary, borderRadius: borderRadius.md,
-  },
-  contactBtnHalf: {
-    flex: 1,
-    backgroundColor: colors.surface,
-    padding: spacing.md,
-    borderRadius: borderRadius.md,
-    alignItems: 'center',
-    borderWidth: 2,
-    borderColor: colors.primary,
-  },
-  contactBtnHalfText: {
-    ...typography.body,
-    fontWeight: '700',
-    color: colors.accent,
-  },
-  buyBtn: {
-    flex: 1,
-    backgroundColor: colors.action,
-    padding: spacing.md,
-    borderRadius: borderRadius.md,
-    alignItems: 'center',
-  },
-  buyBtnText: {
-    ...buttonLabelAlignment,
-    ...typography.body,
-    fontWeight: '700',
-    color: colors.actionText,
-  },
-  disabledBtn: {
-    flex: 1,
-    backgroundColor: colors.surfaceLight,
-    padding: spacing.md,
-    borderRadius: borderRadius.md,
-    alignItems: 'center',
-    opacity: 0.5,
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: colors.overlay,
-    justifyContent: 'flex-end',
-  },
-  centerOverlay: {
-    flex: 1,
-    backgroundColor: colors.overlay,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: spacing.lg,
-  },
-  modalContainer: {
-    width: '100%',
-    minWidth: 0,
-    maxWidth: 640,
-    alignSelf: 'center',
-    backgroundColor: colors.background,
-    borderTopLeftRadius: borderRadius.xl,
-    borderTopRightRadius: borderRadius.xl,
-    maxHeight: '90%',
-  },
-  modalContent: {
-    padding: spacing.lg,
-    paddingBottom: 24,
-  },
-  modalTitle: {
-    ...typography.h2,
-    marginBottom: spacing.sm,
-    color: colors.text,
-  },
-  modalItemDetails: {
-    backgroundColor: colors.surface,
-    padding: spacing.md,
-    borderRadius: borderRadius.md,
-    marginBottom: spacing.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  modalItemTitle: {
-    ...typography.h3,
-    marginBottom: 4,
-    color: colors.text,
-  },
-  modalItemSub: {
-    ...typography.bodySmall,
-    color: colors.textSecondary,
-    marginTop: 2,
-  },
-  modalSectionTitle: {
-    ...typography.h3,
-    marginTop: spacing.md,
-    marginBottom: spacing.sm,
-    color: colors.text,
-  },
-  qtyContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: spacing.xs,
-  },
-  qtyBtn: {
-    backgroundColor: colors.surfaceLight,
-    width: 40,
-    height: 40,
-    borderRadius: borderRadius.sm,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  qtyBtnText: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: colors.text,
-  },
-  qtyText: {
-    ...typography.h3,
-    color: colors.text,
-    marginHorizontal: spacing.lg,
-  },
-  inputGroup: {
-    marginBottom: spacing.md,
-  },
-  inputLabel: {
-    ...typography.label,
-    marginBottom: spacing.xs,
-    color: colors.text,
-  },
-  textInput: {
-    minWidth: 0,
-    width: '100%',
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: borderRadius.md,
-    padding: spacing.md,
-    color: colors.text,
-    fontSize: 18,
-  },
-  formField: { flexGrow: width < 600 ? 0 : 1, flexShrink: width < 600 ? 0 : 1, flexBasis: width < 600 ? 'auto' : 0, minWidth: 0, width: width < 600 ? '100%' : undefined },
-  row: {
-    gap: 12,
-    flexDirection: width < 600 ? 'column' : 'row',
-  },
-  summaryContainer: {
-    backgroundColor: colors.surface,
-    padding: spacing.md,
-    borderRadius: borderRadius.md,
-    marginTop: spacing.md,
-    marginBottom: spacing.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  paymentMethodContainer: {
-    gap: spacing.sm,
-    marginBottom: spacing.lg,
-  },
-  paymentOption: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: spacing.md,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-  },
-  paymentOptionActive: {
-    borderColor: colors.primary,
-    backgroundColor: colors.primary + '10',
-  },
-  paymentOptionDisabled: {
-    opacity: 0.5,
-  },
-  paymentOptionEmoji: {
-    fontSize: 24,
-    marginRight: spacing.md,
-  },
-  paymentOptionText: {
-    ...typography.body,
-    color: colors.text,
-    fontWeight: '500',
-  },
-  paymentOptionTextActive: {
-    color: colors.accent,
-    fontWeight: '700',
-  },
-  upiInfoText: {
-    ...typography.caption,
-    color: colors.textSecondary,
-    marginTop: 2,
-  },
-  summaryTitle: {
-    ...typography.body,
-    fontWeight: '700',
-    marginBottom: spacing.sm,
-    color: colors.text,
-  },
-  summaryRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginVertical: 4,
-  },
-  summaryLabel: {
-    ...typography.bodySmall,
-    color: colors.textSecondary,
-  },
-  summaryValue: {
-    ...typography.bodySmall,
-    fontWeight: '600',
-    color: colors.text,
-  },
-  summaryTotalLabel: {
-    ...typography.body,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  summaryTotalValue: {
-    ...typography.h3,
-    color: colors.accent,
-  },
-  modalActions: {
-    flexDirection: 'row',
-    gap: spacing.md,
-    marginTop: spacing.md,
-  },
-  modalCancelBtn: {
-    flex: 1,
-    backgroundColor: colors.surfaceLight,
-    padding: spacing.md,
-    borderRadius: borderRadius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  modalCancelBtnText: {
-    ...buttonLabelAlignment,
-    ...typography.body,
-    fontWeight: '600',
-    color: colors.text,
-  },
-  modalConfirmBtn: {
-    flex: 1,
-    backgroundColor: colors.action,
-    padding: spacing.md,
-    borderRadius: borderRadius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  modalConfirmBtnText: {
-    ...buttonLabelAlignment,
-    ...typography.body,
-    fontWeight: '600',
-    color: colors.actionText,
-  },
-  utrModalContainer: {
-    backgroundColor: colors.surface,
-    borderRadius: borderRadius.xl,
-    padding: spacing.xl,
-    width: '100%',
-    maxWidth: 400,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  utrInstructions: {
-    ...typography.body,
-    color: colors.textSecondary,
-    marginBottom: spacing.lg,
-    textAlign: 'center',
-  },
+const createStyles = (c, width) => StyleSheet.create({
+  center:{ flex:1, padding:20, gap:14, justifyContent:'center', alignItems:'center' },
+  page:{ width:'100%', maxWidth:1170, alignSelf:'center', padding:width < 720 ? 16 : 32, gap:16 },
+  back:{ minHeight:44, flexDirection:'row', alignSelf:'flex-start', alignItems:'center', gap:8 },
+  link:{ fontSize:15, color:c.accent, fontWeight:'700' },
+  product:{ flexDirection:width < 800 ? 'column' : 'row', gap:width < 800 ? 22 : 46, alignItems:'center' },
+  photo:width < 800 ? { width:'100%', aspectRatio:1.6 } : { flex:1.2, aspectRatio:1.2 },
+  image:{ width:'100%', height:'100%', position:'absolute', borderRadius:20, backgroundColor:c.surfaceLight },
+  details:{ gap:16, minWidth:0, ...(width < 800 ? { width:'100%' } : { flex:1 }) },
+  title:{ fontSize:width < 720 ? 32 : 44, fontFamily:displayFont, fontWeight:'700', color:c.text, letterSpacing:-1 },
+  price:{ fontSize:26, fontWeight:'800', color:c.text },
+  old:{ textDecorationLine:'line-through', fontSize:17, color:c.textMuted },
+  body:{ fontWeight:'500', flexShrink:1, fontSize:16, lineHeight:24, color:c.textSecondary },
+  inline:{ flexDirection:'row', alignItems:'center', flexWrap:'wrap', gap:10 },
+  overlay:{ flex:1, backgroundColor:'rgba(0,0,0,0.52)', alignItems:'center', justifyContent:'center', paddingHorizontal:12 },
+  modal:{ width:'100%', maxWidth:540, maxHeight:'100%', borderRadius:18, overflow:'hidden', backgroundColor:c.surface },
+  heading:{ padding:16, flexDirection:'row', alignItems:'center', justifyContent:'space-between' },
+  icon:{ width:44, height:44, alignItems:'center', justifyContent:'center', backgroundColor:c.surfaceLight, borderRadius:12 },
+  form:{ paddingHorizontal:18, paddingBottom:18, gap:14 },
+  box:{ width:20, height:20, alignItems:'center', justifyContent:'center', borderWidth:1, borderColor:c.borderStrong, borderRadius:5 },
+  label:{ fontSize:15, fontWeight:'700', color:c.text },
+  summary:{ gap:12, padding:16, borderTopWidth:1, borderColor:c.border },
+  action:{ minHeight:48, paddingHorizontal:16, justifyContent:'center', alignItems:'center', backgroundColor:c.action, borderRadius:12 },
+  actionLabel:{ fontSize:16, fontWeight:'700', color:c.actionText },
+  problem:{ color:c.danger, fontSize:14 },
+  success:{ padding:20, gap:16, alignItems:'center' },
 });

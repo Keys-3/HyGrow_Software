@@ -8,7 +8,7 @@ const HEIGHT = 36;
 const INSET = 5;
 const numberFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 
-export default function SensorTrend({ readings, color, unit, compact = false, saved = false, plotHeight }) {
+export default function SensorTrend({ readings, color, unit, compact = false, saved = false, inline = false, plotHeight }) {
   const theme = useThemeColors();
   const [plot, setPlot] = useState({ width: 0, height: 0 });
   const trend = useMemo(() => buildSensorTrend(readings), [readings]);
@@ -26,7 +26,7 @@ export default function SensorTrend({ readings, color, unit, compact = false, sa
   const latest = trend?.segments.at(-1)?.at(-1);
 
   return (
-    <View style={[styles.container, compact && styles.compact]}>
+    <View style={[styles.container, compact && styles.compact, inline && styles.inline]}>
       <View {...(Platform.OS === 'web' && { dataSet: { hygrowTrend: 'true' } })}
         style={[styles.plot, { minHeight: plotHeight ?? (compact ? 26 : HEIGHT), maxHeight: plotHeight ?? 104 }]} onLayout={event => {
         const { width, height } = event.nativeEvent.layout;
@@ -62,6 +62,7 @@ export default function SensorTrend({ readings, color, unit, compact = false, sa
 const styles = StyleSheet.create({
   container: { flexGrow: 1, paddingTop: spacing.sm, zIndex: 1 },
   compact: { paddingTop: spacing.xs },
+  inline: { flex: 1, minWidth: 0, paddingTop: 0, alignSelf: 'stretch' },
   plot: { flexGrow: 1 },
   captionRow: { paddingTop: spacing.xs, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: spacing.sm },
   caption: { fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },

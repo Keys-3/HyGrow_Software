@@ -1,5 +1,5 @@
 import { BrandIcon } from '../BrandIcon';
-import { Link, Redirect, useFocusEffect, useRouter } from 'expo-router';
+import { Link, Redirect, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import Head from 'expo-router/head';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCallback, useContext, useState, useMemo, useRef } from 'react';
@@ -41,6 +41,9 @@ const AUTH_EXIT_DURATION = 220;
 
 export default function AccountForm({ screen = 'login' }) {
   const router = useRouter();
+  const { shopping } = useLocalSearchParams();
+  const shopTarget = shopping === 'cart' ? '/market/cart' : shopping === 'orders' ? '/orders'
+    : shopping === 'account' ? '/settings' : null;
   const themeColors = useThemeColors();
   const { width, fontScale = 1 } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -69,7 +72,7 @@ export default function AccountForm({ screen = 'login' }) {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showSignupPassword, setShowSignupPassword] = useState(false);
-  const [role, setRole] = useState('farmer');
+  const [role, setRole] = useState(shopTarget ? 'customer' : 'farmer');
   const [adminPasskey, setAdminPasskey] = useState('');
   const [phone, setPhone] = useState('');
   const [phoneRegion, setPhoneRegion] = useState('IN');
@@ -99,7 +102,8 @@ export default function AccountForm({ screen = 'login' }) {
 
   const navigateAccount = (destination) => {
     if (transitionTimer.current) return;
-    const navigate = () => destination === '/login' ? router.dismissTo(destination) : router.push(destination);
+    const target = shopTarget ? { pathname: destination, params: { shopping } } : destination;
+    const navigate = () => destination === '/login' ? router.dismissTo(target) : router.push(target);
     if (Platform.OS !== 'web' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       navigate();
       return;
@@ -242,7 +246,7 @@ export default function AccountForm({ screen = 'login' }) {
     return <SessionRestoreNotice error={authRestoreError} retry={retryAuthRestore} />;
   }
 
-  if (isAuthenticated && user) return <Redirect href={signedInHomePath(user.role)} />;
+  if (isAuthenticated && user) return <Redirect href={user.role === 'customer' && shopTarget ? shopTarget : signedInHomePath(user.role)} />;
 
   const renderRoleSpecificFields = () => {
     const fields = [

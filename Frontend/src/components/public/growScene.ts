@@ -220,16 +220,18 @@ export function createGarden(canvas: HTMLCanvasElement) {
     camera.updateProjectionMatrix();
   }
 
-  function draw(progress: number, seconds: number, selected: number) {
-    const grow = smooth(progress * 1.27);
+  function draw(progress: number, seconds: number, selected: number, cropStage?: number) {
+    const grow = cropStage ?? smooth(progress * 1.16);
+    // Lower the camera to the roots in the middle of the tour, then orbit the mature crop.
+    const waterView = Math.sin(Math.PI * progress) ** 4;
     const view = smooth(progress);
-    const yaw = .43 - .73 * view;
-    const elevation = .46 - .34 * view;
-    const target = .37 + .14 * view;
+    const yaw = .43 - .92 * view;
+    const elevation = .46 - .18 * view - .31 * waterView;
+    const target = .37 + .14 * view - .21 * waterView;
     camera.position.set(11 * Math.sin(yaw), target + 11 * Math.tan(elevation), 11 * Math.cos(yaw));
     camera.lookAt(0, target, 0);
     plants.forEach(({ crown, root }, i) => {
-      const size = i === 1 ? .67 + grow * .72 : 1.06 + .07 * grow;
+      const size = i === 1 ? .67 + grow * .72 : cropStage === undefined ? 1.06 + .07 * grow : .52 + .61 * grow;
       crown.scale.set(size, size * (1.22 + i * .06), size);
       crown.rotation.z = Math.sin(seconds * 1.32 + i) * .026;
       crown.children.forEach((layer, j) => {
@@ -237,7 +239,7 @@ export function createGarden(canvas: HTMLCanvasElement) {
         layer.scale.setScalar(.48 + opening * .52);
         layer.rotation.y = j * .015 * Math.sin(seconds + i) + opening * .17;
       });
-      root.scale.y = i === 1 ? .42 + .58 * grow : .96;
+      root.scale.y = i === 1 ? .42 + .58 * grow : cropStage === undefined ? .96 : .46 + .5 * grow;
       root.rotation.z = .034 * Math.sin(seconds * 1.1 + i);
     });
     lights.forEach((light, i) => {

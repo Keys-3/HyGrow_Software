@@ -44,6 +44,7 @@ function mountSidebar(width = 1200) {
     '../store/useAppStore': selector => selector({ user: { role: 'farmer', name: 'Test farmer' } }),
     '../theme/theme': { useThemeColors: () => ({}) },
     '../utils/appNavigation': navigation,
+    './transitions/ThemeTransition': { useThemeSwitch: () => () => {} },
     './transitions/ScreenTransitionProvider': { useNavigationTransition: () => (...visit) => visits.push(visit) },
   };
   const exports = {};

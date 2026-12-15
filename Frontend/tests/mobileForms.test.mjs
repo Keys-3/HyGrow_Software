@@ -41,9 +41,16 @@ test('signup phone role cards and contact fields fit without horizontal expansio
 
 
 test('inventory and checkout fields retain natural height when stacked on narrow screens', () => {
-  for (const path of ['../app/(tabs)/inventory/edit.js', '../app/(tabs)/market/[listingId].js']) {
+  for (const path of ['../app/(tabs)/inventory/edit.js', '../src/components/DeliveryAddresses.js']) {
     for (const width of [320, 360, 390, 430]) {
       const styles = stylesFor(path, width);
+      if (path.endsWith('DeliveryAddresses.js')) {
+        assert.equal(styles.fields.width, '100%');
+        assert.equal(styles.group.minWidth, 0);
+        assert.equal(styles.input.minWidth, 0);
+        assert.ok(styles.input.minHeight >= 44);
+        continue;
+      }
       assert.equal(styles.row.flexDirection, 'column');
       assert.equal(styles.formField.flexBasis, 'auto');
       assert.equal(styles.formField.flexGrow, 0);

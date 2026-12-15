@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { Activity, ArrowRight, ChevronDown, CircleAlert, CircleCheck, ClipboardList, CloudOff, Settings2, WifiOff, X } from 'lucide-react-native';
+import { Activity, ArrowRight, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, ClipboardList, CloudOff, Settings2, WifiOff, X } from 'lucide-react-native';
 import { useIsFocused, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DashboardAlerts } from '../../../src/components/DashboardAlerts';
 import { TelemetrySourceIcon } from '../../../src/components/TelemetrySourceIcon';
-import SafeImage from '../../../src/components/SafeImage';
-import { getCropImage } from '../../../src/utils/cropImages';
 import DashboardDeviceIllustration from '../../../src/components/DashboardDeviceIllustration';
 import { DashboardLoadingSkeleton } from '../../../src/components/DashboardLoadingSkeleton';
 import { DashboardDeviceSetup } from '../../../src/components/DashboardDeviceSetup';
@@ -27,7 +25,7 @@ import { formatSensorValue } from '../../../src/utils/helpers';
 import { targetStatus } from '../../../src/utils/plantThresholds';
 import { SENSOR_CHANNELS } from '../../../src/utils/sensorPreferences';
 import { alertEligible, formatSampleAge, freshness, SENSOR_HEALTH_KEYS, telemetrySourceName } from '../../../src/utils/telemetry';
-import { dashboardSensorRows } from '../../../src/utils/dashboardLayout';
+import { dashboardPageLayout, dashboardSensorRows } from '../../../src/utils/dashboardLayout';
 import { dashboardTrendPoints, recentDashboardHistory } from '../../../src/utils/dashboardTelemetry';
 
 const dashboardLabels = { ...SENSOR_CHANNELS, tds: 'Total dissolved solids', vpd: 'Vapor pressure deficit' };
@@ -62,6 +60,10 @@ export default function DashboardScreen() {
   const { bottom } = useSafeAreaInsets();
   const desktop = windowWidth >= 768;
   const inset = windowWidth >= 1100 ? spacing.lg : spacing.md;
+  const [viewport, setViewport] = useState(0);
+  const [readingsTop, setReadingsTop] = useState(0);
+  const [gridTop, setGridTop] = useState(0);
+  const [page, setPage] = useState(0);
   const [contentWidth, setContentWidth] = useState(null);
   const [showDeviceChooser, setShowDeviceChooser] = useState(false);
   const closeChooser = useRef(null);
@@ -77,14 +79,14 @@ export default function DashboardScreen() {
   const firstLoad = loading && !current && !switchingTo;
   const activeSource = connected ? source : null;
   const availableWidth = contentWidth ?? Math.min(MAX_CONTENT_WIDTH, windowWidth - (desktop ? getDesktopSidebarMetrics(windowWidth).reservedWidth : 0)) - inset * 2;
-  const cardGap = availableWidth >= 1000 ? spacing.md : availableWidth >= 560 ? 12 : spacing.sm;
+  const short = desktop && windowHeight < 685;
+  const cardGap = short ? 8 : availableWidth >= 1000 ? spacing.md : availableWidth >= 560 ? 12 : spacing.sm;
   const wideOverview = availableWidth >= 770 * Math.max(1, fontScale);
   const showQuickActions = availableWidth >= 540 * Math.max(1, fontScale);
   const styles = useMemo(() => createStyles(theme, desktop, inset, cardGap, bottom), [theme, desktop, inset, cardGap, bottom]);
   const deviceWidth = wideOverview ? (availableWidth - cardGap) * 2 / 3 : availableWidth;
-  const cropImage = activeSet?.crop ? getCropImage(activeSet.crop) : undefined;
   const showIllustration = Boolean(activeSet && deviceWidth >= 570 * Math.max(1, fontScale));
-  const showCompactIllustration = Boolean(activeSet && !showIllustration && deviceWidth >= 320 * Math.max(1, fontScale));
+  const showCompactIllustration = Boolean(activeSet && !showIllustration && deviceWidth >= 270 * Math.max(1, fontScale));
   const manageDevices = () => openDeviceScreen('/manage-devices');
   const adjust = () => {
     if (activeSet?.deviceId) {
@@ -131,21 +133,22 @@ export default function DashboardScreen() {
   useEffect(() => { if (!outside.length) setOutsideOnly(false); }, [outside.length]);
   const displayed = filtering ? outside : sensors;
   let nextSensor = 0;
-  const sensorRows = dashboardSensorRows(displayed.length, availableWidth, cardGap, fontScale).map(count => {
+  const sensorRows = dashboardSensorRows(displayed.length, availableWidth, cardGap, fontScale, desktop).map(count => {
     const row = displayed.slice(nextSensor, nextSensor + count);
     nextSensor += count;
     return row;
   });
   const widestRow = sensorRows[0]?.length || 1;
   const compactCards = (availableWidth - cardGap * (widestRow - 1)) / widestRow < 208 * Math.max(1, fontScale);
+  const gridHeight = viewport - readingsTop - gridTop - Math.max(desktop ? spacing.sm : spacing.md, bottom);
+  const { perPage, pageCount, tight: compactHeight } = dashboardPageLayout(sensorRows.length, gridHeight, cardGap, fontScale);
+  const tight = compactHeight || (short && pageCount > 1);
+  useEffect(() => setPage(0), [activeSet?.id, filtering, perPage]);
+  const currentPage = Math.min(page, pageCount - 1);
+  const visibleRows = sensorRows.slice(currentPage * perPage, (currentPage + 1) * perPage);
   const canAdjust = Boolean(activeSet?.deviceId);
   if (!desktop && !activeSet && loading) return <DashboardLoadingSkeleton />;
 
-  const cropPhoto = cropImage && <View key={activeSet.id} style={StyleSheet.absoluteFill}
-    {...(Platform.OS === 'web' && { dataSet: { hygrowCrop: 'true' } })}>
-    <SafeImage source={cropImage} style={styles.cropImage} accessibilityLabel={activeSet.crop + ' reference photo'}
-      resizeMode="cover" useFallback={false} />
-  </View>;
   const deviceControl = <PressableScale accessibilityRole="button"
     accessibilityState={sensorSets.length ? { expanded: showDeviceChooser } : undefined}
     onPress={() => sensorSets.length ? setShowDeviceChooser(true) : manageDevices()}
@@ -175,6 +178,7 @@ export default function DashboardScreen() {
       <ScrollView
         style={styles.scroll}
         testID="dashboard-scroll"
+        onLayout={event => setViewport(Math.floor(event.nativeEvent.layout.height))}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
@@ -206,12 +210,9 @@ export default function DashboardScreen() {
                         <Text accessibilityRole="header" style={styles.deviceName}>{activeSet?.name ?? (loading ? 'Loading devices' : 'No device')}</Text>
                         {activeSet && <Text style={styles.deviceDetail}>{activeSet.crop}</Text>}
                       </View>
-                      {showCompactIllustration && (cropImage
-                        ? <View style={styles.cropThumb}>{cropPhoto}</View>
-                        : <DashboardDeviceIllustration theme={theme} width={88} deviceKey={activeSet.id} />)}
+                      {showCompactIllustration && <DashboardDeviceIllustration theme={theme} width={deviceWidth < 320 ? 78 : 104} deviceKey={activeSet.id} />}
                     </View>
                   </View>
-                  {showIllustration && !cropImage && <DashboardDeviceIllustration theme={theme} width={desktop ? 156 : 120} deviceKey={activeSet.id} />}
                 </View>
                 <View style={styles.deviceFooter} testID="dashboard-device-footer">
                   <View style={styles.deviceActions}>
@@ -240,7 +241,10 @@ export default function DashboardScreen() {
                   </View>}
                 </View>}
               </View>
-              {showIllustration && cropPhoto && <View style={styles.cropFrame}>{cropPhoto}</View>}
+              {showIllustration && <View style={styles.station}>
+                <DashboardDeviceIllustration theme={theme} deviceKey={activeSet.id}
+                  width={Math.min(short ? 164 : 210, Math.floor(deviceWidth * .28))} />
+              </View>}
             </View>
 
             {showQuickActions && <View style={[styles.quickActions, !wideOverview && styles.inlineActions]}>
@@ -262,7 +266,7 @@ export default function DashboardScreen() {
             </View>}
           </View>}
 
-          {showDeviceDashboard && <View style={styles.readings}>
+          {showDeviceDashboard && <View style={styles.readings} onLayout={event => setReadingsTop(Math.ceil(event.nativeEvent.layout.y))}>
             <View style={styles.readingsHeader}>
               <Text accessibilityRole="header" style={styles.sectionTitle}>
                 {isLastKnown && !switchingTo ? 'Saved readings' : 'Sensor readings'}
@@ -298,18 +302,20 @@ export default function DashboardScreen() {
                 <Text style={styles.deviceSwitchText}>Open sensor settings</Text>
               </PressableScale>
             </View> : null}
-            {firstLoad && sensors.length > 0 ? <View style={styles.grid} accessibilityState={{ busy: true }}>
-              {sensorRows.map(row => <View key={row[0].key} style={styles.sensorRow}>
+            {firstLoad && sensors.length > 0 ? <View style={styles.grid} accessibilityState={{ busy: true }} onLayout={event => setGridTop(Math.ceil(event.nativeEvent.layout.y))}>
+              {visibleRows.map(row => <View key={row[0].key} style={styles.sensorRow}>
                 {row.map(({ key }) => <View key={key} style={styles.gridItem}>
-                  <SkeletonLoader height={compactCards ? 176 : 232} radius={borderRadius.lg} />
+                  <SkeletonLoader height={tight ? 98 : 156} radius={borderRadius.lg} />
                 </View>)}
               </View>)}
             </View> : null}
-            {(current || switchingTo) && sensors.length > 0 && <View style={styles.grid} testID="dashboard-sensor-grid">
-              {sensorRows.map(row => <View key={row[0].key} style={[styles.sensorRow, styles.liveSensorRow]}>
+            {(current || switchingTo) && sensors.length > 0 && <View style={styles.grid} testID="dashboard-sensor-grid"
+              onLayout={event => setGridTop(Math.ceil(event.nativeEvent.layout.y))}>
+              {visibleRows.map(row => <View key={row[0].key} style={[styles.sensorRow, styles.liveSensorRow]}>
                 {row.map(({ key, config, value, points }) => <View key={key} style={[styles.gridItem, filtering && styles.filteredCard]}>
                   <SensorCard
                     compact={compactCards}
+                    tight={tight}
                     thresholds={thresholds}
                     stale={!live}
                     switching={Boolean(switchingTo)}
@@ -320,13 +326,25 @@ export default function DashboardScreen() {
                     value={value}
                     displayValue={formatSensorValue(key, value)}
                     unit={config.unit}
-                    label={dashboardLabels[key] ?? config.label}
+                    label={tight && availableWidth / widestRow < 290 && (key === 'tds' || key === 'vpd')
+                      ? key.toUpperCase() : dashboardLabels[key] ?? config.label}
                     color={theme.sensor?.[key] ?? config.color}
                     recentReadings={points}
                     onPress={() => router.push({ pathname: '/dashboard/[sensorId]', params: { sensorId: key, ...(workspace && activeSet?.deviceId && { deviceId: activeSet.deviceId }) } })}
                   />
                 </View>)}
               </View>)}
+            </View>}
+            {(current || switchingTo) && pageCount > 1 && <View style={styles.pager}>
+              <PressableScale accessibilityRole="button" accessibilityLabel="Previous sensors" style={styles.pageButton}
+                onPress={() => setPage((currentPage + pageCount - 1) % pageCount)}>
+                <ChevronLeft size={18} color={theme.accent} />
+              </PressableScale>
+              <Text style={styles.secondary} accessibilityLiveRegion="polite">Sensors · {currentPage + 1} of {pageCount}</Text>
+              <PressableScale accessibilityRole="button" accessibilityLabel="Next sensors" style={styles.pageButton}
+                onPress={() => setPage((currentPage + 1) % pageCount)}>
+                <ChevronRight size={18} color={theme.accent} />
+              </PressableScale>
             </View>}
           </View>}
         </View>
@@ -380,15 +398,13 @@ function createStyles(theme, desktop, inset, cardGap, safeBottom) {
     toolbarActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     scroll: { flex: 1, minWidth: 0 },
     content: { flexGrow: 1, width: '100%', alignSelf: 'center', maxWidth: MAX_CONTENT_WIDTH, paddingHorizontal: inset, paddingTop: 0, paddingBottom: Math.max(desktop ? spacing.sm : spacing.md, safeBottom) },
-    sections: { flexGrow: 1, gap: desktop ? spacing.md : 12 },
+    sections: { flexGrow: 1, gap: desktop ? cardGap : 12 },
     title: { color: theme.text, fontFamily: serif, fontSize: desktop ? 32 : 28, lineHeight: desktop ? 44 : 36, fontWeight: '700', letterSpacing: desktop ? -1.5 : -0.8 },
     overview: { gap: desktop ? spacing.md : spacing.sm },
     horizontalOverview: { flexDirection: 'row', alignItems: 'stretch' },
     deviceCard: { ...surface, flexDirection: 'row', overflow: 'hidden', backgroundColor: theme.surface, minWidth: 0 },
-    deviceContent: { flex: 1, minWidth: 0, justifyContent: 'center', paddingHorizontal: desktop ? spacing.lg : 12, paddingVertical: spacing.md, gap: spacing.sm },
-    cropImage: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
-    cropFrame: { overflow: 'hidden', width: '32%', minHeight: 164, backgroundColor: theme.surfaceMuted },
-    cropThumb: { overflow: 'hidden', width: 86, height: 76, borderRadius: borderRadius.md },
+    deviceContent: { flex: 1, minWidth: 0, justifyContent: 'center', paddingHorizontal: desktop ? spacing.lg : 12, paddingVertical: desktop && cardGap <= 8 ? spacing.sm : spacing.md, gap: spacing.sm },
+    station: { alignItems: 'center', justifyContent: 'center', paddingRight: spacing.sm },
     deviceWide: { flex: 2 },
     deviceBody: { flexDirection: 'row', gap: spacing.md, alignItems: 'center' },
     deviceCopy: { flex: 1, minWidth: 0, gap: 4 },
@@ -398,6 +414,8 @@ function createStyles(theme, desktop, inset, cardGap, safeBottom) {
     deviceName: { fontFamily: serif, color: theme.text, fontWeight: '700', fontSize: desktop ? 30 : 24, lineHeight: desktop ? 36 : 32, letterSpacing: -0.4 },
     deviceDetail: { ...typography.bodySmall, fontSize: 14, color: theme.textSecondary },
     deviceFooter: { borderTopWidth: 1, borderTopColor: theme.border, gap: spacing.sm, paddingTop: spacing.sm },
+    pager: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.md },
+    pageButton: { ...surface, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
     readingsHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, flexWrap: 'wrap' },
     rangeFilter: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: borderRadius.md,
       borderWidth: 1, borderColor: theme.borderStrong, backgroundColor: theme.surface, paddingHorizontal: 12 },
@@ -409,7 +427,7 @@ function createStyles(theme, desktop, inset, cardGap, safeBottom) {
     summaryText: { color: theme.text, fontWeight: '700', fontSize: 14, flexShrink: 1 },
     deviceSwitch: { minHeight: 44, justifyContent: 'center', flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     deviceActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-    deviceAction: { flexGrow: 1, flexBasis: 152, maxWidth: desktop ? 224 : undefined, minHeight: 48,
+    deviceAction: { flexGrow: 1, flexBasis: desktop ? 152 : 118, maxWidth: desktop ? 224 : undefined, minHeight: 48,
       gap: desktop ? spacing.sm : spacing.xs, paddingVertical: spacing.sm, paddingHorizontal: desktop ? 12 : 8,
       borderWidth: 1, borderColor: theme.borderStrong, borderRadius: borderRadius.md, backgroundColor: theme.surfaceLight },
     thresholdAction: { backgroundColor: 'transparent' },
@@ -436,7 +454,7 @@ function createStyles(theme, desktop, inset, cardGap, safeBottom) {
     sectionTitle: { ...typography.h2, fontSize: 20, color: theme.text },
     grid: { flexGrow: 1, gap: cardGap },
     sensorRow: { flexDirection: 'row', gap: cardGap },
-    liveSensorRow: { alignItems: 'stretch' },
+    liveSensorRow: { flexGrow: 1, alignItems: 'stretch' },
     gridItem: { flex: 1, minWidth: 0 },
     filteredCard: { maxWidth: 520 },
   });

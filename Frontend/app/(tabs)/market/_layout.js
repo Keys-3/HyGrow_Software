@@ -5,13 +5,13 @@ import useAppStore from '../../../src/store/useAppStore';
 export default function MarketLayout() {
   const isAuthenticated = useAppStore((state) => state.isAuthenticated);
   const user = useAppStore((state) => state.user);
-  const cartOwner = isAuthenticated && (user?.role === 'customer') ? user?.id : undefined;
+  const canUseCart = !isAuthenticated || user?.role === 'customer';
   const transition = useDetailScreenTransition();
   return (
     <Stack screenOptions={{ headerShown: false, ...transition, contentStyle: { backgroundColor: 'transparent' } }}>
       <Stack.Screen name="index" />
       <Stack.Screen name="[listingId]" />
-      <Stack.Protected guard={Boolean(cartOwner)}>
+      <Stack.Protected guard={canUseCart}>
         <Stack.Screen name="cart" />
       </Stack.Protected>
     </Stack>

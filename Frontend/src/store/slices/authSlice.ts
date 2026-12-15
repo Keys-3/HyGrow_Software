@@ -8,7 +8,13 @@ import type { NotificationPreferences } from '../../utils/notificationPreference
 
 export type UserRole = 'farmer' | 'customer' | 'admin';
 
+export type DeliveryAddress = {
+  label: string; recipient: string; phone: string; address: string; city: string; state: string; pincode: string;
+};
+
 export interface User {
+  deliveryAddresses?: DeliveryAddress[];
+  addressBookRevision?: number;
   id: string;
   email: string;
   name: string;

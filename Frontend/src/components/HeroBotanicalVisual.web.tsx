@@ -1,238 +1,182 @@
-import { useEffect, useRef, useState } from 'react';
-import { Image } from 'react-native';
-import { Activity, Droplets, Thermometer, Zap, Pause, Play } from 'lucide-react-native';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { Link } from 'expo-router';
+import { ArrowRight, Droplet, Menu, Moon, Pause, Play, ShoppingBag, Sprout, Sun, X } from 'lucide-react-native';
 import { useThemeColors } from '../theme/theme';
-import type { createGarden } from './public/growScene';
+import { useThemeSwitch } from './transitions/ThemeTransition';
+import { usePublicAccountDestination, usePublicPageNavigation } from './public/PublicPageNavigation';
+import { useGarden, useGardenMotion } from './useGarden.web';
 import './public/garden.css';
 
+const chapters = [['station', 'Station'], ['water', 'Sensors'], ['grow', 'Growth']] as const;
+const links = [['/products', 'Technology'], ['/blogs', 'Research'], ['/faq', 'FAQ'], ['/contact', 'Contact']] as const;
 const channels = [
-  { label: 'Air temperature', Icon: Thermometer, key: 'temperature', tip: 'Track heat around the leaves.', unit: '°C', data: [20, 20, 19, 19, 20, 21, 23, 24, 24, 25, 25, 24, 23] },
-  { label: 'Humidity', Icon: Droplets, key: 'humidity', tip: 'See how dry the air gets.', unit: '%', data: [67, 68, 67, 69, 65, 62, 63, 58, 57, 59, 58, 61, 64] },
-  { label: 'Water pH', Icon: Activity, key: 'ph', tip: 'Check water acidity.', unit: 'pH', data: [6, 5.9, 6.1, 6.2, 6.2, 6, 6.1, 6, 5.9, 6, 6.2, 6.2, 6.1] },
-  { label: 'Dissolved solids', Icon: Zap, key: 'tds', tip: 'Check mineral levels.', unit: 'ppm', data: [560, 585, 590, 570, 580, 605, 610, 640, 650, 645, 630, 635, 620] },
-] as const;
-
-function Trace({ data, label, index = data.length - 1 }: {data: readonly number[]; label: string; index?: number}) {
+  { name: 'Water pH', unit: '', light: 2, data: [5.9, 6.1, 6, 6.2, 6.2, 6, 6.1, 6, 6, 5.9, 5.9, 6, 6.1] },
+  { name: 'Dissolved solids', unit: ' ppm', light: 3, data: [565, 585, 590, 570, 580, 605, 610, 640, 650, 645, 630, 635, 620] },
+  { name: 'Air temperature', unit: ' °C', light: 0, data: [20, 20, 19, 19, 20, 21, 23, 24, 24, 25, 25, 24, 23] },
+  { name: 'Humidity', unit: '%', light: 1, data: [67, 68, 67, 69, 65, 62, 63, 58, 57, 59, 58, 61, 64] },
+].map(({ name, unit, light, data }) => {
   const low = Math.min(...data), high = Math.max(...data);
-  const points = data.map((value, i) => [6 + i * 228 / (data.length - 1), 48 - (value - low) / (high - low) * 40]);
-  const [first, ...others] = points;
-  const path = 'M' + first.join(' ') + others.map(([x, y], index) => {
-    const [px, py] = points[index], mid = (x + px) / 2;
-    return ' C' + mid + ' ' + py + ' ' + mid + ' ' + y + ' ' + x + ' ' + y;
-  }).join('');
-  return <svg className="hg-trace" viewBox="0 0 240 56" role="img" aria-label={label + ' ranged from ' + low + ' to ' + high + ' in this example.'}>
-    <path d="M6 28H234" stroke="currentColor" opacity=".32" strokeDasharray="3 5" />
-    <path d={path + ' L234 54 H6 Z'} fill="currentColor" opacity=".09" />
-    <path d={path} fill="none" stroke="currentColor" strokeWidth="3" pathLength="1" />
-    {index !== data.length - 1 && <line x1={points[index][0]} y1="2" x2={points[index][0]} y2="54" stroke="currentColor" />}
-    <circle cx={points[index][0]} cy={points[index][1]} r="6" fill="currentColor" stroke="var(--paper)" strokeWidth="2" />
-  </svg>;
-}
-
-// The public page is scrolled inside a React Native Web ScrollView, not the window.
-function useGarden(selected: number, paused: boolean, reduced: boolean) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const [ready, setReady] = useState(false);
-  const [visible, setVisible] = useState(false);
-  const state = useRef({ selected, paused, reduced, repaint: () => {} });
-  useEffect(() => {
-    Object.assign(state.current, { selected, paused, reduced });
-    state.current.repaint();
-  }, [selected, paused, reduced]);
-
-  useEffect(() => {
-    const element = canvas.current!;
-    const story = element.closest<HTMLElement>('[data-grow-story]')!;
-    const scroller = story?.closest<HTMLElement>('[data-testid="public-page-content"]')!;
-    const panel = story?.firstElementChild as HTMLElement;
-    let scene: ReturnType<typeof createGarden> | undefined;
-    let disposed = false, loading = false, active = false, frame = 0;
-    let elapsed = 0, progress = 0, last = 0, pinned = false, scrollChanged = true;
-    const current = state.current;
-    function requestFrame() {
-      if (frame || !scene || !active || document.hidden || disposed) return;
-      frame = requestAnimationFrame(render);
-    }
-    function render(now: number) {
-      frame = 0;
-      if (!scene || !active || document.hidden || disposed) return;
-      const moving = !current.paused && !current.reduced;
-      if (moving && last && now - last < 30) { requestFrame(); return; }
-      if (current.reduced) { progress = 1; elapsed = 0; }
-      else if (moving) {
-        elapsed += Math.min(.08, (now - (last || now)) / 1000);
-        if (scrollChanged) updateProgress();
-      }
-      last = now;
-      scene.draw(progress, elapsed, current.selected);
-      if (moving) requestFrame();
-    }
-    function onScroll() { scrollChanged = true; }
-    function updateProgress() {
-      scrollChanged = false;
-      const top = scroller.getBoundingClientRect().top;
-      const height = scroller.clientHeight;
-      const distance = top - story.getBoundingClientRect().top;
-      // Short desktop viewports scroll naturally, just like the stacked phone layout.
-      const offset = scroller.clientWidth >= 960
-        ? distance / Math.max(1, pinned ? story.clientHeight - panel.clientHeight : height * .45)
-        : (top + height * .68 - element.getBoundingClientRect().top) / (height * .62);
-      progress = Math.min(1, Math.max(0, offset));
-    }
-    function resize() {
-      scrollChanged = true;
-      pinned = !current.reduced && panel.clientHeight <= scroller.clientHeight + 2 && scroller.clientWidth >= 960;
-      story.toggleAttribute('data-grow-pinned', pinned && !!scene);
-      scene?.resize();
-      requestFrame();
-    }
-    function fail() {
-      scene?.dispose();
-      scene = undefined;
-      story.removeAttribute('data-grow-pinned');
-      if (!disposed) setReady(false);
-    }
-    async function load() {
-      loading = true;
-      try {
-        const { createGarden } = await import('./public/growScene');
-        if (disposed) return;
-        scene = createGarden(element);
-        resize();
-        scene.draw(current.reduced ? 1 : progress, elapsed, current.selected);
-        setReady(true);
-      } catch { fail(); }
-    }
-    if (!scroller || typeof IntersectionObserver === 'undefined' || typeof ResizeObserver === 'undefined') return;
-    const observer = new IntersectionObserver(([entry]) => {
-      active = entry.isIntersecting;
-      setVisible(active);
-      if (active && !loading) void load();
-      if (active) requestFrame();
-    }, { root: scroller });
-    const size = new ResizeObserver(resize);
-    size.observe(element);
-    size.observe(scroller);
-    size.observe(panel);
-    observer.observe(element);
-    scroller.addEventListener('scroll', onScroll, { passive: true });
-    current.repaint = resize;
-    document.addEventListener('visibilitychange', requestFrame);
-    element.addEventListener('webglcontextlost', fail);
-    return () => {
-      disposed = true;
-      cancelAnimationFrame(frame);
-      current.repaint = () => {};
-      observer.disconnect();
-      scroller.removeEventListener('scroll', onScroll);
-      size.disconnect();
-      document.removeEventListener('visibilitychange', requestFrame);
-      element.removeEventListener('webglcontextlost', fail);
-      fail();
-    };
-  }, []);
-  return { canvas, ready, visible };
-}
-
-function SampleReading({ sensor }: { sensor: typeof channels[number] }) {
-  const theme = useThemeColors();
-  const last = sensor.data.length - 1;
-  const [index, setIndex] = useState(last);
-  const [hover, setHover] = useState<number | null>(null);
-  const shown = hover ?? index;
-  const time = (i: number) => i === last ? '24 hours' : (last - i) * 2 + 'h ago';
-  return <>
-    <div className="hg-reading">
-      <span>{sensor.label}</span>
-      <output aria-live="polite" aria-atomic="true" aria-label={sensor.label}>
-        {sensor.data[shown]} <small>{sensor.unit}</small>
-      </output>
-      <span>Sample · {time(shown)}</span>
-    </div>
-    <div className="hg-history">
-      <div className="hg-plot" style={{ color: theme.sensor[sensor.key] }}>
-        <Trace data={sensor.data} label={sensor.label} index={shown} />
-        <input type="range" aria-label={sensor.label + ' sample history'} min={0} max={last} value={index}
-          aria-valuetext={(index === last ? 'Latest' : time(index)) + ', ' + sensor.data[index] + ' ' + sensor.unit}
-          onChange={e => { setHover(null); setIndex(e.target.valueAsNumber); }}
-          onPointerMove={e => {
-            if (e.pointerType !== 'mouse' || e.buttons) return;
-            const rect = e.currentTarget.getBoundingClientRect();
-            setHover(Math.max(0, Math.min(last, Math.round(last * (e.clientX - rect.left) / rect.width))));
-          }}
-          onPointerLeave={() => setHover(null)}
-          onKeyDown={() => setHover(null)}
-        />
-      </div>
-    </div>
-  </>;
-}
+  return { name, light, value: data[data.length - 1] + unit,
+    path: data.map((v, i) => (i ? 'L' : 'M') + (4 + i * 20) + ' ' + (54 - (v - low) / (high - low) * 47)).join(' ') };
+});
 
 export function HeroBotanicalVisual() {
-  const theme = useThemeColors();
-  const [selected, setSelected] = useState(0);
+  const { isDarkMode } = useThemeColors();
+  const switchTheme = useThemeSwitch();
+  const account = usePublicAccountDestination();
+  const { focused, warm, routeName } = usePublicPageNavigation();
+  const root = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const more = useRef<HTMLButtonElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [chapter, setChapter] = useState(0);
+  const [channel, setChannel] = useState(0);
+  const [day, setDay] = useState(32);
   const [paused, setPaused] = useState(false);
-  const [reduced, setReduced] = useState(() => typeof window === 'undefined' || window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const reduced = useGardenMotion();
+  const sensor = channels[channel];
+  const { canvas, ready } = useGarden(chapter === 1 ? sensor.light : -1, paused || !focused, reduced, false, day, chapter);
+
   useEffect(() => {
-    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const update = () => setReduced(media.matches);
-    media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
-  }, []);
-  const { canvas, ready, visible } = useGarden(selected, paused, reduced);
-  const sensor = channels[selected];
-  return (
-    <div className="hg-garden" data-visible={visible} data-still={paused || reduced}>
-      <div className="hg-model">
-        {!ready && <Image accessibilityLabel="Three lettuce plants in a hydroponic growing station" resizeMode="contain" source={require('../../assets/images/grow-station.webp')}
-          style={{ width: '100%', height: '100%', borderRadius: 24 }} />}
-        <canvas ref={canvas} aria-hidden={!ready} aria-label="Three lettuce plants with their roots in a recirculating nutrient tank" role="img" />
-        <div className="hg-sensors" role="group" aria-label="Explore sample sensor readings">
-          {channels.map(({ Icon, key, label }, index) => (
-            <button key={key} className={'hg-sensor hg-sensor-' + key}
-              aria-pressed={selected === index}
-              onPointerEnter={event => { if (event.pointerType === 'mouse') setSelected(index); }}
-              onFocus={() => setSelected(index)} onClick={() => setSelected(index)}>
-              <Icon size={17} color={theme.sensor[key]} aria-hidden />{label}
-            </button>
-          ))}
+    if (!focused) { setExpanded(false); return; }
+    const scroll = root.current!;
+    const visual = scroll.querySelector<HTMLElement>('.visual')!;
+    const sections = Array.from(scroll.querySelectorAll<HTMLElement>('section'));
+    const update = () => {
+      const { top, height, width } = scroll.getBoundingClientRect();
+      const focus = width <= 900 && height > 540 ? (visual.getBoundingClientRect().bottom + top + height) / 2 : top + height / 2;
+      setChapter(Math.max(0, sections.filter(s => s.getBoundingClientRect().top <= focus).length - 1));
+    };
+    const size = new ResizeObserver(update);
+    size.observe(scroll);
+    sections.forEach(s => size.observe(s));
+    scroll.addEventListener('scroll', update, { passive: true });
+    update();
+    return () => { size.disconnect(); scroll.removeEventListener('scroll', update); };
+  }, [focused]);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const close = (event: Event) => { if (!menu.current?.contains(event.target as Node)) setExpanded(false); };
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('focusin', close);
+    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('focusin', close); };
+  }, [expanded]);
+
+  const jump = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    setExpanded(false);
+    const target = root.current?.querySelector<HTMLElement>(event.currentTarget.hash);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'start', behavior: reduced ? 'instant' : 'smooth' });
+  };
+  const pages = links.map(([href, label]) => <Link href={href} asChild key={href}>
+    <a onMouseEnter={() => warm(href)} onFocus={() => warm(href)}>{label}</a>
+  </Link>);
+  const farmer = account.role === 'farmer' || account.role === 'admin';
+  const logo = isDarkMode ? require('../../assets/branding/hygrow-brand-dark.png') : require('../../assets/branding/hygrow-brand-light.png');
+  return <div className="hg-tour" data-look={isDarkMode ? 'dark' : 'light'} ref={root} data-testid="public-page-content">
+    <header data-testid={'public-header-' + routeName}>
+      <div className="mast">
+        <a className="brand" href="#station" onClick={jump} aria-label="HyGrow home">
+          <img width="38" height="38" alt="" src={logo.uri ?? logo} />HyGrow
+        </a>
+        <nav aria-label="Tour chapters" className="chapters">
+          {chapters.map(([id, name], i) => <a key={id} href={'#' + id} aria-current={chapter === i ? 'step' : undefined} onClick={jump}>{name}</a>)}
+          <i aria-hidden="true" />
+        </nav>
+        <div className="utilities" ref={menu} onKeyDown={e => {
+          if (expanded && e.key === 'Escape') { setExpanded(false); more.current?.focus(); }
+        }}>
+          {account.role !== 'customer' && <Link href="/market" asChild><a className="market"><ShoppingBag /> Marketplace</a></Link>}
+          <button id="theme" aria-label={'Switch to ' + (isDarkMode ? 'light' : 'dark') + ' theme'} onClick={switchTheme}>
+            {isDarkMode ? <Sun /> : <Moon />}
+          </button>
+          <Link href={account.href} asChild><a className="sign">{account.label} <ArrowRight /></a></Link>
+          <button id="more" ref={more} aria-label="More links" aria-controls="links" aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}>{expanded ? <X /> : <Menu />}</button>
+          <nav id="links" aria-label="More links" hidden={!expanded} onClick={() => setExpanded(false)}>
+            {chapters.map(([id, name]) => <a className="jump" key={id} href={'#' + id} onClick={jump}>{name}</a>)}
+            {account.role !== 'customer' && <Link href="/market" asChild><a>Marketplace</a></Link>}
+            {pages}
+          </nav>
         </div>
       </div>
-      <div className="hg-readout">
-        <SampleReading key={selected} sensor={sensor} />
-        {ready && !reduced && <button className="hg-play" aria-label={paused ? 'Resume animation' : 'Pause animation'}
-          onClick={() => setPaused(value => !value)}>
-          {paused ? <Play size={18} color={theme.text} /> : <Pause size={18} color={theme.text} />}
-        </button>}
+    </header>
+    <main>
+      <div className="story" data-grow-story="">
+        <div className="slides">
+          <section id="station" tabIndex={-1}>
+            <div className="step"><b>01</b> Your growing station</div>
+            <h1>Grow without <br /><em>soil.</em></h1>
+            <p>Connect your hydroponic station to HyGrow. Track water quality, air conditions and crop growth.</p>
+            <div className="actions">
+              <a href="#water" className="primary" onClick={jump}>Take the tour <ArrowRight className="down" /></a>
+              <a href="#start" className="secondary" onClick={jump}>Get started <ArrowRight /></a>
+            </div>
+          </section>
+          <section id="water" tabIndex={-1}>
+            <div className="step"><b>02</b> Sensor readings</div>
+            <h2>Look below <br /><em>the leaves.</em></h2>
+            <p>Choose a sensor to see a day of readings. Set your own limits in the app to catch changes early.</p>
+            <div className="metrics" role="group" aria-label="Choose a sample reading">
+              {channels.map((metric, i) => <button key={metric.name} aria-pressed={channel === i} onClick={() => setChannel(i)}>
+                {metric.name} <b>{metric.value}</b>
+              </button>)}
+            </div>
+            <a className="next" href="#grow" onClick={jump}>Watch the crop grow <ArrowRight className="down" /></a>
+          </section>
+          <section id="grow" tabIndex={-1}>
+            <div className="step"><b>03</b> Crop log</div>
+            <h2>From seedling <br /><em>to harvest.</em></h2>
+            <p>Move through a sample crop log. In your own log, add photos, check leaf health and record each harvest.</p>
+            <div className="timeline" role="group" aria-label="Sample crop timeline">
+              <label htmlFor="age">Lettuce <output id="day">Day {day}</output></label>
+              <input type="range" min="1" max="32" step="1" id="age" aria-label="Lettuce growth day" aria-valuetext={'Day ' + day}
+                value={day} onChange={event => setDay(event.target.valueAsNumber)} />
+              <div className="days">{[1, 16, 32].map((d,i) => <button key={d} data-day={d} aria-pressed={day === d}
+                onClick={() => setDay(d)}>{['Seedling', 'Leaf growth', 'Harvest'][i]}</button>)}</div>
+            </div>
+            <a href="#start" className="primary" onClick={jump}>Get started <ArrowRight className="down" /></a>
+          </section>
+        </div>
+        <aside className="visual" aria-label="Interactive growing station">
+          <div className="stage">
+            <div className="orbit" aria-hidden="true"><i /><i /><i /><i /></div>
+            {!ready && <img id="poster" src={require('../../assets/images/grow-station.webp').uri} alt="A hydroponic growing station" />}
+            <canvas ref={canvas} role="img" aria-hidden={!ready} aria-label="3D lettuce garden with roots and recirculating water" />
+            <div className="caption">
+              <span id="mark">{chapter === 1 ? <Droplet /> : <Sprout />}
+                <span>{chapter === 1 ? 'Root zone' : chapter === 2 ? 'Lettuce · Day ' + day : 'Lettuce'}</span>
+              </span>
+              {ready && !reduced && <button id="motion" aria-label={paused ? 'Resume animation' : 'Pause animation'}
+                onClick={() => setPaused(!paused)}>{paused ? <Play /> : <Pause />}</button>}
+            </div>
+            {chapter === 1 && <div className="telemetry" id="telemetry" aria-live="polite">
+              <span>{sensor.name}</span><strong>{sensor.value}</strong><span>24 h sample</span>
+              <svg aria-hidden="true" viewBox="0 0 250 60"><path key={sensor.name} pathLength={1} d={sensor.path} /></svg>
+            </div>}
+          </div>
+        </aside>
       </div>
-    </div>
-  );
-}
-
-export function SensorSamples() {
-  const theme = useThemeColors();
-  const group = useRef<HTMLDivElement>(null);
-  const [show, setShow] = useState(false);
-  useEffect(() => {
-    if (typeof IntersectionObserver === 'undefined') return;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) return;
-      setShow(true);
-      observer.disconnect();
-    }, { threshold: .2 });
-    observer.observe(group.current!);
-    return () => observer.disconnect();
-  }, []);
-  return <div className="hg-samples" ref={group} data-show={show}>
-    <p>Sample readings over 24 hours</p>
-    {channels.map(({ label, key, data, unit, tip }) => (
-      <div key={key}>
-        <span>{label}</span>
-        <strong>{data[data.length - 1]} {unit}</strong>
-        <div style={{ color: theme.sensor[key] }}><Trace data={data} label={label} /></div>
-        <small>{Math.min(...data)}–{Math.max(...data)} {unit}</small>
-        <span className="hg-tip">{tip}</span>
-      </div>
-    ))}
+      <section id="start" tabIndex={-1}>
+        <div className="get">
+          <div className="step"><Sprout /> HyGrow</div>
+          <h2>Get <em>started.</em></h2>
+          <nav aria-label="Ways to get started" className="paths">
+            <div>
+              <Link href={farmer ? '/dashboard' : account.role === 'customer' ? '/orders' : '/signup'} asChild>
+                <a><b>{farmer ? 'Open dashboard' : account.role === 'customer' ? 'My orders' : 'Set up a farm'}</b><ArrowRight /></a>
+              </Link>
+              <span>{farmer ? 'Check your stations and crops.' : account.role === 'customer' ? 'Track your purchases.' : 'Create a grower account and pair your station.'}</span>
+            </div>
+            <div><Link href="/market" asChild><a><b>Shop local produce</b><ArrowRight /></a></Link>
+              <span>Find fresh harvests from nearby growers.</span></div>
+          </nav>
+        </div>
+      </section>
+    </main>
+    <footer><b>HyGrow</b>{pages}</footer>
   </div>;
 }

@@ -11,25 +11,18 @@ import { KeyboardAvoidingView,
   useWindowDimensions,
 } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
-import {
-  Mail,
-  Send,
-  CheckCircle2,
-  MapPin,
-  Clock,
-  Phone,
-  Sparkles,
-  Building,
-  ShieldCheck,
-  Headphones,
-} from 'lucide-react-native';
+import { Send, CheckCircle2, ArrowRight } from 'lucide-react-native';
+import { PublicIntro } from '../src/components/public/PublicIntro';
 import { PublicHeader } from '../src/components/public/PublicHeader';
 import { PublicFooter } from '../src/components/public/PublicFooter';
 import { PressableScale } from '../src/components/PressableScale';
 import { sendContactMessage } from '../src/services/contactMessages';
-import { displayFont, useThemeColors, buttonLabelAlignment } from '../src/theme/theme';
+import { useThemeColors, buttonLabelAlignment } from '../src/theme/theme';
 
 const FACILITY_TYPES = [
+  'General question',
+  'Shopping and orders',
+  'Device help',
   'Commercial Polyhouse',
   'Indoor Vertical Farm',
   'Urban Balcony / Micro',
@@ -45,7 +38,7 @@ export default function ContactScreen() {
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [facilityType, setFacilityType] = useState('Commercial Polyhouse');
+  const [facilityType, setFacilityType] = useState('General question');
   const [phone, setPhone] = useState('');
   const [message, setMessage] = useState('');
   const [isSending, setIsSending] = useState(false);
@@ -91,83 +84,15 @@ export default function ContactScreen() {
       <PublicHeader activeRoute="contact" />
 
       <ScrollView testID="public-page-content" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-        {/* Hero Section */}
-        <View style={styles.heroSection}>
-          <View style={styles.heroPanel} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
-            <View style={styles.heroBadge}>
-              <Mail size={12} color={themeColors.accent} />
-              <Text style={styles.heroBadgeText}>DIRECT AGRONOMY & PILOT CONSULTATION</Text>
-            </View>
-            <Text style={styles.heroTitle} accessibilityRole="header" aria-level={1}>
-              Connect with <Text style={styles.heroTitleAccent}>HyGrow Engineers</Text>
-            </Text>
-            <Text style={styles.heroSub}>
-              Ask about a HyGrow station, the app, or the marketplace.
-            </Text>
-          </View>
-        </View>
-
-        {/* Main Content: Split Grid */}
         <View style={styles.mainGrid}>
-          {/* Left Column: Direct Contact Details & Badges */}
-          <View style={styles.detailsColumn}>
-            <View style={styles.detailCard} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
-              <View style={styles.cardHeaderRow}>
-                <View style={styles.iconCircle}>
-                  <Headphones size={20} color={themeColors.accent} />
-                </View>
-                <View style={styles.detailCopy}>
-                  <Text style={styles.cardHeading}>Global Agronomy Support</Text>
-                  <Text style={styles.cardSub}>Active Mon–Sat · 08:00–20:00 IST</Text>
-                </View>
-              </View>
-
-              <View style={styles.contactItem}>
-                <Mail size={16} color={themeColors.primaryLight} />
-                <View style={styles.detailCopy}>
-                  <Text style={styles.contactLabel}>Engineering & Advisory</Text>
-                  <Text style={styles.contactVal}>support@hygrow.tech</Text>
-                </View>
-              </View>
-
-              <View style={styles.contactItem}>
-                <Building size={16} color={themeColors.primaryLight} />
-                <View style={styles.detailCopy}>
-                  <Text style={styles.contactLabel}>Commercial & Polyhouse Pilots</Text>
-                  <Text style={styles.contactVal}>enterprise@hygrow.tech</Text>
-                </View>
-              </View>
-
-              <View style={styles.contactItem}>
-                <MapPin size={16} color={themeColors.primaryLight} />
-                <View style={styles.detailCopy}>
-                  <Text style={styles.contactLabel}>R&D Facility & Hardware Lab</Text>
-                  <Text style={styles.contactVal}>AgriTech Corridor, Bengaluru, India</Text>
-                </View>
-              </View>
-            </View>
-
-            {/* SLA Response Guarantee Card */}
-            <View style={styles.slaCard} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
-              <View style={styles.slaPill}>
-                <View style={styles.slaDot} />
-                <Text style={styles.slaPillText}>RAPID DISPATCH DESK</Text>
-              </View>
-              <Text style={styles.slaTitle}>Under 2-Hour Response Time</Text>
-              <Text style={styles.slaDesc}>
-                All technical inquiries and crop nutrient queries are routed directly to certified CEA (Controlled-Environment Agriculture) engineers.
-              </Text>
-            </View>
+          <View style={styles.intro}>
+            <PublicIntro title="Get in" accent="touch." subtitle="Ask about a growing station, get help with your account or tell us about an order." />
+            {width >= 800 && <PressableScale accessibilityRole="button" onPress={() => router.push('/faq')} style={styles.help}>
+              <Text style={styles.helpText}>Browse common questions</Text><ArrowRight color={themeColors.accent} size={17} />
+            </PressableScale>}
           </View>
-
-          {/* Right Column: Inquiry Transmission Form */}
           <View style={styles.formColumn}>
             <View style={styles.formCard} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
-              <Text style={styles.formTitle}>Transmit Project Inquiry</Text>
-              <Text style={styles.formSub}>
-                Fill in your parameters and our team will prepare a customized hardware configuration or produce dispatch estimate.
-              </Text>
-
               {Boolean(formError) && <Text accessibilityRole="alert" style={[styles.successText, { color: themeColors.danger }]}>{formError}</Text>}
               {Boolean(successMessage) && (
                 <View style={styles.successContainer}>
@@ -177,10 +102,10 @@ export default function ContactScreen() {
               )}
 
               <View style={styles.formGroup}>
-                <Text style={styles.inputLabel}>Full Name *</Text>
+                <Text style={styles.inputLabel}>Full name *</Text>
                 <TextInput
                   style={styles.input}
-                  placeholder="e.g. Dr. Jane Smith"
+                  accessibilityLabel="Full name" autoComplete="name" placeholder="Your name…"
                   placeholderTextColor={themeColors.textMuted}
                   value={name}
                   onChangeText={setName}
@@ -188,10 +113,10 @@ export default function ContactScreen() {
               </View>
 
               <View style={styles.formGroup}>
-                <Text style={styles.inputLabel}>Work or Personal Email *</Text>
+                <Text style={styles.inputLabel}>Email *</Text>
                 <TextInput
                   style={styles.input}
-                  placeholder="jane@organization.com"
+                  accessibilityLabel="Email address" autoComplete="email" placeholder="you@example.com"
                   placeholderTextColor={themeColors.textMuted}
                   value={email}
                   onChangeText={setEmail}
@@ -201,10 +126,10 @@ export default function ContactScreen() {
               </View>
 
               <View style={styles.formGroup}>
-                <Text style={styles.inputLabel}>Phone / WhatsApp (Optional)</Text>
+                <Text style={styles.inputLabel}>Phone (optional)</Text>
                 <TextInput
                   style={styles.input}
-                  placeholder="+91 98765 43210"
+                  accessibilityLabel="Phone" autoComplete="tel" placeholder="Your phone number…"
                   placeholderTextColor={themeColors.textMuted}
                   value={phone}
                   onChangeText={setPhone}
@@ -213,13 +138,13 @@ export default function ContactScreen() {
               </View>
 
               <View style={styles.formGroup}>
-                <Text style={styles.inputLabel}>Facility / Project Type</Text>
+                <Text style={styles.inputLabel}>What do you need help with?</Text>
                 <View style={styles.facilityPillsRow}>
                   {FACILITY_TYPES.map((type) => {
                     const isSelected = facilityType === type;
                     return (
                       <PressableScale
-                        key={type}
+                        key={type} accessibilityRole="button" accessibilityState={{ selected:isSelected }} aria-pressed={isSelected}
                         onPress={() => setFacilityType(type)}
                         style={[styles.facilityPill, isSelected && styles.facilityPillActive]}
                         activeScale={0.96}
@@ -239,10 +164,10 @@ export default function ContactScreen() {
               </View>
 
               <View style={styles.formGroup}>
-                <Text style={styles.inputLabel}>Project Parameters / Message *</Text>
+                <Text style={styles.inputLabel}>Message *</Text>
                 <TextInput
                   style={[styles.input, styles.textArea]}
-                  placeholder="Detail your hydroponic rack dimensions, crop targets (e.g. Romaine, Basil), target plant sites, or produce procurement schedule..."
+                  accessibilityLabel="Message" placeholder="How can we help? Avoid sharing passwords or payment details."
                   placeholderTextColor={themeColors.textMuted}
                   value={message}
                   onChangeText={setMessage}
@@ -253,7 +178,7 @@ export default function ContactScreen() {
               </View>
 
               <PressableScale
-                style={styles.submitBtn}
+                accessibilityRole="button" style={styles.submitBtn}
                 onPress={handleSubmit}
                 disabled={isSending}
                 activeScale={0.97}
@@ -262,7 +187,7 @@ export default function ContactScreen() {
                   <ActivityIndicator color={themeColors.actionText} />
                 ) : (
                   <View style={styles.submitBtnInner}>
-                    <Text style={styles.submitBtnText}>Transmit Inquiry</Text>
+                    <Text style={styles.submitBtnText}>Send message</Text>
                     <Send size={15} color={themeColors.actionText} />
                   </View>
                 )}
@@ -282,194 +207,22 @@ const createStyles = (themeColors, width = 360) => {
   return StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: 'transparent',
+    backgroundColor: themeColors.background,
   },
   scrollContent: {
     flexGrow: 1,
   },
-  heroSection: {
-    paddingVertical: isMobile ? 32 : 56,
-    paddingHorizontal: isMobile ? 16 : 24,
-    alignItems: 'center',
-  },
-  heroPanel: {
-    backgroundColor: themeColors.highlight,
-    maxWidth: 900,
-    width: '100%',
-    alignItems: 'center',
-    padding: isMobile ? 20 : 32,
-    borderRadius: isMobile ? 18 : 24,
-    borderWidth: 1,
-    borderColor: themeColors.border,
-  },
-  heroBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: themeColors.activeTint,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 9999,
-    borderWidth: 1,
-    borderColor: themeColors.border,
-    marginBottom: 16,
-  },
-  heroBadgeText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: themeColors.accent,
-    letterSpacing: 0.8,
-  },
-  heroTitle: {
-    fontFamily: displayFont,
-    fontSize: isMobile ? 26 : 34,
-    fontWeight: '700',
-    color: themeColors.text,
-    letterSpacing: -0.5,
-    textAlign: 'center',
-    marginBottom: 14,
-  },
-  heroTitleAccent: {
-    color: themeColors.accent,
-  },
-  heroSub: {
-    fontSize: isMobile ? 13 : 15,
-    color: themeColors.textSecondary,
-    lineHeight: isMobile ? 20 : 24,
-    textAlign: 'center',
-    maxWidth: 720,
-  },
-  mainGrid: {
-    maxWidth: 1240,
-    marginHorizontal: 'auto',
-    width: '100%',
-    paddingHorizontal: isMobile ? 16 : 24,
-    marginBottom: isMobile ? 36 : 64,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: isMobile ? 20 : 32,
-  },
-  detailsColumn: {
-    flex: 1,
-    minWidth: isMobile ? '100%' : 300,
-    gap: 24,
-  },
-  detailCard: {
-    backgroundColor: themeColors.surface,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: themeColors.border,
-    padding: isMobile ? 20 : 28,
-  },
-  cardHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    marginBottom: 24,
-  },
-  iconCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: themeColors.activeTint,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: themeColors.border,
-  },
-  detailCopy: { flex: 1, minWidth: 0 },
-  cardHeading: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: themeColors.text,
-  },
-  cardSub: {
-    fontSize: 13,
-    color: themeColors.textSecondary,
-    marginTop: 2,
-  },
-  contactItem: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-    paddingVertical: 12,
-    borderTopWidth: 1,
-    borderTopColor: themeColors.border,
-  },
-  contactLabel: {
-    fontSize: 12,
-    color: themeColors.textMuted,
-    fontWeight: '600',
-  },
-  contactVal: {
-    fontSize: 15,
-    color: themeColors.text,
-    fontWeight: '600',
-    marginTop: 2,
-  },
-  slaCard: {
-    backgroundColor: themeColors.surface,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: themeColors.border,
-    padding: 24,
-  },
-  slaPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: themeColors.activeTint,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 9999,
-    alignSelf: 'flex-start',
-    marginBottom: 10,
-  },
-  slaDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: themeColors.leaf,
-  },
-  slaPillText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: themeColors.accent,
-    letterSpacing: 0.6,
-  },
-  slaTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: themeColors.text,
-    marginBottom: 6,
-  },
-  slaDesc: {
-    fontSize: 14,
-    color: themeColors.textSecondary,
-    lineHeight: 20,
-  },
-  formColumn: {
-    flex: 1.4,
-    minWidth: isMobile ? '100%' : 300,
-  },
+  mainGrid:{ width:'90%', maxWidth:1180, alignSelf:'center', flexDirection:width < 800 ? 'column':'row', alignItems:'flex-start', gap:width < 800 ? 0 : 56, paddingTop:width < 800 ? 0 : 36 },
+  intro:width < 800 ? { width:'100%' } : { flex:1 },
+  formColumn:width < 800 ? { width:'100%' } : { flex:1.4 },
+  help:{ flexDirection:'row', alignItems:'center', gap:10, minHeight:44 },
+  helpText:{ color:themeColors.accent, fontSize:16, fontWeight:'700' },
   formCard: {
     backgroundColor: themeColors.surface,
     borderRadius: 20,
     borderWidth: 1,
     borderColor: themeColors.border,
     padding: isMobile ? 20 : 32,
-  },
-  formTitle: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: themeColors.text,
-    marginBottom: 6,
-  },
-  formSub: {
-    fontSize: 14,
-    color: themeColors.textSecondary,
-    lineHeight: 20,
-    marginBottom: 24,
   },
   successContainer: {
     flexDirection: 'row',
@@ -486,24 +239,25 @@ const createStyles = (themeColors, width = 360) => {
     color: themeColors.accent,
     fontSize: 14,
     fontWeight: '600',
-    flex: 1,
+    flexShrink:1, marginBottom:10,
   },
   formGroup: {
     marginBottom: 18,
   },
   inputLabel: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
     color: themeColors.primaryLight,
     marginBottom: 8,
   },
   input: {
+    minHeight: 48,
     backgroundColor: themeColors.surfaceMuted,
     borderRadius: 10,
     paddingHorizontal: 16,
     paddingVertical: 12,
     color: themeColors.text,
-    fontSize: 15,
+    fontSize: 16,
     borderWidth: 1,
     borderColor: themeColors.border,
   },
@@ -516,7 +270,7 @@ const createStyles = (themeColors, width = 360) => {
     gap: 8,
   },
   facilityPill: {
-    backgroundColor: themeColors.surfaceMuted,
+    minHeight:44, justifyContent:'center',
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 8,
@@ -524,21 +278,22 @@ const createStyles = (themeColors, width = 360) => {
     borderColor: themeColors.border,
   },
   facilityPillActive: {
-    backgroundColor: themeColors.action,
+    backgroundColor: themeColors.activeTint,
     borderColor: themeColors.borderActive,
   },
   facilityPillText: {
-    fontSize: 13,
+    fontSize: 14,
     color: themeColors.textSecondary,
     fontWeight: '600',
   },
   facilityPillTextActive: {
-    color: themeColors.actionText,
+    color: themeColors.accent,
     fontWeight: '700',
   },
   submitBtn: {
     backgroundColor: themeColors.action,
-    borderRadius: 12,
+    borderRadius: 10,
+    minHeight: 48,
     paddingVertical: 14,
     alignItems: 'center',
     marginTop: 8,
@@ -550,7 +305,7 @@ const createStyles = (themeColors, width = 360) => {
   },
   submitBtnText: {
     ...buttonLabelAlignment,
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '800',
     color: themeColors.actionText,
   },

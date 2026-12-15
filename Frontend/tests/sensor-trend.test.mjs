@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { plantTrendPoints } from '../src/utils/plantTrendPoints.ts';
 import { createFarmDayStart, nextCalendarDay, plantLogWindow } from '../src/utils/plantLogWindow.ts';
 import { recentDashboardHistory } from '../src/utils/dashboardTelemetry.ts';
-import { dashboardSensorRows } from '../src/utils/dashboardLayout.ts';
+import { dashboardPageLayout, dashboardSensorRows } from '../src/utils/dashboardLayout.ts';
 
 test('dashboard charts discard a two-day browser gap and keep gaps within the recent readings', () => {
   const hour = 3600_000;
@@ -27,6 +27,10 @@ test('dashboard fills each row and gives larger text room on narrow screens', ()
   assert.deepEqual(dashboardSensorRows(7, 700, 12, 1), [2, 2, 2, 1]);
   assert.deepEqual(dashboardSensorRows(7, 358, 8, 1), [1, 1, 1, 1, 1, 1, 1]);
   assert.deepEqual(dashboardSensorRows(3, 300, 8, 1.4), [1, 1, 1]);
+  assert.deepEqual(dashboardSensorRows(7, 1196, 16, 1, true), [4, 3]);
+  assert.deepEqual(dashboardSensorRows(8, 1040, 16, 1, true), [4, 4]);
+  assert.deepEqual(dashboardSensorRows(9, 650, 12, 1, true), [3, 3, 3]);
+  assert.deepEqual(dashboardSensorRows(7, 1040, 16, 1.3, true), [3, 2, 2]);
   assert.deepEqual(dashboardSensorRows(0, 700, 12, 1), []);
 });
 
@@ -109,4 +113,12 @@ test('the curve passes through each actual point and cannot generate a new peak'
   const points = [{ x: 0, y: 0.5 }, { x: 0.25, y: 0 }, { x: 1, y: 1 }];
   assert.equal(sensorTrendPath(points, 110, 30, 5), 'M5,15 C17.5,15 17.5,5 30,5 C67.5,5 67.5,25 105,25');
   assert.equal(sensorTrendPath(points.slice(0, 2), 110, 30, 5), 'M5,15 L30,5');
+});
+
+test('dashboard fits the reading grid to the measured space and keeps short pages reachable', () => {
+  assert.deepEqual(dashboardPageLayout(2, 416, 16, 1), { perPage: 2, pageCount: 1, tight: false });
+  assert.deepEqual(dashboardPageLayout(3, 320, 8, 1), { perPage: 3, pageCount: 1, tight: true });
+  assert.deepEqual(dashboardPageLayout(8, 420, 8, 1), { perPage: 3, pageCount: 3, tight: true });
+  assert.equal(dashboardPageLayout(7, 140, 8, 1.3).pageCount, 7);
+  assert.equal(dashboardPageLayout(0, 0, 8, 1).pageCount, 1);
 });

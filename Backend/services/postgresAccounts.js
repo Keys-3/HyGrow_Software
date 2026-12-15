@@ -6,7 +6,7 @@ import { normalizePhone } from './accountPhone.js';
 
 const derive = promisify(scrypt);
 const scryptParameters = { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
-export const accountColumns = 'uid, email, email_verified_at, name, phone, phone_region, phone_country_code, phone_national_number, role, created_at, preferences, password_hash, google_subject, profile_details';
+export const accountColumns = 'uid, email, email_verified_at, name, phone, phone_region, phone_country_code, phone_national_number, role, created_at, preferences, password_hash, google_subject, profile_details, delivery_addresses, address_revision';
 const detailLimits = { address: 500, city: 100, state: 100, pincode: 20, farm_name: 100, farm_location: 200 };
 const sensorFlags = new Set(['temperature', 'humidity', 'ph', 'tds', 'waterLevel', 'lightIntensity', 'vpd', 'waterTemp']);
 const roles = ['farmer', 'customer', 'admin'];
@@ -28,6 +28,8 @@ export const postgresAccountsSchema = `
     created_at timestamptz NOT NULL
   );
   ALTER TABLE hygrow_accounts ADD COLUMN IF NOT EXISTS preferences jsonb NOT NULL DEFAULT '{}'::jsonb;
+  ALTER TABLE hygrow_accounts ADD COLUMN IF NOT EXISTS delivery_addresses jsonb NOT NULL DEFAULT '[]'::jsonb;
+  ALTER TABLE hygrow_accounts ADD COLUMN IF NOT EXISTS address_revision integer NOT NULL DEFAULT 0;
   ALTER TABLE hygrow_accounts ADD COLUMN IF NOT EXISTS profile_details jsonb NOT NULL DEFAULT '{}'::jsonb;
   ALTER TABLE hygrow_accounts ADD COLUMN IF NOT EXISTS google_subject varchar(255);
   ALTER TABLE hygrow_accounts ADD COLUMN IF NOT EXISTS email_verified_at timestamptz;
@@ -112,6 +114,9 @@ export function publicAccount(row) {
     hasPassword: row.password_hash != null, googleLinked: row.google_subject != null, emailVerified: row.email_verified_at != null,
     ...(row.phone_region && { phoneRegion: row.phone_region, phoneCountryCode: row.phone_country_code, phoneNationalNumber: row.phone_national_number }),
     ...(Object.keys(row.profile_details ?? {}).length > 0 && { profileDetails: row.profile_details }),
+    ...(row.role === 'customer' && row.address_revision > 0 && {
+      deliveryAddresses: row.delivery_addresses, addressBookRevision: row.address_revision,
+    }),
     ...(row.preferences && { preferences: row.preferences }) };
 }
 
@@ -133,6 +138,25 @@ export function checkedProfileDetails(details) {
   return Object.fromEntries(Object.entries(details).map(([field, value]) => [
     field, checkedText(typeof value === 'string' ? value.trim() : value, field.replace('_', ' '), detailLimits[field], true) || null,
   ]));
+}
+
+export function checkedAddresses(input) {
+  if (!Array.isArray(input) || input.length > 10) throw new HttpError(400, 'Save up to 10 delivery addresses.');
+  return input.map(item => {
+    validateFields(item, ['label', 'recipient', 'phone', 'address', 'city', 'state', 'pincode']);
+    const phone = checkedText(item.phone, 'delivery phone', 30, true);
+    if (phone && (!/^[+() 0-9-]+$/.test(phone) || phone.replace(/\D/g, '').length < 7)) {
+      throw new HttpError(400, 'Enter a valid delivery phone number.');
+    }
+    const recipient = checkedText(item.recipient, 'recipient', 100);
+    const address = checkedText(item.address, 'street address', 500);
+    if ([recipient, phone, address].filter(Boolean).join(', ').length > 500) {
+      throw new HttpError(400, 'Shorten the address and contact details to 500 characters.');
+    }
+    return { label: checkedText(item.label, 'address label', 40), recipient, phone, address,
+      city: checkedText(item.city, 'city', 100), state: checkedText(item.state, 'state', 100),
+      pincode: checkedText(item.pincode, 'postal code', 20) };
+  });
 }
 
 export function normalizeEmail(value) {
@@ -352,6 +376,30 @@ export function createPostgresAccounts(pool, { now = () => new Date(), sessionLi
       if (!result.rows[0] && hasPhone) {
         const { rows } = await pool.query('SELECT 1 FROM hygrow_account_sessions WHERE token_hash = $1 AND expires_at > $2', [tokenHash, now()]);
         if (rows.length) throw new HttpError(403, 'Change your phone under Settings → Account.');
+      }
+      return signedInAccount(result.rows[0]);
+    },
+
+    async saveAddresses(token, body) {
+      const tokenHash = requireToken(token);
+      validateFields(body, ['addresses', 'revision']);
+      const addresses = checkedAddresses(body.addresses);
+      if (!Number.isSafeInteger(body.revision) || body.revision < 0 || body.revision > 2147483646) {
+        throw new HttpError(400, 'Invalid address revision.');
+      }
+      // The first address is the default. Retire the single legacy address on migration.
+      const result = await pool.query({
+        name: 'hygrow-customer-addresses',
+        text: `UPDATE hygrow_accounts SET delivery_addresses = $3::jsonb, address_revision = address_revision + 1,
+          profile_details = profile_details - 'address' - 'city' - 'state' - 'pincode'
+          WHERE uid = (SELECT account_uid FROM hygrow_account_sessions WHERE token_hash = $1 AND expires_at > $2)
+            AND role = 'customer' AND address_revision = $4 RETURNING ${accountColumns}`,
+        values: [tokenHash, now(), JSON.stringify(addresses), body.revision],
+      });
+      if (!result.rows[0]) {
+        const account = await this.verifyToken(token);
+        if (account.role !== 'customer') throw new HttpError(403, 'Sign in as a customer to save addresses.');
+        throw new HttpError(409, 'Your addresses changed on another device. Reload before editing.');
       }
       return signedInAccount(result.rows[0]);
     },

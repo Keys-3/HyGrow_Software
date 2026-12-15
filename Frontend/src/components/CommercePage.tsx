@@ -42,7 +42,7 @@ export function CommerceToolbar({ search, onSearch, searchLabel, filters, select
   const { width, fontScale = 1 } = useWindowDimensions();
   const effectiveWidth = width / fontScale;
   const compact = effectiveWidth < 720;
-  const perRow = effectiveWidth < 300 ? 2 : compact ? 3 : Math.max(1, filters.length);
+  const perRow = effectiveWidth < 300 ? 2 : compact ? (filters.length === 4 ? 2 : 3) : Math.max(1, filters.length);
   const rows = Array.from({ length: Math.ceil(filters.length / perRow) }, (_, row) => filters.slice(row * perRow, (row + 1) * perRow));
   return <View style={styles.toolbar}>
     <View style={styles.search} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>

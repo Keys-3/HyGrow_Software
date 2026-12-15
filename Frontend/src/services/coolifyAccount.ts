@@ -69,7 +69,11 @@ function accountUser(value: unknown): User {
   } as User['preferences'];
   const details = record(profileDetails);
   const savedDetails = Object.fromEntries(profileDetailKeys.map(key => [key, typeof details[key] === 'string' ? details[key] : undefined]));
-  return { id: uid, name, email, phone: phone ?? undefined, role, created_at: createdAt, preferences: savedPreferences, ...savedDetails,
+  const book = record(value);
+  const deliveryAddresses = Array.isArray(book.deliveryAddresses) ? book.deliveryAddresses.filter(row =>
+    ['label','recipient','phone','address','city','state','pincode'].every(key => typeof record(row)[key] === 'string')) : [];
+  return { ...(role === 'customer' && typeof book.addressBookRevision === 'number' &&
+    { deliveryAddresses, addressBookRevision: book.addressBookRevision }), id: uid, name, email, phone: phone ?? undefined, role, created_at: createdAt, preferences: savedPreferences, ...savedDetails,
     ...(typeof hasPassword === 'boolean' && { hasPassword }), ...(typeof googleLinked === 'boolean' && { googleLinked }),
     ...(typeof emailVerified === 'boolean' && { emailVerified }),
     ...(typeof phoneRegion === 'string' && typeof phoneCountryCode === 'string' && typeof phoneNationalNumber === 'string' &&
@@ -418,6 +422,16 @@ export async function logoutCoolifyAccount() {
   if (credentials) await requestAccount('/logout', 'POST', undefined, credentials.token);
   assertCurrent(expected);
   if (credentials) await clearSession(false, credentials);
+}
+
+export async function saveDeliveryAddresses(user: User, addresses: NonNullable<User['deliveryAddresses']>) {
+  const current = activeSession;
+  if (!current || current.uid !== user.id || user.role !== 'customer') throw new Error('Sign in as a customer to save addresses.');
+  const result = await requestAccount('/addresses', 'PATCH', { addresses, revision:user.addressBookRevision ?? 0 }, current.token);
+  const updated = accountUser(result.user);
+  if (activeSession !== current || updated.id !== user.id) throw new Error('Your sign-in session changed.');
+  if (!updated.addressBookRevision) throw new Error('Your address could not be saved. Try again.');
+  return updated;
 }
 
 export async function updateCoolifyProfile(uid: string, updates: ProfileUpdate) {

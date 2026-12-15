@@ -1,26 +1,64 @@
-import { createContext, useContext, useState, type PropsWithChildren } from 'react';
-import { useRouter } from 'expo-router';
-import { ChevronRight, ShoppingCart } from 'lucide-react-native';
-import { StyleSheet, Text, View } from 'react-native';
-import { borderRadius, spacing, useThemeColors } from '../theme/theme';
-import { PressableScale } from './PressableScale';
+import { useIsFocused } from 'expo-router';
+import { createContext, useContext, useEffect, useState, type PropsWithChildren } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { defaultSearch, mergeLines, restoreLines, type BasketLine } from '../utils/marketShop';
 
-type CartItem = { id: string; title: string };
 type Cart = {
-  items: CartItem[];
-  add: (item: CartItem) => void;
+  items: BasketLine[];
+  ready: boolean;
+  add: (item: Pick<BasketLine, 'id' | 'title'>) => void;
   remove: (id: string) => void;
+  setQuantity: (id: string, quantity: number) => void;
+  filters: typeof defaultSearch;
+  filter: (changes: Partial<typeof defaultSearch>) => void;
 };
 
 const MarketCartContext = createContext<Cart | null>(null);
+const guestKey = 'hygrow.cart.guest';
 
-export function MarketCartProvider({ children }: PropsWithChildren) {
-  const [items, setItems] = useState<CartItem[]>([]);
-  const add = (item: CartItem) => setItems(current =>
-    current.some(entry => entry.id === item.id) ? current : [...current, item]);
+export function MarketCartProvider({ children, customerId }: PropsWithChildren<{ customerId?: string }>) {
+  const [items, setItems] = useState<BasketLine[]>([]);
+  const [ready, setReady] = useState(false);
+  const [filters, setFilters] = useState(defaultSearch);
+  const focused = useIsFocused();
+  const key = customerId ? 'hygrow.cart.customer.' + customerId : guestKey;
+
+  useEffect(() => {
+    if (!focused) { setReady(false); return; }
+    let active = true;
+    async function restore() {
+      try {
+        const account = restoreLines(await AsyncStorage.getItem(key));
+        const guest = customerId ? restoreLines(await AsyncStorage.getItem(guestKey)) : [];
+        if (!active) return;
+        const restored = mergeLines(account, guest);
+        setItems(restored);
+        if (guest.length) {
+          await AsyncStorage.setItem(key, JSON.stringify(restored));
+          await AsyncStorage.removeItem(guestKey);
+        }
+      } catch { /* Private browsing may only allow an in-memory cart. */ }
+      finally { if (active) setReady(true); }
+    }
+    void restore();
+    return () => { active = false; };
+  }, [key, customerId, focused]);
+
+  useEffect(() => {
+    if (ready) void AsyncStorage.setItem(key, JSON.stringify(items)).catch(() => {});
+  }, [items, ready, key]);
+
+  const add: Cart['add'] = ({ id, title }) => setItems(current =>
+    current.some(entry => entry.id === id) ? current : [...current, { id, title, quantity: 1 }]);
   const remove = (id: string) => setItems(current => current.filter(item => item.id !== id));
-
-  return <MarketCartContext.Provider value={{ items, add, remove }}>{children}</MarketCartContext.Provider>;
+  const setQuantity = (id: string, quantity: number) => {
+    if (quantity <= 0) remove(id);
+    else setItems(current => current.map(item => item.id === id ? { ...item, quantity } : item));
+  };
+  const filter: Cart['filter'] = changes => setFilters(current => ({ ...current, ...changes }));
+  return <MarketCartContext.Provider value={{ items, ready, add, remove, setQuantity, filters, filter }}>
+    {children}
+  </MarketCartContext.Provider>;
 }
 
 export function useMarketCart() {
@@ -28,34 +66,3 @@ export function useMarketCart() {
   if (!cart) throw new Error('Market cart requires the marketplace layout.');
   return cart;
 }
-
-export function MarketCartBar() {
-  const router = useRouter();
-  const colors = useThemeColors();
-  const { items } = useMarketCart();
-  if (!items.length) return null;
-
-  const count = `${items.length} ${items.length === 1 ? 'item' : 'items'}`;
-  return (
-    <View pointerEvents="box-none" style={styles.barPosition}>
-      <PressableScale accessibilityRole="button" accessibilityLabel={`View cart, ${count}`}
-        onPress={() => router.push('/market/cart')} style={[styles.bar, { backgroundColor: colors.action }]}>
-        <ShoppingCart size={20} color={colors.actionText} />
-        <Text style={[styles.label, { color: colors.actionText }]}>{count}</Text>
-        <Text style={[styles.action, { color: colors.actionText }]}>View cart</Text>
-        <ChevronRight size={18} color={colors.actionText} />
-      </PressableScale>
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  barPosition: { position: 'absolute', left: spacing.md, right: spacing.md, bottom: spacing.md, alignItems: 'center' },
-  bar: {
-    width: '100%', maxWidth: 360, minHeight: 52, flexDirection: 'row', alignItems: 'center',
-    gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: borderRadius.lg,
-    elevation: 5, boxShadow: '0 4px 16px rgba(0, 0, 0, 0.25)',
-  },
-  label: { flex: 1, fontWeight: '600' },
-  action: { fontWeight: '700' },
-});

@@ -21,9 +21,10 @@ interface InventoryItem {
 }
 
 interface MarketListing {
+  is_demo?: boolean;
   id: string;
   inventory_id: string | null;
-  farmer_id: string;
+  farmer_id: string | null;
   title: string;
   description: string | null;
   category: string;

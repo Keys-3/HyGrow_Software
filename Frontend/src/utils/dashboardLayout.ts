@@ -1,11 +1,24 @@
-export function dashboardSensorRows(count: number, width: number, gap: number, fontScale: number) {
+export function dashboardSensorRows(count: number, width: number, gap: number, fontScale: number, fitDesktop = false) {
   if (!count) return [];
   const scale = Math.max(1, fontScale);
+  const minimum = fitDesktop ? [242, 196, 168] : [320, 245, 180];
   const columns = [4, 3, 2].find((columns, i) =>
-    width >= columns * [320, 245, 180][i] * scale + (columns - 1) * gap,
+    width >= columns * minimum[i] * scale + (columns - 1) * gap,
   ) ?? 1;
   const rows = Math.ceil(count / columns);
   return Array.from({ length: rows }, (_, i) =>
     Math.floor(count / rows) + Number(i < count % rows),
   );
+}
+
+// Reserve a full touch target for pagination only when all rows cannot fit.
+// Never clip a warning or shrink text to squeeze it into a short viewport.
+export function dashboardPageLayout(count: number, height: number, gap: number, fontScale: number) {
+  const minimum = Math.ceil(98 * Math.max(1, fontScale));
+  const rowSpace = (rows: number) => rows * (minimum + gap) - gap;
+  const paged = height > 0 && count > 1 && rowSpace(count) > height;
+  const available = height - (paged ? 52 : 0);
+  const perPage = paged ? Math.max(1, Math.floor((available + gap) / (minimum + gap))) : Math.max(1, count);
+  const pageCount = Math.max(1, Math.ceil(count / perPage));
+  return { perPage, pageCount, tight: height > 0 && (available + gap) / perPage - gap < 175 * Math.max(1, fontScale) };
 }

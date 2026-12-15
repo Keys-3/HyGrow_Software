@@ -8,7 +8,8 @@ import useCoolifyOrders from '../../../src/hooks/useCoolifyOrders';
 import { useNavigationTransition } from '../../../src/components/transitions/ScreenTransitionProvider';
 import { useAccountWorkspace } from '../../../src/components/AccountWorkspace';
 import useAppStore from '../../../src/store/useAppStore';
-import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment } from '../../../src/theme/theme';
+import { useThemeColors, displayFont, spacing, borderRadius, typography, buttonLabelAlignment } from '../../../src/theme/theme';
+import { matchesOrderStatus } from '../../../src/utils/marketShop';
 import { formatDate } from '../../../src/utils/helpers';
 import { getProduceImageSource } from '../../../src/utils/produceImages';
 import PressableScale from '../../../src/components/PressableScale';
@@ -86,6 +87,7 @@ function OrdersScreen({ ordersState }) {
   const searchTerm = search.trim().toLowerCase();
   const filtersApplied = Boolean(searchTerm || selectedStatus !== 'all');
   const isSeller = user?.role === 'farmer';
+  const customer = signedInUser?.role === 'customer';
   const dispatchStatus = 'out_for_delivery';
   const refreshOrders = () => fetchOrders(true);
 
@@ -101,7 +103,7 @@ function OrdersScreen({ ordersState }) {
     { key: dispatchStatus, label: 'Out for delivery' },
     { key: 'delivered', label: 'Delivered' },
     { key: 'cancelled', label: 'Cancelled' },
-    ...([]),
+
   ];
 
   const filteredOrders = useMemo(() => {
@@ -120,14 +122,11 @@ function OrdersScreen({ ordersState }) {
 
     // Status filter
     if (selectedStatus !== 'all') {
-      items = items.filter((o) => {
-        const status = (o.status || 'pending').toLowerCase();
-        return (status === 'shipped' ? 'out_for_delivery' : status) === selectedStatus;
-      });
+      items = items.filter(order => matchesOrderStatus(order.status, selectedStatus));
     }
 
     return items;
-  }, [orders, user, searchTerm, selectedStatus]);
+  }, [orders, searchTerm, selectedStatus]);
 
   if (!user) {
     return (
@@ -152,8 +151,12 @@ function OrdersScreen({ ordersState }) {
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
           <>
-            <CommercePageHeader title="Orders" subtitle={isSeller ? 'Manage incoming orders for your produce.' : 'Track your purchases and delivery.'} actionLabel="Refresh" onAction={refreshOrders} busy={loading} actionIcon={<RefreshCw size={16} color={themeColors.accent} />} />
-            <CommerceToolbar search={search} onSearch={setSearch} searchLabel="Search orders, produce or people" filters={STATUS_TABS} selected={selectedStatus} onSelect={setSelectedStatus} resultLabel={loading && !orders.length ? 'Loading orders…' : filteredOrders.length + ' orders'} />
+            {customer ? <View style={{ flexDirection:'row', alignItems:'center', justifyContent:'space-between', marginBottom:14 }}>
+              <Text accessibilityRole="header" aria-level={1} style={{ fontFamily:displayFont, fontSize:32, fontWeight:'700', color:themeColors.text }}>My orders</Text>
+              <PressableScale accessibilityRole="button" accessibilityLabel="Refresh orders" onPress={refreshOrders}
+                style={{ minHeight:44,minWidth:44, alignItems:'center', justifyContent:'center' }}><RefreshCw size={18} color={themeColors.accent} /></PressableScale>
+            </View> : <CommercePageHeader title="Orders" subtitle={isSeller ? 'Manage incoming orders for your produce.' : 'See your order status and delivery details.'} actionLabel="Refresh" onAction={refreshOrders} busy={loading} actionIcon={<RefreshCw size={16} color={themeColors.accent} />} />}
+            <CommerceToolbar search={search} onSearch={setSearch} searchLabel="Search orders, produce or people" filters={customer ? [STATUS_TABS[0], { key:'active', label:'In progress' }, STATUS_TABS[5], STATUS_TABS[6]] : STATUS_TABS} selected={selectedStatus} onSelect={setSelectedStatus} resultLabel={loading && !orders.length ? 'Loading orders…' : filteredOrders.length + (filteredOrders.length === 1 ? ' order' : ' orders')} />
 
             {/* Error Message */}
             {error ? (
@@ -170,7 +173,7 @@ function OrdersScreen({ ordersState }) {
             {loading && orders.length === 0 ? (
               <View style={styles.loadingContainer}>
                 <ActivityIndicator size="small" color={themeColors.accent} />
-                <Text style={styles.loadingText}>Loading orders...</Text>
+                <Text style={styles.loadingText}>Loading orders…</Text>
               </View>
             ) : null}
           </>

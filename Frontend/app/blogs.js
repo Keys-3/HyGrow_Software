@@ -6,26 +6,22 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  TextInput,
+
   Modal,
   Platform,
   useWindowDimensions,
 } from 'react-native';
-import { Stack, useRouter } from 'expo-router';
+import { Stack } from 'expo-router';
 import {
-  BookOpen,
-  Search,
   Clock,
   Calendar,
   User,
   ArrowRight,
   X,
-  Share2,
-  Sparkles,
   Tag,
 } from 'lucide-react-native';
 import { PublicHeader } from '../src/components/public/PublicHeader';
-import { PublicControlGroup } from '../src/components/public/PublicControlGroup';
+import { PublicIntro, Topics, NoMatches } from '../src/components/public/PublicIntro';
 import { PublicFooter } from '../src/components/public/PublicFooter';
 import { PressableScale } from '../src/components/PressableScale';
 import { displayFont, useThemeColors, buttonLabelAlignment } from '../src/theme/theme';
@@ -116,7 +112,7 @@ const ARTICLES = [
 const CATEGORIES = ['All', 'Agronomy', 'AI & Vision', 'IoT Engineering', 'Farm Economics'];
 
 export default function BlogsScreen() {
-  const router = useRouter();
+
   const themeColors = useThemeColors();
   const { width } = useWindowDimensions();
   const styles = useMemo(() => createStyles(themeColors, width), [themeColors, width]);
@@ -127,9 +123,9 @@ export default function BlogsScreen() {
   const filteredArticles = ARTICLES.filter((article) => {
     const matchesCategory =
       activeCategory === 'All' || article.category.toLowerCase() === activeCategory.toLowerCase();
-    const query = search.toLowerCase();
+    const query = search.trim().toLowerCase();
     const matchesSearch =
-      article.title.toLowerCase().includes(query) ||
+      article.title.toLowerCase().includes(query) || article.category.toLowerCase().includes(query) ||
       article.excerpt.toLowerCase().includes(query) ||
       article.author.toLowerCase().includes(query);
     return matchesCategory && matchesSearch;
@@ -142,77 +138,29 @@ export default function BlogsScreen() {
 
       <ScrollView testID="public-page-content" showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         {/* Hero Section */}
-        <View style={styles.heroSection}>
-          <View style={styles.heroPanel} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
-            <View style={styles.heroBadge}>
-              <BookOpen size={12} color={themeColors.accent} />
-              <Text style={styles.heroBadgeText}>AGRONOMY & NATURE-TECH RESEARCH</Text>
-            </View>
-            <Text style={styles.heroTitle} accessibilityRole="header" aria-level={1}>
-              HyGrow <Text style={styles.heroTitleAccent}>Research & Knowledge</Text>
-            </Text>
-            <Text style={styles.heroSub}>
-              Deep-dive investigations into closed-loop nutrient science, microclimate transpiration, edge AI foliar vision, and vertical farm engineering.
-            </Text>
-          </View>
+        <View style={styles.readingWidth}>
+          <PublicIntro title="Growing" accent="guides." subtitle="Field notes on hydroponics, plant health and farm technology."
+            search={search} onSearch={setSearch} hint="Search research by topic or author" />
+          <Topics topics={CATEGORIES} active={activeCategory} select={setActiveCategory} />
+          {!filteredArticles.length && <NoMatches clear={() => { setSearch(''); setActiveCategory('All'); }} />}
         </View>
-
-        {/* Filter and Search Bar */}
-        <View style={styles.filterSection}>
-          <View style={styles.searchBox}>
-            <Search size={16} color={themeColors.textSecondary} />
-            <TextInput
-              style={styles.searchInput}
-              placeholder="Search agronomy papers, IoT guides, authors..."
-              placeholderTextColor={themeColors.textMuted}
-              value={search}
-              onChangeText={setSearch}
-            />
-            {search.length > 0 && (
-              <PressableScale onPress={() => setSearch('')}>
-                <X size={16} color={themeColors.textSecondary} />
-              </PressableScale>
-            )}
-          </View>
-
-          <PublicControlGroup label="Filter research topics" columns={width < 600 ? 2 : undefined}>
-            {CATEGORIES.map((cat) => {
-              const isActive = activeCategory === cat;
-              return (
-                <PressableScale
-                  key={cat}
-                  onPress={() => setActiveCategory(cat)}
-                  style={[styles.catPill, isActive && styles.catPillActive]}
-                  activeScale={0.96}
-                  accessibilityRole="button"
-                  aria-pressed={isActive}
-                >
-                  <Text style={[styles.catPillText, isActive && styles.catPillTextActive]}>
-                    {cat}
-                  </Text>
-                </PressableScale>
-              );
-            })}
-          </PublicControlGroup>
-        </View>
-
-        {/* Articles Grid */}
         <View style={styles.articlesGrid}>
-          {filteredArticles.map((article) => (
+          {filteredArticles.map((article, index) => (
             <PressableScale
               key={article.id}
-              style={styles.articleCard} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}
+              accessibilityRole="button" accessibilityLabel={article.title}
+              style={[styles.articleCard, index === 0 && width >= 800 && styles.feature]} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}
               onPress={() => setActiveArticle(article)}
               activeScale={0.98}
             >
-              <View style={styles.articleImageWrap}>
+              <View style={[styles.articleImageWrap, index === 0 && width >= 800 && styles.featurePhoto]}>
                 <SafeImage source={article.image} style={styles.articleImage} resizeMode="cover" />
                 <View style={styles.categoryBadge}>
                   <Text style={styles.categoryBadgeText}>{article.category}</Text>
                 </View>
               </View>
 
-              <View style={styles.articleBody}>
+              <View style={[styles.articleBody, index === 0 && width >= 800 && { flex:1 }]}>
                 <View style={styles.metaRow}>
                   <View style={styles.metaItem}>
                     <Calendar size={12} color={themeColors.textSecondary} />
@@ -225,8 +173,8 @@ export default function BlogsScreen() {
                   </View>
                 </View>
 
-                <Text style={styles.articleTitle}>{article.title}</Text>
-                <Text style={styles.articleExcerpt} numberOfLines={3}>
+                <Text style={[styles.articleTitle, index === 0 && width >= 800 && styles.featureTitle]}>{article.title}</Text>
+                <Text style={styles.articleExcerpt}>
                   {article.excerpt}
                 </Text>
 
@@ -266,7 +214,7 @@ export default function BlogsScreen() {
                   <Text style={styles.modalBadgeText}>{activeArticle.category}</Text>
                 </View>
                 <PressableScale
-                  style={styles.closeBtn}
+                  accessibilityRole="button" accessibilityLabel="Close article" style={styles.closeBtn}
                   onPress={() => setActiveArticle(null)}
                   activeScale={0.92}
                 >
@@ -303,7 +251,7 @@ export default function BlogsScreen() {
 
                 <View style={styles.modalActions}>
                   <PressableScale
-                    style={styles.doneBtn}
+                    accessibilityRole="button" style={styles.doneBtn}
                     onPress={() => setActiveArticle(null)}
                     activeScale={0.96}
                   >
@@ -324,138 +272,25 @@ const createStyles = (themeColors, width = 360) => {
   return StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: 'transparent',
+    backgroundColor: themeColors.background,
   },
   scrollContent: {
     flexGrow: 1,
   },
-  heroSection: {
-    paddingVertical: isMobile ? 32 : 56,
-    paddingHorizontal: isMobile ? 16 : 24,
-    alignItems: 'center',
-  },
-  heroPanel: {
-    backgroundColor: themeColors.highlight,
-    maxWidth: 900,
-    width: '100%',
-    alignItems: 'center',
-    padding: isMobile ? 20 : 32,
-    borderRadius: isMobile ? 18 : 24,
-    borderWidth: 1,
-    borderColor: themeColors.border,
-  },
-  heroBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: themeColors.activeTint,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 9999,
-    borderWidth: 1,
-    borderColor: themeColors.border,
-    marginBottom: 16,
-  },
-  heroBadgeText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: themeColors.accent,
-    letterSpacing: 0.8,
-  },
-  heroTitle: {
-    fontFamily: displayFont,
-    fontSize: isMobile ? 26 : 34,
-    fontWeight: '700',
-    color: themeColors.text,
-    letterSpacing: -0.5,
-    textAlign: 'center',
-    marginBottom: 14,
-  },
-  heroTitleAccent: {
-    color: themeColors.accent,
-  },
-  heroSub: {
-    fontSize: isMobile ? 13 : 15,
-    color: themeColors.textSecondary,
-    lineHeight: isMobile ? 20 : 24,
-    textAlign: 'center',
-    maxWidth: 720,
-  },
-  filterSection: {
-    maxWidth: 1240,
-    marginHorizontal: 'auto',
-    width: '100%',
-    paddingHorizontal: isMobile ? 16 : 24,
-    marginBottom: isMobile ? 24 : 36,
-  },
-  searchBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: themeColors.surface,
-    borderRadius: 14,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderWidth: 1,
-    borderColor: themeColors.border,
-    marginBottom: 16,
-    gap: 10,
-  },
-  searchInput: {
-    flex: 1,
-    color: themeColors.text,
-    fontSize: 15,
-  },
-  catPill: {
-    backgroundColor: themeColors.surface,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    minHeight: width < 600 ? 52 : 44,
-    flexGrow: width < 600 ? 1 : undefined,
-    justifyContent: 'center',
-    borderRadius: 9999,
-    borderWidth: 1,
-    borderColor: themeColors.border,
-  },
-  catPillActive: {
-    backgroundColor: themeColors.action,
-    borderColor: themeColors.action,
-  },
-  catPillText: {
-    fontSize: 13,
-    textAlign: 'center',
-    color: themeColors.textSecondary,
-    fontWeight: '600',
-  },
-  catPillTextActive: {
-    color: themeColors.actionText,
-    fontWeight: '700',
-  },
-  articlesGrid: {
-    maxWidth: 1240,
-    marginHorizontal: 'auto',
-    width: '100%',
-    paddingHorizontal: isMobile ? 16 : 24,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: isMobile ? 16 : 24,
-    marginBottom: isMobile ? 36 : 64,
-  },
-  articleCard: {
-    backgroundColor: themeColors.surface,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: themeColors.border,
-    overflow: 'hidden',
-    flex: 1,
-    minWidth: isMobile ? '100%' : 300,
-    maxWidth: isMobile ? '100%' : 390,
-  },
+  readingWidth:{ width:'90%', maxWidth:1240, alignSelf:'center' },
+  articlesGrid:{ width:'90%', maxWidth:1240, alignSelf:'center', flexDirection:'row', flexWrap:'wrap', gap:22 },
+  articleCard:{ overflow:'hidden', minWidth:0, width:isMobile ? '100%' : '48%', flexGrow:1,
+    backgroundColor:themeColors.surface, borderRadius:18, borderColor:themeColors.border, borderWidth:1 },
+  feature:{ width:'100%', flexDirection:'row', alignItems:'stretch' },
+  featurePhoto:{ width:'42%', height:'auto', minHeight:295 },
+  featureTitle:{ fontFamily:displayFont, fontSize:30, lineHeight:37, fontWeight:'600', letterSpacing:-1 },
   articleImageWrap: {
     height: 190,
     position: 'relative',
     backgroundColor: themeColors.surfaceMuted,
   },
   articleImage: {
+    position:'absolute',
     width: '100%',
     height: '100%',
   },
@@ -476,7 +311,7 @@ const createStyles = (themeColors, width = 360) => {
     color: themeColors.accent,
   },
   articleBody: {
-    padding: 20,
+    flexGrow:1, flexShrink:1, minWidth:0, flexBasis:'auto', justifyContent:'center', padding: isMobile ? 16 : 26,
   },
   metaRow: {
     flexDirection: 'row',
@@ -498,8 +333,8 @@ const createStyles = (themeColors, width = 360) => {
     fontSize: 12,
   },
   articleTitle: {
-    fontSize: 18,
-    fontWeight: '800',
+    fontSize: 20,
+    fontWeight: '700',
     color: themeColors.text,
     lineHeight: 24,
     marginBottom: 8,
@@ -527,7 +362,7 @@ const createStyles = (themeColors, width = 360) => {
     justifyContent: 'center',
   },
   authorName: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
     color: themeColors.text,
   },
@@ -569,12 +404,12 @@ const createStyles = (themeColors, width = 360) => {
     gap: 6,
   },
   modalBadgeText: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '800',
     color: themeColors.accent,
   },
   closeBtn: {
-    padding: 6,
+    minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center',
     borderRadius: 8,
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
   },

@@ -1,3 +1,4 @@
+import { useThemeSwitch } from './transitions/ThemeTransition';
 import { BrandIcon } from './BrandIcon';
 import { useMemo, useState, type ComponentRef, type RefObject } from 'react';
 import {
@@ -49,7 +50,7 @@ export function MobileNavDrawer({ width, progress, closeButtonRef, onClose }: Mo
   const user = useAppStore((state) => state.user);
   const farmerFeatures = useAppStore((state) => state.farmerFeatures);
   const isDarkMode = useAppStore((state) => state.isDarkMode);
-  const toggleTheme = useAppStore((state) => state.toggleTheme);
+  const toggleTheme = useThemeSwitch();
   const [hoveredItem, setHoveredItem] = useState<string | null>(null);
   const themeColors = useThemeColors();
   const styles = useMemo(() => createStyles(themeColors, width), [themeColors, width]);
@@ -185,9 +186,9 @@ export function MobileNavDrawer({ width, progress, closeButtonRef, onClose }: Mo
         <View style={[styles.drawerFooter, { paddingBottom: spacing.lg + insets.bottom }]}>
           {/* Theme Toggle Pill */}
           <PressableScale
-            onPress={() => {
+            onPress={(event) => {
               playSelectionHaptic();
-              toggleTheme();
+              toggleTheme(event);
             }}
             onHoverIn={() => setHoveredItem('theme')}
             onHoverOut={() => setHoveredItem(null)}

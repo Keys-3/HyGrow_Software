@@ -1,485 +1,189 @@
-import { BotanicalSprig } from '../../../src/components/BotanicalSprig';
-import { useState, useCallback, useMemo } from 'react';
-import { View, Text, StyleSheet, FlatList, RefreshControl, Platform, useWindowDimensions } from 'react-native';
-import { Link, useFocusEffect, useRouter } from 'expo-router';
-import { AlertCircle, RefreshCw, PackageOpen, LogIn } from 'lucide-react-native';
-import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment } from '../../../src/theme/theme';
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { View, Text, StyleSheet, FlatList, ScrollView, RefreshControl, useWindowDimensions } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { AlertCircle, ArrowDownUp, Check, LayoutGrid, PackageOpen, RefreshCw, SearchX, Tags } from 'lucide-react-native';
+import { useThemeColors, displayFont } from '../../../src/theme/theme';
 import { useAccountWorkspace } from '../../../src/components/AccountWorkspace';
+import SafeImage from '../../../src/components/SafeImage';
+import { getProduceImageSource } from '../../../src/utils/produceImages';
 import MarketListingCard from '../../../src/components/MarketListingCard';
 import SkeletonLoader from '../../../src/components/SkeletonLoader';
 import { PressableScale } from '../../../src/components/PressableScale';
-import { MarketCartBar, useMarketCart } from '../../../src/components/MarketCart';
+import { useMarketCart } from '../../../src/components/MarketCart';
+import { ProduceSearch } from '../../../src/components/MarketNavigation';
 import useInventory from '../../../src/hooks/useInventory';
 import useAppStore from '../../../src/store/useAppStore';
-
-import { CommercePageHeader, CommerceToolbar } from '../../../src/components/CommercePage';
-import { useNavigationTransition } from '../../../src/components/transitions/ScreenTransitionProvider';
+import { defaultSearch, marketLayout, orderOptions, priorPrice, searchProducts } from '../../../src/utils/marketShop';
 import { canOpenMarketInventory, canOpenMarketOrders } from '../../../src/utils/appNavigation';
 
 export default function MarketScreen() {
   const router = useRouter();
-  const navigateWithTransition = useNavigationTransition();
-  const { width: viewportWidth } = useWindowDimensions();
-  const isMobile = viewportWidth < 768;
-  const marketColumns = viewportWidth >= 1000 ? 2 : 1;
-  const themeColors = useThemeColors();
-  const styles = useMemo(() => createStyles(themeColors, isMobile), [themeColors, isMobile]);
+  const { width, fontScale } = useWindowDimensions();
+  const c = useThemeColors();
+  const styles = useMemo(() => createStyles(c), [c]);
   const { listings, loading, error, subscribeToMarketListings, fetchMarketListings } = useInventory();
-
-  const workspace = useAccountWorkspace();
-  const signedInUser = useAppStore((state) => state.user);
-  const user = workspace?.account ?? signedInUser;
-  const isAuthenticated = useAppStore((state) => state.isAuthenticated);
-  const canBrowse = true;
-  const canPublish = isAuthenticated && canOpenMarketInventory(user?.role);
-  const { items } = useMarketCart();
-  const showOrders = isAuthenticated && canOpenMarketOrders(user?.role);
-  const [search, setSearch] = useState('');
-  const [activeCategory, setActiveCategory] = useState('All');
-
-  const [refreshing, setRefreshing] = useState(false);
-
+  const { filters, filter } = useMarketCart();
+  const account = useAppStore(state => state.user);
+  const user = useAccountWorkspace()?.account ?? account;
+  const canBuy = !account || (account.role === 'customer' && user?.role === 'customer');
+  const canPublish = canOpenMarketInventory(user?.role);
+  const availableWidth = width / fontScale - (!canBuy && width >= 768 ? 108 : 0);
+  const mobile = availableWidth < 700;
+  const { sidebar, columns, compact } = marketLayout(availableWidth);
+  const firstLoad = loading && !listings.length;
+  const [sortOpen, setSortOpen] = useState(false);
+  const list = useRef(null);
+  const [now, setNow] = useState(Date.now);
   useFocusEffect(useCallback(() => {
-    if (!canBrowse) return;
-    const unsubscribe = subscribeToMarketListings();
-    return () => {
-      if (typeof unsubscribe === 'function') unsubscribe();
-    };
-  }, [canBrowse, subscribeToMarketListings]));
+    setNow(Date.now());
+    setSortOpen(false);
+    return subscribeToMarketListings();
+  }, [subscribeToMarketListings]));
 
-  const onRefresh = useCallback(async () => {
-    if (!canBrowse) return;
-    setRefreshing(true);
-    try {
-      await fetchMarketListings();
-    } finally {
-      setRefreshing(false);
+  useEffect(() => {
+    const next = Math.min(...listings.map(item => Date.parse(item.deal_until)).filter(time => time > now));
+    if (!Number.isFinite(next)) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(7 * 86400000, Math.max(1, next - Date.now() + 10)));
+    return () => clearTimeout(timer);
+  }, [listings, now]);
+  const categories = useMemo(() => {
+    const groups = new Map();
+    for (const item of listings) {
+      if (filters.deals && !priorPrice(item, now)) continue;
+      const key = item.category.toLowerCase();
+      if (!groups.has(key)) groups.set(key, item);
     }
-  }, [fetchMarketListings, canBrowse]);
+    return [...groups.values()];
+  }, [listings, filters.deals, now]);
+  const hasDemos = listings.some(item => item.is_demo);
+  const products = useMemo(() => searchProducts(listings, filters, now), [listings, filters, now]);
+  const filtered = filters.query.trim() || filters.category || filters.budget || filters.orderable;
+  useEffect(() => { list.current?.scrollToOffset({ offset:0, animated:false }); }, [filters]);
 
-  const availableListings = canBrowse ? listings : [];
-  const firstLoad = canBrowse && loading && availableListings.length === 0;
-  const searchTerm = search.trim().toLowerCase();
-  const filtersApplied = Boolean(searchTerm || activeCategory !== 'All');
-  const emptyAction = !canBrowse
-    ? { label: 'Sign in', run: () => navigateWithTransition('/login', 'Sign In', 'section') }
-    : filtersApplied
-      ? { label: 'Clear filters', run: () => { setSearch(''); setActiveCategory('All'); } }
-      : canPublish
-        ? { label: 'Open available stock', run: () => navigateWithTransition('/inventory', 'Inventory', 'tab') }
-        : { label: 'Refresh listings', run: onRefresh };
-  const filteredListings = availableListings.filter((l) => {
-    const matchesSearch = (l.title || '').toLowerCase().includes(searchTerm) ||
-                          (l.category || '').toLowerCase().includes(searchTerm) ||
-                          (l.farmer_name || '').toLowerCase().includes(searchTerm);
-    const matchesCategory = activeCategory === 'All' || (l.category || '').toLowerCase() === activeCategory.toLowerCase();
-
-    return matchesSearch && matchesCategory;
-  });
-
-  const navigateToDetail = (id) => {
-    if (!canBrowse) {
-      navigateWithTransition('/login', 'Sign In', 'section');
-      return;
-    }
-    router.push(`/(tabs)/market/${id}`);
-  };
-
-  return (
-    <View style={styles.container}>
-      <FlatList
-        keyboardShouldPersistTaps="handled"
-        key={`market-columns-${marketColumns}`}
-        numColumns={marketColumns}
-        columnWrapperStyle={marketColumns > 1 ? styles.listRow : undefined}
-        style={styles.list}
-        ListHeaderComponent={(
-          <View style={styles.webListHeader}>
-            <CommercePageHeader title="Marketplace" subtitle="Browse fresh produce available from growers." actionLabel={canBrowse ? 'Refresh' : 'Sign in'} onAction={canBrowse ? onRefresh : () => navigateWithTransition('/login', 'Sign In', 'section')} busy={refreshing} actionIcon={canBrowse ? <RefreshCw size={16} color={themeColors.accent} /> : undefined}>
-              {!isAuthenticated && !isMobile && <Link href="/" asChild>
-                <PressableScale accessibilityRole="link" style={styles.marketTool}>
-                  <Text style={styles.authBtnText}>{Platform.OS === 'web' ? 'HyGrow website' : 'Back to welcome'}</Text>
-                </PressableScale>
-              </Link>}
-              {!isAuthenticated && canBrowse && <PressableScale accessibilityRole="button" style={styles.marketTool}
-                onPress={() => navigateWithTransition('/login', 'Sign in', 'section')}>
-                <LogIn size={16} color={themeColors.accent} />
-                <Text style={styles.authBtnText}>Sign in</Text>
-              </PressableScale>}
-              {showOrders && <PressableScale accessibilityRole="button" style={styles.marketTool}
-                onPress={() => navigateWithTransition('/orders', 'Orders', user?.role === 'customer' ? 'tab' : 'section')}>
-                <PackageOpen size={17} color={themeColors.accent} />
-                <Text style={styles.authBtnText}>Orders</Text>
-              </PressableScale>}
-            </CommercePageHeader>
-
-            {canBrowse && <CommerceToolbar search={search} onSearch={setSearch} searchLabel="Search produce or grower" filters={['All', 'Vegetables', 'Fruits', 'Herbs', 'Microgreens'].map(category => ({ key: category, label: category }))} selected={activeCategory} onSelect={setActiveCategory} resultLabel={firstLoad ? 'Loading produce…' : filteredListings.length + ' listings'} />}
-
-            {firstLoad ? (
-              <View style={styles.loadingContainer} accessibilityState={{ busy: true }}>
-                <SkeletonLoader height={155} radius={borderRadius.lg} />
-                <Text style={styles.loadingText} accessibilityLiveRegion="polite">Loading listings…</Text>
-              </View>
-            ) : canBrowse && error ? (
-              <View style={styles.errorContainer}>
-                <AlertCircle size={44} color={themeColors.danger} style={{ marginBottom: 12 }} />
-                <Text accessibilityRole="alert" style={styles.errorText}>{error}</Text>
-                <PressableScale accessibilityRole="button" disabled={refreshing}
-                  style={styles.retryBtn} onPress={onRefresh} activeScale={0.96}>
-                  <Text style={styles.retryBtnText}>Try again</Text>
-                </PressableScale>
-              </View>
-            ) : null}
-          </View>
-        )}
-        data={filteredListings}
-          keyExtractor={(item) => item.id}
-          renderItem={({ item }) => (
-            <View style={[styles.listingCell, marketColumns > 1 && styles.listingCellColumn]}>
-              <MarketListingCard
-                listing={{
-                  id: item.id,
-                  title: item.title,
-                  description: item.description,
-                  price: item.price,
-                  currency: item.currency,
-                  unit: item.unit,
-                  category: item.category,
-                  stock: item.stock,
-                  image_url: item.image_url,
-                  imageUrl: item.image_url,
-                  createdAt: item.created_at,
-                  seller: {
-                    name: item.farmer_name || 'Unknown Farm',
-                    location: item.farmer_location,
-                  },
-                }}
-                onPress={() => navigateToDetail(item.id)}
-              />
+  const render = useCallback(({ item }) => <View style={{ width: (100 / columns) + '%', padding: mobile ? 5 : 7 }}>
+    <MarketListingCard listing={item} compact={compact} canBuy={canBuy} now={now} />
+  </View>, [columns, mobile, compact, canBuy, now]);
+  const option = (label, selected, onPress) => <PressableScale key={label} onPress={onPress}
+    accessibilityRole="button" accessibilityState={{ selected }} style={[styles.chip, selected && styles.chosen]}>
+    <Text style={[styles.option, selected && styles.selected]}>{label}</Text>
+  </PressableScale>;
+  const reset = () => { filter(defaultSearch); setSortOpen(false); };
+  const noDeals = filters.deals && !filtered;
+  const categoriesMenu = listings.length > 0 && categories.length > 1 && <>
+    {[null, ...categories].map(item => {
+      const name = item?.category || '';
+      const selected = name === filters.category;
+      return <PressableScale key={name} accessibilityRole="button" accessibilityState={{ selected }}
+        onPress={() => filter({ category:name })} style={[styles.category, !sidebar && styles.tab, selected && styles.highlight]}>
+        {item ? <SafeImage source={getProduceImageSource(item.title, name, item.image_url)}
+          style={sidebar ? styles.thumb : styles.smallThumb} resizeMode="cover" /> :
+          <View style={sidebar ? styles.thumb : styles.smallThumb}><LayoutGrid size={sidebar ? 21 : 18} color={selected ? c.accent : c.textSecondary} /></View>}
+        <Text style={[styles.option, { flexShrink:1 }, selected && styles.link]}>{name || 'All produce'}</Text>
+      </PressableScale>;
+    })}
+  </>;
+  const budget = option('Under ₹100', filters.budget, () => filter({ budget:!filters.budget }));
+  const available = hasDemos && !filters.deals && option(mobile ? 'Hide demos' : 'Available to order', filters.orderable, () => filter({ orderable:!filters.orderable }));
+  const sort = <PressableScale style={styles.chip} accessibilityRole="button"
+    accessibilityLabel={'Sort produce, ' + orderOptions[filters.sort]} accessibilityState={{ expanded:sortOpen }}
+    onPress={() => setSortOpen(!sortOpen)}>
+    <ArrowDownUp size={16} color={filters.sort ? c.accent : c.text} />
+    <Text style={styles.option}>{mobile ? 'Sort' : 'Sort by · ' + orderOptions[filters.sort]}</Text>
+  </PressableScale>;
+  return <View style={styles.screen}>
+    {!canBuy && <View style={styles.seller}>
+      <View style={{ flex:1 }}><ProduceSearch /></View>
+      {canOpenMarketOrders(user?.role) && <PressableScale style={styles.chip} accessibilityRole="button" onPress={() => router.push('/orders')}>
+        <Text style={styles.option}>Orders</Text></PressableScale>}
+    </View>}
+    <View style={styles.catalog}>
+      {sidebar && <ScrollView style={styles.rail} contentContainerStyle={styles.railBody}>
+        {!!categoriesMenu && <>
+          <Text accessibilityRole="header" style={styles.railLabel}>Categories</Text>
+          {categoriesMenu}
+          <View style={styles.divider} />
+        </>}
+        <Text accessibilityRole="header" style={styles.railLabel}>Filters</Text>
+        <View style={[styles.filters, { paddingLeft:8 }]}>{available}{budget}</View>
+      </ScrollView>}
+      <FlatList style={{ flex:1, minWidth:0 }} ref={list} testID="produce-list" keyboardShouldPersistTaps="handled"
+        key={columns} numColumns={columns} data={products} keyExtractor={item => item.id} renderItem={render}
+        refreshControl={<RefreshControl refreshing={loading && !!listings.length} onRefresh={fetchMarketListings} tintColor={c.accent} />}
+        contentContainerStyle={[styles.grid, mobile && { paddingHorizontal:8, paddingTop:12 }]}
+        ListHeaderComponent={<View style={[styles.heading, mobile && { paddingHorizontal:5, gap:5 }]}>
+          <View style={styles.row}>
+            <View style={{ flex:1, gap:4 }}>
+              <Text accessibilityRole="header" aria-level={1} style={styles.title}>
+                {filters.deals ? 'Price drops' : filters.query.trim() ? 'Search results' : filters.category || 'Fresh produce'}
+              </Text>
+              <Text style={styles.sub} accessibilityLiveRegion="polite">{firstLoad ? 'Loading produce…'
+                : filters.deals ? 'Prices lowered by growers in the last 7 days.'
+                : products.length + (products.length === 1 ? ' product' : ' products') + (products.some(item => item.is_demo) ? ' · Demos are preview only' : ' · Cash on delivery')}</Text>
             </View>
-          )}
-          contentContainerStyle={[styles.listContent, items.length > 0 && styles.withCart]}
-          showsVerticalScrollIndicator={false}
-          refreshControl={canBrowse ? (
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
-              tintColor={themeColors.primary}
-              colors={[themeColors.primary]}
-            />
-          ) : undefined}
-          ListEmptyComponent={
-            !firstLoad && (!error || !canBrowse) ? (
-              <View style={styles.emptyContainer}>
-                <BotanicalSprig width={96} />
-                <Text style={styles.emptyTitle}>{canBrowse
-                  ? filtersApplied ? 'No matching listings' : 'No listings available'
-                  : 'Sign in to see available produce'}</Text>
-                <PressableScale accessibilityRole="button" style={styles.retryBtn}
-                  onPress={emptyAction.run} disabled={refreshing}>
-                  <Text style={styles.retryBtnText}>{emptyAction.label}</Text>
-                </PressableScale>
-              </View>
-            ) : null
-          }
-        />
-      <MarketCartBar />
+            {!mobile && sort}
+            <PressableScale onPress={fetchMarketListings} accessibilityLabel="Refresh listings" accessibilityRole="button"
+              disabled={loading} style={styles.refresh}><RefreshCw size={17} color={c.textSecondary} /></PressableScale>
+          </View>
+          {!sidebar && !!categoriesMenu && <ScrollView horizontal showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.tabs}>{categoriesMenu}</ScrollView>}
+          {!sidebar && <View style={styles.filters}>{budget}{available}{mobile && sort}</View>}
+          {sortOpen && <View style={styles.sort}>{orderOptions.map((label, i) =>
+            <PressableScale accessibilityRole="button" key={label} accessibilityState={{ selected:filters.sort === i }}
+              onPress={() => { filter({ sort:i }); setSortOpen(false); }} style={styles.sortItem}>
+              <Text style={styles.option}>{label}</Text>{i === filters.sort && <Check color={c.accent} size={16} />}
+            </PressableScale>)}</View>}
+          {!!filtered && <View style={styles.row}>
+            <Text style={[styles.sub,{ flex:1 }]}>{[filters.category, filters.budget && 'Under ₹100', filters.orderable && (mobile ? 'Hide demos' : 'Available to order'), filters.query.trim()].filter(Boolean).join(' · ')}</Text>
+            <PressableScale style={styles.refresh} accessibilityRole="button" onPress={reset}><Text style={styles.link}>Clear filters</Text></PressableScale>
+          </View>}
+          {!!error && <View style={styles.row}><AlertCircle color={c.danger} size={20} />
+            <Text accessibilityRole="alert" style={[styles.sub,{ flex:1 }]}>{error}</Text>
+            <PressableScale style={styles.chip} accessibilityRole="button" onPress={fetchMarketListings}><Text style={styles.link}>Try again</Text></PressableScale>
+          </View>}
+        </View>}
+        ListEmptyComponent={firstLoad ? <SkeletonLoader height={200} radius={18} /> : error ? null :
+          <View style={styles.empty}>
+            {noDeals ? <Tags size={34} color={c.accent} /> : filtered ? <SearchX size={34} color={c.accent} /> : <PackageOpen size={34} color={c.accent} />}
+            <Text accessibilityRole="header" style={styles.emptyTitle}>{noDeals ? 'No price drops this week' : filtered ? 'No matching produce' : 'No produce listed yet'}</Text>
+            <Text style={[styles.sub, { textAlign:'center' }]}>{noDeals ? 'Browse all produce or shop by price.' : filtered ? 'Try a different produce name or grower.' : 'New listings appear here when growers publish their harvest.'}</Text>
+            <View style={styles.sort}>
+              {noDeals && listings.some(item => item.price < 100) && option('Shop under ₹100', true, () => filter({ ...defaultSearch, budget:true }))}
+              {noDeals || filtered ? option(noDeals ? 'Browse all produce' : 'Clear all filters', false, reset)
+                : canPublish ? option('Open inventory', false, () => router.push('/inventory')) : option('Refresh listings', false, fetchMarketListings)}
+            </View>
+          </View>} />
     </View>
-  );
+  </View>;
 }
 
-const createStyles = (colors, isMobile = false) => StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: 'transparent',
-  },
-  list: {
-    flex: 1,
-  },
-  header: {
-    padding: isMobile ? 16 : spacing.lg,
-    paddingTop: isMobile ? 16 : spacing.lg,
-    paddingBottom: spacing.sm,
-  },
-  headerTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  headerTextContainer: {
-    flex: 1,
-    paddingRight: spacing.sm,
-  },
-  authActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  marketTool: {
-    minHeight: 44,
-    minWidth: 0,
-    flexShrink: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: borderRadius.md,
-  },
-  authBtn: {
-    backgroundColor: colors.primary + '15',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: 10,
-    borderRadius: borderRadius.full,
-    borderWidth: 1,
-    borderColor: colors.primary + '50',
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  authBtnText: {
-    ...buttonLabelAlignment,
-    ...typography.bodySmall,
-    fontWeight: '700',
-    flexShrink: 1,
-    textAlign: 'center',
-    color: colors.accent,
-    letterSpacing: 0.5,
-  },
-  headerBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: colors.primaryGlow,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 9999,
-    borderWidth: 1,
-    borderColor: colors.border,
-    alignSelf: 'flex-start',
-    marginBottom: 8,
-  },
-  headerBadgeText: {
-    color: colors.accent,
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: '800',
-    color: colors.adapt('#F8FAF8', colors.text),
-    letterSpacing: -0.8,
-  },
-  subtitle: {
-    fontSize: 15,
-    color: colors.textSecondary,
-    marginTop: 4,
-    lineHeight: 20,
-  },
-  heroBanner: {
-    marginHorizontal: spacing.lg,
-    marginBottom: spacing.lg,
-    height: 140,
-    borderRadius: borderRadius.lg,
-    overflow: 'hidden',
-    position: 'relative',
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  heroBannerImage: {
-    width: '100%',
-    height: '100%',
-  },
-  heroBannerOverlay: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: 0,
-    bottom: 0,
-  },
-  heroBannerContent: {
-    position: 'absolute',
-    left: spacing.lg,
-    right: spacing.lg,
-    bottom: spacing.md,
-  },
-  heroPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: colors.primaryGlow,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 9999,
-    alignSelf: 'flex-start',
-    marginBottom: 6,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-  },
-  heroPillText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: '#E8F3E6',
-    letterSpacing: 0.6,
-  },
-  heroBannerTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: '#FFFFFF',
-    letterSpacing: -0.3,
-  },
-  heroBannerSub: {
-    fontSize: 13,
-    color: 'rgba(255, 255, 255, 0.86)',
-    marginTop: 2,
-    fontWeight: '500',
-  },
-  searchContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.surface,
-    marginHorizontal: isMobile ? 16 : spacing.lg,
-    marginBottom: isMobile ? 12 : spacing.lg,
-    borderRadius: 14,
-    paddingHorizontal: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    ...Platform.select({
-      web: {
-        boxShadow: '0 4px 16px rgba(0, 0, 0, 0.25)',
-      },
-    }),
-  },
-  searchIcon: {
-    marginRight: spacing.sm,
-  },
-  searchInput: {
-    flex: 1,
-    minWidth: 0,
-    paddingVertical: spacing.md,
-    color: colors.text,
-    fontSize: 18,
-  },
-  clearSearch: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  categoriesRow: {
-    marginBottom: spacing.md,
-    minHeight: 50,
-    flexGrow: 0,
-  },
-  categoriesContent: {
-    paddingHorizontal: isMobile ? 16 : spacing.lg,
-    paddingVertical: spacing.sm,
-    flexDirection: 'row',
-  },
-  categoryPill: {
-    minHeight: 44,
-    justifyContent: 'center',
-    backgroundColor: colors.surface,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: borderRadius.full,
-    borderWidth: 1,
-    borderColor: colors.border,
-    marginRight: spacing.sm,
-    flexShrink: 0,
-  },
-  categoryPillActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  categoryPillPressed: {
-    opacity: 0.8,
-  },
-  categoryPillText: {
-    ...typography.bodySmall,
-    color: colors.textSecondary,
-    fontWeight: '500',
-  },
-  categoryPillTextActive: {
-    color: colors.background,
-    fontWeight: '700',
-  },
-  loadingContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing.xl,
-  },
-  loadingText: {
-    ...typography.body,
-    color: colors.textSecondary,
-    marginTop: spacing.md,
-  },
-  errorContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing.xl,
-  },
-  errorEmoji: {
-    fontSize: 64,
-    marginBottom: spacing.md,
-  },
-  errorText: {
-    ...typography.body,
-    color: colors.textSecondary,
-    textAlign: 'center',
-    marginBottom: spacing.lg,
-  },
-  retryBtn: {
-    minHeight: 44,
-    justifyContent: 'center',
-    backgroundColor: colors.action,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    borderRadius: borderRadius.md,
-  },
-  retryBtnText: {
-    ...buttonLabelAlignment,
-    ...typography.body,
-    fontWeight: '600',
-    color: colors.actionText,
-  },
-  listContent: {
-    paddingHorizontal: isMobile ? 16 : spacing.lg,
-    paddingTop: isMobile ? 16 : spacing.lg,
-    paddingBottom: isMobile ? 60 : 40,
-    width: '100%',
-    maxWidth: 1200,
-    alignSelf: 'center',
-  },
-  webListHeader: {
-    width: '100%',
-  },
-  withCart: { paddingBottom: 90 },
-  listingCell: {
-    width: '100%',
-    alignItems: 'center',
-    paddingHorizontal: isMobile ? 0 : spacing.xs,
-  },
-  listRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  listingCellColumn: {
-    width: '50%',
-    alignItems: 'stretch',
-    paddingHorizontal: spacing.sm,
-  },
-  emptyContainer: {
-    alignItems: 'center',
-    padding: spacing.xxl,
-    gap: spacing.sm,
-  },
-  emptyEmoji: {
-    fontSize: 64,
-    marginBottom: spacing.lg,
-  },
-  emptyTitle: {
-    ...typography.h2,
-    marginBottom: spacing.sm,
-    color: colors.text,
-  },
+const createStyles = c => StyleSheet.create({
+  screen:{ flex:1, backgroundColor:c.background },
+  catalog:{ flex:1, width:'100%', alignSelf:'center', maxWidth:1384, flexDirection:'row' },
+  grid:{ width:'100%', paddingHorizontal:22, paddingTop:22, paddingBottom:36 },
+  rail:{ width:215, flexGrow:0, flexShrink:0, borderRightWidth:1, borderColor:c.border },
+  railBody:{ paddingLeft:24, paddingRight:16, paddingVertical:28, gap:6 },
+  railLabel:{ color:c.text, fontSize:16, fontWeight:'700', paddingLeft:8, paddingBottom:8 },
+  category:{ minHeight:54, padding:8, flexDirection:'row', gap:10, alignItems:'center', borderRadius:13 },
+  highlight:{ backgroundColor:c.activeTint },
+  thumb:{ width:38, height:38, borderRadius:12, alignItems:'center', justifyContent:'center' },
+  smallThumb:{ width:28, height:28, borderRadius:10, alignItems:'center', justifyContent:'center' },
+  tab:{ minHeight:44, paddingHorizontal:9, gap:6, maxWidth:220 },
+  tabs:{ gap:4, paddingVertical:2 },
+  divider:{ height:1, backgroundColor:c.border, marginVertical:14 },
+  seller:{ width:'100%', maxWidth:1384, alignSelf:'center', paddingHorizontal:18, paddingVertical:12, flexDirection:'row', gap:10 },
+  heading:{ paddingHorizontal:7, paddingBottom:10, gap:8 },
+  row:{ flexDirection:'row', alignItems:'center', justifyContent:'space-between', gap:10 },
+  title:{ fontFamily:displayFont, fontSize:30, fontWeight:'700', color:c.text, letterSpacing:-1.3 },
+  sub:{ fontSize:14, color:c.textSecondary, lineHeight:20 },
+  refresh:{ minHeight:44, minWidth:44, alignItems:'center', justifyContent:'center' },
+  filters:{ flexGrow:1, flexShrink:1, flexWrap:'wrap', flexDirection:'row', gap:6, paddingVertical:4, paddingHorizontal:0 },
+  chip:{ minHeight:44, paddingHorizontal:8, gap:5, flexDirection:'row', alignItems:'center', justifyContent:'center', backgroundColor:'transparent', borderWidth:1, borderColor:c.border, borderRadius:22 },
+  chosen:{ backgroundColor:c.action, borderColor:c.action },
+  option:{ color:c.text, fontWeight:'600', fontSize:14 },
+  selected:{ color:c.actionText },
+  link:{ color:c.accent, fontSize:14, fontWeight:'700' },
+  sort:{ flexDirection:'row', flexWrap:'wrap', justifyContent:'center', gap:8 },
+  sortItem:{ minHeight:44, paddingHorizontal:14, gap:6, alignItems:'center', justifyContent:'center', flexDirection:'row', borderRadius:12, backgroundColor:c.activeTint },
+  empty:{ padding:28, marginTop:16, alignItems:'center', gap:14 },
+  emptyTitle:{ fontSize:22, fontWeight:'700', color:c.text, textAlign:'center' },
 });
