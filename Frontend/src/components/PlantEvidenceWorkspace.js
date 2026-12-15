@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { ArrowLeft, CalendarDays, Check, ChevronDown, ChevronRight, Cloud, CloudOff, Download, Droplet, Droplets, ImageOff, MapPin, Plus, Sprout, StickyNote, Sun, Thermometer, ThermometerSnow, Waves, Wind, X, Zap } from 'lucide-react-native';
-import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, G, Line, Path, Text as SvgText } from 'react-native-svg';
 
 import { PressableScale } from './PressableScale';
 import SafeImage from './SafeImage';
@@ -16,6 +16,7 @@ import { SENSOR_CHANNELS } from '../utils/sensorPreferences';
 import { alertEligible, shouldBreakTelemetryTrend } from '../utils/telemetry';
 import { findTrendPointAtX, smoothTrendPath } from '../utils/sensorTrend';
 import { plantTrendPoints } from '../utils/plantTrendPoints';
+import { plantTrendDistribution } from '../utils/plantTrendDistribution';
 import { createFarmDayStart, nextCalendarDay } from '../utils/plantLogWindow';
 
 export const EVIDENCE_PERIODS = [
@@ -304,9 +305,11 @@ function TrendChart({ points, metric, selectedDate, onDate, target, cropTargets,
           position={y(value)} value={value.toFixed(metric.decimals)} xStart={xStart} xEnd={xEnd} theme={theme} />)}
         {marker && <Line x1={marker.x} x2={marker.x} y1={yStart} y2={yEnd} stroke={theme.textMuted} strokeDasharray="3 4" />}
         {inspected && <Line x1={xStart} x2={xEnd} y1={inspected.y} y2={inspected.y} stroke={theme.textMuted} opacity={0.6} strokeDasharray="3 4" />}
-        <Path d={trace} fill="none" stroke={theme.accent} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />
-        {plotted.map(point => <Circle key={point.key} cx={point.x} cy={point.y}
-          r={measured.length < 14 ? 3 : 1.5} fill={theme.surface} stroke={pointTone(point)} strokeWidth={2} />)}
+        <G {...(web && { className: 'hg-trend-trace' })}>
+          <Path d={trace} fill="none" stroke={theme.accent} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />
+          {plotted.map(point => <Circle key={point.key} cx={point.x} cy={point.y}
+            r={measured.length < 14 ? 3 : 1.5} fill={theme.surface} stroke={pointTone(point)} strokeWidth={2} />)}
+        </G>
         {marker && <Circle cx={marker.x} cy={marker.y} r={7} fill={pointTone(marker)} stroke={theme.surface} strokeWidth={2} />}
         {labels.map(point => <SvgText key={point.key} x={x(point.time)} y={height - 12} fill={theme.textSecondary} fontSize={11}
           textAnchor={point === labels[0] && labels.length > 1 ? 'start' : point === labels.at(-1) && labels.length > 1 ? 'end' : 'middle'}>{dateAxis || labelPoints === byDay ? dateLabel(point.date) : point.label}</SvgText>)}
@@ -344,7 +347,53 @@ function ReactAxis({ position, value, xStart, xEnd, theme }) {
   </>;
 }
 
-function RecentDeviceChart({ sensorSet, metric, date, onDate, timeZone, workspaceTelemetry }) {
+function TrendPie({ points, metric, rangeFor }) {
+  const theme = useThemeColors();
+  const counts = plantTrendDistribution(points, rangeFor);
+  const segments = [
+    { count: counts.within, label: 'Within target', color: theme.successDark },
+    { count: counts.below, label: 'Below target', color: theme.warningDark },
+    { count: counts.above, label: 'Above target', color: theme.danger },
+    { count: counts.unclassified, label: 'No target recorded', color: theme.textMuted },
+  ].filter(segment => segment.count);
+  const total = segments.reduce((sum, segment) => sum + segment.count, 0);
+  if (!total) return <Text style={[typography.body, { color: theme.textSecondary, paddingVertical: spacing.xl }]}>
+    No measured {metricLabel(metric)} readings in this period.
+  </Text>;
+  const edge = angle => [80 + 76 * Math.sin(angle), 80 - 76 * Math.cos(angle)].join(' ');
+  let angle = 0;
+  return <View style={pieStyles.layout} testID="plant-trend-pie">
+    <Svg width={160} height={160} viewBox="0 0 160 160" accessible={false} aria-hidden={true}>
+      <G {...(Platform.OS === 'web' && { className: 'hg-trend-pie' })}>
+        {segments.map(({ count, color, label }) => {
+          if (count === total) return <Circle key={label} cx={80} cy={80} r={76} fill={color} />;
+          const start = angle;
+          angle += count / total * 2 * Math.PI;
+          const path = 'M80 80 L' + edge(start) + ' A76 76 0 ' + Number(count > total / 2) + ' 1 ' + edge(angle) + ' Z';
+          return <Path key={label} d={path} fill={color} stroke={theme.background} strokeWidth={1.5} />;
+        })}
+      </G>
+    </Svg>
+    <View style={pieStyles.legend}>
+      <Text style={[typography.body, { color: theme.text }]}>{total} plotted {total === 1 ? 'reading' : 'readings'}</Text>
+      {segments.map(({ count, color, label }) => <View key={label} style={pieStyles.legendRow}>
+        <View style={[pieStyles.swatch, { backgroundColor: color }]} />
+        <Text style={[typography.bodySmall, { color: theme.textSecondary, flexShrink: 1 }]}>
+          {label} · {count} ({(count / total * 100).toLocaleString(undefined, { maximumFractionDigits: 1 })}%)
+        </Text>
+      </View>)}
+    </View>
+  </View>;
+}
+
+const pieStyles = StyleSheet.create({
+  layout: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: spacing.md, paddingVertical: spacing.md },
+  legend: { gap: spacing.xs, maxWidth: '100%', minWidth: 0 },
+  legendRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  swatch: { width: 10, height: 10, borderRadius: 5 },
+});
+
+function RecentDeviceChart({ sensorSet, metric, date, onDate, timeZone, workspaceTelemetry, chartType }) {
   const theme = useThemeColors();
   const telemetry = useSensorData(workspaceTelemetry ? null : sensorSet.id);
   const { history, deviceId, loading } = workspaceTelemetry ?? telemetry;
@@ -360,6 +409,9 @@ function RecentDeviceChart({ sensorSet, metric, date, onDate, timeZone, workspac
     }));
   }, [deviceId, history, metric.key, sensorSet, timeZone]);
   if (loading && !points.length) return <Text style={[typography.body, { color: theme.textSecondary }]}>Loading device readings…</Text>;
+  if (chartType === 'pie') return <TrendPie points={points} metric={metric} rangeFor={point => sensorSet.cropTargets
+    ? deviceCropTargetsAt(sensorSet.cropTargets, new Date(point.time)).thresholds[metric.key]
+    : sensorSet.thresholds?.[metric.key]} />;
   return <TrendChart key={metric.key} points={points} metric={metric} selectedDate={date} onDate={onDate}
     cropTargets={sensorSet.cropTargets} live />;
 }
@@ -377,6 +429,7 @@ export default function PlantEvidenceWorkspace({
   const phone = width < 600;
   const styles = useMemo(() => createStyles(theme, desktop), [theme, desktop]);
   const [metricKey, setMetricKey] = useState(null);
+  const [chartType, setChartType] = useState('line');
   const [selectedDate, setSelectedDate] = useState(null);
   const [picker, setPicker] = useState(null);
   const pickerTitleId = useId();
@@ -391,6 +444,7 @@ export default function PlantEvidenceWorkspace({
   const summaryMetrics = (featured.length ? featured : metrics).slice(0, 3);
   const orderedMetrics = [...featured, ...metrics.filter(metric => !featured.includes(metric))];
   const sourceLogs = useMemo(() => chartLogs.filter(log => log.sensorSetId === sensorSet?.id), [chartLogs, sensorSet?.id]);
+  const logByDate = useMemo(() => new Map(sourceLogs.map(log => [log.dateString, log])), [sourceLogs]);
   const metric = orderedMetrics.find(item => item.key === metricKey)
     ?? orderedMetrics.find(({ key }) => period !== 'live' && sourceLogs.some(log => Number.isFinite(log.readings?.[key])
       || (period === '7d' && log.trend?.some(point => Number.isFinite(point.timestamp) && Number.isFinite(point.readings?.[key])))))
@@ -642,10 +696,23 @@ export default function PlantEvidenceWorkspace({
             {phone && periodSelector}
           </View>
         </View>
-        {period === 'live' && sensorSet ? <RecentDeviceChart sensorSet={sensorSet} metric={metric} date={selectedLog?.dateString} onDate={selectDate} timeZone={timeZone} workspaceTelemetry={workspaceTelemetry} />
-          : <TrendChart key={metric.key + period + chartWindow?.to} points={points} metric={metric} selectedDate={selectedLog?.dateString} onDate={selectDate}
-              target={showTarget ? target : null} cropTargets={sensorSet?.cropTargets} window={domain} />}
-        {showTarget && points.some(point => Number.isFinite(point.value)) && <Text style={styles.secondary}>
+        <View style={styles.chartTypeRow} accessibilityLabel="Chart type">
+          {['line', 'pie'].map(type => <PressableScale key={type} accessibilityRole="button"
+            accessibilityState={{ selected: chartType === type }}
+            {...(Platform.OS === 'web' && { 'aria-pressed': chartType === type })}
+            onPress={() => setChartType(type)}
+            style={[styles.chartTypeButton, chartType === type && { borderColor: theme.accent }]}>
+            <Text style={[styles.controlLabel, chartType === type && { color: theme.accent }]}>
+              {type === 'line' ? 'Line chart' : 'Pie chart'}
+            </Text>
+          </PressableScale>)}
+        </View>
+        {period === 'live' && sensorSet ? <RecentDeviceChart sensorSet={sensorSet} metric={metric} date={selectedLog?.dateString} onDate={selectDate} timeZone={timeZone} workspaceTelemetry={workspaceTelemetry} chartType={chartType} />
+          : chartType === 'pie' ? <TrendPie points={points} metric={metric}
+            rangeFor={point => logByDate.get(point.date)?.thresholdContext?.thresholds?.[metric.key]} />
+            : <TrendChart key={metric.key + period + chartWindow?.to} points={points} metric={metric} selectedDate={selectedLog?.dateString} onDate={selectDate}
+                target={showTarget ? target : null} cropTargets={sensorSet?.cropTargets} window={domain} />}
+        {chartType === 'line' && showTarget && points.some(point => Number.isFinite(point.value)) && <Text style={styles.secondary}>
           {savedTarget ? 'Target on ' + dateLabel(selectedLog.dateString) : 'Current target'} · {formatReading(target.min, metric)}–{formatReading(target.max, metric)}
         </Text>}
       </View>}
@@ -745,6 +812,10 @@ function createStyles(theme, desktop) {
     chartHeader: { flexDirection: desktop ? 'row' : 'column', alignItems: desktop ? 'center' : 'stretch', gap: spacing.sm },
     chartHeading: { gap: spacing.xs, flex: desktop ? 1 : undefined, minWidth: 0 },
     chartFilters: { flexDirection: 'row', gap: spacing.sm },
+    chartTypeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
+    chartTypeButton: { minHeight: 44, minWidth: 96, maxWidth: '100%', paddingHorizontal: spacing.sm,
+      justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: theme.border,
+      backgroundColor: theme.surfaceLight, borderRadius: borderRadius.sm },
     metrics: { flexDirection: 'row', gap: spacing.xs },
     datePicker: { ...button, flex: 1, minWidth: 0, justifyContent: 'space-between', gap: spacing.xs },
     sensorPicker: { ...button, justifyContent: 'space-between', flex: desktop ? undefined : 1, minWidth: desktop ? 168 : 0,

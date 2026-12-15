@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle, Line, Path } from 'react-native-svg';
+import Svg, { Circle, G, Line, Path } from 'react-native-svg';
 import { spacing, useThemeColors } from '../theme/theme';
 import { buildSensorTrend, sensorTrendPath } from '../utils/sensorTrend';
 
@@ -27,27 +27,28 @@ export default function SensorTrend({ readings, color, unit, compact = false, sa
 
   return (
     <View style={[styles.container, compact && styles.compact, inline && styles.inline]}>
-      <View {...(Platform.OS === 'web' && { dataSet: { hygrowTrend: 'true' } })}
-        style={[styles.plot, { minHeight: plotHeight ?? (compact ? 26 : HEIGHT), maxHeight: plotHeight }]} onLayout={event => {
+      <View style={[styles.plot, { minHeight: plotHeight ?? (compact ? 26 : HEIGHT), maxHeight: plotHeight }]} onLayout={event => {
         const { width, height } = event.nativeEvent.layout;
         setPlot({ width, height });
       }}>
       {trend && width > INSET * 2 && height > INSET * 2 && (
         <Svg width={width} height={height} style={StyleSheet.absoluteFill} aria-hidden={true}>
           <Line x1={INSET} x2={width - INSET} y1={height / 2} y2={height / 2} stroke={theme.borderStrong} strokeDasharray="3 4" />
-          {trend.segments.map((points, index) => {
-            const first = points[0];
-            if (points.length === 1) return <Circle key={index} cx={x(first)} cy={y(first)} r={2} fill={color} />;
-            const line = sensorTrendPath(points, width, height, INSET);
-            // Close each measured segment independently so missing readings stay blank.
-            const area = line + ' L' + x(points.at(-1)) + ' ' + height + ' L' + x(first) + ' ' + height + ' Z';
-            return <Fragment key={index}>
-              <Path d={area} fill={color} fillOpacity={theme.isDarkMode ? 0.12 : 0.09} />
-              <Path d={line} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
-            </Fragment>;
-          })}
-          <Circle cx={x(latest)} cy={y(latest)} r={5} fill={color} fillOpacity={0.2} />
-          <Circle cx={x(latest)} cy={y(latest)} r={3.5} fill={color} />
+          <G {...(Platform.OS === 'web' && { className: 'hg-trend-trace' })}>
+            {trend.segments.map((points, index) => {
+              const first = points[0];
+              if (points.length === 1) return <Circle key={index} cx={x(first)} cy={y(first)} r={2} fill={color} />;
+              const line = sensorTrendPath(points, width, height, INSET);
+              // Close each measured segment independently so missing readings stay blank.
+              const area = line + ' L' + x(points.at(-1)) + ' ' + height + ' L' + x(first) + ' ' + height + ' Z';
+              return <Fragment key={index}>
+                <Path d={area} fill={color} fillOpacity={theme.isDarkMode ? 0.12 : 0.09} />
+                <Path d={line} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+              </Fragment>;
+            })}
+            <Circle cx={x(latest)} cy={y(latest)} r={5} fill={color} fillOpacity={0.2} />
+            <Circle cx={x(latest)} cy={y(latest)} r={3.5} fill={color} />
+          </G>
         </Svg>
       )}
       </View>

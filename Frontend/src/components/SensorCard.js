@@ -17,6 +17,7 @@ import PressableScale from './PressableScale';
 import StatusBadge from './StatusBadge';
 import SensorTrend from './SensorTrend';
 import { criticalSensorAdvice } from '../utils/criticalSensorAdvice';
+import { DASHBOARD_SENSOR_MIN_HEIGHT } from '../utils/dashboardLayout';
 
 const SENSOR_ICONS = {
   temperature: Thermometer,
@@ -48,10 +49,9 @@ export default function SensorCard({
   thresholds,
   adviceEligible = false,
   compact = false,
-  tight = false,
 }) {
   const theme = useThemeColors();
-  const styles = useMemo(() => createStyles(theme, compact, tight), [theme, compact, tight]);
+  const styles = useMemo(() => createStyles(theme, compact), [theme, compact]);
 
   const available = typeof value === 'number' && Number.isFinite(value);
   const range = thresholds?.[sensorKey];
@@ -86,19 +86,19 @@ export default function SensorCard({
             </View>
             <Text style={styles.label}>{label}</Text>
           </View>
-          {(!compact || tight) && statusBadge}
+          {!compact && statusBadge}
         </View>
 
-        <View style={tight ? styles.tightBody : styles.body}>
+        <View style={styles.body}>
           <View style={styles.valueRow}>
             <View style={styles.reading}>
               <Text style={styles.value}>{available ? displayValue : '--'}</Text>
               {available && unit ? <Text style={styles.unit}>{unit}</Text> : null}
             </View>
-            {compact && !tight && statusBadge}
+            {compact && statusBadge}
           </View>
 
-          <SensorTrend saved={Boolean(provenance)} readings={recentReadings} color={color} unit={unit} compact={compact || tight} inline={tight} />
+          <SensorTrend saved={Boolean(provenance)} readings={recentReadings} color={color} unit={unit} compact={compact} plotHeight={compact ? 48 : 60} />
         </View>
         {!!advice && <View style={styles.advice} testID="critical-sensor-tip">
           <Text style={styles.adviceLabel}>{advice.direction === 'low' ? 'Critically low' : 'Critically high'}</Text>
@@ -110,7 +110,7 @@ export default function SensorCard({
   );
 }
 
-const createStyles = (theme, compact, tight) =>
+const createStyles = (theme, compact) =>
   StyleSheet.create({
     cardContainer: {
       flex: 1,
@@ -119,8 +119,8 @@ const createStyles = (theme, compact, tight) =>
     card: {
       flex: 1,
       borderRadius: borderRadius.lg,
-      minHeight: tight ? 98 : 156,
-      padding: tight ? 8 : 12,
+      minHeight: DASHBOARD_SENSOR_MIN_HEIGHT,
+      padding: compact ? 12 : 16,
       borderWidth: 1,
       borderColor: theme.border,
       overflow: 'hidden',
@@ -133,7 +133,7 @@ const createStyles = (theme, compact, tight) =>
       alignItems: 'center',
       flexWrap: 'wrap',
       gap: spacing.xs,
-      marginBottom: tight ? 2 : spacing.xs,
+      marginBottom: spacing.xs,
       zIndex: 1,
     },
     sensorLabel: {
@@ -144,8 +144,8 @@ const createStyles = (theme, compact, tight) =>
       gap: spacing.sm,
     },
     iconBadge: {
-      width: compact || tight ? 24 : 32,
-      height: compact || tight ? 24 : 32,
+      width: compact ? 28 : 36,
+      height: compact ? 28 : 36,
       borderRadius: borderRadius.md,
       justifyContent: 'center',
       alignItems: 'center',
@@ -159,7 +159,6 @@ const createStyles = (theme, compact, tight) =>
       flexShrink: 1,
     },
     body: { flexGrow: 1 },
-    tightBody: { flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     valueRow: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -177,7 +176,7 @@ const createStyles = (theme, compact, tight) =>
     value: {
       color: theme.text,
       fontVariant: ['tabular-nums'],
-      fontSize: tight ? 24 : compact ? 30 : 36,
+      fontSize: compact ? 34 : 42,
       fontWeight: '800',
       letterSpacing: -0.8,
     },

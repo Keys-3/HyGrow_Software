@@ -26,7 +26,7 @@ import { formatSensorValue, getSensorStatus } from '../../../src/utils/helpers';
 import { targetStatus } from '../../../src/utils/plantThresholds';
 import { SENSOR_CHANNELS } from '../../../src/utils/sensorPreferences';
 import { alertEligible, formatSampleAge, freshness, SENSOR_HEALTH_KEYS, telemetrySourceName } from '../../../src/utils/telemetry';
-import { dashboardPageLayout, dashboardSensorRows, sensorPriority } from '../../../src/utils/dashboardLayout';
+import { DASHBOARD_SENSOR_MIN_HEIGHT, dashboardPageLayout, dashboardSensorRows, sensorPriority } from '../../../src/utils/dashboardLayout';
 import { dashboardTrendPoints, recentDashboardHistory } from '../../../src/utils/dashboardTelemetry';
 
 const dashboardLabels = { ...SENSOR_CHANNELS, tds: 'Total dissolved solids', vpd: 'Vapor pressure deficit' };
@@ -209,8 +209,9 @@ export default function DashboardScreen() {
   const widestRow = sensorRows[0]?.length || 1;
   const compactCards = (availableWidth - cardGap * (widestRow - 1)) / widestRow < 208 * Math.max(1, fontScale);
   const gridHeight = viewport - readingsTop - gridTop - Math.max(desktop ? spacing.sm : spacing.md, bottom);
-  const { perPage, pageCount, tight: compactHeight } = dashboardPageLayout(sensorRows.length, gridHeight, cardGap, fontScale);
-  const tight = compactHeight || (short && pageCount > 1);
+  const { perPage, pageCount } = dashboardPageLayout(
+    sensorRows.length, desktop ? gridHeight : 0, cardGap, fontScale, DASHBOARD_SENSOR_MIN_HEIGHT,
+  );
   const canAdjust = Boolean(activeSet?.deviceId);
   if (!desktop && !activeSet && loading) return <DashboardLoadingSkeleton />;
 
@@ -370,7 +371,7 @@ export default function DashboardScreen() {
             {firstLoad && sensors.length > 0 ? <View style={styles.grid} accessibilityState={{ busy: true }} onLayout={event => setGridTop(Math.ceil(event.nativeEvent.layout.y))}>
               {sensorRows.slice(0, perPage).map(row => <View key={row[0].key} style={styles.sensorRow}>
                 {row.map(({ key }) => <View key={key} style={styles.gridItem}>
-                  <SkeletonLoader height={tight ? 98 : 156} radius={borderRadius.lg} />
+                  <SkeletonLoader height={DASHBOARD_SENSOR_MIN_HEIGHT} radius={borderRadius.lg} />
                 </View>)}
               </View>)}
             </View> : null}
@@ -383,7 +384,6 @@ export default function DashboardScreen() {
                   <SensorCard
                     active={active}
                     compact={compactCards}
-                    tight={tight}
                     thresholds={thresholds}
                     stale={!live}
                     switching={Boolean(switchingTo)}
@@ -395,8 +395,7 @@ export default function DashboardScreen() {
                     value={value}
                     displayValue={formatSensorValue(key, value)}
                     unit={config.unit}
-                    label={tight && availableWidth / widestRow < 290 && (key === 'tds' || key === 'vpd')
-                      ? key.toUpperCase() : dashboardLabels[key] ?? config.label}
+                    label={dashboardLabels[key] ?? config.label}
                     color={theme.sensor?.[key] ?? config.color}
                     recentReadings={points}
                     onPress={() => router.push({ pathname: '/dashboard/[sensorId]', params: { sensorId: key, ...(workspace && activeSet?.deviceId && { deviceId: activeSet.deviceId }) } })}

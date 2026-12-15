@@ -92,7 +92,7 @@ input, textarea { caret-color: var(--hg-ink); }
 /* Panels keep their component's fill in both themes. */
 [data-hygrow-panel]:is([aria-current="page"], [aria-pressed="true"]) { border-color: var(--hg-rail-marker); }
 @media (prefers-reduced-motion: no-preference) {
-  [data-hygrow-trend] > svg { animation: hg-trend-enter .38s ease-out; }
+  .hg-trend-trace { animation: hg-trend-enter .65s cubic-bezier(.24,.72,.3,1) both; }
   [data-hygrow-crop] { animation: hg-crop-enter .32s ease-out; }
   @keyframes hg-trend-enter {
     from { clip-path: inset(0 100% 0 0); }
@@ -109,8 +109,14 @@ input, textarea { caret-color: var(--hg-ink); }
     animation: hg-panel-enter .25s ease-out backwards;
   }
   @keyframes hg-panel-enter {
-    from { opacity: .85; transform: translateY(4px); }
-    to { opacity: 1; transform: translateY(0); }
+    from { translate: 0 5px; }
+    to { translate: 0 0; }
+  }
+  [data-hygrow-panel] [data-hygrow-panel] { animation: none; }
+  .hg-trend-pie { animation: hg-trend-pie-enter .45s ease-out both; }
+  @keyframes hg-trend-pie-enter {
+    from { scale: .92; opacity: .6; }
+    to { scale: 1; opacity: 1; }
   }
 }
 

@@ -1,9 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { plantTrendPoints } from '../src/utils/plantTrendPoints.ts';
+import { plantTrendDistribution } from '../src/utils/plantTrendDistribution.ts';
 import { createFarmDayStart, nextCalendarDay, plantLogWindow } from '../src/utils/plantLogWindow.ts';
 import { recentDashboardHistory } from '../src/utils/dashboardTelemetry.ts';
 import { dashboardPageLayout, dashboardSensorRows, sensorPriority } from '../src/utils/dashboardLayout.ts';
+
+test('pie chart counts measured points with their own target and preserves missing target history', () => {
+  const points = [
+    { value: 19, range: { min: 20, max: 24 } },
+    { value: 20, range: { min: 20, max: 24 } },
+    { value: 24, range: { min: 18, max: 23 } },
+    { value: 21, range: undefined },
+    { value: null, range: { min: 20, max: 24 } },
+    { value: NaN, range: { min: 20, max: 24 } },
+  ];
+  assert.deepEqual(plantTrendDistribution(points, point => point.range),
+    { within: 1, below: 1, above: 1, unclassified: 1 });
+});
 
 test('dashboard charts discard a two-day browser gap and keep gaps within the recent readings', () => {
   const hour = 3600_000;

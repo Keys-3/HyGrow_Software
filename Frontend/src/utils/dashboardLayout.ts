@@ -13,8 +13,10 @@ export function dashboardSensorRows(count: number, width: number, gap: number, f
 
 // Reserve a full touch target for pagination only when all rows cannot fit.
 // Never clip a warning or shrink text to squeeze it into a short viewport.
-export function dashboardPageLayout(count: number, height: number, gap: number, fontScale: number) {
-  const minimum = Math.ceil(98 * Math.max(1, fontScale));
+export const DASHBOARD_SENSOR_MIN_HEIGHT = 204;
+
+export function dashboardPageLayout(count: number, height: number, gap: number, fontScale: number, minimumHeight = 98) {
+  const minimum = Math.ceil(minimumHeight * Math.max(1, fontScale));
   const rowSpace = (rows: number) => rows * (minimum + gap) - gap;
   const paged = height > 0 && count > 1 && rowSpace(count) > height;
   const available = height - (paged ? 52 : 0);
