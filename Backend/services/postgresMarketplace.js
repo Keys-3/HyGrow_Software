@@ -265,7 +265,11 @@ export function createPostgresMarketplace(pool) {
         return index < 0 ? key : '$' + (index + 3);
       };
       const price = param('price_paise');
-      const reset = ['name', 'category', 'unit'].map(key => key + ' IS DISTINCT FROM ' + param(key)).join(' OR ');
+      // Without an explicit cast PostgreSQL infers text for the comparison but varchar for SET.
+      const reset = ['name', 'category', 'unit']
+        .filter(key => fields.some(([field]) => field === key))
+        .map(key => key + ' IS DISTINCT FROM ' + param(key) + '::varchar')
+        .join(' OR ') || 'FALSE';
       const history = (prior, value) => `CASE
         WHEN listed_at IS NULL OR quantity = 0 OR ${param('quantity')} = 0 OR ${reset} THEN NULL
         WHEN ${price} < price_paise THEN ${value}

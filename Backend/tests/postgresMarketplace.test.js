@@ -94,6 +94,8 @@ test('PostgreSQL publishes Farmer-owned inventory and keeps stock and COD orders
     assert.equal((await market.listings())[0].previous_price, 14.75);
     await market.updateInventory(farmer, item.id, { quantity: 3, price_per_unit: 11 });
     assert.equal((await market.listing(listing.id)).previous_price, 14.75);
+    await market.updateInventory(farmer, item.id, { name: item.name, category: item.category, unit: item.unit });
+    assert.equal((await market.listing(listing.id)).previous_price, 14.75);
     await market.updateInventory(farmer, item.id, { unit: 'bag' });
     assert.equal((await market.listing(listing.id)).previous_price, undefined);
     await market.updateInventory(farmer, item.id, { price_per_unit: 14.75, unit: 'bundle' });
