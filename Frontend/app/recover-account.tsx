@@ -84,7 +84,7 @@ export default function RecoverAccount() {
   }
 
   return <AuthStage title={title} description={instructions} mode="recover">
-    <Head><meta name="referrer" content="no-referrer" /></Head>
+    {Platform.OS === 'web' && <Head><meta name="referrer" content="no-referrer" /></Head>}
     <View style={styles.card}>
       {valid && resetting && <>
         <TextInput accessibilityLabel="New password" placeholder="New password" placeholderTextColor={theme.textMuted}

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Link, Redirect } from 'expo-router';
 import Head from 'expo-router/head';
 import { KeyRound, Mail, User } from 'lucide-react-native';
@@ -61,7 +61,7 @@ export default function AdminEnrollment() {
     </View>;
   }
   return <>
-    <Head><title>Administrator access | HyGrow</title><meta name="robots" content="noindex,nofollow"/></Head>
+    {Platform.OS === 'web' && <Head><title>Administrator access | HyGrow</title><meta name="robots" content="noindex,nofollow"/></Head>}
     <AuthStage title="Admin access" description="Create an administrator account with your passcode." mode="admin"
       notice={<FloatingNotice message={error} kind="error" offset={insets.top+8} onDismiss={()=>setError('')}/>}>
       <View style={{gap:tiny?5:short?8:14}}>

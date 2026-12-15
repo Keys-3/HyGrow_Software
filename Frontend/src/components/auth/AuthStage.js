@@ -53,7 +53,7 @@ export function AuthStage({ children, title, description, leaving=false, mode='s
   const artwork = <View pointerEvents="none" aria-hidden style={[styles.art, {width:artSize, height:artSize}, !wide && !mini && styles.mobileArt, mini && styles.mini]}>
     <View style={[styles.orbit,{borderColor:c.border, borderRadius:artSize}]} />
     <View style={[styles.shadow,{backgroundColor:c.isDarkMode?'#00000055':'#643d241a'}]} />
-    <SeedlingArt key={variant} variant={variant} />
+    <SeedlingArt key={Platform.OS === 'ios' ? 'ios' : variant} variant={variant} />
   </View>;
   return <KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':undefined} style={{flex:1, backgroundColor:c.background, ...(Platform.OS==='web' && {maxHeight:visible})}}>
     <View testID="auth-layout" style={{flex:1,flexDirection:wide?'row':'column',paddingTop:insets.top,paddingBottom:insets.bottom,

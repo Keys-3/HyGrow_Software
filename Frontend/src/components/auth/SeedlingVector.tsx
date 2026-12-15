@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import Svg, { Circle, Rect, Defs, Ellipse, G, LinearGradient, Path, Stop } from 'react-native-svg';
 
-// A vector version for native screens and browsers without a graphics context.
+// Fallback while 3D loads or when a graphics context is unavailable.
 export type ArtVariant = 'seedling' | 'farmer' | 'customer';
 export default function SeedlingArt({ variant='seedling' }: {variant?:ArtVariant}) {
   const id = useId().replace(/[^\w]/g,'');

@@ -299,7 +299,7 @@ export default function AccountForm({ screen = 'login' }) {
     <MobileNumberField region={phoneRegion} number={phone} onRegion={setPhoneRegion} onNumber={setPhone} disabled={busy}/>
   </>;
   return <>
-    <Head><title>{title} | HyGrow</title></Head>
+    {Platform.OS === 'web' && <Head><title>{title} | HyGrow</title></Head>}
     <AuthStage title={title} description={description} leaving={leaving} variant={isLoginState ? 'seedling' : role}
       mode={resetOpen?'recover':isLoginState?'signin':'signup'}
       notice={<FloatingNotice offset={insets.top + spacing.sm}

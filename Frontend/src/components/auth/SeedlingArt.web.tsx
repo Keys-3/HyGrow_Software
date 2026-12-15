@@ -1,84 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useIsFocused } from 'expo-router';
-import { useGardenMotion } from '../useGarden.web';
 import { useThemeColors } from '../../theme/theme';
 import SeedlingVector, { type ArtVariant } from './SeedlingVector';
-
-async function loadArt(variant: ArtVariant) {
-  if (variant === 'farmer') return (await import('./greenhouse.web')).greenhouse;
-  if (variant === 'customer') return (await import('./harvest.web')).harvest;
-  return (await import('./seedling.web')).seedling;
-}
+import SeedlingCanvas from './SeedlingCanvas.web';
 
 export default function SeedlingArt({ variant = 'seedling' }: { variant?: ArtVariant }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  const [ready,setReady] = useState(false);
+  const [ready, setReady] = useState(false);
   const focused = useIsFocused();
-  const reduced = useGardenMotion();
   const { isDarkMode } = useThemeColors();
-  const lastTheme = useRef(isDarkMode);
-  const turn = useRef({ start: 0, from: 0, angle: 0, end: 0 });
-  useEffect(() => {
-    const changed = lastTheme.current !== isDarkMode;
-    lastTheme.current = isDarkMode;
-    if (!focused || reduced || !ready) {
-      turn.current = { start: 0, from: 0, angle: 0, end: 0 };
-    } else if (changed && document.documentElement.dataset.hgThemeChange) {
-      // Only a deliberate toggle turns the model. Start where an interrupted turn left off.
-      const spin = turn.current;
-      spin.from = spin.angle;
-      spin.end += 2 * Math.PI;
-      spin.start = performance.now();
-    }
-  }, [isDarkMode, focused, reduced, ready]);
-
-  useEffect(()=>{
-    const canvas=ref.current;
-    if (!canvas || !focused || !window.ResizeObserver) return;
-    setReady(false);
-    let art: ReturnType<typeof import('./seedling.web').seedling> | undefined;
-    let disposed=false, frame=0, last=0, tilt=0, entered=0;
-    const paint=(now:number)=>{
-      frame=0;
-      if (disposed || !art || document.hidden) return;
-      const spin = turn.current;
-      const turning = spin.angle < spin.end;
-      const entrance = reduced ? 0 : Math.max(0, 1 - (now - entered) / 660);
-      if (turning || entrance || !last || now-last>=40) {
-        if (turning) {
-          const t = Math.min(1, Math.max(0, (now - spin.start) / 1350));
-          spin.angle = t === 1 ? spin.end : spin.from + (spin.end - spin.from) * t * t * (3 - 2 * t);
-        }
-        art.draw(reduced?0:now/1000,tilt,spin.angle - .78 * entrance ** 3);
-        last=now;
-      }
-      if (!reduced) frame=requestAnimationFrame(paint);
-    };
-    const refresh=()=>{cancelAnimationFrame(frame);art?.resize();last=0;paint(performance.now());};
-    const move=(e:PointerEvent)=>{if(e.pointerType==='mouse'&&!reduced)tilt=(e.clientX/window.innerWidth)*2-1;};
-    const observer=new ResizeObserver(refresh);
-    const stop=()=>{disposed=true;cancelAnimationFrame(frame);observer.disconnect();art?.dispose();art=undefined;};
-    const lost=()=>{stop();setReady(false);};
-    loadArt(variant).then(create=>{
-      if (disposed) return;
-      art=create(canvas);
-      entered=performance.now();
-      observer.observe(canvas);
-      refresh();
-      setReady(true);
-    }).catch(lost);
-    canvas.addEventListener('webglcontextlost',lost);
-    document.addEventListener('visibilitychange',refresh);
-    window.addEventListener('pointermove',move);
-    return ()=>{
-      stop();
-      canvas.removeEventListener('webglcontextlost',lost);
-      document.removeEventListener('visibilitychange',refresh);
-      window.removeEventListener('pointermove',move);
-    };
-  },[reduced,focused,variant]);
   return <div aria-hidden style={{position:'relative',width:'100%',height:'100%',pointerEvents:'none'}}>
     {!ready && <SeedlingVector variant={variant}/>}
-    <canvas ref={ref} data-hygrow-auth-art={ready ? variant : undefined} data-testid="auth-seedling" style={{position:'absolute',inset:0,width:'100%',height:'100%',opacity:ready?1:0}} />
+    <SeedlingCanvas variant={variant} focused={focused} isDarkMode={isDarkMode} onStatus={setReady}/>
   </div>;
 }
