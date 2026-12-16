@@ -17,6 +17,7 @@ export function accountForAdminSection<T extends { role: string }>(section: stri
 }
 
 const primaryNavigation = [
+  { key: 'management', name: 'Management', href: '/management', description: 'Manage accounts, farm records and marketplace activity' },
   { key: 'dashboard', name: 'Dashboard', href: '/dashboard', description: 'Live sensor readings and device status' },
   { key: 'ai', name: 'AI Tools', href: '/ai', description: 'Crop advice, disease scans and harvest estimates' },
   { key: 'plants', name: 'Plant Logs', href: '/plants', description: 'Crop photos, observations and sensor trends' },
@@ -42,6 +43,7 @@ export function hasStackHistory(state?: NavigationState | PartialState<Navigatio
 
 export function getPrimaryNavigation(role: UserRole, features?: Features) {
   return primaryNavigation.filter(({ key }) => {
+    if (key === 'management') return role === 'admin';
     if (key === 'cart') return role === 'customer';
     if (role === 'admin') return true;
     if (role === 'customer') return key === 'market' || key === 'orders' || key === 'settings';

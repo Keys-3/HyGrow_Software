@@ -1,6 +1,6 @@
 import { HttpError } from '../utils/errors.js';
 
-export async function permanentlyDeleteAccount(pool, uid, email) {
+export async function permanentlyDeleteAccount(pool, uid, email, actorId) {
   const client = await pool.connect();
   let releaseError;
   try {
@@ -36,6 +36,7 @@ export async function permanentlyDeleteAccount(pool, uid, email) {
     await client.query(`DELETE FROM hygrow_device_records
       WHERE collection_path = $1 OR starts_with(collection_path, $1 || '/')`, ['users/' + uid + '/deviceCycles']);
     await client.query('DELETE FROM hygrow_accounts WHERE uid = $1', [uid]);
+    await client.query("INSERT INTO hygrow_admin_activity (actor_uid, target_uid, action) VALUES ($1, $2, 'delete')", [actorId, uid]);
     await client.query('COMMIT');
   } catch (error) {
     try { await client.query('ROLLBACK'); } catch (rollbackError) { releaseError = rollbackError; }

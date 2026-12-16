@@ -17,7 +17,10 @@ function fixture() {
   const stock = new Map([[farmer, [{ id: 'item-a', quantity: 1 }]], [another, [{ id: 'item-b', quantity: 3 }]]]);
   const order = { id: 'order-a', seller_id: farmer, customer_id: buyer, status: 'pending' };
   const logs = [];
-  const pool = { async query(_sql, [uid, roles]) {
+  const activity = [];
+  const pool = { async query(sql, params) {
+    if (sql.startsWith('INSERT INTO hygrow_admin_activity')) return activity.push(params);
+    const [uid, roles] = params;
     const role = owners.get(uid);
     return { rows: roles.includes(role) ? [{ uid, role }] : [] };
   } };
@@ -90,11 +93,11 @@ function fixture() {
   const send = (method, path, { actor = 'admin', target, body } = {}) => request(app, path, body, {
     method, headers: { authorization: actor, ...(target && { 'x-hygrow-account': target }) },
   });
-  return { send };
+  return { send, activity };
 }
 
 test('admin inventory and order changes persist for the selected account only', async () => {
-  const { send } = fixture();
+  const { send, activity } = fixture();
   const updated = await send('PATCH', '/market/inventory/item-a', { target: farmer, body: { quantity: 11 } });
   assert.equal(updated.status, 200);
   assert.equal((await send('GET', '/market/inventory', { actor: farmer })).body.inventory[0].quantity, 11);
@@ -104,6 +107,7 @@ test('admin inventory and order changes persist for the selected account only', 
   assert.equal((await send('PATCH', '/market/orders/order-a/status', { target: farmer, body: { status: 'confirmed' } })).status, 200);
   assert.equal((await send('GET', '/market/orders', { actor: buyer })).body.orders[0].status, 'confirmed');
   assert.equal((await send('POST', '/market/orders', { target: buyer })).status, 403);
+  assert.deepEqual(activity, [['administrator', farmer, 'patch_inventory'], ['administrator', farmer, 'patch_order']]);
 });
 
 test('admin log writes use the selected device owner and cannot access credentials or pairing', async () => {

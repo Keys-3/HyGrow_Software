@@ -134,11 +134,11 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
 
   const refreshCycles = useCallback(async () => {
     if (!uid) return;
-    const response = await listAllDeviceCycles(workspace ?? undefined);
+    const response = await listAllDeviceCycles(workspace ?? undefined, workspace && hasCycleId ? requestedCycleId : undefined);
     if (!sessionMatches()) return;
     setCatalog({ uid, items: response.cycles, settled: true });
     if (!workspace) void AsyncStorage.setItem('hygrow-crop-cycles:' + uid, JSON.stringify(response.cycles)).catch(() => {});
-  }, [uid, workspace, sessionMatches]);
+  }, [uid, workspace, sessionMatches, hasCycleId, requestedCycleId]);
 
   useEffect(() => {
     if (!uid || !focused) return;

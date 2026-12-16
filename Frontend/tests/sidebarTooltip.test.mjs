@@ -61,10 +61,10 @@ function mountSidebar(width = 1200) {
     window,
     document,
     visits,
-    dashboard() {
+    dashboard(name = 'Dashboard') {
       stateIndex = 0;
       const tree = exports.Sidebar({});
-      const trigger = find(tree, element => element?.props?.accessibilityLabel === 'Dashboard');
+      const trigger = find(tree, element => element?.props?.accessibilityLabel === name);
       const label = find(trigger, element => element?.props?.dataSet?.hygrowRailLabel);
       return { trigger: trigger.props, titleVisible: label.props.dataSet.hgShown === 'true' };
     },
@@ -128,6 +128,20 @@ test('pointer focus leaves the sidebar label transient and keyboard focus still 
   assert.equal(sidebar.dashboard().titleVisible, true);
   trigger.onBlur();
   assert.equal(sidebar.dashboard().titleVisible, false);
+  sidebar.unmount();
+});
+
+test('the hovered icon and its neighbours follow the pointer without moving link targets', () => {
+  const sidebar = mountSidebar();
+  const labels = navigation.getPrimaryNavigation('farmer').map(item => item.name);
+  const distances = () => labels.map(name => sidebar.dashboard(name).trigger.dataSet.hgDistance);
+  sidebar.dashboard('Plant Logs').trigger.onHoverIn();
+  assert.deepEqual(distances(), ['2', '1', '0', '1', '2']);
+  assert.deepEqual(labels.filter(name => sidebar.dashboard(name).titleVisible), ['Plant Logs']);
+  sidebar.dashboard('Inventory').trigger.onHoverIn();
+  assert.deepEqual(distances(), [undefined, '2', '1', '0', '1']);
+  sidebar.dashboard('Inventory').trigger.onHoverOut();
+  assert.ok(distances().every(value => value === undefined));
   sidebar.unmount();
 });
 

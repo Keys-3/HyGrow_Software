@@ -14,6 +14,8 @@ export function createPostgresMarketplaceRouter({ marketplace, authenticate, bro
   router.use(authenticate, ...write, workspaceAccess);
   router.get('/inventory/listings', async (req, res) => res.json({ listings: await marketplace.listingsForFarmer(workspaceAccount(req)) }));
   router.get('/inventory', async (req, res) => res.json({ inventory: await marketplace.inventory(workspaceAccount(req)) }));
+  router.get('/inventory/:id', async (req, res) =>
+    res.json({ inventory: await marketplace.inventory(workspaceAccount(req), req.params.id) }));
   router.post('/inventory', async (req, res) => res.status(201).json({ item: await marketplace.createInventory(workspaceAccount(req), req.body) }));
   router.patch('/inventory/:id', async (req, res) => res.json({ item: await marketplace.updateInventory(workspaceAccount(req), req.params.id, req.body) }));
   router.delete('/inventory/:id', async (req, res) => {

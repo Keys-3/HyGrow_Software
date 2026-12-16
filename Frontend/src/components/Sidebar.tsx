@@ -12,6 +12,7 @@ import {
   Sun,
   Moon,
   Camera,
+  Users,
 } from 'lucide-react-native';
 import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
 import { useEffect, useMemo, useState } from 'react';
@@ -21,7 +22,7 @@ import { useThemeColors } from '../theme/theme';
 import { getDesktopSidebarMetrics, getPrimaryNavigation, isPrimaryDestinationActive, settingsHref } from '../utils/appNavigation';
 import { useNavigationTransition } from './transitions/ScreenTransitionProvider';
 
-const navIcons = { dashboard: House, ai: Bot, plants: Camera, inventory: Boxes, market: ShoppingBag, cart: ShoppingCart, orders: ClipboardList, settings: Settings };
+const navIcons = { management: Users, dashboard: House, ai: Bot, plants: Camera, inventory: Boxes, market: ShoppingBag, cart: ShoppingCart, orders: ClipboardList, settings: Settings };
 const isWeb = Platform.OS === 'web';
 
 interface FloatingTooltipProps {
@@ -73,10 +74,10 @@ export function Sidebar() {
   const navigateWithTransition = useNavigationTransition();
   const { width, height } = useWindowDimensions();
   const { railWidth, itemSize, inset } = getDesktopSidebarMetrics(width);
-  const tightHeight = height < 640;
+  const user = useAppStore((state) => state.user);
+  const tightHeight = height < (user?.role === 'admin' ? 720 : 640);
   const tapSize = tightHeight ? 44 : itemSize;
   const iconSize = Math.round(tapSize * 0.46);
-  const user = useAppStore((state) => state.user);
   const farmerFeatures = useAppStore((state) => state.farmerFeatures);
   const isDarkMode = useAppStore((state) => state.isDarkMode);
   const toggleTheme = useThemeSwitch();
@@ -119,6 +120,7 @@ export function Sidebar() {
   const home = navItems[0];
   const userInitial = (user.name || user.email || 'H').charAt(0).toUpperCase();
   const magnifierLabel = touchFocusLabel ?? hoveredKey ?? keyboardFocusLabel;
+  const magnifierIndex = navItems.findIndex(item => item.name === magnifierLabel);
 
   const navigate = (event: GestureResponderEvent, href: string, name: string, mode: 'sidebar' | 'section' = 'sidebar') => {
     if (isWeb && event) {
@@ -173,7 +175,8 @@ export function Sidebar() {
           {navItems.map((item, index) => {
             const Icon = navIcons[item.key];
             const isActive = index === activeIndex;
-            const isTop = magnifierLabel === item.name;
+            const distance = magnifierIndex < 0 ? Infinity : Math.abs(index - magnifierIndex);
+            const isTop = distance === 0;
 
             return (
                 <Pressable
@@ -198,7 +201,8 @@ export function Sidebar() {
                     { zIndex: isTop ? 30 : 1 },
                   ])}
                   {...(isWeb && {
-                    dataSet: { hygrowRailItem: 'true', hgHighlighted: isTop ? 'true' : undefined },
+                    dataSet: { hygrowRailItem: 'true', hgHighlighted: isTop ? 'true' : undefined,
+                      hgDistance: distance <= 2 ? String(distance) : undefined },
                     href: item.href,
                   })}
                 >
@@ -235,7 +239,7 @@ export function Sidebar() {
                     style={[
                       styles.magnifyLabel,
                       {
-                        left: (railWidth + tapSize) / 2 + 5,
+                        left: (railWidth + tapSize) / 2 + 10,
                         opacity: isTop ? 1 : 0,
                         transform: [{ translateX: isTop ? 0 : -8 }],
                         zIndex: isTop ? 40 : 2,
@@ -416,7 +420,7 @@ const createStyles = (colors: any, railWidth: number, itemSize: number, tightHei
     },
     magnifyLabel: {
       position: 'absolute',
-      top: 3,
+      top: (itemSize - 38) / 2,
       height: 38,
       paddingHorizontal: 14,
       borderRadius: 12,

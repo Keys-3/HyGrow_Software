@@ -30,6 +30,17 @@ export const postgresAccountsSchema = `
   ALTER TABLE hygrow_accounts ADD COLUMN IF NOT EXISTS preferences jsonb NOT NULL DEFAULT '{}'::jsonb;
   ALTER TABLE hygrow_accounts ADD COLUMN IF NOT EXISTS delivery_addresses jsonb NOT NULL DEFAULT '[]'::jsonb;
   ALTER TABLE hygrow_accounts ADD COLUMN IF NOT EXISTS address_revision integer NOT NULL DEFAULT 0;
+  ALTER TABLE hygrow_accounts ADD COLUMN IF NOT EXISTS suspended_at timestamptz;
+  ALTER TABLE hygrow_accounts ADD COLUMN IF NOT EXISTS access_revision integer NOT NULL DEFAULT 0;
+  CREATE TABLE IF NOT EXISTS hygrow_admin_activity (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    actor_uid uuid NOT NULL,
+    target_uid uuid NOT NULL,
+    action text NOT NULL,
+    reason text,
+    created_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE INDEX IF NOT EXISTS hygrow_admin_activity_target ON hygrow_admin_activity (target_uid, id DESC);
   ALTER TABLE hygrow_accounts ADD COLUMN IF NOT EXISTS profile_details jsonb NOT NULL DEFAULT '{}'::jsonb;
   ALTER TABLE hygrow_accounts ADD COLUMN IF NOT EXISTS google_subject varchar(255);
   ALTER TABLE hygrow_accounts ADD COLUMN IF NOT EXISTS email_verified_at timestamptz;
@@ -323,7 +334,8 @@ export function createPostgresAccounts(pool, { now = () => new Date(), sessionLi
       const issued = await pool.query({
         name: 'hygrow-account-login-session',
         text: `WITH account AS (
-          SELECT ${accountColumns} FROM hygrow_accounts WHERE uid = $1 AND password_hash = $2 AND email = $6 FOR UPDATE
+          SELECT ${accountColumns} FROM hygrow_accounts WHERE uid = $1 AND password_hash = $2 AND email = $6
+            AND suspended_at IS NULL FOR UPDATE
         ), session AS (
           INSERT INTO hygrow_account_sessions (token_hash, account_uid, created_at, expires_at)
           SELECT $3, uid, $4, $5 FROM account
@@ -339,7 +351,7 @@ export function createPostgresAccounts(pool, { now = () => new Date(), sessionLi
     async verifyToken(token) {
       const result = await pool.query({
         name: 'hygrow-account-verify',
-        text: `SELECT ${accountColumns} FROM hygrow_accounts WHERE uid = (
+        text: `SELECT ${accountColumns} FROM hygrow_accounts WHERE suspended_at IS NULL AND uid = (
           SELECT account_uid FROM hygrow_account_sessions WHERE token_hash = $1 AND expires_at > $2
         )`,
         values: [requireToken(token), now()],

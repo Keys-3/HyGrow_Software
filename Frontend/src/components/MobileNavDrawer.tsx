@@ -23,6 +23,7 @@ import {
   Sun,
   Moon,
   Camera,
+  Users,
   X,
   ChevronRight,
 } from 'lucide-react-native';
@@ -34,7 +35,7 @@ import { playSelectionHaptic } from '../utils/touchFeedback';
 import { PressableScale } from './PressableScale';
 import { useNavigationTransition } from './transitions/ScreenTransitionProvider';
 
-const navIcons = { dashboard: House, ai: Bot, plants: Camera, inventory: Boxes, market: ShoppingBag, cart: ShoppingCart, orders: ClipboardList, settings: Settings };
+const navIcons = { management: Users, dashboard: House, ai: Bot, plants: Camera, inventory: Boxes, market: ShoppingBag, cart: ShoppingCart, orders: ClipboardList, settings: Settings };
 
 interface MobileNavDrawerProps {
   width: number;

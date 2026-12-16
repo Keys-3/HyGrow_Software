@@ -4,5 +4,5 @@ import useAppStore from '../../../src/store/useAppStore';
 
 export default function MarketProfile() {
   const signedIn = useAppStore(state => state.isAuthenticated);
-  return signedIn ? <Redirect href={{ pathname:'/settings', params:{ section:'account' } }} /> : <GuestMarketAccess profile />;
+  return signedIn ? <Redirect href="/settings" /> : <GuestMarketAccess profile />;
 }

@@ -1,5 +1,6 @@
+import { useAdminRead } from '../hooks/useAdminRead';
 import { usePathname, useRouter } from 'expo-router';
-import { Component, useCallback, useEffect, useMemo, useState } from 'react';
+import { Component, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { ChevronDown, RefreshCw, Users, X } from 'lucide-react-native';
 import { fetchWithAuth, captureAuthSession } from '../services/authHeaders';
@@ -38,49 +39,6 @@ const orderFilters = [
   { key: 'out_for_delivery', label: 'Out for delivery' }, { key: 'delivered', label: 'Delivered' },
   { key: 'cancelled', label: 'Cancelled' },
 ];
-
-function useAdminRead(adminId, path) {
-  const [revision, setRevision] = useState(0);
-  const [request, setRequest] = useState(null);
-  useEffect(() => {
-    if (!path) return;
-    const controller = new AbortController();
-    const stillSignedIn = captureAuthSession(adminId);
-    if (!stillSignedIn()) {
-      setRequest({ path, revision, error: 'Your admin session is unavailable. Sign in again to continue.' });
-      return;
-    }
-    const timeout = setTimeout(() => {
-      controller.abort();
-      if (stillSignedIn()) setRequest({ path, revision, error: 'The request timed out. Try again.' });
-    }, 15000);
-    async function load() {
-      try {
-        const response = await fetchWithAuth('/api/account/admin' + path, { signal: controller.signal });
-        const body = await response.json().catch(() => ({}));
-        if (!response.ok) {
-          const message = response.status === 404 && path.startsWith('/accounts?')
-            ? 'This backend does not expose the admin account directory yet.'
-            : body.message || 'Could not load this admin view.';
-          throw new Error(message);
-        }
-        if (path.startsWith('/accounts?') ? !Array.isArray(body.accounts) : !body.account?.uid) {
-          throw new Error('The server returned an incomplete account response. Try again.');
-        }
-        if (!controller.signal.aborted && stillSignedIn()) setRequest({ path, revision, data: body });
-      } catch (error) {
-        if (!controller.signal.aborted && stillSignedIn()) setRequest({ path, revision, error: error.message });
-      } finally {
-        clearTimeout(timeout);
-      }
-    }
-    void load();
-    return () => { clearTimeout(timeout); controller.abort(); };
-  }, [adminId, path, revision]);
-  const current = request?.path === path && request?.revision === revision ? request : null;
-  const retry = useCallback(() => setRevision(value => value + 1), []);
-  return { ...current, loading: Boolean(path && !current), retry };
-}
 
 function dateLabel(value) {
   if (value == null) return '';
@@ -127,7 +85,7 @@ const farmFields = [['farm_name', 'Farm name', 100], ['farm_location', 'Farm loc
 
 function ProfileEditor({ data, workspace, styles, onSaved }) {
   const { account } = data;
-  const fields = account.role === 'farmer' ? [...farmFields, ...profileFields] : profileFields;
+  const fields = account.role === 'farmer' ? [...farmFields, ...profileFields] : [];
   const [profile, setProfile] = useState(data);
   const farmer = account.role === 'farmer';
   const [draft, setDraft] = useState(null);
@@ -174,14 +132,14 @@ function ProfileEditor({ data, workspace, styles, onSaved }) {
       <SettingsRow title="Email address" description={account.email} />
       <SettingsRow title="Role" description={roleLabel(account.role)} />
     </SettingsGroup>
-    <SettingsGroup title={account.role === 'farmer' ? 'Address and location' : 'Delivery details'}>
+    {farmer && <SettingsGroup title="Address and location">
       {fields.map(([key, label, maxLength], index) => (
         <SettingsRow key={key} first={index === 0} title={label}
           description={draft ? undefined : profile.profileDetails?.[key] || 'Not set'} stacked={Boolean(draft)}>
           {draft ? field(key, label, maxLength) : null}
         </SettingsRow>
       ))}
-    </SettingsGroup>
+    </SettingsGroup>}
     <SettingsGroup title="Preferences">
       <SettingsRow first title="Dark mode" description={draft ? undefined : profile.preferences?.isDarkMode ? 'On' : 'Off'}>
         {draft ? <Switch accessibilityLabel="Dark mode" value={Boolean(draft.preferences.isDarkMode)} disabled={saving}

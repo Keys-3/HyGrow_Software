@@ -16,7 +16,7 @@ export function usePublicAccountDestination() {
   const { user, isAuthenticated } = useAuth();
   if (!isAuthenticated || !user) return { href: '/login' as const, label: 'Sign in', role: undefined };
   const href = signedInHomePath(user.role);
-  return { href, label: user.role === 'customer' ? 'Marketplace' : 'Dashboard', role: user.role };
+  return { href, label: user.role === 'customer' ? 'Marketplace' : user.role === 'admin' ? 'Management' : 'Dashboard', role: user.role };
 }
 
 type LinkPress = Parameters<NonNullable<ComponentProps<typeof Link>['onPress']>>[0];

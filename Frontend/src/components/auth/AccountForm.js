@@ -41,7 +41,7 @@ export default function AccountForm({ screen = 'login' }) {
   const focused = useIsFocused();
   const { shopping } = useLocalSearchParams();
   const shopTarget = shopping === 'cart' ? '/market/cart' : shopping === 'orders' ? '/orders'
-    : shopping === 'account' ? '/settings?section=account' : null;
+    : shopping === 'account' ? '/settings' : null;
   const themeColors = useThemeColors();
   const { width, short: small, tiny, insets, height } = useAuthSize();
   const short = small || (screen === 'signup' && height < 780);

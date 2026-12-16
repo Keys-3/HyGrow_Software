@@ -311,7 +311,7 @@ export default function SettingsScreen() {
     { icon: Bell, iconColor: themeColors.warning, title: titles.notifications, section: 'notifications', description: 'Warnings, critical alerts, and delivery' },
   ];
   const accountLinks = [
-    ...(isCustomer ? [{ icon:MapPin, title:titles.addresses, section:'addresses', description:'Add, edit or choose a default address' }] : []),
+    ...(isCustomer ? [{ icon: MapPin, title: titles.addresses, section: 'addresses', description: 'Add, edit or choose a default address' }] : []),
     { icon: ShieldCheck, title: titles.security, section: 'security', description: 'Google, password, and account access' },
     { icon: Camera, iconColor: themeColors.purple, title: titles.permissions, section: 'permissions', description: 'Camera, media, and notifications' },
     { icon: LifeBuoy, iconColor: themeColors.info, title: titles.support, section: 'support', description: 'App version and help' },
@@ -482,12 +482,7 @@ export default function SettingsScreen() {
           <View style={styles.detailStack} testID="settings-account-groups">
             <SettingsGroup title="Profile">{accountProfile}</SettingsGroup>
             <SettingsGroup title="Account information">{accountInformation}</SettingsGroup>
-            {isCustomer ? <SettingsGroup title="Account settings">
-              {accountLinks.map(({ section: destination, title, icon, iconColor }, index) => (
-                <SettingsRow key={destination} first={index === 0} title={title} icon={icon} iconColor={iconColor}
-                  onPress={() => openSection(destination)} />
-              ))}
-            </SettingsGroup> : <SettingsGroup title="Address and location">{locationDetails}</SettingsGroup>}
+            {!isCustomer && <SettingsGroup title="Address and location">{locationDetails}</SettingsGroup>}
           </View>
         </View>
       )}
@@ -564,12 +559,11 @@ export default function SettingsScreen() {
   </>;
 
   return (
-    <SettingsPage key={section || 'overview'} title={titles[section] || (isCustomer ? 'My account' : 'Settings')}
-      testID="settings-page" backLabel={isCustomer ? 'Profile' : 'Settings'} keyboardAware={section === 'addresses' || section === 'notifications' || section === 'security' || (section === 'account' && isEditingProfile)}
+    <SettingsPage key={section || 'overview'} title={titles[section] || 'Settings'}
+      testID="settings-page" keyboardAware={section === 'addresses' || section === 'notifications' || section === 'security' || (section === 'account' && isEditingProfile)}
       contentContainerStyle={section ? styles.detailPage : desktop ? styles.desktopPage : undefined}
-      onBack={section && !(isCustomer && section === 'account') ? () => {
-        if (isCustomer) router.replace({ pathname: '/settings', params: { section: 'account' } });
-        else if (Platform.OS !== 'web' && router.canGoBack()) router.back();
+      onBack={section ? () => {
+        if (Platform.OS !== 'web' && router.canGoBack()) router.back();
         else router.replace('/settings');
       } : undefined}>
       {section ? details : desktop ? desktopOverview : mobileOverview}

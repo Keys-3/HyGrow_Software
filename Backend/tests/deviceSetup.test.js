@@ -750,6 +750,15 @@ test('a released or expired board claim cannot issue credentials for the old own
   assert.equal((await pair(service, 'alice', 0, 'cc')).ownershipEpoch, 1);
 });
 
+test('an older management result can include a specific cycle only from the selected account', async () => {
+  const records = Array.from({ length: 101 }, (_, i) => ['users/alice/deviceCycles/crop-' + i, { id: 'crop-' + i, startedAt: i }]);
+  const service = createDeviceSetupService(store(Object.fromEntries(records)));
+  assert.equal((await service.listAllCycles('alice')).length, 100);
+  assert.equal((await service.listAllCycles('alice', 'crop-0')).at(-1).id, 'crop-0');
+  assert.deepEqual(await service.listAllCycles('bob', 'crop-0'), []);
+  await assert.rejects(service.listAllCycles('alice', ['crop-0']), rejected(400));
+});
+
 test('a second crop cannot start before harvest and historical log records remain available to the owner', async () => {
   const { service, advance } = fixture();
   await pair(service, 'alice');

@@ -6,7 +6,7 @@ import ts from 'typescript';
 import { isInventoryMarketListing } from '../src/utils/marketListings.ts';
 const source = fs.readFileSync(new URL('../src/hooks/useInventory.ts', import.meta.url), 'utf8');
 const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-function harness({ coolify = false, workspace = null, api = async () => { throw new Error('Unexpected Marketplace API call'); } } = {}) {
+function harness({ coolify = false, workspace = null, itemId, api = async () => { throw new Error('Unexpected Marketplace API call'); } } = {}) {
   const values = [], writes = []; let index = 0, listener, docs = [], missingInventory = false;
   const farmer = { id: 'farmer', role: 'farmer', name: 'Farm' };
   let activeUser = workspace?.actorId ?? farmer.id;
@@ -38,7 +38,7 @@ function harness({ coolify = false, workspace = null, api = async () => { throw 
     setInterval(fn, delay) { assert.equal(delay, 60000); tick = fn; return 1; },
     clearInterval() { tick = undefined; },
   });
-  const hook = module.exports.default();
+  const hook = module.exports.default(itemId);
   return { hook, tick: () => tick?.(), change: state => { appState.currentState = state; resume?.(state); }, values, writes, records: (records) => { docs = records; }, emit: async () => listener.success(snapshot()), fail: () => listener.error(new Error('Unavailable')), missing: () => { missingInventory = true; }, setStock: value => { canonical.quantity = value; }, setPhoto: value => { canonical.image_url = value; }, switchAccount: uid => { activeUser = uid; } };
 }
 
@@ -83,12 +83,13 @@ test('Coolify lists produce publicly and manages inventory with only authenticat
 test('inventory requests use the selected farmer while retaining the admin session', async () => {
   const requests = [];
   const workspace = { actorId: 'admin', account: { id: 'selected-farmer', role: 'farmer' } };
-  const h = harness({ workspace, api: async (path, options) => {
+  const h = harness({ workspace, itemId: 'item', api: async (path, options) => {
     requests.push({ path, ...options });
     return { inventory: [], item: { id: 'item' } };
   } });
   await h.hook.refreshInventory();
   await h.hook.updateInventoryItem('item', { quantity: 7 });
+  assert.equal(requests[0].path, '/inventory/item');
   assert.deepEqual(requests.map(({ accountId, authenticated }) => [accountId, authenticated]),
     [['selected-farmer', true], ['selected-farmer', true]]);
   h.switchAccount('other-session');

@@ -290,7 +290,7 @@ test('desktop and mobile separate farmer inventory from admin and customer marke
   const features = { aiTools: { enabled: true }, inventory: { enabled: true } };
   const expected = ['Dashboard', 'AI Tools', 'Plant Logs', 'Inventory', 'Settings'];
   assert.deepEqual(getPrimaryNavigation('farmer', features).map(item => item.name), expected);
-  assert.deepEqual(getPrimaryNavigation('admin').map(item => item.name), ['Dashboard', 'AI Tools', 'Plant Logs', 'Inventory', 'Marketplace', 'Orders', 'Settings']);
+  assert.deepEqual(getPrimaryNavigation('admin').map(item => item.name), ['Management', 'Dashboard', 'AI Tools', 'Plant Logs', 'Inventory', 'Marketplace', 'Orders', 'Settings']);
   const customer = getPrimaryNavigation('customer');
   assert.deepEqual(customer.map(item => item.name), ['Marketplace', 'Cart', 'Orders', 'Settings']);
   assert.deepEqual(customer.filter(item => isPrimaryDestinationActive(item, '/market/cart', 'customer')).map(item => item.name), ['Cart']);
@@ -299,6 +299,12 @@ test('desktop and mobile separate farmer inventory from admin and customer marke
   assert.deepEqual(getPrimaryNavigation('farmer', { aiTools: { enabled: false } }).map(item => item.name), expected);
 
   const items = getPrimaryNavigation('admin');
+  assert.equal(items.find(item => isPrimaryDestinationActive(item, '/management', 'admin')).name, 'Management');
+  for (const role of ['admin', 'customer', 'farmer']) {
+    const tabs = mountTabs('web', { role, pathname: '/settings' });
+    const gate = tabs.children.find(node => node?.props?.children?.props?.name === 'management');
+    assert.equal(gate.props.guard, role === 'admin');
+  }
   for (const path of ['/market/listing-id']) {
     assert.equal(items.find(item => isPrimaryDestinationActive(item, path)).name, 'Marketplace');
   }

@@ -79,7 +79,19 @@ test('an email match cannot link Google or silently create a login session', asy
     await assert.rejects(google.signIn({ ...await proof(google), ...role }), error => error.status === 409 && /link Google in Settings/.test(error.message));
   }
   assert.equal(queries.filter(query => query.name === 'hygrow-google-register-session').length, 0);
-  assert.deepEqual(queries.at(-1).values, ['farmer@example.test']);
+  assert.deepEqual(queries.at(-1).values, ['farmer@example.test', '123secure']);
+});
+
+test('Google cannot create a login or a duplicate account for a suspended identity', async () => {
+  const google = service({ async query(query) {
+    if (query.name === 'hygrow-google-login-session') {
+      assert.match(query.text, /suspended_at IS NULL/);
+      return { rows: [] };
+    }
+    assert.equal(query.name, 'hygrow-google-email-exists');
+    return { rows: [{ suspended_at: new Date() }] };
+  } });
+  await assert.rejects(google.signIn({ ...await proof(google), role: 'customer' }), { status: 403 });
 });
 
 test('Google returns unavailable when Redis cannot issue a one-time challenge', async () => {

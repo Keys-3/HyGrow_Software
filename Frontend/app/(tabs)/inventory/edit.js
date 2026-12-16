@@ -39,7 +39,7 @@ export default function EditInventoryScreen() {
     deleteInventoryItem,
     listItemToMarket,
     unlistInventoryItem,
-  } = useInventory();
+  } = useInventory(typeof inventoryId === 'string' ? inventoryId : undefined);
   const signedInUser = useAppStore((state) => state.user);
   const user = useAccountWorkspace()?.account ?? signedInUser;
 

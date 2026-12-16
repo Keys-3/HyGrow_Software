@@ -89,6 +89,7 @@ test('PostgreSQL publishes Farmer-owned inventory and keeps stock and COD orders
     await Promise.all([farmer, otherFarmer, customer, otherCustomer].map((account, index) => pool.query(`
       INSERT INTO hygrow_accounts(uid,email,name,role,password_hash,created_at) VALUES($1,$2,$3,$4,$5,now())`,
     [account.uid, `fixture-${index}@example.test`, `Grower ${index}`, account.role, 'fixture-hash'])));
+    const actorId = randomUUID();
     const market = createPostgresMarketplace(pool);
     assert.deepEqual(await market.listings(), []);
     const item = await market.createInventory(farmer, {
@@ -97,6 +98,8 @@ test('PostgreSQL publishes Farmer-owned inventory and keeps stock and COD orders
     assert.equal(item.is_listed, false);
     assert.deepEqual(await market.listings(), []);
     assert.deepEqual(await market.inventory(otherFarmer), []);
+    assert.deepEqual(await market.inventory(farmer, item.id), [item]);
+    await assert.rejects(market.inventory(otherFarmer, item.id), { status: 404 });
     await assert.rejects(market.updateInventory(otherFarmer, item.id, { quantity: 20 }), { status: 404 });
     await assert.rejects(market.publishListing(otherFarmer, item.id), { status: 404 });
     const listing = await market.publishListing(farmer, item.id);
@@ -126,7 +129,7 @@ test('PostgreSQL publishes Farmer-owned inventory and keeps stock and COD orders
     const quotedPurchase = { ...purchase, expected_unit_price: 14.75 };
     const [first, retry] = await Promise.all([market.createOrder(customer, quotedPurchase), market.createOrder(customer, quotedPurchase)]);
     assert.equal(first.id, retry.id);
-    await assert.rejects(permanentlyDeleteAccount(pool, customer.uid, 'fixture-2@example.test'), { status: 409 });
+    await assert.rejects(permanentlyDeleteAccount(pool, customer.uid, 'fixture-2@example.test', actorId), { status: 409 });
     assert.equal(first.total_amount, 29.50);
     assert.equal(first.payment_method, 'COD');
     assert.equal((await market.listing(listing.id)).stock, 1);
@@ -186,13 +189,13 @@ test('PostgreSQL publishes Farmer-owned inventory and keeps stock and COD orders
     assert.equal((await market.listing(two.listing_id)).stock, 1);
     await assert.rejects(market.createCartOrders(otherCustomer, { ...basket, items:[one] }), { status:409 });
     for (const order of cart) await market.updateOrderStatus(otherCustomer, order.id, { status:'cancelled' });
-    await permanentlyDeleteAccount(pool, customer.uid, 'fixture-2@example.test');
+    await permanentlyDeleteAccount(pool, customer.uid, 'fixture-2@example.test', actorId);
     const retained = await market.order(farmer, first.id);
     assert.equal(retained.customer_id, null);
     assert.equal(retained.shipping_address, '');
     assert.equal(retained.items[0].product_name, 'Methi');
     assert.equal((await pool.query('SELECT uid FROM hygrow_accounts WHERE uid = $1', [customer.uid])).rowCount, 0);
-    await permanentlyDeleteAccount(pool, farmer.uid, 'fixture-0@example.test');
+    await permanentlyDeleteAccount(pool, farmer.uid, 'fixture-0@example.test', actorId);
     assert.equal((await pool.query('SELECT id FROM hygrow_market_orders WHERE id = $1', [first.id])).rowCount, 0);
   } finally {
     await pool.end();

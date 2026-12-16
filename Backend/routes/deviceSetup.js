@@ -104,7 +104,7 @@ export function createDeviceSetupRouter({
     res.json(await devices.release(workspaceAccount(req).uid, req.params.deviceId))));
 
   router.get('/cycles', route(async (devices, req, res) =>
-    res.json({ cycles: await devices.listAllCycles(workspaceAccount(req).uid) })));
+    res.json({ cycles: await devices.listAllCycles(workspaceAccount(req).uid, req.query.include) })));
   router.get('/devices/:deviceId/cycles', route(async (devices, req, res) =>
     res.json({ cycles: await devices.listCycles(workspaceAccount(req).uid, req.params.deviceId) })));
   router.post('/devices/:deviceId/cycles', route(async (devices, req, res) =>

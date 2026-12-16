@@ -60,7 +60,7 @@ const MARKET_LISTINGS_COLLECTION = 'market_listings';
 
 const itemPath = (id: string) => `/inventory/${encodeURIComponent(id)}`;
 
-export default function useInventory() {
+export default function useInventory(itemId?: string) {
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [listings, setListings] = useState<MarketListing[]>([]);
   const [loading, setLoading] = useState(true);
@@ -90,7 +90,7 @@ export default function useInventory() {
     setLoading(true);
     setError(null);
     try {
-      const result = await requestCoolifyMarketplace<{ inventory: InventoryItem[] }>('/inventory', {
+      const result = await requestCoolifyMarketplace<{ inventory: InventoryItem[] }>(accountId && itemId ? itemPath(itemId) : '/inventory', {
         authenticated: true, signal: controller.signal, accountId,
       });
       if (!isCurrent()) return;
@@ -102,7 +102,7 @@ export default function useInventory() {
       if (isCurrent()) setLoading(false);
       if (inventoryRequest.current === controller) inventoryRequest.current = null;
     }
-  }, [owner, actor, accountId]);
+  }, [owner, actor, accountId, itemId]);
 
   const fetchInventory = useCallback(() => {
     void refreshInventory();

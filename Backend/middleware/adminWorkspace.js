@@ -13,7 +13,7 @@ const rules = {
   market: [
     [['GET', 'POST'], /^\/inventory$/i, ['farmer']],
     [['GET'], /^\/inventory\/listings$/i, ['farmer']],
-    [['PATCH', 'DELETE'], /^\/inventory\/[a-z0-9-]+$/i, ['farmer']],
+    [['GET', 'PATCH', 'DELETE'], /^\/inventory\/[a-z0-9-]+$/i, ['farmer']],
     [['POST', 'DELETE'], /^\/inventory\/[a-z0-9-]+\/listing$/i, ['farmer']],
     [['GET'], /^\/orders(?:\/[a-z0-9-]+)?$/i, ['farmer', 'customer']],
     [['PATCH'], /^\/orders\/[a-z0-9-]+\/status$/i, ['farmer', 'customer']],
@@ -31,7 +31,7 @@ const rules = {
 // The bearer token always belongs to the administrator. Only an explicitly
 // supported route receives a separate, database-verified record owner.
 export function createAdminWorkspaceAccess(pool, area) {
-  return async (req, _res, next) => {
+  return async (req, res, next) => {
     const uid = req.get('X-HyGrow-Account');
     if (uid === undefined) return next();
     if (req.user?.role !== 'admin' || req.user.hygrowDevice) throw new HttpError(403, 'Administrator access is required.');
@@ -44,6 +44,18 @@ export function createAdminWorkspaceAccess(pool, area) {
       'SELECT ' + columns + ' FROM hygrow_accounts WHERE uid = $1 AND role = ANY($2::text[])', [uid, rule[2]]);
     if (!account) throw new HttpError(404, 'Account not found for this action.');
     req.workspaceAccount = account;
+    if (req.method !== 'GET') {
+      const subject = area === 'chat' ? 'conversation' : path.startsWith('/orders/') ? 'order'
+        : path.endsWith('/listing') ? 'listing' : area === 'market' ? 'inventory'
+          : path.includes('/cycles') ? 'crop' : 'device';
+      const action = req.method.toLowerCase() + '_' + subject;
+      // The owning service commits separately. Record successful admin operations without storing request bodies.
+      res.once('finish', () => {
+        if (res.statusCode < 200 || res.statusCode >= 300) return;
+        void pool.query('INSERT INTO hygrow_admin_activity (actor_uid, target_uid, action) VALUES ($1, $2, $3)',
+          [req.user.uid, account.uid, action]).catch(() => console.warn('Could not record admin workspace activity.'));
+      });
+    }
     next();
   };
 }

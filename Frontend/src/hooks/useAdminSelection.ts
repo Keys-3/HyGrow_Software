@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { createContext, useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import { captureAuthSession, fetchWithAuth } from '../services/authHeaders';
 
@@ -9,6 +9,8 @@ type SelectedAccount = {
   role: 'farmer' | 'customer';
   sensors?: Record<string, boolean>;
 };
+
+export const AdminSelectionContext = createContext<(ReturnType<typeof useAdminSelection> & { deviceSelections: Map<string, string> }) | null>(null);
 
 export function useAdminSelection(adminId: string | undefined) {
   const [selection, setSelection] = useState<{ owner: string; account: SelectedAccount | null }>();

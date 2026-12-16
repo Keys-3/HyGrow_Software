@@ -157,9 +157,15 @@ export function createCycleService(db, { now = Date.now, latestTelemetrySample }
   }
 
   return {
-    async listAll(uid) {
+    async listAll(uid, include) {
+      const requestedId = include === undefined ? null : identifier(include, 'Crop cycle ID');
       const snapshot = await cycleCollection(db, uid).orderBy('startedAt', 'desc').limit(100).get();
-      return snapshot.docs.map(doc => doc.data());
+      const cycles = snapshot.docs.map(doc => doc.data());
+      if (requestedId && !cycles.some(cycle => cycle.id === requestedId)) {
+        const older = await cycleCollection(db, uid).doc(requestedId).get();
+        if (older.exists) cycles.push(older.data());
+      }
+      return cycles;
     },
 
     async list(uid, id) {

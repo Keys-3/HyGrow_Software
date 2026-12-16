@@ -75,7 +75,7 @@ export function AddressCard({ address, selected = false, onSelect, index, childr
     : <View style={styles.card}>{content}{children}</View>;
 }
 
-export function DeliveryAddresses({ user }) {
+export function DeliveryAddresses({ user, onSave = saveAddresses }) {
   const colors = useThemeColors();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const saved = addressesFor(user);
@@ -93,7 +93,7 @@ export function DeliveryAddresses({ user }) {
     }
     setBusy(true);
     try {
-      await saveAddresses(user, next);
+      await onSave(user, next);
       reset();
       setNotice('Addresses updated.');
     } catch (err) { setError(err.message); }

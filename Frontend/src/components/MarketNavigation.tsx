@@ -1,5 +1,5 @@
 import { useMemo, useEffect, useRef } from 'react';
-import { Link, usePathname, useRouter } from 'expo-router';
+import { Link, usePathname } from 'expo-router';
 import { Animated, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { CircleUserRound, Moon, Package, Search, ShoppingBasket, Store, Sun, X } from 'lucide-react-native';
 import { useReducedMotion } from 'react-native-reanimated';
@@ -32,7 +32,6 @@ export function MarketNavigation({ bottom = false, signedIn }: { bottom?: boolea
   const styles = useMemo(() => createStyles(colors), [colors]);
   const pathname = usePathname();
   const navigate = useNavigationTransition();
-  const router = useRouter();
   const theme = useThemeSwitch();
   const { width, fontScale } = useWindowDimensions();
   const compact = width / fontScale < 940;
@@ -60,7 +59,7 @@ export function MarketNavigation({ bottom = false, signedIn }: { bottom?: boolea
     { key:'shop', label:'Shop', Icon: Store, href:'/market' },
     { key:'orders', label:'Orders', Icon: Package, href:'/orders' },
     { key:'cart', label:'Cart', Icon: ShoppingBasket, href:'/market/cart' },
-    { key:'account', label:'Profile', Icon: CircleUserRound, href:'/market/profile' },
+    { key:'account', label:'Profile', Icon: CircleUserRound, href: signedIn ? '/settings' : '/market/profile' },
   ];
   const nav = <View accessibilityRole="navigation" aria-label="Shopping" style={[styles.nav, compact && styles.navMobile]}>
     {destinations.map(({ key, href, label, Icon }) => {
@@ -69,10 +68,6 @@ export function MarketNavigation({ bottom = false, signedIn }: { bottom?: boolea
       const profile = key === 'account';
       const ink = cart && !compact ? colors.actionText : selected ? colors.accent : colors.text;
       const open = () => {
-        if (profile && signedIn) {
-          router.navigate({ pathname:'/settings', params:{ section:'account' } });
-          return;
-        }
         if (href === '/market') filter(defaultSearch);
         navigate(href, label, 'sidebar');
       };

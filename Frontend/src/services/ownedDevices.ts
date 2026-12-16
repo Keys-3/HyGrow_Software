@@ -157,7 +157,9 @@ export const removeDeviceOwner = (id: string, accountId: string) =>
 export const transferDeviceOwnership = (id: string, accountId: string, ownershipEpoch: number) =>
   request<{ transferred: boolean }>(devicePath(id) + '/owners/transfer', 'POST', { accountId, ownershipEpoch });
 export const listDeviceCycles = (id: string) => request<{ cycles: DeviceCycle[] }>(devicePath(id) + '/cycles');
-export const listAllDeviceCycles = (workspace?: AccountWorkspace) => request<{ cycles: DeviceCycle[] }>('/cycles', 'GET', undefined, undefined, undefined, workspace);
+export const listAllDeviceCycles = (workspace?: AccountWorkspace, include?: string) =>
+  request<{ cycles: DeviceCycle[] }>(include ? '/cycles?include=' + encodeURIComponent(include) : '/cycles',
+    'GET', undefined, undefined, undefined, workspace);
 export const startDeviceCycle = (id: string, payload: Pick<DeviceCycle, 'crop' | 'plantingDate' | 'expectedDays' | 'timeZone' | 'targets' | 'nightTargets'> & { replaceCycleId?: string }, workspace?: AccountWorkspace) =>
   request<{ cycle: DeviceCycle }>(devicePath(id) + '/cycles', 'POST', payload, undefined, undefined, workspace);
 export const harvestDeviceCycle = (id: string, cycleId: string, workspace?: AccountWorkspace) =>

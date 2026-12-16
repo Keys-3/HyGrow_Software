@@ -1,7 +1,8 @@
 import { json, Router } from 'express';
-import { checkedPreferences, checkedProfileDetails, checkedText, validateFields } from '../services/postgresAccounts.js';
+import { checkedAddresses, checkedPreferences, checkedProfileDetails, checkedText, validateFields } from '../services/postgresAccounts.js';
 import { latestTelemetrySample } from '../services/deviceTelemetry.js';
 import { permanentlyDeleteAccount } from '../services/adminAccountDeletion.js';
+import { manageAccess, managementPage } from '../services/adminManagement.js';
 import { HttpError } from '../utils/errors.js';
 
 const sectionRoles = {
@@ -31,9 +32,21 @@ function safeOrder({ id, status, total_amount, currency, created_at, items }) {
 
 export function createAdminAccountsRouter({ pool, authenticate, devices, marketplace, chatArchive }) {
   const router = Router();
-  router.use(authenticate, (req, _res, next) => {
+  router.use(authenticate, (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
     if (req.user?.role !== 'admin' || req.user.hygrowDevice) throw new HttpError(403, 'Administrator access is required.');
     next();
+  });
+
+  router.get('/management/:section', async (req, res) => {
+    res.json(await managementPage(pool, req.params.section, req.query));
+  });
+
+  router.post('/accounts/:accountId/access', json({ limit: '2kb', strict: true }), async (req, res) => {
+    const uid = req.params.accountId.toLowerCase();
+    if (!accountId.test(uid) || uid === req.user.uid.toLowerCase()) throw new HttpError(404, 'Account not found.');
+    await manageAccess(pool, req.user.uid, uid, req.body);
+    res.status(204).end();
   });
 
   router.get('/accounts', async (req, res) => {
@@ -46,17 +59,57 @@ export function createAdminAccountsRouter({ pool, authenticate, devices, marketp
     res.json({ accounts: rows.slice(0, 50), hasMore: rows.length > 50 });
   });
 
+  router.get('/accounts/:accountId/addresses', async (req, res) => {
+    const uid = req.params.accountId;
+    if (!accountId.test(uid)) throw new HttpError(404, 'Customer not found.');
+    const { rows: [account] } = await pool.query(
+      `SELECT uid, name, address_revision AS "addressBookRevision",
+          CASE WHEN address_revision > 0 THEN delivery_addresses END AS "deliveryAddresses",
+          CASE WHEN address_revision = 0 AND profile_details ? 'address' THEN phone END AS phone,
+          profile_details->>'address' AS address, profile_details->>'city' AS city,
+          profile_details->>'state' AS state, profile_details->>'pincode' AS pincode
+        FROM hygrow_accounts WHERE uid = $1 AND role = 'customer'`, [uid]);
+    if (!account) throw new HttpError(404, 'Customer not found.');
+    res.json({ account });
+  });
+
+  router.patch('/accounts/:accountId/addresses', json({ limit: '48kb', strict: true }), async (req, res) => {
+    const uid = req.params.accountId;
+    if (!accountId.test(uid)) throw new HttpError(404, 'Customer not found.');
+    validateFields(req.body, ['addresses', 'revision']);
+    const addresses = checkedAddresses(req.body.addresses);
+    const { revision } = req.body;
+    if (!Number.isSafeInteger(revision) || revision < 0 || revision > 2147483646) throw new HttpError(400, 'Invalid address revision.');
+    const { rows: [account] } = await pool.query(
+      `WITH updated AS (
+         UPDATE hygrow_accounts SET delivery_addresses = $2::jsonb, address_revision = address_revision + 1,
+           profile_details = profile_details - 'address' - 'city' - 'state' - 'pincode'
+         WHERE uid = $1 AND role = 'customer' AND address_revision = $3
+         RETURNING uid, name, address_revision AS "addressBookRevision", delivery_addresses AS "deliveryAddresses"
+       ), recorded AS (INSERT INTO hygrow_admin_activity (actor_uid, target_uid, action)
+         SELECT $4, uid, 'addresses' FROM updated)
+       SELECT * FROM updated`, [uid, JSON.stringify(addresses), revision, req.user.uid]);
+    if (!account) throw new HttpError(409, 'Delivery addresses changed or are unavailable. Reopen the address book.');
+    res.json({ account });
+  });
+
   router.get('/accounts/:accountId/:section', async (req, res) => {
     const { section, accountId: uid } = req.params;
     const roles = rolesFor(section);
     if (!accountId.test(uid)) throw new HttpError(404, 'Account not found for this section.');
     const { rows: [row] } = await pool.query(
-      'SELECT uid, name, email, role, created_at, profile_details, preferences FROM hygrow_accounts WHERE uid = $1 AND role = ANY($2::text[])',
+      `SELECT uid, name, email, role, created_at, profile_details, preferences, suspended_at, access_revision,
+        email_verified_at IS NOT NULL AS verified, password_hash IS NOT NULL AS password_enabled,
+        google_subject IS NOT NULL AS google_linked,
+        (SELECT count(*)::int FROM hygrow_account_sessions WHERE account_uid = $1 AND expires_at > now()) AS sessions
+       FROM hygrow_accounts WHERE uid = $1 AND role = ANY($2::text[])`,
       [uid, roles]);
     if (!row) throw new HttpError(404, 'Account not found for this section.');
-    const { profile_details, preferences, ...account } = row;
+    const { profile_details, preferences, suspended_at, access_revision, verified, password_enabled, google_linked, sessions, ...account } = row;
     const result = { account };
     if (section === 'settings') {
+      result.access = { suspendedAt: suspended_at, revision: access_revision, verified, passwordEnabled: password_enabled,
+        googleLinked: google_linked, sessions };
       result.profileDetails = profile_details ?? {};
       result.preferences = { isDarkMode: preferences?.isDarkMode, sensors: preferences?.farmerFeatures?.sensors };
     }
@@ -117,7 +170,7 @@ export function createAdminAccountsRouter({ pool, authenticate, devices, marketp
     const { theme, flags } = checkedPreferences(req.body.preferences ?? {});
     if (name === null && !Object.keys(details).length && theme === null && !Object.keys(flags).length) throw new HttpError(400, 'Provide profile details to update.');
     const { rows: [profile] } = await pool.query(
-      `UPDATE hygrow_accounts
+      `WITH updated AS (UPDATE hygrow_accounts
          SET name = COALESCE($2, name), profile_details = jsonb_strip_nulls(profile_details || $3::jsonb),
              preferences = preferences
                || CASE WHEN $4::boolean IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('isDarkMode', $4::boolean) END
@@ -125,8 +178,11 @@ export function createAdminAccountsRouter({ pool, authenticate, devices, marketp
                     'farmerFeatures', COALESCE(preferences->'farmerFeatures', '{}'::jsonb) || jsonb_build_object(
                       'sensors', COALESCE(preferences #> '{farmerFeatures,sensors}', '{}'::jsonb) || $5::jsonb)) END
          WHERE uid = $1 AND role IN ('farmer', 'customer') AND ($5::jsonb = '{}'::jsonb OR role = 'farmer')
-         RETURNING uid, name, email, role, created_at, profile_details, preferences`,
-      [uid, name, JSON.stringify(details), theme, JSON.stringify(flags)]);
+         RETURNING uid, name, email, role, created_at, profile_details, preferences),
+       recorded AS (INSERT INTO hygrow_admin_activity (actor_uid, target_uid, action)
+         SELECT $6, uid, 'profile' FROM updated)
+       SELECT * FROM updated`,
+      [uid, name, JSON.stringify(details), theme, JSON.stringify(flags), req.user.uid]);
     if (!profile) throw new HttpError(404, 'Account not found for this section.');
     const { profile_details: profileDetails, preferences, ...account } = profile;
     res.json({ account, profileDetails, preferences: { isDarkMode: preferences?.isDarkMode, sensors: preferences?.farmerFeatures?.sensors } });
@@ -138,7 +194,7 @@ export function createAdminAccountsRouter({ pool, authenticate, devices, marketp
     }
     validateFields(req.body, ['email']);
     const email = checkedText(req.body.email, 'email', 254).toLowerCase();
-    await permanentlyDeleteAccount(pool, uid.toLowerCase(), email);
+    await permanentlyDeleteAccount(pool, uid.toLowerCase(), email, req.user.uid);
     res.status(204).end();
   });
   return router;

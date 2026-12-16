@@ -21,10 +21,17 @@ The production entry point is `server.js` and starts the Coolify API. Coolify re
 | Area | Access and behavior |
 | --- | --- |
 | `/api/account` | Registration, email and password sign-in, Google sign-in, profile, preferences, and sign-out. PostgreSQL stores session token digests. |
+| `/api/account/admin` | Human admin sessions only. Provides searchable management directories and scoped account, profile, delivery address, session and access controls. |
 | `/api/device-setup` | Proof-based enrollment, signed telemetry, device ownership, and crop data. Farmer device and crop requests require a valid account session. |
 | `/api/marketplace` | Public listings. Farmers manage inventory and seller orders. Customers place cash-on-delivery orders and track or cancel their pending orders. |
 | `/api/disease-detect`, `/growth`, `/api/chat` | Signed-in Farmer requests go through the configured model services and Redis rate limits. |
 | `/api/contact` | Public support form with a fixed server-side recipient and a Redis rate limit of five submissions per hour per network key. |
+
+### Administrator operations
+
+`GET /api/account/admin/management/:section` accepts `accounts`, `devices`, `crops`, `inventory`, `orders` or `activity` with optional `search`, `filter` and one-based `page`. Pages contain up to 20 records. Device rows represent paired account memberships. Inventory and orders open in the grower's workspace when available.
+
+Access changes use the current revision from the account's settings and one of `suspend`, `restore` or `revoke`. Concurrent changes return 409. The server records access, profile, delivery address and deletion actions in the same transaction as the change. The activity feed also records successful workspace writes after the response finishes, so these entries are best effort. It stores actor and target IDs, action, time and an optional reason category. Pairing, ownership transfers and firmware actions remain owner-only.
 
 ### Plant models
 

@@ -82,7 +82,7 @@ export const postgresMarketplaceSchema = `
 const uuidPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const inventoryColumns = 'id, farmer_id, name, description, category, quantity, unit, price_paise, previous_price_paise, price_dropped_at, image_url, listing_id, listed_at, created_at, updated_at';
 const activeListings = `SELECT item.*, farmer.name AS farmer_name FROM hygrow_market_inventory AS item
-  JOIN hygrow_accounts AS farmer ON farmer.uid = item.farmer_id AND farmer.role = 'farmer'
+  JOIN hygrow_accounts AS farmer ON farmer.uid = item.farmer_id AND farmer.role = 'farmer' AND farmer.suspended_at IS NULL
   WHERE item.listed_at IS NOT NULL AND item.archived_at IS NULL AND item.quantity > 0`;
 
 // Only public catalog reads include previews. Checkout locks rows in real grower inventory.
@@ -314,9 +314,15 @@ export function createPostgresMarketplace(pool) {
       return marketListing(requireRow(rows[0], 'Listing'));
     },
 
-    async inventory(user) {
+    async inventory(user, itemId) {
+      const farmerId = userId(user, 'farmer');
+      if (itemId !== undefined) {
+        const { rows } = await pool.query(`SELECT ${inventoryColumns} FROM hygrow_market_inventory ${ownedInventory}`,
+          [uuid(itemId, 'inventory ID'), farmerId]);
+        return [inventoryItem(requireRow(rows[0], 'Inventory item'))];
+      }
       const { rows } = await pool.query(`SELECT ${inventoryColumns} FROM hygrow_market_inventory
-        WHERE farmer_id = $1 AND archived_at IS NULL ORDER BY created_at DESC, id LIMIT 200`, [userId(user, 'farmer')]);
+        WHERE farmer_id = $1 AND archived_at IS NULL ORDER BY created_at DESC, id LIMIT 200`, [farmerId]);
       return rows.map(inventoryItem);
     },
 

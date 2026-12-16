@@ -78,7 +78,7 @@ export function createPostgresGoogleAccounts({ pool, getRedis, accounts, clientI
       text: `WITH account AS (
           UPDATE hygrow_accounts SET email_verified_at = CASE
             WHEN email = $5 AND $6 THEN COALESCE(email_verified_at, $3) ELSE email_verified_at END
-          WHERE google_subject = $1 RETURNING ${accountColumns}
+          WHERE google_subject = $1 AND suspended_at IS NULL RETURNING ${accountColumns}
         ), session AS (
           INSERT INTO hygrow_account_sessions (token_hash, account_uid, created_at, expires_at)
           SELECT $2, uid, $3, $4 FROM account RETURNING account_uid
@@ -92,8 +92,11 @@ export function createPostgresGoogleAccounts({ pool, getRedis, accounts, clientI
     const existing = await existingSession(identity);
     if (existing) return existing;
     const emailAccount = await pool.query({
-      name: 'hygrow-google-email-exists', text: 'SELECT 1 FROM hygrow_accounts WHERE email = $1', values: [identity.email],
+      name: 'hygrow-google-email-exists',
+      text: 'SELECT suspended_at FROM hygrow_accounts WHERE email = $1 OR google_subject = $2',
+      values: [identity.email, identity.subject],
     });
+    if (emailAccount.rows.some(row => row.suspended_at)) throw new HttpError(403, 'Account access is suspended. Contact support.');
     if (emailAccount.rows.length) throw new HttpError(409, 'Google is not linked to this email. Sign in with your current method and link Google in Settings.');
     if (!role) throw new HttpError(404, 'No account is linked to this Google account. Create an account first.');
 

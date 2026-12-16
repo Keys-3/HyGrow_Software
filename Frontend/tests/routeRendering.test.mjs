@@ -210,6 +210,30 @@ test('Settings opens focused sections, shows the installed version, and hides ma
   assert.equal(collect(permissions, node => node.testID === 'settings-page')[0].title, 'Permissions');
   assert.equal(collect(permissions, node => node.testID === 'settings-section-nav').length, 0);
   assert.equal(collect(permissions, node => node.title === 'Notifications').length, 1);
+
+  user.role = 'customer';
+  for (width of [390, 1440]) {
+    section = undefined;
+    const customer = Settings();
+    assert.equal(customer.title, 'Settings');
+    const overviewId = width < 1024 ? 'settings-overview' : 'settings-desktop-overview';
+    assert.equal(collect(customer, node => node.testID === overviewId).length, 1);
+    assert.equal(collect(customer, node => node.testID === 'settings-sign-out').length, 1);
+    assert.deepEqual(collect(customer, node => node.type === 'SettingsRow').map(row => row.title),
+      ['Delivery addresses', 'Sign-in and security', 'Permissions', 'App and support']);
+    for (const [destination, label] of [['account', 'Account'], ['addresses', 'Delivery addresses'], ['security', 'Sign-in and security']]) {
+      collect(customer, node => node.accessibilityLabel === label || node.title === label)[0].onPress();
+      section = navigation.at(-1).params.section;
+      assert.equal(section, destination);
+      const details = Settings();
+      assert.equal(details.title, label);
+      assert.equal(collect(details, node => node.title === 'Account settings' || node.title === 'Address and location').length, 0);
+      details.onBack();
+      assert.equal(navigation.at(-1), '/settings');
+    }
+    section = 'sensors';
+    assert.equal(Settings().title, 'Settings');
+  }
 });
 
 test('Manage devices opens a board page and forwards old calibration links', () => {

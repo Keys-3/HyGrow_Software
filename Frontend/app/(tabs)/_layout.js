@@ -16,7 +16,7 @@ import { DashboardAlerts } from '../../src/components/DashboardAlerts';
 import { DashboardLoadingSkeleton } from '../../src/components/DashboardLoadingSkeleton';
 import { TelemetrySourceIcon } from '../../src/components/TelemetrySourceIcon';
 import useAuth from '../../src/hooks/useAuth';
-import { useAdminSelection } from '../../src/hooks/useAdminSelection';
+import { AdminSelectionContext, useAdminSelection } from '../../src/hooks/useAdminSelection';
 import useAlerts from '../../src/hooks/useAlerts';
 import { useMultiSensorSets } from '../../src/hooks/useMultiSensorSets';
 import { useThemeColors, borderRadius } from '../../src/theme/theme';
@@ -106,7 +106,9 @@ export default function TabLayout() {
       <AdminSection key={user.id + ':' + section} adminId={user.id} section={section} screenName={screen.name}
         selected={accountForAdminSection(section, adminSelection.account)} deviceSelections={workspaceDevices}
         onSelect={adminSelection.select}>{children}</AdminSection>
-    ) : children;
+    ) : isAdmin && screen?.name === 'management'
+      ? <AdminSelectionContext.Provider value={{ ...adminSelection, deviceSelections: workspaceDevices }}>{children}</AdminSelectionContext.Provider>
+      : children;
     return isWeb ? <WebTabScene>{content}</WebTabScene> : content;
   };
   const navigatorProps = isWeb ? {
@@ -184,6 +186,9 @@ export default function TabLayout() {
             <AppNavigator.Screen name="manage-devices" options={{ title: 'Manage devices' }} />
             <AppNavigator.Screen name="manage-devices/[deviceId]" options={{ title: 'Device details' }} />
             <AppNavigator.Screen name="device-thresholds" options={{ title: 'Sensor limits' }} />
+          </AppNavigator.Protected>
+          <AppNavigator.Protected guard={isAdmin}>
+            <AppNavigator.Screen name="management" options={{ title: 'Management' }} />
           </AppNavigator.Protected>
           <AppNavigator.Screen name="market" options={{ title: 'Marketplace' }} />
           <AppNavigator.Screen name="orders" options={{ title: 'Orders' }} />
