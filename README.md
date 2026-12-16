@@ -77,6 +77,8 @@ With development PostgreSQL and Redis running, choose **8** to create `Backend/.
 
 ## Documentation
 
+[Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Report a vulnerability](SECURITY.md) · [Reuse requires written permission](LICENSE)
+
 | Area | Guides |
 | --- | --- |
 | Contributing | [Repository working guide](AGENTS.md) · [Development and backup guide](docs/DEVELOPMENT.md) |
