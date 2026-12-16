@@ -88,9 +88,9 @@ android {
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
-    namespace 'app.hygrow.mobile'
+    namespace 'com.hygrow'
     defaultConfig {
-        applicationId 'app.hygrow.mobile'
+        applicationId 'com.hygrow'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode(appVersion.android.versionCode as int)

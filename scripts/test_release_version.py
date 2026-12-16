@@ -12,9 +12,24 @@ import release_version as versioning
 
 class ReleaseVersionTests(unittest.TestCase):
     def setUp(self):
-        self.config = {'expo': {'version': '1.1.1', 'android': {'package': 'app.hygrow.mobile'},
-                               'ios': {'bundleIdentifier': 'com.hygrow.app'}}}
+        self.config = {'expo': {'version': '1.1.1', 'android': {'package': 'com.hygrow'},
+                               'ios': {'bundleIdentifier': 'com.hygrow'}}}
         self.tags = {'1.4.8': 64}
+
+    def test_mobile_identifiers_match_the_native_entry_points(self):
+        frontend = Path(__file__).resolve().parents[1] / 'Frontend'
+        app = json.loads((frontend / 'app.json').read_text(encoding='utf-8'))['expo']
+        identifier = 'com.hygrow'
+        self.assertEqual(app['ios']['bundleIdentifier'], identifier)
+        self.assertEqual(app['android']['package'], identifier)
+        android = frontend / 'android' / 'app'
+        gradle = (android / 'build.gradle').read_text(encoding='utf-8')
+        for key in ('namespace', 'applicationId'):
+            self.assertIn(f"{key} '{identifier}'", gradle)
+        sources = android / 'src/main/java' / identifier.replace('.', '/')
+        for filename in ('MainActivity.kt', 'MainApplication.kt'):
+            code = (sources / filename).read_text(encoding='utf-8')
+            self.assertIn(f'package {identifier}', code.splitlines())
 
     def test_unchanged_configuration_skips_releases_even_before_the_first_manual_bump(self):
         after = copy.deepcopy(self.config)
@@ -44,8 +59,8 @@ class ReleaseVersionTests(unittest.TestCase):
             updated = json.loads(app.read_text())
         self.assertTrue(versioning.release_decision(self.config, updated, self.tags))
         self.assertEqual(updated['expo']['version'], '1.4.10')
-        self.assertEqual(updated['expo']['android'], {'versionCode': 65, 'package': 'app.hygrow.mobile'})
-        self.assertEqual(updated['expo']['ios'], {'buildNumber': '65', 'bundleIdentifier': 'com.hygrow.app'})
+        self.assertEqual(updated['expo']['android'], {'versionCode': 65, 'package': 'com.hygrow'})
+        self.assertEqual(updated['expo']['ios'], {'buildNumber': '65', 'bundleIdentifier': 'com.hygrow'})
         self.assertEqual(versioning.configuration_hash(self.config), versioning.configuration_hash(updated))
 
     def test_gate_only_releases_the_version_in_the_pushed_commits(self):

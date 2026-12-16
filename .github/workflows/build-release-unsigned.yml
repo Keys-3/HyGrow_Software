@@ -357,7 +357,8 @@ jobs:
             echo ""
             echo '- **HyGrow Cloud** uses the same account and devices on web, Android, and iPhone. Choose Google or email and password to sign in. Device pairing requires a Farmer account.'
             echo '- **Android**: signed release APK for direct installation.'
-            echo '- **iOS**: unsigned `com.hygrow.app` IPA for LiveContainer or external signing. LiveContainer lists this bundle separately from `com.farmhelp.app`.'
+            echo '- **iOS**: unsigned IPA for LiveContainer or external signing.'
+            echo '- **Upgrading from 1.7.5 or earlier**: both apps now use `com.hygrow` and install separately. Sign in and check your data before removing your earlier installation.'
             echo "- **LiveContainer source**: [apps.json](https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/apps.json). Add this URL in LiveContainer Sources; it updates with each release."
           } > "$RUNNER_TEMP/release-notes.md"
 

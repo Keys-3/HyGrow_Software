@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Check, MapPin, Plus } from 'lucide-react-native';
 import { PressableScale } from './PressableScale';
 import { PostalFields } from './PostalFields';
@@ -81,6 +81,7 @@ export function AddressCard({ address, selected = false, onSelect, index, childr
 
 export function DeliveryAddresses({ user, onSave = saveAddresses }) {
   const colors = useThemeColors();
+  const { width, fontScale } = useWindowDimensions();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const saved = addressesFor(user);
   const [edit, setEdit] = useState(null);
@@ -104,7 +105,8 @@ export function DeliveryAddresses({ user, onSave = saveAddresses }) {
     finally { setBusy(false); }
   };
   const action = (text, handler, kind, icon) => <PressableScale disabled={busy} accessibilityRole="button"
-    style={[styles.action, kind === 'primary' && styles.primary]} onPress={handler}>
+    style={[styles.action, kind === 'primary' && styles.primary, kind === 'danger' && styles.remove,
+      kind === 'primary' && width / fontScale >= 600 && { alignSelf:'flex-start' }]} onPress={handler}>
     {icon}<Text style={[styles.link, kind === 'danger' && { color:colors.danger }, kind === 'primary' && { color:colors.actionText }]}>
       {text}
     </Text>
@@ -121,11 +123,11 @@ export function DeliveryAddresses({ user, onSave = saveAddresses }) {
       {saved.map((address, index) => <AddressCard key={index} address={address} index={index}>
         {removing === index ? <>
           <Text style={styles.copy}>Remove this address? Existing orders will keep their delivery details.</Text>
-          <View style={styles.row}>
-            {action('Keep address', reset)}
-            {action('Confirm removal', () => save(saved.filter((_,i) => i !== index)), 'danger')}
+          <View style={[styles.row, styles.addressActions]}>
+            {action('Cancel', reset)}
+            {action('Remove address', () => save(saved.filter((_,i) => i !== index)), 'danger')}
           </View>
-        </> : <View style={styles.row}>
+        </> : <View style={[styles.row, styles.addressActions]}>
           {action('Edit', () => { reset(); setEdit({ index, form:address }); })}
           {index > 0 && action('Make default', () => save([address, ...saved.filter((_,i) => i !== index)]))}
           {action('Remove', () => { reset(); setRemoving(index); }, 'danger')}
@@ -154,7 +156,9 @@ const createStyles = c => StyleSheet.create({
   input:{ borderWidth:1, borderColor:c.borderStrong, backgroundColor:c.background, borderRadius:10,
     minWidth:0, minHeight:46, paddingHorizontal:12, paddingVertical:10, color:c.text, fontSize:16 },
   card:{ padding:16, borderWidth:1, borderColor:c.border, borderRadius:15, gap:8, backgroundColor:c.surface },
-  action:{ minHeight:44, flexDirection:'row', gap:6, paddingHorizontal:8, alignItems:'center', justifyContent:'center' },
+  addressActions:{ borderTopWidth:1, borderTopColor:c.border, gap:8, marginTop:4 },
+  action:{ minHeight:44, minWidth:44, flexDirection:'row', gap:6, paddingHorizontal:4, alignItems:'center', justifyContent:'center' },
+  remove:{ marginLeft:'auto' },
   primary:{ borderRadius:12, backgroundColor:c.action, paddingHorizontal:18, minHeight:48 },
   link:{ fontWeight:'700', color:c.accent, fontSize:15 },
 });

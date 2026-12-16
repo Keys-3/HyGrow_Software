@@ -78,7 +78,9 @@ The default web build uses the Google sign-in configuration served by Coolify. T
 
 For an existing account, sign in with your current method and choose **Settings → Sign-in and security → Link Google** before using Google on the sign-in page. Set a password before unlinking Google if Google is your only sign-in method.
 
-The iPhone build uses `com.hygrow.app`. Android and iOS support email and password and open HyGrow’s website in the system browser for Google sign-in. The browser returns an authorization code to the app through `hygrow-auth://google-mobile`.
+Starting with 1.7.6, Android and iOS both use `com.hygrow`. The app installs separately from earlier versions on Android (`app.hygrow.mobile`) and iOS (`com.hygrow.app`). Sign in to the new installation and check your local data before removing the old one. LiveContainer adds `.app` to the installation folder name.
+
+Both platforms support email and password and open HyGrow’s website in the system browser for Google sign-in. The browser returns an authorization code to the app through `hygrow-auth://google-mobile`.
 
 ## Welcome and account routes
 

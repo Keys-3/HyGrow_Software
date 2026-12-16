@@ -1,4 +1,4 @@
-package app.hygrow.mobile
+package com.hygrow
 import expo.modules.splashscreen.SplashScreenManager
 
 import android.os.Build

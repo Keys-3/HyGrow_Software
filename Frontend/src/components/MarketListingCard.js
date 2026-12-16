@@ -19,7 +19,7 @@ export function QuantityControl({ listing, full = false, compact = false }) {
   const MinusIcon = quantity === 1 ? Trash2 : Minus;
   if (!quantity) return <PressableScale accessibilityRole="button" accessibilityLabel={'Add ' + title + ' to cart'}
     disabled={!ready || !stock} onPress={() => add(listing)} style={[styles.add, compact && { paddingHorizontal:8 }, full && styles.full]}>
-    {!compact && <Plus size={17} color={c.accent} />}<Text style={styles.addLabel}>{full ? 'Add to cart' : 'Add'}</Text>
+    <Plus size={17} color={c.accent} /><Text style={styles.addLabel}>{full && !compact ? 'Add to cart' : 'Add'}</Text>
   </PressableScale>;
   return <View style={[styles.adjust, full && styles.full]}>
     <PressableScale accessibilityRole="button" accessibilityLabel={(quantity === 1 ? 'Remove ' : 'Decrease quantity of ') + title}
@@ -50,7 +50,7 @@ function MarketListingCard({ listing, canBuy, compact, now }) {
         </View>
         <View style={styles.body}>
           <Text style={styles.title} numberOfLines={2}>{listing.title}</Text>
-          <Text style={styles.pack}>{unit}</Text>
+          {!compact && <Text style={styles.pack}>{unit}</Text>}
           <View style={styles.grower}>
             <Store size={13} color={c.textMuted} />
             <Text style={styles.farm} numberOfLines={1}>{listing.farmer_name || 'Local grower'}</Text>
@@ -59,11 +59,14 @@ function MarketListingCard({ listing, canBuy, compact, now }) {
       </PressableScale>
     </Link>
     <View style={[styles.footer, compact && styles.compact]}>
-      <View style={styles.priceGroup}>
-        {!!previous && <Text style={styles.was}>{money(previous)}</Text>}
-        <Text style={styles.price}>{price}</Text>
+      <View style={compact ? styles.compactPrice : styles.priceGroup}>
+        <View style={styles.priceGroup}>
+          {!!previous && <Text style={styles.was}>{money(previous)}</Text>}
+          <Text style={styles.price}>{price}</Text>
+        </View>
+        {compact && <Text style={styles.pack}>{unit}</Text>}
       </View>
-      {canBuy && <QuantityControl listing={listing} compact={compact} />}
+      {canBuy && <QuantityControl listing={listing} compact={compact} full={compact} />}
     </View>
   </View>;
 }
@@ -82,7 +85,8 @@ const createStyles = c => StyleSheet.create({
   grower:{ flexDirection:'row', gap:6, alignItems:'center' },
   farm:{ color:c.textSecondary, fontSize:12, flexShrink:1 },
   footer:{ flexDirection:'row', alignItems:'center', flexWrap:'wrap', gap:5, justifyContent:'space-between', paddingHorizontal:2, paddingTop:10 },
-  compact:{ paddingHorizontal:0, paddingTop:6 },
+  compact:{ flexDirection:'column', flexWrap:'nowrap', alignItems:'stretch', paddingHorizontal:0, paddingTop:6 },
+  compactPrice:{ flexDirection:'row', flexWrap:'wrap', justifyContent:'space-between', alignItems:'center', gap:4, paddingHorizontal:3 },
   priceGroup:{ minWidth:0, flexShrink:1 },
   price:{ fontSize:18, fontVariant:['tabular-nums'], fontWeight:'800', color:c.text },
   was:{ fontSize:14, color:c.textMuted, textDecorationLine:'line-through' },

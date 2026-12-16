@@ -38,6 +38,15 @@ test('signup phone role cards and contact fields fit without horizontal expansio
 });
 
 
+test('compact product cards reserve one full row for either Add or quantity controls', () => {
+  const styles = stylesFor('../src/components/MarketListingCard.js', 320);
+  assert.equal(styles.compact.flexDirection, 'column');
+  assert.equal(styles.compact.alignItems, 'stretch');
+  assert.equal(styles.full.width, '100%');
+  assert.equal(styles.add.minHeight, styles.icon.height);
+  assert.ok(styles.icon.width >= 44 && styles.icon.height >= 44);
+});
+
 test('inventory and checkout fields retain natural height when stacked on narrow screens', () => {
   for (const path of ['../app/(tabs)/inventory/edit.js', '../src/components/DeliveryAddresses.js']) {
     for (const width of [320, 360, 390, 430]) {

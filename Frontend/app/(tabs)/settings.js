@@ -69,11 +69,10 @@ export default function SettingsScreen() {
   const deviceListFailed = useDeviceDirectory(state => state.uid === user?.id && Boolean(state.error));
   const sensorPreferences = useAppStore(state => state.farmerFeatures?.sensors);
   const [permissionFeedback, setPermissionFeedback] = useState('');
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const desktop = Platform.OS === 'web' && width >= 1024;
   const compact = width < 720;
   const styles = useMemo(() => createStyles(themeColors, compact), [themeColors, compact]);
-  const profileActionText = themeColors.adapt('#101914', '#FFFFFF');
 
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -336,28 +335,23 @@ export default function SettingsScreen() {
     setShowLogoutModal(true);
   };
 
-  const accountActions = section === 'account' && (
-    <View style={[styles.profileActions, compact && isEditingProfile && { width: '100%' }]}>
-      {isEditingProfile ? (
-        <>
-          <PressableScale accessibilityRole="button" style={[styles.profileSaveButton, styles.profileCancelButton]} disabled={isSavingProfile}
-            onPress={() => { setIsEditingProfile(false); setProfileError(''); }}>
-            <Text style={styles.profileCancelText}>Cancel</Text>
-          </PressableScale>
-          <PressableScale accessibilityRole="button" style={styles.profileSaveButton} disabled={isSavingProfile}
-            onPress={handleSaveProfile}>
-            <Text style={styles.manageButtonText}>{isSavingProfile ? 'Saving…' : 'Save changes'}</Text>
-          </PressableScale>
-        </>
-      ) : (
-        <PressableScale accessibilityRole="button" style={styles.profileSaveButton} onPress={handleEditProfileOpen}>
-          <Edit3 size={15} color={profileActionText} />
-          <Text style={styles.manageButtonText}>Edit profile</Text>
-        </PressableScale>
-      )}
+  const accountActions = section === 'account' && (isEditingProfile ? (
+    <View style={styles.profileActions}>
+      <PressableScale accessibilityRole="button" style={styles.profileTextAction} disabled={isSavingProfile}
+        onPress={() => { setIsEditingProfile(false); setProfileError(''); }}>
+        <Text style={styles.profileCancelText}>Cancel</Text>
+      </PressableScale>
+      <PressableScale accessibilityRole="button" style={styles.profileSaveButton} disabled={isSavingProfile}
+        accessibilityLabel={isSavingProfile ? 'Saving changes' : 'Save changes'} onPress={handleSaveProfile}>
+        <Text style={styles.manageButtonText}>{isSavingProfile ? 'Saving…' : compact ? 'Save' : 'Save changes'}</Text>
+      </PressableScale>
     </View>
-
-  );
+  ) : (
+    <PressableScale accessibilityRole="button" style={styles.profileTextAction} onPress={handleEditProfileOpen}>
+      <Edit3 size={16} color={themeColors.accent} aria-hidden />
+      <Text style={styles.overviewAction}>Edit profile</Text>
+    </PressableScale>
+  ));
 
   const mobileOverview = !section && (
         <View style={styles.settingsOverview} testID="settings-overview">
@@ -370,7 +364,7 @@ export default function SettingsScreen() {
               <Text style={styles.overviewName}>{user?.name || 'Your account'}</Text>
               <Text style={styles.overviewRole}>{roleLabel}</Text>
             </View>
-            <Text style={styles.overviewAccountLink}>View account</Text>
+            {width / fontScale >= 375 && <Text style={styles.overviewAccountLink}>View account</Text>}
             <ChevronRight size={17} color={themeColors.accent} />
           </PressableScale>
 
@@ -471,7 +465,6 @@ export default function SettingsScreen() {
               <Text style={styles.overviewName}>{user?.name || 'Your account'}</Text>
               <Text style={styles.overviewRole}>{roleLabel}</Text>
             </View>
-            {accountActions}
           </SettingsCard>
           {profileFeedback}
           <View style={styles.detailStack} testID="settings-account-groups">
@@ -559,7 +552,7 @@ export default function SettingsScreen() {
   </>;
 
   return (
-    <SettingsPage key={section || 'overview'} title={titles[section] || 'Settings'}
+    <SettingsPage key={section || 'overview'} title={titles[section] || 'Settings'} actions={accountActions}
       testID="settings-page" keyboardAware={section === 'addresses' || section === 'notifications' || section === 'security' || (section === 'account' && isEditingProfile)}
       contentContainerStyle={section === 'addresses' ? [styles.detailPage, { maxWidth: 860 }] : section ? styles.detailPage : desktop ? styles.desktopPage : undefined}
       onBack={section ? () => {
@@ -714,7 +707,7 @@ const createStyles = (theme, compact) =>
     detailPage: { maxWidth: 1096, paddingTop: compact ? spacing.md : 40 },
     detailStack: { gap: spacing.lg },
     accountSummary: {
-      flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap',
+      flexDirection: 'row', alignItems: 'center',
       gap: spacing.md, padding: compact ? spacing.md : spacing.lg,
     },
     accountRow: { minHeight: compact ? 68 : 76, paddingHorizontal: compact ? spacing.md : spacing.lg },
@@ -733,18 +726,18 @@ const createStyles = (theme, compact) =>
       alignItems: 'center', justifyContent: 'center',
     },
     overviewAvatarText: { ...typography.h3, color: theme.accent },
-    overviewIdentity: { flex: 1, minWidth: 100, gap: spacing.xs },
+    overviewIdentity: { flex: 1, minWidth: 0, gap: spacing.xs },
     overviewName: { ...typography.h3, color: theme.text },
     overviewRole: { ...typography.bodySmall, color: theme.textSecondary },
     overviewAccountLink: { ...typography.bodySmall, color: theme.accent, fontWeight: '600', flexShrink: 1 },
     manageButtonText: { ...typography.bodySmall, ...buttonLabelAlignment, color: theme.adapt('#101914', '#FFFFFF'), fontWeight: '700' },
     postalRow: { paddingHorizontal: compact ? spacing.md : spacing.lg, paddingVertical: spacing.md, borderTopWidth: 1, borderColor: theme.border },
-    profileActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+    profileActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md },
+    profileTextAction: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44, minWidth: 44 },
     profileSaveButton: {
       flexDirection: 'row', gap: spacing.sm, minHeight: 44, borderRadius: borderRadius.md, backgroundColor: theme.primary,
       paddingHorizontal: spacing.md, alignItems: 'center', justifyContent: 'center',
     },
-    profileCancelButton: { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border },
     profileCancelText: { ...typography.bodySmall, ...buttonLabelAlignment, color: theme.text, fontWeight: '600' },
     inlineProfileInput: {
       width: '100%', minWidth: 0, minHeight: 44, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm,

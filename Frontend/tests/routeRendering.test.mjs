@@ -213,14 +213,17 @@ test('Settings opens focused sections, shows the installed version, and hides ma
   assert.equal(collect(permissions, node => node.title === 'Notifications').length, 1);
 
   for (user.role of ['farmer', 'admin', 'customer']) {
-    for (width of [390, 1440]) {
+    for (width of [320, 390, 1440]) {
       section = undefined;
       const overview = Settings();
       assert.equal(overview.title, 'Settings');
+      assert.ok(!overview.actions);
       assert.equal(collect(overview, node => node.testID === 'settings-sign-out').length, 1);
       section = 'account';
-      const profile = collect(Settings(), node => node.testID === 'account-details')[0];
-      assert.equal(collect(profile, node => node.children === 'Edit profile').length, 1);
+      const account = Settings();
+      assert.equal(collect(account.actions, node => node.children === 'Edit profile').length, 1);
+      const profile = collect(account, node => node.testID === 'account-details')[0];
+      assert.equal(collect(profile, node => node.children === 'Edit profile').length, 0);
       assert.equal(collect(profile, node => node.children === 'Sign out').length, 0);
     }
   }

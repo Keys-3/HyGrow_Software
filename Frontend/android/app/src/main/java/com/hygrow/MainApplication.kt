@@ -1,4 +1,4 @@
-package app.hygrow.mobile
+package com.hygrow
 
 import android.app.Application
 import android.content.res.Configuration

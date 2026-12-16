@@ -55,7 +55,7 @@ export default function MarketCartScreen() {
     <View style={[s.row, { justifyContent:'space-between', flexWrap:'wrap' }]}>
       <Text accessibilityRole="header" aria-level={1} style={s.heading}>Your cart</Text>
       <PressableScale accessibilityRole="button" onPress={shop} style={s.link}>
-        <ArrowLeft size={16} color={c.accent} /><Text style={s.linkLabel}>Continue shopping</Text>
+        <ArrowLeft size={16} color={c.accent} /><Text style={s.linkLabel}>{slim ? 'Back to shop' : 'Continue shopping'}</Text>
       </PressableScale>
     </View>
     {placed && <View style={[s.panel, s.row, { flexWrap:'wrap' }]} accessibilityLiveRegion="polite">
