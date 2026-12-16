@@ -2,9 +2,11 @@ import { useMemo, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { Check, MapPin, Plus } from 'lucide-react-native';
 import { PressableScale } from './PressableScale';
+import { PostalFields } from './PostalFields';
 import useAppStore from '../store/useAppStore';
 import { saveDeliveryAddresses } from '../services/coolifyAccount';
 import { useThemeColors } from '../theme/theme';
+import { deliveryLocation } from '../utils/marketShop';
 
 export function blankAddress(user) {
   return { label:'Home', recipient:user?.name || '', phone:user?.phone || '', address:'', city:'', state:'', pincode:'' };
@@ -17,6 +19,8 @@ export function addressesFor(user) {
 }
 
 export const shippingLine = form => [form.recipient.trim(), form.phone.trim(), form.address.trim()].filter(Boolean).join(', ');
+
+export const addressLine = form => [form.address, deliveryLocation(form.city, form.state, form.pincode)].filter(Boolean).join(', ');
 
 export function addressIssue(form) {
   if (!form.recipient.trim() || !form.address.trim() || !form.city.trim() || !form.state.trim() || !form.pincode.trim())
@@ -43,18 +47,18 @@ export function AddressFields({ form, onChange, disabled, withLabel = true }) {
     ['recipient','Recipient','name','Full name…',100],
     ['phone','Delivery phone (optional)','tel','Phone number…',30],
     ['address','Address','street-address','Street and apartment…',500],
-    ['city','City','address-level2','City…',100],
-    ['state','State','address-level1','State…',100],
-    ['pincode','Postal code','postal-code','PIN code…',20],
   ];
-  return <View style={styles.fields}>{fields.map(([key,label,autoComplete,placeholder,maxLength]) =>
-    <View key={key} style={styles.group}>
+  return <View style={styles.fields}>
+    <View style={styles.contactFields}>{fields.map(([key,label,autoComplete,placeholder,maxLength]) =>
+    <View key={key} style={[styles.group, key === 'address' ? styles.street : styles.contact]}>
       <Text style={styles.label}>{label}</Text>
       <TextInput style={styles.input} accessibilityLabel={'Shipping ' + label.toLowerCase()} autoComplete={autoComplete}
         editable={!disabled} placeholder={placeholder} placeholderTextColor={colors.textMuted} maxLength={maxLength}
         keyboardType={key === 'phone' ? 'phone-pad' : 'default'} value={form[key]}
         onChangeText={value => onChange({ ...form, [key]:value })} />
-    </View>)}</View>;
+    </View>)}</View>
+    <PostalFields form={form} onChange={onChange} disabled={disabled} shipping />
+  </View>;
 }
 
 export function AddressCard({ address, selected = false, onSelect, index, children }) {
@@ -67,7 +71,7 @@ export function AddressCard({ address, selected = false, onSelect, index, childr
       {selected && <Check size={19} color={colors.accent} />}
     </View>
     <Text style={styles.label}>{address.recipient}</Text>
-    <Text style={styles.copy}>{[address.address, address.city, address.state, address.pincode].filter(Boolean).join(', ')}</Text>
+    <Text style={styles.copy}>{addressLine(address)}</Text>
     {!!address.phone && <Text style={styles.copy}>{address.phone}</Text>}
   </>;
   return onSelect ? <PressableScale style={[styles.card, selected && { borderColor:colors.accent, backgroundColor:colors.activeTint }]}
@@ -138,7 +142,10 @@ export function DeliveryAddresses({ user, onSave = saveAddresses }) {
 }
 
 const createStyles = c => StyleSheet.create({
-  fields:{ width:'100%', gap:14, alignSelf:'center', maxWidth:800 },
+  fields:{ width:'100%', gap:14, alignSelf:'center' },
+  contactFields:{ flexDirection:'row', flexWrap:'wrap', gap:14 },
+  contact:{ flexGrow:1, flexBasis:210 },
+  street:{ width:'100%' },
   group:{ gap:6, minWidth:0 },
   row:{ flexDirection:'row', alignItems:'center', flexWrap:'wrap', gap:10 },
   title:{ fontSize:17, color:c.accent, fontWeight:'800', flex:1 },

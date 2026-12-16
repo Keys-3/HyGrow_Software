@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkoutAmounts, cartSummary, defaultSearch, marketLayout, matchesOrderStatus, packSize, mergeLines, priorPrice, relatedProduce, restoreLines, searchProducts } from '../src/utils/marketShop.ts';
+import { checkoutAmounts, cartSummary, defaultSearch, deliveryLocation, marketLayout, matchesOrderStatus, packSize, mergeLines, priorPrice, relatedProduce, restoreLines, searchProducts } from '../src/utils/marketShop.ts';
 
 const items = [
   { id:'a', title:'Sweet basil', farmer_name:'River Farm', farmer_id:'river', category:'Herbs', price:70, previous_price:100, deal_until:'2026-12-08T00:00:00Z', stock:3 },
@@ -43,6 +43,11 @@ test('preview products are searchable and pack sizes stay explicit', () => {
   assert.equal(packSize('per kg'), '1 kg');
   assert.equal(packSize('250 g'), '250 g');
   assert.equal(packSize('bunch'), '1 bunch');
+});
+test('delivery summaries show the area and avoid repeating the state', () => {
+  assert.equal(deliveryLocation('Laxmi Nagar, Delhi', 'Delhi', '110092'), 'Laxmi Nagar, Delhi, 110092');
+  assert.equal(deliveryLocation('Delhi', 'DELHI', '110092'), 'Delhi, 110092');
+  assert.equal(deliveryLocation('Pune', 'Maharashtra', '411001'), 'Pune, Maharashtra, 411001');
 });
 test('the grid uses available space independently of the product count', () => {
   for (const [width, count] of [[320,2],[390,2],[768,3],[1024,3],[1280,4],[1440,5],[1920,5]]) {

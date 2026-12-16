@@ -39,6 +39,10 @@ Access changes use the current revision from the account's settings and one of `
 
 ### Marketplace checkout
 
+`GET /api/marketplace/postal-codes/:pin` looks up an Indian PIN without sign-in. It returns the state, an editable city or district suggestion, and matching post office areas. Unknown codes return 404. The lookup uses the bundled directory and sends no address data to another provider.
+
+Adapted from the Department of Posts, Ministry of Communications, Government of India, 2020, [All India Pincode Directory till last month](https://www.data.gov.in/resource/all-india-pincode-directory-till-last-month), Open Government Data (OGD) Platform India, updated 03/10/2025. Released under NDSAP and licensed under the [Government Open Data License – India](https://www.data.gov.in/Godl).
+
 `POST /api/marketplace/orders` accepts a listing ID, quantity, shipping address, city, state, postal code, optional notes, and an idempotency key. Current clients also send `expected_unit_price`, which the API checks against the listing price before creating a new order. A changed price returns HTTP 409 and leaves stock intact. A retry with the same order request returns the existing order. The marketplace records cash on delivery.
 
 ### Account email and contact

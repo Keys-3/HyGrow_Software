@@ -10,6 +10,7 @@ import { useAccountWorkspace } from '../../../src/components/AccountWorkspace';
 import useAppStore from '../../../src/store/useAppStore';
 import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment } from '../../../src/theme/theme';
 import { formatDate, formatTime } from '../../../src/utils/helpers';
+import { deliveryLocation } from '../../../src/utils/marketShop';
 import { getProduceImageSource } from '../../../src/utils/produceImages';
 import CustomAlert from '../../../src/components/CustomAlert';
 
@@ -254,7 +255,7 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
             <Text style={styles.sectionTitle}>Shipping Address</Text>
             <Text style={styles.addressText}>{order.shipping_address}</Text>
             {order.shipping_city && (
-              <Text style={styles.addressText}>{order.shipping_city}, {order.shipping_state} - {order.shipping_pincode}</Text>
+              <Text style={styles.addressText}>{deliveryLocation(order.shipping_city, order.shipping_state, order.shipping_pincode)}</Text>
             )}
           </View>
         )}

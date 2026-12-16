@@ -9,10 +9,10 @@ export default function MarketLayout() {
   const transition = useDetailScreenTransition();
   return (
     <Stack screenOptions={{ headerShown: false, ...transition, contentStyle: { backgroundColor: 'transparent' } }}>
-      <Stack.Screen name="index" />
+      <Stack.Screen name="index" dangerouslySingular />
       <Stack.Screen name="[listingId]" />
       <Stack.Protected guard={canUseCart}>
-        <Stack.Screen name="cart" />
+        <Stack.Screen name="cart" dangerouslySingular />
       </Stack.Protected>
     </Stack>
   );

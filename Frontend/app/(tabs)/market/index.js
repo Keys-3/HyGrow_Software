@@ -47,7 +47,7 @@ export default function MarketScreen() {
     const timer = setTimeout(() => setNow(Date.now()), Math.min(7 * 86400000, Math.max(1, next - Date.now() + 10)));
     return () => clearTimeout(timer);
   }, [listings, now]);
-  const { categories, count, products, forSale } = useMemo(() => {
+  const { categories, count, products } = useMemo(() => {
     const groups = new Map();
     const results = searchProducts(listings, { ...filters, category:'' }, now);
     for (const item of results) {
@@ -57,8 +57,7 @@ export default function MarketScreen() {
     }
     const category = filters.category.toLowerCase();
     const products = category ? results.filter(item => item.category.toLowerCase() === category) : results;
-    const forSale = products.reduce((n, item) => item.is_demo ? n : n + 1, 0);
-    return { categories:[...groups.values()], count:results.length, products, forSale };
+    return { categories:[...groups.values()], count:results.length, products };
   }, [listings, filters, now]);
   const byId = useMemo(() => new Map(listings.map(item => [item.id, item])), [listings]);
   const basket = items.reduce((summary, line) => {
@@ -138,9 +137,9 @@ export default function MarketScreen() {
               <Text accessibilityRole="header" aria-level={1} style={[styles.title, mobile && { fontSize:24 }]}>
                 {filters.deal ? dealLabels[filters.deal] : filters.query.trim() ? 'Search results' : filters.category || 'Fresh produce'}
               </Text>
-              <Text style={styles.sub} accessibilityLiveRegion="polite">{firstLoad ? 'Loading produce…'
-                : filters.deal === 'drops' ? 'Prices lowered by growers in the last 7 days.'
-                : products.length + (products.length === 1 ? ' product' : ' products') + (forSale < products.length ? ' · ' + forSale + ' for sale' : ' · Cash on delivery')}</Text>
+              {(firstLoad || filters.deal === 'drops') && <Text style={styles.sub} accessibilityLiveRegion="polite">
+                {firstLoad ? 'Loading produce…' : 'Prices lowered by growers in the last 7 days.'}
+              </Text>}
             </View>
             {sort}
           </View>

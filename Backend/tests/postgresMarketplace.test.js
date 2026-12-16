@@ -44,6 +44,22 @@ test('published listings are public while inventory and orders require sign-in',
   assert.equal((await request('/orders/cart', { method:'POST', body:{} })).status, 401);
 });
 
+test('public PIN search returns local areas and an editable town without account access', async t => {
+  const request = httpFixture(t, {});
+  const { status, body } = await request('/postal-codes/110092');
+  assert.equal(status, 200);
+  assert.equal(body.state, 'Delhi');
+  assert.equal(body.city, 'Delhi');
+  assert.ok(body.areas.includes('Laxmi Nagar') && body.areas.includes('Anand Vihar'));
+  assert.equal(new Set(body.areas).size, body.areas.length);
+  const bengaluru = (await request('/postal-codes/560001')).body;
+  assert.equal(bengaluru.state, 'Karnataka');
+  assert.equal(bengaluru.city, 'Bengaluru');
+  for (const pin of ['11009', '1100920', 'abc123', '999999']) {
+    assert.equal((await request('/postal-codes/' + pin)).status, 404);
+  }
+});
+
 test('the store rejects device and Customer inventory writes and rejects injected fields', async () => {
   const marketplace = createPostgresMarketplace({ query: () => { throw new Error('Validation must precede SQL.'); } });
   const farmer = { uid: randomUUID(), role: 'farmer' };

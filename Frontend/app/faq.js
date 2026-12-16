@@ -48,11 +48,11 @@ const FAQ_DATA = [
     answer: 'Browse and add produce to your cart without signing in. Sign in with a customer account to check out each product. You pay cash on delivery.',
   },
   { id:'mkt-2', category:'Marketplace & Orders', question:'Where can I change my delivery address?',
-    answer:'Open Account, then Delivery addresses. Add or edit an address, or choose Make default. You can also select a different address during checkout. Changes do not affect existing orders.' },
+    answer:'Open Profile, then Delivery addresses. Enter your PIN code to find your area, or fill in the city and state yourself. You can also change the address at checkout. Existing orders keep their original delivery address.' },
   { id:'mkt-3', category:'Marketplace & Orders', question:'How do I track an order?',
     answer:'Choose Orders in the market, then open a purchase to see its status and delivery details.' },
   { id:'mkt-4', category:'Marketplace & Orders', question:'How do Deals work?',
-    answer:'Find Deals in Shop. Choose a price range to compare packs, or select Price drops when a grower has lowered a price in the last seven days. Preview items can’t be ordered.' },
+    answer:'Find Deals in Shop. Choose a price range to compare packs, or select Price drops when a grower has lowered a price in the last seven days.' },
 ];
 
 const CATEGORIES = ['All', 'Hardware & IoT', 'AI & Diagnostics', 'Marketplace & Orders'];

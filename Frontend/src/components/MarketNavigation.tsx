@@ -1,6 +1,6 @@
 import { useMemo, useEffect, useRef } from 'react';
-import { Link, usePathname } from 'expo-router';
-import { Animated, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { usePathname } from 'expo-router';
+import { Animated, Platform, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { CircleUserRound, Moon, Package, Search, ShoppingBasket, Store, Sun, X } from 'lucide-react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { BrandIcon } from './BrandIcon';
@@ -17,11 +17,20 @@ export function ProduceSearch() {
   const colors = useThemeColors();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { filters, filter } = useMarketCart();
+  const inShop = usePathname() === '/market';
+  const navigate = useNavigationTransition();
+  const submit = () => {
+    // A search from another page starts across the full catalog.
+    filter({ ...(inShop ? {} : defaultSearch), query: filters.query.trim() });
+    navigate('/market', 'Shop', 'sidebar');
+  };
   return <View style={styles.search} testID="produce-search">
-    <Search size={19} color={colors.textSecondary} />
+    <PressableScale accessibilityRole="button" accessibilityLabel="Search shop" onPress={submit} style={styles.icon}>
+      <Search size={19} color={colors.textSecondary} />
+    </PressableScale>
     <TextInput style={styles.input} value={filters.query} onChangeText={query => filter({ query })}
       accessibilityLabel="Search produce or grower" placeholder="Search produce or grower…" placeholderTextColor={colors.textMuted}
-      returnKeyType="search" autoCorrect={false} autoCapitalize="none" />
+      returnKeyType="search" onSubmitEditing={submit} autoCorrect={false} autoCapitalize="none" />
     {!!filters.query && <PressableScale accessibilityRole="button" accessibilityLabel="Clear search"
       style={styles.icon} onPress={() => filter({ query: '' })}><X size={18} color={colors.text} /></PressableScale>}
   </View>;
@@ -35,7 +44,6 @@ export function MarketNavigation({ bottom = false, signedIn }: { bottom?: boolea
   const theme = useThemeSwitch();
   const { width, fontScale } = useWindowDimensions();
   const compact = width / fontScale < 940;
-  const shop = pathname === '/market';
   const { items, filter } = useMarketCart();
   const count = items.reduce((n, item) => n + item.quantity, 0);
   const pulse = useRef(new Animated.Value(1)).current;
@@ -53,6 +61,10 @@ export function MarketNavigation({ bottom = false, signedIn }: { bottom?: boolea
     return () => { motion.stop(); pulse.setValue(1); };
   }, [count, pulse, reduced, compact, bottom]);
   if (bottom && !compact) return null;
+  const openShop = () => {
+    filter(defaultSearch);
+    navigate('/market', 'Shop', 'sidebar');
+  };
   const tab = pathname === '/market/cart' ? 'cart' : pathname.startsWith('/orders') ? 'orders'
     : pathname === '/settings' || pathname === '/market/profile' ? 'account' : 'shop';
   const destinations = [
@@ -67,10 +79,7 @@ export function MarketNavigation({ bottom = false, signedIn }: { bottom?: boolea
       const cart = key === 'cart';
       const profile = key === 'account';
       const ink = cart && !compact ? colors.actionText : selected ? colors.accent : colors.text;
-      const open = () => {
-        if (href === '/market') filter(defaultSearch);
-        navigate(href, label, 'sidebar');
-      };
+      const open = key === 'shop' ? openShop : () => navigate(href, label, 'sidebar');
       return <PressableScale key={key} testID={'store-' + key} accessibilityRole="button"
         accessibilityState={{ selected }} accessibilityLabel={cart ? 'Cart, ' + count + (count === 1 ? ' item' : ' items') : label} onPress={open}
         style={[styles.navLink, compact && styles.navItem, cart && !compact && styles.cart, profile && !compact && styles.icon, selected && (!cart || compact) && styles.active]}>
@@ -89,18 +98,27 @@ export function MarketNavigation({ bottom = false, signedIn }: { bottom?: boolea
   return <View style={styles.top} testID="store-header">
     <View style={[styles.inner, compact && styles.small]}>
       <View style={[styles.row, compact && { minHeight: 44 }]}>
-        <Link href="/" asChild><PressableScale accessibilityRole="link" accessibilityLabel="HyGrow home" style={styles.brand}>
+        <PressableScale accessibilityRole="link" accessibilityLabel="HyGrow Market" style={styles.brand}
+          {...(Platform.OS === 'web' && { href: '/market' })}
+          onPress={event => {
+            if (Platform.OS === 'web') {
+              const { altKey, ctrlKey, metaKey, shiftKey, button } = event as unknown as MouseEvent;
+              if (altKey || ctrlKey || metaKey || shiftKey || button > 0) return;
+              event.preventDefault();
+            }
+            openShop();
+          }}>
           <BrandIcon size={compact ? 30 : 36} />
           <Text style={[styles.logo, compact && { fontSize: 20 }]}>HyGrow <Text style={{ color: colors.accent }}>Market</Text></Text>
-        </PressableScale></Link>
-        <View style={styles.fill}>{shop && inline && <ProduceSearch />}</View>
+        </PressableScale>
+        <View style={styles.fill}>{inline && <ProduceSearch />}</View>
         {!compact && nav}
         <PressableScale style={styles.icon} onPress={theme} accessibilityRole="button"
           accessibilityLabel={'Switch to ' + (colors.isDarkMode ? 'light' : 'dark') + ' theme'}>
           {colors.isDarkMode ? <Sun size={19} color={colors.text} /> : <Moon size={19} color={colors.text} />}
         </PressableScale>
       </View>
-      {shop && !inline && <View style={styles.searchRow}><ProduceSearch /></View>}
+      {!inline && <View style={styles.searchRow}><ProduceSearch /></View>}
     </View>
   </View>;
 }
@@ -114,7 +132,7 @@ const createStyles = (c: Colors) => StyleSheet.create({
   logo: { color:c.text, fontFamily:displayFont, fontSize:24, fontWeight:'700', letterSpacing:-.9, flexShrink:1 },
   fill: { flex:1, minWidth:0, alignItems:'center' },
   searchRow: { paddingVertical:6 },
-  search: { width:'100%', flexDirection:'row', alignItems:'center', gap:8, minHeight:46, paddingLeft:14, paddingRight:4,
+  search: { width:'100%', flexDirection:'row', alignItems:'center', minHeight:46, paddingHorizontal:4,
     borderRadius:24, borderWidth:1, borderColor:c.border, backgroundColor:c.background },
   input: { flex:1, minWidth:0, minHeight:44, padding:0, fontSize:16, color:c.text },
   icon: { width:44, height:44, alignItems:'center', justifyContent:'center' },

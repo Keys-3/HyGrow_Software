@@ -11,6 +11,7 @@ import { AccountWorkspaceContext } from './AccountWorkspace';
 import { PressableScale } from './PressableScale';
 import { normalizeSensorPreferences, SENSOR_CHANNELS } from '../utils/sensorPreferences';
 import { SettingsGroup, SettingsRow } from './SettingsLayout';
+import { PostalFields } from './PostalFields';
 import { DeviceCropPhoto } from './DeviceCropPhoto';
 import { renameOwnedDevice } from '../services/ownedDevices';
 
@@ -78,14 +79,12 @@ function OrderRecords({ orders, styles }) {
   </>;
 }
 
-const profileFields = [
-  ['address', 'Street address', 500], ['city', 'City', 100], ['state', 'State', 100], ['pincode', 'Postal code', 20],
-];
+const postalFields = [['pincode', 'Postal code'], ['city', 'City / area'], ['state', 'State']];
 const farmFields = [['farm_name', 'Farm name', 100], ['farm_location', 'Farm location', 200]];
 
 function ProfileEditor({ data, workspace, styles, onSaved }) {
   const { account } = data;
-  const fields = account.role === 'farmer' ? [...farmFields, ...profileFields] : [];
+  const fields = account.role === 'farmer' ? [...farmFields, ['address', 'Street address', 500], ...postalFields] : [];
   const [profile, setProfile] = useState(data);
   const farmer = account.role === 'farmer';
   const [draft, setDraft] = useState(null);
@@ -133,12 +132,15 @@ function ProfileEditor({ data, workspace, styles, onSaved }) {
       <SettingsRow title="Role" description={roleLabel(account.role)} />
     </SettingsGroup>
     {farmer && <SettingsGroup title="Address and location">
-      {fields.map(([key, label, maxLength], index) => (
+      {(draft ? fields.slice(0, -postalFields.length) : fields).map(([key, label, maxLength], index) => (
         <SettingsRow key={key} first={index === 0} title={label}
           description={draft ? undefined : profile.profileDetails?.[key] || 'Not set'} stacked={Boolean(draft)}>
           {draft ? field(key, label, maxLength) : null}
         </SettingsRow>
       ))}
+      {draft && <View style={styles.postalRow}>
+        <PostalFields form={draft} onChange={setDraft} disabled={saving} />
+      </View>}
     </SettingsGroup>}
     <SettingsGroup title="Preferences">
       <SettingsRow first title="Dark mode" description={draft ? undefined : profile.preferences?.isDarkMode ? 'On' : 'Off'}>
@@ -416,6 +418,7 @@ const createStyles = theme => StyleSheet.create({
   clearText: { color: theme.accent, fontWeight: '600' },
   content: { gap: spacing.sm },
   editActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  postalRow: { padding: spacing.md, borderTopWidth: 1, borderColor: theme.border },
   record: { gap: spacing.xs, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.lg,
     backgroundColor: theme.surface, padding: spacing.md },
   selected: { borderColor: theme.borderActive, backgroundColor: theme.activeTint },

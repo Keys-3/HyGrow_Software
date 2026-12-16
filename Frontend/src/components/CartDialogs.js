@@ -4,7 +4,7 @@ import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, Vi
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check, Plus, X } from 'lucide-react-native';
 import { randomUUID } from 'expo-crypto';
-import { AddressCard, AddressFields, addressesFor, blankAddress, addressIssue, saveAddresses, shippingLine } from './DeliveryAddresses';
+import { AddressCard, AddressFields, addressLine, addressesFor, blankAddress, addressIssue, saveAddresses, shippingLine } from './DeliveryAddresses';
 import { PressableScale } from './PressableScale';
 import { requestCoolifyMarketplace } from '../services/coolifyMarketplace';
 import useAppStore from '../store/useAppStore';
@@ -112,7 +112,7 @@ export function CartReviewDialog({ user, review, onClose, onPlaced, retry }) {
   return <CartDialog title="Review order" onClose={onClose} busy={busy} problem={problem} action="Place order" onSubmit={place}>
     <Text style={[styles.label,{ color:c.text }]}>Deliver to {address.recipient}</Text>
     <Text style={{ color:c.textSecondary, fontSize:15, lineHeight:22 }}>
-      {[address.address, address.city, address.state, address.pincode, address.phone].filter(Boolean).join(', ')}
+      {[addressLine(address), address.phone].filter(Boolean).join(', ')}
     </Text>
     {payable.map(({ product, quantity, amount }) => <View key={product.id} style={styles.row}>
       <Text style={{ flex:1, fontSize:15, color:c.text }}>{product.title} · {packSize(product.unit)} × {quantity}</Text>

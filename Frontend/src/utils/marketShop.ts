@@ -13,6 +13,12 @@ const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'IN
 export const money = (price: number) => rupees.format(price);
 export const unitName = (unit: string) => unit?.replace(/^per\s+/i, '') || 'unit';
 
+export function deliveryLocation(city?: string, state?: string, pincode?: string) {
+  const last = city?.split(',').at(-1)?.trim().toLowerCase();
+  const region = state?.trim().toLowerCase() === last ? undefined : state;
+  return [city, region, pincode].filter(Boolean).join(', ');
+}
+
 export type CheckoutTerms = {
   tax_added_paise:number; delivery_paise:number; handling_paise:number; minimum_order_paise:number;
 };

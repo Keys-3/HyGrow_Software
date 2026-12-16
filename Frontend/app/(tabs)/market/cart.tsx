@@ -6,7 +6,7 @@ import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-n
 import { PressableScale } from '../../../src/components/PressableScale';
 import { useMarketCart } from '../../../src/components/MarketCart';
 import { QuantityControl } from '../../../src/components/MarketListingCard';
-import { addressesFor, addressIssue } from '../../../src/components/DeliveryAddresses';
+import { addressLine, addressesFor, addressIssue } from '../../../src/components/DeliveryAddresses';
 import { CartAddressDialog, CartReviewDialog } from '../../../src/components/CartDialogs';
 import SafeImage from '../../../src/components/SafeImage';
 import useInventory from '../../../src/hooks/useInventory';
@@ -119,7 +119,7 @@ export default function MarketCartScreen() {
             {!user ? <Text style={s.copy}>Sign in to choose a saved address or add a new one.</Text>
               : deliver ? <>
                 <Text style={s.product}>{[deliver.recipient, deliver.label].filter(Boolean).join(' · ')}</Text>
-                <Text style={s.copy}>{[deliver.address,deliver.city,deliver.state,deliver.pincode].join(', ')}</Text>
+                <Text style={s.copy}>{addressLine(deliver)}</Text>
                 {!!deliver.phone && <Text style={s.copy}>{deliver.phone}</Text>}
               </> : <Text style={s.copy}>Choose where you’d like your order delivered.</Text>}
           </View>}

@@ -1,4 +1,5 @@
 import { DeliveryAddresses } from '../../src/components/DeliveryAddresses';
+import { PostalFields } from '../../src/components/PostalFields';
 import { MapPin } from 'lucide-react-native';
 import { useState, useEffect, useId, useMemo } from 'react';
 import { nativeApplicationVersion } from 'expo-application';
@@ -83,7 +84,6 @@ export default function SettingsScreen() {
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [profileError, setProfileError] = useState('');
-  const [showFarmFields, setShowFarmFields] = useState(false);
   const [editForm, setEditForm] = useState({
     name: user?.name || '',
     farm_name: user?.farm_name || '',
@@ -206,7 +206,6 @@ export default function SettingsScreen() {
 
   const handleEditProfileOpen = () => {
     setProfileError('');
-    setShowFarmFields(false);
     setEditForm({
       name: user?.name || '',
       farm_name: user?.farm_name || '',
@@ -338,7 +337,7 @@ export default function SettingsScreen() {
   };
 
   const accountActions = section === 'account' && (
-    <View style={styles.profileActions}>
+    <View style={[styles.profileActions, compact && isEditingProfile && { width: '100%' }]}>
       {isEditingProfile ? (
         <>
           <PressableScale accessibilityRole="button" style={[styles.profileSaveButton, styles.profileCancelButton]} disabled={isSavingProfile}
@@ -351,16 +350,10 @@ export default function SettingsScreen() {
           </PressableScale>
         </>
       ) : (
-        <>
-          <PressableScale accessibilityRole="button" style={styles.profileSaveButton} onPress={handleEditProfileOpen}>
-            <Edit3 size={15} color={profileActionText} />
-            <Text style={styles.manageButtonText}>Edit profile</Text>
-          </PressableScale>
-          <PressableScale testID="profile-sign-out" accessibilityRole="button"
-            style={[styles.profileSaveButton, styles.profileCancelButton]} onPress={openSignOut}>
-            <Text style={styles.profileCancelText}>Sign out</Text>
-          </PressableScale>
-        </>
+        <PressableScale accessibilityRole="button" style={styles.profileSaveButton} onPress={handleEditProfileOpen}>
+          <Edit3 size={15} color={profileActionText} />
+          <Text style={styles.manageButtonText}>Edit profile</Text>
+        </PressableScale>
       )}
     </View>
 
@@ -444,10 +437,12 @@ export default function SettingsScreen() {
       { key: 'farm_name', title: 'Farm name', maxLength: 100 },
       { key: 'farm_location', title: 'Farm location', maxLength: 200 },
     ] : []),
-    { key: 'address', title: isCustomer ? 'Delivery address' : 'Street address', maxLength: 500, autoComplete: 'street-address' },
-    { key: 'city', title: 'City', maxLength: 100, autoComplete: 'address-level2' },
-    { key: 'state', title: 'State', maxLength: 100, autoComplete: 'address-level1' },
-    { key: 'pincode', title: 'Postal code', maxLength: 20, autoComplete: 'postal-code' },
+    { key: 'address', title: 'Street address', maxLength: 500, autoComplete: 'street-address' },
+    ...(!isEditingProfile ? [
+      { key: 'pincode', title: 'Postal code' },
+      { key: 'city', title: 'City / area' },
+      { key: 'state', title: 'State' },
+    ] : []),
   ].map(({ key, title, ...options }, index) => (
     <SettingsRow key={key} first={index === 0} title={title} style={styles.accountRow} stacked={isEditingProfile}
       description={isEditingProfile ? undefined : user?.[key] || 'Not set'}>
@@ -482,7 +477,12 @@ export default function SettingsScreen() {
           <View style={styles.detailStack} testID="settings-account-groups">
             <SettingsGroup title="Profile">{accountProfile}</SettingsGroup>
             <SettingsGroup title="Account information">{accountInformation}</SettingsGroup>
-            {!isCustomer && <SettingsGroup title="Address and location">{locationDetails}</SettingsGroup>}
+            {!isCustomer && <SettingsGroup title="Address and location">
+              {locationDetails}
+              {isEditingProfile && <View style={styles.postalRow}>
+                <PostalFields form={editForm} onChange={setEditForm} disabled={isSavingProfile} />
+              </View>}
+            </SettingsGroup>}
           </View>
         </View>
       )}
@@ -530,7 +530,7 @@ export default function SettingsScreen() {
           <SettingsRow icon={HardDrive} title="Media storage" description={Platform.OS === 'web' ? 'Choose a file when you upload' : 'Select photos from your library'}>
             {Platform.OS !== 'web' && permissionAction('storage', requestStoragePermission)}
           </SettingsRow>
-          <SettingsRow icon={Bell} title="Notifications" description="Telemetry notifications and critical sensor alerts">
+          <SettingsRow icon={Bell} title="Notifications" description={isCustomer ? 'Allow notifications on this device' : 'Telemetry notifications and critical sensor alerts'}>
             {permissionAction('notifications', requestNotificationPermission)}
           </SettingsRow>
           {permissionFeedback ? <Text role="status" style={styles.permissionFeedback}>{permissionFeedback}</Text> : null}
@@ -561,7 +561,7 @@ export default function SettingsScreen() {
   return (
     <SettingsPage key={section || 'overview'} title={titles[section] || 'Settings'}
       testID="settings-page" keyboardAware={section === 'addresses' || section === 'notifications' || section === 'security' || (section === 'account' && isEditingProfile)}
-      contentContainerStyle={section ? styles.detailPage : desktop ? styles.desktopPage : undefined}
+      contentContainerStyle={section === 'addresses' ? [styles.detailPage, { maxWidth: 860 }] : section ? styles.detailPage : desktop ? styles.desktopPage : undefined}
       onBack={section ? () => {
         if (Platform.OS !== 'web' && router.canGoBack()) router.back();
         else router.replace('/settings');
@@ -733,12 +733,13 @@ const createStyles = (theme, compact) =>
       alignItems: 'center', justifyContent: 'center',
     },
     overviewAvatarText: { ...typography.h3, color: theme.accent },
-    overviewIdentity: { flex: 1, minWidth: 0, gap: spacing.xs },
+    overviewIdentity: { flex: 1, minWidth: 100, gap: spacing.xs },
     overviewName: { ...typography.h3, color: theme.text },
     overviewRole: { ...typography.bodySmall, color: theme.textSecondary },
     overviewAccountLink: { ...typography.bodySmall, color: theme.accent, fontWeight: '600', flexShrink: 1 },
     manageButtonText: { ...typography.bodySmall, ...buttonLabelAlignment, color: theme.adapt('#101914', '#FFFFFF'), fontWeight: '700' },
-    profileActions: { width: compact ? '100%' : undefined, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+    postalRow: { paddingHorizontal: compact ? spacing.md : spacing.lg, paddingVertical: spacing.md, borderTopWidth: 1, borderColor: theme.border },
+    profileActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
     profileSaveButton: {
       flexDirection: 'row', gap: spacing.sm, minHeight: 44, borderRadius: borderRadius.md, backgroundColor: theme.primary,
       paddingHorizontal: spacing.md, alignItems: 'center', justifyContent: 'center',

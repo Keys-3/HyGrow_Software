@@ -190,6 +190,7 @@ test('Settings opens focused sections, shows the installed version, and hides ma
   const accountPage = collect(desktopAccount, node => node.testID === 'settings-page')[0];
   assert.equal(accountPage.title, 'Account');
   assert.ok(collect(desktopAccount, node => node.testID === 'account-details').length);
+  assert.equal(collect(desktopAccount, node => node.testID === 'profile-sign-out').length, 0);
   assert.equal(collect(desktopAccount, node => node.testID === 'settings-section-nav').length, 0);
   assert.equal(collect(desktopAccount, node => node.testID === 'settings-desktop-overview').length, 0);
   accountPage.onBack();
@@ -211,6 +212,18 @@ test('Settings opens focused sections, shows the installed version, and hides ma
   assert.equal(collect(permissions, node => node.testID === 'settings-section-nav').length, 0);
   assert.equal(collect(permissions, node => node.title === 'Notifications').length, 1);
 
+  for (user.role of ['farmer', 'admin', 'customer']) {
+    for (width of [390, 1440]) {
+      section = undefined;
+      const overview = Settings();
+      assert.equal(overview.title, 'Settings');
+      assert.equal(collect(overview, node => node.testID === 'settings-sign-out').length, 1);
+      section = 'account';
+      const profile = collect(Settings(), node => node.testID === 'account-details')[0];
+      assert.equal(collect(profile, node => node.children === 'Edit profile').length, 1);
+      assert.equal(collect(profile, node => node.children === 'Sign out').length, 0);
+    }
+  }
   user.role = 'customer';
   for (width of [390, 1440]) {
     section = undefined;
@@ -233,6 +246,42 @@ test('Settings opens focused sections, shows the installed version, and hides ma
     }
     section = 'sensors';
     assert.equal(Settings().title, 'Settings');
+  }
+});
+
+test('Market header keeps one working search and the shop link on every shopping page', () => {
+  let pathname, width;
+  const defaults = { query: '', category: '', deal: '', sort: 0 };
+  const visits = [];
+  const cart = { items: [], filters: {}, filter: changes => Object.assign(cart.filters, changes) };
+  const Header = loadRoute('../src/components/MarketNavigation.tsx', {
+    'react-native': { ...native, Animated: { Value: class {} }, useWindowDimensions: () => ({ width, fontScale: 1 }) },
+    'react-native-reanimated': { useReducedMotion: () => true },
+    'expo-router': { usePathname: () => pathname },
+    './MarketCart': { useMarketCart: () => cart },
+    './transitions/ThemeTransition': { useThemeSwitch: () => noop },
+    './transitions/ScreenTransitionProvider': { useNavigationTransition: () => href => visits.push(href) },
+    '../theme/theme': { useThemeColors: () => theme },
+    '../utils/marketShop': { defaultSearch: defaults },
+  }, 'MarketNavigation');
+  for (width of [390, 980, 1440]) {
+    for (pathname of ['/market', '/orders', '/orders/123', '/market/cart', '/settings', '/market/profile', '/market/123']) {
+      const header = Header({ signedIn: pathname !== '/market/profile' });
+      const search = collect(header, node => node.type?.name === 'ProduceSearch');
+      assert.equal(search.length, 1);
+      const input = collect(search[0].type(), node => node.accessibilityLabel === 'Search produce or grower')[0];
+      cart.filters.category = 'Fruit';
+      input.onChangeText(' Kale ');
+      input.onSubmitEditing();
+      assert.equal(visits.at(-1), '/market');
+      assert.equal(cart.filters.query, 'Kale');
+      assert.equal(cart.filters.category, pathname === '/market' ? 'Fruit' : '');
+      const logo = collect(header, node => node.accessibilityLabel === 'HyGrow Market')[0];
+      assert.equal(logo.href, '/market');
+      logo.onPress({ preventDefault: noop });
+      assert.deepEqual(cart.filters, defaults);
+      assert.equal(visits.at(-1), '/market');
+    }
   }
 });
 

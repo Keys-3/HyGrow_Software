@@ -22,6 +22,7 @@ import useAppStore from '../../store/useAppStore';
 import CoolifyGoogleButton from '../CoolifyGoogleButton';
 import { GoogleMark } from '../GoogleMark';
 import { MobileNumberField } from '../MobileNumberField';
+import { PostalFields } from '../PostalFields';
 import { useThemeColors, spacing } from '../../theme/theme';
 import { PressableScale } from '../PressableScale';
 import { SessionRestoreNotice } from '../SessionRestoreNotice';
@@ -70,9 +71,7 @@ export default function AccountForm({ screen = 'login' }) {
   const [phone, setPhone] = useState('');
   const [phoneRegion, setPhoneRegion] = useState('IN');
   const [address, setAddress] = useState('');
-  const [city, setCity] = useState('');
-  const [state, setState] = useState('');
-  const [pincode, setPincode] = useState('');
+  const [location, setLocation] = useState({ city: '', state: '', pincode: '' });
   const [farmName, setFarmName] = useState('');
   const [farmLocation, setFarmLocation] = useState('');
 
@@ -215,9 +214,9 @@ export default function AccountForm({ screen = 'login' }) {
         ...(!skipDetails && {
           ...({ phoneRegion, phoneNumber: phone.trim() }),
           address: address.trim() || undefined,
-          city: city.trim() || undefined,
-          state: state.trim() || undefined,
-          pincode: pincode.trim() || undefined,
+          city: location.city.trim() || undefined,
+          state: location.state.trim() || undefined,
+          pincode: location.pincode.trim() || undefined,
           farm_name: role === 'farmer' ? farmName.trim() || undefined : undefined,
           farm_location: role === 'farmer' ? farmLocation.trim() || undefined : undefined,
         }),
@@ -290,12 +289,7 @@ export default function AccountForm({ screen = 'login' }) {
       {field('Farm location',farmLocation,setFarmLocation,undefined,{maxLength:200},true)}
     </View>}
     {field(role === 'farmer' ? 'Street address' : 'Delivery address',address,setAddress,MapPin,{maxLength:500,autoComplete:'street-address'})}
-    <View style={styles.row}>
-      {field('City',city,setCity,undefined,{maxLength:100,autoComplete:'address-level2'},true)}
-      {field('State',state,setState,undefined,{maxLength:100,autoComplete:'address-level1'},true)}
-      {tiny && field('Postal code',pincode,setPincode,undefined,{maxLength:20,autoComplete:'postal-code'},true)}
-    </View>
-    {!tiny && field('Postal code',pincode,setPincode,undefined,{maxLength:20,autoComplete:'postal-code'})}
+    <PostalFields form={location} onChange={setLocation} disabled={busy} compact />
     <MobileNumberField region={phoneRegion} number={phone} onRegion={setPhoneRegion} onNumber={setPhone} disabled={busy}/>
   </>;
   return <>
