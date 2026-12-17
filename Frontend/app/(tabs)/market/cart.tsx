@@ -93,7 +93,7 @@ function MarketCartContents() {
       {refreshCart && button('Retry cart', refreshCart)}
     </View>}
     {!!addressError && <Text accessibilityRole="alert" style={s.issue}>{addressError}</Text>}
-    {(payment.payment || payment.error) && <View style={s.panel}><RazorpayPayment flow={payment} primaryOnly /></View>}
+    {(payment.payment || payment.error) ? <View style={s.panel}><RazorpayPayment flow={payment} primaryOnly /></View> : null}
     {placed && <View style={[s.panel, s.row, { flexWrap:'wrap' }]} accessibilityLiveRegion="polite">
       <CircleCheck color={c.success} size={24} />
       <Text style={[s.name,s.fill]}>Order placed</Text>
