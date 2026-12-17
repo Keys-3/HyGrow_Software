@@ -32,13 +32,13 @@ export function QuantityControl({ listing, full = false, compact = false }) {
   </View>;
 }
 
-function MarketListingCard({ listing, canBuy, compact, now }) {
+function MarketListingCard({ listing, canBuy, compact, spacious, now }) {
   const c = useThemeColors();
   const styles = useMemo(() => createStyles(c), [c]);
   const previous = priorPrice(listing, now);
   const unit = packSize(listing.unit);
   const price = money(listing.price);
-  return <View style={[styles.card, compact && { padding:7, borderRadius:17 }]} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel:'true', productCard:'true' } })}>
+  return <View style={[styles.card, compact && { padding:7, borderRadius:17 }, spacious && styles.spacious]} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel:'true', productCard:'true' } })}>
     <Link href={{ pathname:'/market/[listingId]', params:{ listingId:listing.id } }} asChild>
       <PressableScale accessibilityRole="link" accessibilityLabel={`View ${listing.title}, ${price} per ${unit}${listing.is_demo ? ', preview only' : ''}`} style={styles.detail}>
         <View style={styles.image}>
@@ -58,7 +58,7 @@ function MarketListingCard({ listing, canBuy, compact, now }) {
         </View>
       </PressableScale>
     </Link>
-    <View style={[styles.footer, compact && styles.compact]}>
+    <View style={[styles.footer, compact && styles.compact, spacious && styles.spaciousFooter]}>
       <View style={compact ? styles.compactPrice : styles.priceGroup}>
         <View style={styles.priceGroup}>
           {!!previous && <Text style={styles.was}>{money(previous)}</Text>}
@@ -80,6 +80,7 @@ export default memo(MarketListingCard);
 
 const createStyles = c => StyleSheet.create({
   card:{ flex:1, width:'100%', maxWidth:304, alignSelf:'center', padding:10, borderWidth:1, borderColor:c.border, backgroundColor:c.surface, borderRadius:19, overflow:'hidden' },
+  spacious:{ maxWidth:420, padding:14, borderRadius:19 },
   detail:{ flexGrow:1 },
   cover:{ width:'100%', height:'100%', position:'absolute' },
   image:{ width:'100%', aspectRatio:1.32, borderRadius:8, overflow:'hidden', backgroundColor:c.surfaceLight },
@@ -91,6 +92,7 @@ const createStyles = c => StyleSheet.create({
   grower:{ flexDirection:'row', gap:6, alignItems:'center' },
   farm:{ color:c.textSecondary, fontSize:12, flexShrink:1 },
   footer:{ flexDirection:'row', alignItems:'center', flexWrap:'wrap', gap:5, justifyContent:'space-between', paddingHorizontal:2, paddingTop:10 },
+  spaciousFooter:{ gap:10, paddingTop:14 },
   compact:{ flexDirection:'column', flexWrap:'nowrap', alignItems:'stretch', paddingHorizontal:0, paddingTop:6 },
   compactPrice:{ flexDirection:'row', flexWrap:'wrap', justifyContent:'space-between', alignItems:'center', gap:4, paddingHorizontal:3 },
   priceGroup:{ minWidth:0, flexShrink:1 },

@@ -12,6 +12,7 @@ import SafeImage from '../../../src/components/SafeImage';
 import useInventory from '../../../src/hooks/useInventory';
 import { useCheckoutCustomer } from '../../../src/hooks/useCheckoutCustomer';
 import useAppStore from '../../../src/store/useAppStore';
+import { useAccountWorkspace } from '../../../src/components/AccountWorkspace';
 import type { DeliveryAddress } from '../../../src/store/slices/authSlice';
 import { displayFont, useThemeColors } from '../../../src/theme/theme';
 import { cartSummary, checkoutAmounts, money, packSize, type CheckoutTerms } from '../../../src/utils/marketShop';
@@ -20,6 +21,26 @@ import { marketThumbnail } from '../../../src/utils/marketThumbnail';
 type Review = Pick<ReturnType<typeof cartSummary>, 'payable' | 'total' | 'savings' | 'units'> & { address:DeliveryAddress; charges?:CheckoutTerms };
 
 export default function MarketCartScreen() {
+  const isAdmin = useAppStore(state => state.user?.role === 'admin');
+  const workspace = useAccountWorkspace();
+  if (isAdmin && workspace?.account.role !== 'customer') return <AdminCartAccountPrompt />;
+  return <MarketCartContents />;
+}
+
+function AdminCartAccountPrompt() {
+  const router = useRouter();
+  const colors = useThemeColors();
+  const styles = useMemo(() => createStyles(colors, true), [colors]);
+  return <View style={styles.emptyCart}>
+    <ShoppingBasket size={40} color={colors.accent} />
+    <Text accessibilityRole="header" style={styles.name}>Choose a customer to open their cart</Text>
+    <PressableScale accessibilityRole="button" onPress={() => router.navigate('/market')} style={[styles.action, styles.marketButton]}>
+      <Text style={styles.actionLabel}>Go to Marketplace</Text>
+    </PressableScale>
+  </View>;
+}
+
+function MarketCartContents() {
   const router = useRouter();
   const c = useThemeColors();
   const { width, fontScale } = useWindowDimensions();
@@ -29,7 +50,7 @@ export default function MarketCartScreen() {
   const { items, remove, ready, updating, error: cartError, refresh: refreshCart } = useMarketCart();
   const { listings, charges, error, loading, subscribeToMarketListings, fetchMarketListings } = useInventory();
   const { user, actorId, accountId, error: addressError, loading: addressLoading, save } = useCheckoutCustomer();
-  const [selecting, setSelecting] = useState(false);
+  const [selecting, setSelecting] = useState<'change' | 'checkout'>();
   const [chosen, setChosen] = useState<{ address:DeliveryAddress; revision?:number }>();
   const [review, setReview] = useState<Review>();
   const [placed, setPlaced] = useState(false);
@@ -40,12 +61,14 @@ export default function MarketCartScreen() {
   const saved: DeliveryAddress[] = addressesFor(user);
   const address = (chosen && (accountId || chosen.revision === user?.addressBookRevision) ? chosen.address : saved[0]);
   const deliver = address && !addressIssue(address) ? address : undefined;
+  const canReview = payable.length > 0 && !blocked && !belowMinimum && !updating;
   const shop = () => { setPlaced(false); router.navigate('/market'); };
   const signIn = () => router.push({ pathname:'/login', params:{ shopping:'cart' } });
   const checkout = () => {
     if (!user) return signIn();
-    if (!deliver) return setSelecting(true);
-    if (!blocked && !belowMinimum && payable.length) setReview({ payable, total, savings, units, charges, address:deliver });
+    if (!canReview) return;
+    if (!deliver) return setSelecting('checkout');
+    setReview({ payable, total, savings, units, charges, address:deliver });
   };
   const button = (label:string, onPress:() => void, disabled = false) =>
     <PressableScale accessibilityRole="button" disabled={disabled} style={[s.action, disabled && { opacity:0.55 }]} onPress={onPress}>
@@ -121,7 +144,7 @@ export default function MarketCartScreen() {
             <View style={s.row}>
               <MapPin size={21} color={c.accent} />
               <Text style={[s.name,s.fill]}>Delivery address</Text>
-              {!!user && <PressableScale accessibilityRole="button" onPress={() => setSelecting(true)} style={s.link}>
+              {!!user && <PressableScale accessibilityRole="button" disabled={addressLoading} onPress={() => setSelecting('change')} style={s.link}>
                 <Text style={s.linkLabel}>{deliver ? 'Change' : 'Add address'}</Text>
               </PressableScale>}
             </View>
@@ -144,14 +167,17 @@ export default function MarketCartScreen() {
             <View style={s.row}><ReceiptText size={21} color={c.accent} /><Text style={s.name}>Bill details</Text></View>
             <CheckoutBill subtotal={total} charges={charges} exempt={payable.every(line => line.product.exempt_hsn)} savings={savings} units={units} />
             {blocked && <Text style={s.issue}>Update unavailable items before checkout.</Text>}
-            {button(!user ? 'Sign in to check out' : !deliver ? 'Add delivery address' : 'Review order', checkout, blocked || belowMinimum || addressLoading || updating)}
+            {!payable.length && !blocked && <Text style={s.issue}>Add an orderable item to check out.</Text>}
+            {button(!user ? 'Sign in to check out' : !deliver ? 'Add delivery address' : 'Review order', checkout, !canReview || addressLoading)}
           </View>
         </View>}
       </View>}
-    {selecting && user && <CartAddressDialog user={user} save={save} current={address} onClose={() => setSelecting(false)}
+    {selecting && user && <CartAddressDialog user={user} accountId={accountId} save={save} current={address}
+      canSave={!addressError} advance={selecting === 'checkout'} onClose={() => setSelecting(undefined)}
       onChoose={(value:DeliveryAddress) => {
         setChosen({ address:value, revision:accountId ? user.addressBookRevision : useAppStore.getState().user?.addressBookRevision });
-        setSelecting(false);
+        setSelecting(undefined);
+        if (selecting === 'checkout' && canReview) setReview({ payable, total, savings, units, charges, address:value });
       }} />}
     {review && user && <CartReviewDialog user={user} actorId={actorId} accountId={accountId} review={review} retry={retry}
       onClose={() => { setReview(undefined); void fetchMarketListings(true); }}

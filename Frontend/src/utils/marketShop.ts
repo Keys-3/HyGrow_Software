@@ -67,7 +67,7 @@ export const railWidth = 205;
 export function marketLayout(width: number) {
   const sidebar = width >= 960;
   const content = Math.min(catalogWidth, width) - (sidebar ? railWidth + 44 : 0);
-  const columns = content >= 1070 ? 5 : content >= 850 ? 4 : content >= 640 ? 3 : content >= 310 ? 2 : 1;
+  const columns = content >= 1070 ? 5 : content >= 850 ? 4 : content >= 640 ? 3 : content >= 480 ? 2 : 1;
   return { sidebar, columns, compact: content / columns < 214 };
 }
 

@@ -50,7 +50,7 @@ test('delivery summaries show the area and avoid repeating the state', () => {
   assert.equal(deliveryLocation('Pune', 'Maharashtra', '411001'), 'Pune, Maharashtra, 411001');
 });
 test('the grid uses available space independently of the product count', () => {
-  for (const [width, count] of [[320,2],[390,2],[768,3],[1024,3],[1280,4],[1440,5],[1920,5]]) {
+  for (const [width, count] of [[320,1],[390,1],[480,2],[768,3],[1024,3],[1280,4],[1440,5],[1920,5]]) {
     assert.equal(marketLayout(width).columns, count);
   }
 });

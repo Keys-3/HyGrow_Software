@@ -17,14 +17,14 @@ function CartDialog({ title, onClose, busy, problem, children, action, onSubmit 
   return <Modal visible transparent animationType="fade" onRequestClose={() => { if (!busy) onClose(); }}>
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       style={[styles.overlay, { backgroundColor:c.overlay, paddingTop:insets.top+12, paddingBottom:insets.bottom+12 }]}>
-      <View style={[styles.sheet, { backgroundColor:c.surface }]}>
+      <View accessibilityViewIsModal style={[styles.sheet, { backgroundColor:c.surface }]}>
         <View style={styles.row}>
           <Text accessibilityRole="header" style={{ color:c.text, fontSize:21, fontWeight:'800', flex:1 }}>{title}</Text>
           <PressableScale accessibilityRole="button" accessibilityLabel="Close" disabled={busy} onPress={onClose} style={styles.close}>
             <X size={21} color={c.text} />
           </PressableScale>
         </View>
-        <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.list}>
+        <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.list}>
           {children}
         </ScrollView>
         {!!problem && <Text accessibilityRole="alert" style={{ color:c.danger, fontSize:15 }}>{problem}</Text>}
@@ -36,7 +36,7 @@ function CartDialog({ title, onClose, busy, problem, children, action, onSubmit 
   </Modal>;
 }
 
-export function CartAddressDialog({ user, current, onChoose, onClose, save = saveAddresses }) {
+export function CartAddressDialog({ user, current, onChoose, onClose, save = saveAddresses, accountId, canSave = true, advance = false }) {
   const saved = addressesFor(user);
   const c = useThemeColors();
   const match = saved.find(item => JSON.stringify(item) === JSON.stringify(current));
@@ -56,7 +56,7 @@ export function CartAddressDialog({ user, current, onChoose, onClose, save = sav
     }
     onChoose(editing && !remember ? { ...form, label:'' } : form);
   };
-  return <CartDialog title="Delivery address" busy={busy} onClose={onClose} action="Deliver here" onSubmit={choose} problem={problem}>
+  return <CartDialog title="Delivery address" busy={busy} onClose={onClose} action={advance ? 'Continue to review' : 'Deliver here'} onSubmit={choose} problem={problem}>
     {saved.map((address,index) => <AddressCard key={index} address={address} index={index}
       selected={!editing && form === address} onSelect={() => {
         if (busy) return;
@@ -67,10 +67,10 @@ export function CartAddressDialog({ user, current, onChoose, onClose, save = sav
       <Plus size={18} color={c.accent} /><Text style={{ color:c.accent, fontWeight:'700' }}>Use a different address</Text>
     </PressableScale> : <>
       <AddressFields form={form} onChange={value => { setForm(value); setProblem(''); }} disabled={busy} withLabel={remember} />
-      {saved.length < 10 && <PressableScale accessibilityRole="checkbox" aria-checked={remember} accessibilityState={{ checked:remember }}
+      {canSave && saved.length < 10 && <PressableScale accessibilityRole="checkbox" aria-checked={remember} accessibilityState={{ checked:remember }}
         onPress={() => setRemember(!remember)} style={[styles.row, { minHeight:44 }]} disabled={busy}>
         <View style={[styles.box, { borderColor:c.borderStrong }]}>{remember && <Check size={16} color={c.accent} />}</View>
-        <Text style={{ color:c.text, fontSize:15, flex:1 }}>Save address to my account</Text>
+        <Text style={{ color:c.text, fontSize:15, flex:1 }}>{accountId ? 'Save address to customer account' : 'Save address to my account'}</Text>
       </PressableScale>}
     </>}
   </CartDialog>;
@@ -83,7 +83,11 @@ export function CartReviewDialog({ user, actorId = user.id, accountId, review, o
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
   const place = async () => {
-    if (submitting.current || actorId !== useAppStore.getState().user?.id) return;
+    if (submitting.current) return;
+    if (actorId !== useAppStore.getState().user?.id) {
+      setProblem('Your sign-in session changed. Reopen the cart to continue.');
+      return;
+    }
     submitting.current = true;
     setBusy(true);
     setProblem('');
@@ -128,7 +132,8 @@ export function CartReviewDialog({ user, actorId = user.id, accountId, review, o
 
 const styles = StyleSheet.create({
   overlay:{ flex:1, paddingHorizontal:12, alignItems:'center', justifyContent:'center' },
-  sheet:{ width:'100%', maxWidth:520, maxHeight:'100%', padding:18, paddingTop:10, borderRadius:20, gap:12 },
+  sheet:{ width:'100%', maxWidth:520, maxHeight:'100%', minHeight:0, flexShrink:1, padding:18, paddingTop:10, borderRadius:20, gap:12 },
+  scroll:{ flexGrow:0, flexShrink:1, minHeight:0 },
   list:{ gap:14, paddingVertical:4 },
   close:{ width:44, height:44, alignItems:'center', justifyContent:'center' },
   row:{ flexDirection:'row', alignItems:'center', gap:10 },

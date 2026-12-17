@@ -9,7 +9,8 @@ export default function MarketLayout() {
   const user = useAppStore((state) => state.user);
   const workspace = useAccountWorkspace();
   const accountId = user?.role === 'admin' && workspace?.account.role === 'customer' ? workspace.account.id : undefined;
-  const canUseCart = !isAuthenticated || user?.role === 'customer' || Boolean(accountId);
+  // Keep the route mounted while the admin's selected account is restored.
+  const canUseCart = !isAuthenticated || user?.role === 'customer' || user?.role === 'admin';
   const transition = useDetailScreenTransition();
   const screens = (
     <Stack screenOptions={{ headerShown: false, ...transition, contentStyle: { backgroundColor: 'transparent' } }}>

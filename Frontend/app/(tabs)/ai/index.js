@@ -46,7 +46,7 @@ export default function AIToolsScreen() {
       </PressableScale>}
       {!workspace.aiHistory.loading && !workspace.aiHistory.error && !workspace.aiHistory.conversations.length &&
         <Text style={styles.question}>No saved conversations.</Text>}
-      {workspace.aiHistory.conversations.map(conversation => <Link key={conversation.id}
+      {workspace.aiHistory.conversations.slice(0, 3).map(conversation => <Link key={conversation.id}
         href={{ pathname: '/ai/ask', params: { conversation: conversation.id } }} asChild>
         <PressableScale accessibilityRole="link" accessibilityLabel={conversation.title} style={styles.savedRow}>
           <Text style={styles.savedLink}>{conversation.title}</Text>

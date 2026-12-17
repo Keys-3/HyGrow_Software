@@ -72,9 +72,9 @@ export default function MarketScreen() {
   const filtered = filters.query.trim() || filters.category || filters.deal;
   useEffect(() => { list.current?.scrollToOffset({ offset:0, animated:false }); }, [filters]);
 
-  const render = useCallback(({ item }) => <View style={{ width: (100 / columns) + '%', padding: mobile ? 4 : 6 }}>
-    <MarketListingCard listing={item} compact={compact} canBuy={canBuy} now={now} />
-  </View>, [columns, mobile, compact, canBuy, now]);
+  const render = useCallback(({ item }) => <View style={{ width: (100 / columns) + '%', padding: columns === 1 ? 8 : 6 }}>
+    <MarketListingCard listing={item} compact={compact} spacious={columns === 1} canBuy={canBuy} now={now} />
+  </View>, [columns, compact, canBuy, now]);
   const option = (label, selected, onPress) => <PressableScale key={label} onPress={onPress}
     accessibilityRole="button" accessibilityState={{ selected }} style={[styles.chip, selected && styles.chosen]}>
     <Text style={[styles.option, selected && styles.selected]}>{label}</Text>
