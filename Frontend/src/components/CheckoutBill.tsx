@@ -20,7 +20,7 @@ export function CheckoutBill({ subtotal, charges, exempt, savings = 0, units, re
     {row('Delivery charge', money(bill.delivery))}
     {row('Handling fee', money(bill.handling))}
     <View style={[styles.row, styles.total, { borderColor:c.border }]}>
-      <Text style={[styles.name, styles.strong, { color:c.text }]}>{receiptTotal == null ? 'Pay on delivery' : 'Order total'}</Text>
+      <Text style={[styles.name, styles.strong, { color:c.text }]}>{receiptTotal == null && !charges?.online_payment ? 'Pay on delivery' : 'Order total'}</Text>
       <Text accessibilityLiveRegion="polite" style={[styles.value,styles.strong,{ color:c.text, fontSize:20 }]}>
         {money(receiptTotal ?? bill.total)}
       </Text>
