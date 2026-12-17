@@ -21,6 +21,7 @@ import { createPostgresAccounts, postgresAccountsSchema } from './services/postg
 import { createPostgresDeviceStore, postgresCropPhotoSchema } from './services/postgresDeviceStore.js';
 import { createPostgresGoogleAccounts } from './services/postgresGoogleAccounts.js';
 import { createPostgresMarketplace, postgresMarketplaceSchema } from './services/postgresMarketplace.js';
+import { createRazorpayCheckout } from './services/razorpayCheckout.js';
 import { createSensorNotifications, sensorNotificationSchema } from './services/sensorNotifications.js';
 import { createSensorTelemetryArchive } from './services/sensorTelemetryArchive.js';
 import { chatArchiveSchema, createChatArchive } from './services/chatArchive.js';
@@ -125,6 +126,10 @@ async function startCoolify() {
       catch { console.warn('Could not check sensor notification delivery.'); }
       finally { delivering = false; }
     }, 30_000).unref();
+    const marketplace = createPostgresMarketplace(runtime.pool, createRazorpayCheckout({
+      key: process.env.RAZORPAY_KEY_ID, secret: process.env.RAZORPAY_KEY_SECRET,
+      webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET,
+    }));
     function pruneExpiredData() {
       void database.pruneExpiredSamples().catch(() => console.warn('Could not prune expired sensor samples.'));
       void database.pruneExpiredCropPhotos().catch(() => console.warn('Could not prune expired crop photos.'));
@@ -132,10 +137,10 @@ async function startCoolify() {
         .catch(() => console.warn('Could not prune expired HyGrow account links.'));
       void runtime.pool.query('DELETE FROM hygrow_password_reset_codes WHERE expires_at <= now()')
         .catch(() => console.warn('Could not prune expired password reset codes.'));
+      void marketplace.reconcileExpiredPayments().catch(() => console.warn('Could not reconcile expired Marketplace payments.'));
     }
     pruneSamples = setInterval(pruneExpiredData, 15 * 60_000).unref();
     pruneExpiredData();
-    const marketplace = createPostgresMarketplace(runtime.pool);
     const chatArchive = createChatArchive(runtime.pool);
     return createCoolifyApp(runtime, {
       behindCoolifyProxy: process.env.HYGROW_BEHIND_COOLIFY_PROXY === 'true',

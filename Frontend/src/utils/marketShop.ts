@@ -21,6 +21,7 @@ export function deliveryLocation(city?: string, state?: string, pincode?: string
 
 export type CheckoutTerms = {
   tax_added_paise:number; delivery_paise:number; handling_paise:number; minimum_order_paise:number;
+  online_payment?: boolean;
 };
 
 export function checkoutAmounts(subtotal:number, charges?:CheckoutTerms) {

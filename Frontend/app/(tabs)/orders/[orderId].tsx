@@ -246,7 +246,7 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
           <View style={styles.paymentRow}>
             <Text style={styles.paymentLabel}>Payment Method</Text>
             <Text style={styles.paymentMethod}>
-              {'Cash on delivery'}
+              {order.payment_method === 'Razorpay' ? 'Paid online · Razorpay' : 'Cash on delivery'}
             </Text>
           </View>
         </View>

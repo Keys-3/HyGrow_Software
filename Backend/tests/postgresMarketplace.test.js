@@ -211,6 +211,44 @@ test('PostgreSQL publishes Farmer-owned inventory and keeps stock and COD orders
     assert.equal((await market.listing(two.listing_id)).stock, 1);
     await assert.rejects(market.createCartOrders(otherCustomer, { ...basket, items:[one] }), { status:409 });
     for (const order of cart) await market.updateOrderStatus(otherCustomer, order.id, { status:'cancelled' });
+    let paymentStatus = { status: 'pending' };
+    const online = createPostgresMarketplace(pool, {
+      async create(id, amount) {
+        assert.equal(amount, 7000);
+        return { id: 'plink_' + id, short_url: 'https://rzp.io/i/fixture' };
+      },
+      async inspect() { return paymentStatus; },
+    });
+    const orderBody = {
+      listing_id: one.listing_id, quantity: 2, expected_unit_price: 35, idempotency_key: randomUUID(),
+      shipping_address:'Test street', shipping_city:'City', shipping_state:'State', shipping_pincode:'12345',
+    };
+    const pending = await online.createPayment(customer, orderBody, actorId);
+    assert.equal(pending.status, 'pending');
+    assert.equal((await online.pendingPayment(customer)).id, pending.id);
+    assert.equal((await online.createPayment(customer, orderBody, actorId)).id, pending.id);
+    assert.equal((await market.listing(one.listing_id)).stock, 1);
+    assert.equal((await market.orders(customer)).length, 1);
+    await assert.rejects(online.checkPayment(otherCustomer, pending.id), { status: 404 });
+    await assert.rejects(market.createOrder(customer, orderBody), { status: 409 });
+    assert.equal((await online.checkPayment(customer, pending.id)).status, 'pending');
+    paymentStatus = { status: 'expired' };
+    assert.equal((await online.checkPayment(customer, pending.id)).status, 'expired');
+    assert.equal((await market.listing(one.listing_id)).stock, 3);
+    paymentStatus = { status: 'pending' };
+    const replacement = await online.createPayment(customer, orderBody, actorId);
+    paymentStatus = { status: 'paid', paymentId: 'pay_fixture' };
+    const confirmations = await Promise.all([1, 2].map(() => online.checkPayment(customer, replacement.id)));
+    assert.deepEqual(confirmations[0].orderIds, confirmations[1].orderIds);
+    const [paidId] = confirmations[0].orderIds;
+    assert.equal((await market.order(customer, paidId)).payment_method, 'Razorpay');
+    assert.equal((await market.listing(one.listing_id)).stock, 1);
+    assert.equal((await market.orders(customer)).length, 2);
+    await assert.rejects(market.updateOrderStatus(customer, paidId, { status: 'cancelled' }), { status: 409 });
+    const seller = produce.find(listing => listing.id === one.listing_id).farmer_id === farmer.uid ? farmer : otherFarmer;
+    for (const status of ['confirmed', 'processing', 'out_for_delivery', 'delivered']) {
+      await market.updateOrderStatus(seller, paidId, { status });
+    }
     await permanentlyDeleteAccount(pool, customer.uid, 'fixture-2@example.test', actorId);
     const retained = await market.order(farmer, first.id);
     assert.equal(retained.customer_id, null);

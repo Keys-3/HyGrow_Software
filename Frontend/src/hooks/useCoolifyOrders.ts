@@ -19,9 +19,9 @@ export function coolifyOrderActions(order: CoolifyOrder, user: { id: string; rol
   if ((user?.role === 'farmer' && user.id === order.seller_id) ||
       (delegated && user?.role === 'customer' && user.id === order.customer_id)) {
     const nextStatus = sellerNextStatus[order.status as keyof typeof sellerNextStatus];
-    return { nextStatus, canCancel: Boolean(nextStatus && order.status !== 'out_for_delivery') };
+    return { nextStatus, canCancel: Boolean(nextStatus && order.status !== 'out_for_delivery' && order.payment_method !== 'Razorpay') };
   }
-  return { nextStatus: undefined, canCancel: user?.role === 'customer' && user.id === order.customer_id && order.status === 'pending' };
+  return { nextStatus: undefined, canCancel: user?.role === 'customer' && user.id === order.customer_id && order.status === 'pending' && order.payment_method !== 'Razorpay' };
 }
 
 export default function useCoolifyOrders(orderId?: string | null) {

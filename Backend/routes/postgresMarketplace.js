@@ -1,6 +1,6 @@
 import { checkoutTerms } from '../services/postgresMarketplace.js';
 import { postalAreas } from '../services/postalAreas.js';
-import { json, Router } from 'express';
+import { json, raw, Router } from 'express';
 import { workspaceAccount } from '../middleware/adminWorkspace.js';
 import { createRateLimit } from '../middleware/rateLimit.js';
 
@@ -8,14 +8,19 @@ export function createPostgresMarketplaceRouter({ marketplace, authenticate, bro
   const router = Router();
   const browse = browseLimits ?? [createRateLimit({ max: 120 })];
   const write = writeLimits ?? [createRateLimit({ max: 60 })];
+  const charges = marketplace.onlinePayments ? { ...checkoutTerms, online_payment: true } : checkoutTerms;
+  router.post('/payments/razorpay/webhook', raw({ type: 'application/json', limit: '64kb' }), async (req, res) => {
+    await marketplace.paymentWebhook(req.body, req.get('X-Razorpay-Signature'));
+    res.sendStatus(204);
+  });
   router.use(json({ limit: '16kb', strict: true }));
   router.get('/postal-codes/:pin', ...browse, (req, res) => {
     const location = postalAreas(req.params.pin);
     if (!location) return res.status(404).json({ message: 'Postal code not found.' });
     res.set('Cache-Control', 'public, max-age=86400').json(location);
   });
-  router.get('/listings', ...browse, async (_req, res) => res.json({ listings: await marketplace.listings(), charges: checkoutTerms }));
-  router.get('/listings/:id', ...browse, async (req, res) => res.json({ listing: await marketplace.listing(req.params.id), charges: checkoutTerms }));
+  router.get('/listings', ...browse, async (_req, res) => res.json({ listings: await marketplace.listings(), charges }));
+  router.get('/listings/:id', ...browse, async (req, res) => res.json({ listing: await marketplace.listing(req.params.id), charges }));
 
   router.use(authenticate, ...write, workspaceAccess);
   router.get('/inventory/listings', async (req, res) => res.json({ listings: await marketplace.listingsForFarmer(workspaceAccount(req)) }));
@@ -39,6 +44,9 @@ export function createPostgresMarketplaceRouter({ marketplace, authenticate, bro
   router.post('/cart', async (req, res) => res.json({ items: await marketplace.mergeCart(workspaceAccount(req), req.body) }));
   router.patch('/cart/:id', async (req, res) => res.json({ items: await marketplace.setCartLine(workspaceAccount(req), req.params.id, req.body?.quantity) }));
   router.delete('/cart/:id', async (req, res) => res.json({ items: await marketplace.setCartLine(workspaceAccount(req), req.params.id, 0) }));
+  router.post('/payments', async (req, res) => res.json(await marketplace.createPayment(workspaceAccount(req), req.body, req.workspaceAccount && req.user.uid)));
+  router.get('/payments/current', async (req, res) => res.json({ payment: await marketplace.pendingPayment(workspaceAccount(req)) }));
+  router.post('/payments/:id/check', async (req, res) => res.json(await marketplace.checkPayment(workspaceAccount(req), req.params.id)));
   router.post('/orders/cart', async (req, res) => res.status(201).json({ orders: await marketplace.createCartOrders(workspaceAccount(req), req.body, req.workspaceAccount && req.user.uid) }));
   router.post('/orders', async (req, res) => res.status(201).json({ order: await marketplace.createOrder(workspaceAccount(req), req.body, req.workspaceAccount && req.user.uid) }));
   router.patch('/orders/:id/status', async (req, res) => res.json({ order: await marketplace.updateOrderStatus(workspaceAccount(req), req.params.id, req.body, req.workspaceAccount && req.user.uid) }));

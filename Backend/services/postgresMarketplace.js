@@ -84,6 +84,29 @@ export const postgresMarketplaceSchema = `
     quantity integer NOT NULL CHECK (quantity BETWEEN 1 AND 10000),
     PRIMARY KEY (customer_id, listing_id)
   );
+  CREATE TABLE IF NOT EXISTS hygrow_market_payment_checkouts (
+    id uuid PRIMARY KEY,
+    customer_id uuid NOT NULL REFERENCES hygrow_accounts(uid) ON DELETE CASCADE,
+    actor_id uuid REFERENCES hygrow_accounts(uid) ON DELETE SET NULL,
+    request_hash char(64) NOT NULL,
+    amount_paise integer NOT NULL CHECK (amount_paise > 0),
+    gateway_id text NOT NULL UNIQUE,
+    url text NOT NULL,
+    expires_at timestamptz NOT NULL,
+    lines jsonb NOT NULL,
+    from_cart boolean NOT NULL,
+    status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','paid','expired')),
+    payment_id text UNIQUE,
+    order_ids uuid[] NOT NULL DEFAULT '{}'
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS hygrow_market_payment_pending_idx
+    ON hygrow_market_payment_checkouts(customer_id) WHERE status = 'pending';
+  CREATE TABLE IF NOT EXISTS hygrow_market_payment_holds (
+    checkout_id uuid NOT NULL REFERENCES hygrow_market_payment_checkouts(id) ON DELETE CASCADE,
+    inventory_id uuid NOT NULL REFERENCES hygrow_market_inventory(id),
+    PRIMARY KEY (checkout_id, inventory_id)
+  );
+  ALTER TABLE hygrow_market_orders ADD COLUMN IF NOT EXISTS payment_method text NOT NULL DEFAULT 'COD';
 `;
 
 const uuidPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -204,7 +227,7 @@ function orderResult(row, tracking = []) {
     product_name: row.product_name, product_description: row.product_description, unit: row.unit, quantity: row.quantity,
     price_per_unit: row.price_paise / 100, total_price: row.price_paise * row.quantity / 100, created_at: row.created_at };
   return { id: row.id, customer_id: row.customer_id, seller_id: row.seller_id, seller_ids: [row.seller_id], status: row.status,
-    exempt_hsn: row.exempt_hsn, payment_method: 'COD', charges: checkoutTerms, total_amount: item.total_price, currency: 'INR', shipping_address: row.shipping_address,
+    exempt_hsn: row.exempt_hsn, payment_method: row.payment_method ?? 'COD', charges: checkoutTerms, total_amount: item.total_price, currency: 'INR', shipping_address: row.shipping_address,
     shipping_city: row.shipping_city, shipping_state: row.shipping_state, shipping_pincode: row.shipping_pincode,
     notes: row.notes, created_at: row.created_at, updated_at: row.updated_at, items: [item], tracking };
 }
@@ -263,36 +286,46 @@ function cartInputs(body) {
   return inputs.sort((a, b) => a.listingId.localeCompare(b.listingId));
 }
 
-async function placeOrder(client, customer, input, hash, actor, fromCart = false) {
-  const prior = await readOrderRetry(client, customer, input.key, hash);
-  if (prior) return readOrder(client, prior);
+async function lockInventoryForOrder(client, input) {
   const { rows: candidates } = await client.query(`${activeListings} AND item.listing_id = $1 FOR UPDATE OF item`, [input.listingId]);
-  const duplicate = await readOrderRetry(client, customer, input.key, hash);
-  if (duplicate) return readOrder(client, duplicate);
-  const item = requireRow(candidates[0], 'Listing');
+  return candidates[0];
+}
+
+function checkOrderInventory(candidate, input) {
+  const item = requireRow(candidate, 'Listing');
   if (input.expectedUnitPrice !== undefined && input.expectedUnitPrice !== item.price_paise) {
     throw new HttpError(409, 'The price changed. Review the new price before ordering.');
   }
   if (item.quantity < input.quantity) throw new HttpError(409, 'Insufficient stock.');
   if (item.price_paise * input.quantity > 1_000_000_000) throw new HttpError(400, 'Order total is too large.');
+  return item;
+}
+
+async function placeOrder(client, customer, input, hash, actor, fromCart = false, reservedItem) {
+  const prior = await readOrderRetry(client, customer, input.key, hash);
+  if (prior) return readOrder(client, prior);
+  const candidate = reservedItem ?? await lockInventoryForOrder(client, input);
+  const duplicate = await readOrderRetry(client, customer, input.key, hash);
+  if (duplicate) return readOrder(client, duplicate);
+  const item = reservedItem ?? checkOrderInventory(candidate, input);
   const { rows } = await client.query(`INSERT INTO hygrow_market_orders (id, customer_id, seller_id, inventory_id, listing_id,
       idempotency_key, request_hash, product_name, product_description, unit, quantity, price_paise, shipping_address,
-      shipping_city, shipping_state, shipping_pincode, notes, exempt_hsn)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+      shipping_city, shipping_state, shipping_pincode, notes, exempt_hsn, payment_method)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
     ON CONFLICT (customer_id, idempotency_key) DO NOTHING RETURNING *`,
   [randomUUID(), customer, item.farmer_id, item.id, item.listing_id, input.key, hash, item.name, item.description,
-    item.unit, input.quantity, item.price_paise, input.address, input.city, input.state, input.pincode, input.notes, exemptHsn(item)]);
+    item.unit, input.quantity, item.price_paise, input.address, input.city, input.state, input.pincode, input.notes, exemptHsn(item), reservedItem ? 'Razorpay' : 'COD']);
   if (!rows.length) {
     const existing = await readOrderRetry(client, customer, input.key, hash);
     if (!existing) throw new HttpError(409, 'The order could not be resolved. Retry with the same key.');
     return readOrder(client, existing);
   }
   const order = rows[0];
-  await client.query('UPDATE hygrow_market_inventory SET quantity = quantity - $2, updated_at = now() WHERE id = $1',
+  if (!reservedItem) await client.query('UPDATE hygrow_market_inventory SET quantity = quantity - $2, updated_at = now() WHERE id = $1',
     [item.id, input.quantity]);
   if (fromCart) await client.query('DELETE FROM hygrow_market_cart WHERE customer_id = $1 AND listing_id = $2 AND quantity = $3',
     [customer, input.listingId, input.quantity]);
-  await addTracking(client, order.id, 'pending', actor ?? customer, 'Order placed.');
+  await addTracking(client, order.id, 'pending', actor ?? customer, reservedItem ? 'Razorpay payment captured.' : 'Order placed.');
   return readOrder(client, order);
 }
 
@@ -302,7 +335,7 @@ function addTracking(client, id, status, actor, notes) {
     [id, status, actor, notes]);
 }
 
-export function createPostgresMarketplace(pool) {
+export function createPostgresMarketplace(pool, razorpay) {
   const ownedInventory = 'WHERE id = $1 AND farmer_id = $2 AND archived_at IS NULL';
   const cartItems = async (client, owner) => (await client.query(
     'SELECT listing_id AS id, title, quantity FROM hygrow_market_cart WHERE customer_id = $1 ORDER BY listing_id', [owner],
@@ -313,8 +346,122 @@ export function createPostgresMarketplace(pool) {
      WHERE catalog.listing_id = $2 AND catalog.quantity >= $3
      ON CONFLICT (customer_id, listing_id) ${merge ? 'DO NOTHING' : 'DO UPDATE SET quantity = EXCLUDED.quantity'}
      RETURNING listing_id`, [owner, listingId, count]);
+  const paymentResult = checkout => ({
+    id: checkout.id, status: checkout.status, amount: checkout.amount_paise,
+    ...(checkout.status === 'pending' && { url: checkout.url }),
+    ...(checkout.status === 'paid' && { orderIds: checkout.order_ids }),
+  });
+  function requireRazorpay() {
+    if (!razorpay) throw new HttpError(503, 'Online payment is unavailable.');
+  }
+  async function ensureNoPendingPayment(client, owner) {
+    await client.query('SELECT uid FROM hygrow_accounts WHERE uid = $1 FOR NO KEY UPDATE', [owner]);
+    const { rowCount } = await client.query(
+      "SELECT 1 FROM hygrow_market_payment_checkouts WHERE customer_id = $1 AND status = 'pending'", [owner]);
+    if (rowCount) throw new HttpError(409, 'Finish or wait for the existing Razorpay checkout before placing another order.');
+  }
+  async function reconcilePayment(checkout) {
+    if (checkout.status !== 'pending') return paymentResult(checkout);
+    const outcome = await razorpay.inspect(checkout);
+    if (outcome.status === 'pending') return paymentResult(checkout);
+    return transaction(pool, async client => {
+      const { rows: [locked] } = await client.query('SELECT * FROM hygrow_market_payment_checkouts WHERE id = $1 FOR UPDATE', [checkout.id]);
+      if (!locked) throw new HttpError(404, 'Checkout was not found.');
+      if (locked.status !== 'pending') return paymentResult(locked);
+      const orderIds = [];
+      for (const { input, item } of locked.lines) {
+        if (outcome.status === 'paid') {
+          const order = await placeOrder(client, locked.customer_id, input, locked.request_hash, locked.actor_id, locked.from_cart, item);
+          orderIds.push(order.id);
+        } else {
+          await client.query('UPDATE hygrow_market_inventory SET quantity = quantity + $2, updated_at = now() WHERE id = $1',
+            [item.id, input.quantity]);
+        }
+      }
+      await client.query('DELETE FROM hygrow_market_payment_holds WHERE checkout_id = $1', [locked.id]);
+      const { rows: [updated] } = await client.query(`UPDATE hygrow_market_payment_checkouts SET
+        status = $2, payment_id = $3, order_ids = $4, lines = '[]' WHERE id = $1 RETURNING *`,
+      [locked.id, outcome.status, outcome.paymentId ?? null, orderIds]);
+      return paymentResult(updated);
+    });
+  }
 
   return {
+    onlinePayments: Boolean(razorpay),
+    async createPayment(user, body, actor) {
+      const owner = userId(user, 'customer');
+      requireRazorpay();
+      const fromCart = Object.hasOwn(body ?? {}, 'items');
+      const inputs = fromCart ? cartInputs(body) : [orderInput(body)];
+      const hash = createHash('sha256').update(JSON.stringify(inputs)).digest('hex');
+      const { rows: [pending] } = await pool.query(
+        "SELECT * FROM hygrow_market_payment_checkouts WHERE customer_id = $1 AND status = 'pending'", [owner]);
+      if (pending) {
+        const result = await reconcilePayment(pending);
+        if (result.status !== 'expired') return { ...result, existing: pending.request_hash !== hash };
+      }
+      return transaction(pool, async client => {
+        const { rows: [account] } = await client.query(
+          "SELECT uid FROM hygrow_accounts WHERE uid = $1 AND role = 'customer' AND suspended_at IS NULL FOR UPDATE", [owner]);
+        requireRow(account, 'Customer');
+        const { rows: [existing] } = await client.query(
+          "SELECT * FROM hygrow_market_payment_checkouts WHERE customer_id = $1 AND (status = 'pending' OR (status = 'paid' AND request_hash = $2)) ORDER BY (request_hash = $2) DESC LIMIT 1",
+          [owner, hash]);
+        if (existing) return { ...paymentResult(existing), existing: existing.request_hash !== hash };
+        const { rowCount: usedKeys } = await client.query(
+          'SELECT 1 FROM hygrow_market_orders WHERE customer_id = $1 AND idempotency_key = ANY($2::uuid[]) LIMIT 1',
+          [owner, inputs.map(input => input.key)]);
+        if (usedKeys) throw new HttpError(409, 'This checkout was already used for an order. Check Orders before paying.');
+        const lines = [];
+        let amount = 0;
+        for (const input of inputs) {
+          if (input.expectedUnitPrice === undefined) throw new HttpError(400, 'Review the latest item price before paying.');
+          const item = checkOrderInventory(await lockInventoryForOrder(client, input), input);
+          amount += item.price_paise * input.quantity;
+          lines.push({ input, item });
+          await client.query('UPDATE hygrow_market_inventory SET quantity = quantity - $2, updated_at = now() WHERE id = $1',
+            [item.id, input.quantity]);
+        }
+        if (amount > 1_000_000_000) throw new HttpError(400, 'Order total is too large.');
+        const id = randomUUID();
+        const expiresAt = Date.now() + 30 * 60_000;
+        const link = await razorpay.create(id, amount, expiresAt);
+        const { rows: [created] } = await client.query(`INSERT INTO hygrow_market_payment_checkouts
+          (id, customer_id, actor_id, request_hash, amount_paise, gateway_id, url, expires_at, lines, from_cart)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+        [id, owner, actor ?? owner, hash, amount, link.id, link.short_url, new Date(expiresAt), JSON.stringify(lines), fromCart]);
+        for (const { item } of lines) await client.query(
+          'INSERT INTO hygrow_market_payment_holds (checkout_id, inventory_id) VALUES ($1,$2)', [id, item.id]);
+        return paymentResult(created);
+      });
+    },
+    async checkPayment(user, id) {
+      const owner = userId(user, 'customer');
+      requireRazorpay();
+      const { rows: [checkout] } = await pool.query('SELECT * FROM hygrow_market_payment_checkouts WHERE id = $1 AND customer_id = $2',
+        [uuid(id, 'checkout ID'), owner]);
+      return reconcilePayment(requireRow(checkout, 'Checkout'));
+    },
+    async pendingPayment(user) {
+      const owner = userId(user, 'customer');
+      if (!razorpay) return null;
+      const { rows: [pending] } = await pool.query(
+        "SELECT * FROM hygrow_market_payment_checkouts WHERE customer_id = $1 AND status = 'pending'", [owner]);
+      return pending ? paymentResult(pending) : null;
+    },
+    async paymentWebhook(body, signature) {
+      requireRazorpay();
+      const gatewayId = razorpay.webhookId(body, signature);
+      if (!gatewayId) return;
+      const { rows: [checkout] } = await pool.query('SELECT * FROM hygrow_market_payment_checkouts WHERE gateway_id = $1', [gatewayId]);
+      if (checkout) await reconcilePayment(checkout);
+    },
+    async reconcileExpiredPayments() {
+      if (!razorpay) return;
+      const { rows } = await pool.query(`SELECT * FROM hygrow_market_payment_checkouts
+        WHERE status = 'pending' AND expires_at <= now() ORDER BY expires_at LIMIT 20`);
+      await Promise.allSettled(rows.map(reconcilePayment));
+    },
     cart(user) { return cartItems(pool, userId(user, 'customer')); },
     async mergeCart(user, body) {
       const owner = userId(user, 'customer');
@@ -457,7 +604,10 @@ export function createPostgresMarketplace(pool) {
       const customer = userId(user, 'customer');
       const input = orderInput(body);
       const hash = createHash('sha256').update(JSON.stringify(input)).digest('hex');
-      return transaction(pool, client => placeOrder(client, customer, input, hash, actor));
+      return transaction(pool, async client => {
+        await ensureNoPendingPayment(client, customer);
+        return placeOrder(client, customer, input, hash, actor);
+      });
     },
 
     async createCartOrders(user, body, actor) {
@@ -466,6 +616,7 @@ export function createPostgresMarketplace(pool) {
       // Bind every retry key to the complete basket. No retry can silently add or remove a line.
       const hash = createHash('sha256').update(JSON.stringify(inputs)).digest('hex');
       return transaction(pool, async client => {
+        await ensureNoPendingPayment(client, customer);
         const orders = [];
         for (const input of inputs) orders.push(await placeOrder(client, customer, input, hash, actor, true));
         return orders;
@@ -485,6 +636,9 @@ export function createPostgresMarketplace(pool) {
         const order = requireRow(existing[0], 'Order');
         if (!adminActor && user.role === 'customer' && body.status !== 'cancelled') throw new HttpError(403, 'A customer can only cancel a pending order.');
         if (order.status === body.status) return readOrder(client, order);
+        if (order.payment_method === 'Razorpay' && body.status === 'cancelled') {
+          throw new HttpError(409, 'Contact support to cancel and refund this prepaid order.');
+        }
         if (!adminActor && user.role === 'customer' && order.status !== 'pending') throw new HttpError(403, 'A customer can only cancel a pending order.');
         if (!statusTransitions[order.status].includes(body.status)) throw new HttpError(409, 'Invalid order status transition.');
         if (body.status === 'cancelled') {

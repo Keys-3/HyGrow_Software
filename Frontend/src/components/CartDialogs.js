@@ -10,6 +10,7 @@ import { requestCoolifyMarketplace } from '../services/coolifyMarketplace';
 import useAppStore from '../store/useAppStore';
 import { useThemeColors } from '../theme/theme';
 import { money, packSize } from '../utils/marketShop';
+import { RazorpayPayment, useRazorpayPayment } from './RazorpayPayment';
 
 function CartDialog({ title, onClose, busy, problem, children, action, onSubmit }) {
   const c = useThemeColors();
@@ -28,9 +29,9 @@ function CartDialog({ title, onClose, busy, problem, children, action, onSubmit 
           {children}
         </ScrollView>
         {!!problem && <Text accessibilityRole="alert" style={{ color:c.danger, fontSize:15 }}>{problem}</Text>}
-        <PressableScale accessibilityRole="button" disabled={busy} onPress={onSubmit} style={[styles.button, { backgroundColor:c.action }]}>
+        {action && <PressableScale accessibilityRole="button" disabled={busy} onPress={onSubmit} style={[styles.button, { backgroundColor:c.action }]}>
           <Text style={{ color:c.actionText, fontWeight:'700', fontSize:16 }}>{busy ? 'Please wait…' : action}</Text>
-        </PressableScale>
+        </PressableScale>}
       </View>
     </KeyboardAvoidingView>
   </Modal>;
@@ -82,7 +83,8 @@ export function CartReviewDialog({ user, actorId = user.id, accountId, review, o
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
-  const place = async () => {
+  const payment = useRazorpayPayment(actorId, accountId, () => { retry.current = null; onPlaced(); });
+  const place = async (online = false) => {
     if (submitting.current) return;
     if (actorId !== useAppStore.getState().user?.id) {
       setProblem('Your sign-in session changed. Reopen the cart to continue.');
@@ -102,6 +104,10 @@ export function CartReviewDialog({ user, actorId = user.id, accountId, review, o
       if (retry.current?.signature !== signature) {
         retry.current = { signature, body:{ ...body, items:body.items.map(line => ({ ...line, idempotency_key:randomUUID() })) } };
       }
+      if (online) {
+        await payment.start(retry.current.body);
+        return;
+      }
       const result = await requestCoolifyMarketplace('/orders/cart', {
         method:'POST', authenticated:true, accountId, body:retry.current.body,
       });
@@ -113,7 +119,8 @@ export function CartReviewDialog({ user, actorId = user.id, accountId, review, o
       setProblem(error.message || 'Could not place your order. Check Orders before trying again.');
     } finally { submitting.current = false; setBusy(false); }
   };
-  return <CartDialog title="Review order" onClose={onClose} busy={busy} problem={problem} action="Place order" onSubmit={place}>
+  return <CartDialog title="Review order" onClose={onClose} busy={busy || payment.busy} problem={problem}
+    action={payment.payment ? undefined : 'Place order · Cash on delivery'} onSubmit={() => place()}>
     <Text style={[styles.label,{ color:c.text }]}>Deliver to {address.recipient}</Text>
     <Text style={{ color:c.textSecondary, fontSize:15, lineHeight:22 }}>
       {[addressLine(address), address.phone].filter(Boolean).join(', ')}
@@ -122,7 +129,7 @@ export function CartReviewDialog({ user, actorId = user.id, accountId, review, o
       <Text style={{ flex:1, fontSize:15, color:c.text }}>{product.title} · {packSize(product.unit)} × {quantity}</Text>
       <Text style={[styles.label,{ color:c.text }]}>{money(amount)}</Text>
     </View>)}
-    <Text style={[styles.label, { color:c.text }]}>Cash on delivery</Text>
+    {review.charges?.online_payment && <RazorpayPayment flow={payment} onStart={() => place(true)} disabled={busy && !payment.payment} />}
     <CheckoutBill subtotal={total} charges={review.charges} exempt={payable.every(line => line.product.exempt_hsn)} savings={review.savings} units={review.units} />
     {payable.length > 1 && <Text style={{ color:c.textSecondary, fontSize:14, lineHeight:21 }}>
       You’ll see a separate order for each product so you can track it individually.

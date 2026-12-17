@@ -22,7 +22,7 @@ export default function MarketScreen() {
   const { width, fontScale } = useWindowDimensions();
   const c = useThemeColors();
   const styles = useMemo(() => createStyles(c), [c]);
-  const { listings, loading, error, subscribeToMarketListings, fetchMarketListings } = useInventory();
+  const { listings, charges, loading, error, subscribeToMarketListings, fetchMarketListings } = useInventory();
   const { filters, filter, items, error: cartError, refresh: refreshCart } = useMarketCart();
   const account = useAppStore(state => state.user);
   const user = useAccountWorkspace()?.account ?? account;
@@ -122,7 +122,7 @@ export default function MarketScreen() {
           <Text style={[styles.sub, { paddingHorizontal:8 }]}>{basket.packs
             ? basket.packs + (basket.packs === 1 ? ' item' : ' items') + ' · ' + money(basket.total / 100)
             : items.length ? 'No orderable items' : 'Your cart is empty'}</Text>
-          <Text style={styles.payment}>Cash on delivery</Text>
+          <Text style={styles.payment}>{charges?.online_payment ? 'Razorpay or cash on delivery' : 'Cash on delivery'}</Text>
           {account?.role === 'customer' && <PressableScale accessibilityRole="button" style={styles.railLink}
             onPress={() => router.push({ pathname:'/settings', params:{ section:'addresses' } })}>
             <Text style={styles.link}>Delivery addresses</Text>

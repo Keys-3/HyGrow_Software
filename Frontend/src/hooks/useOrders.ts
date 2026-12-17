@@ -40,6 +40,6 @@ export interface Order {
   updated_at: string;
   items?: OrderItem[];
   tracking?: OrderTracking[];
-  payment_method?: 'COD' | 'UPI' | 'ONLINE';
+  payment_method?: 'COD' | 'UPI' | 'ONLINE' | 'Razorpay';
   transaction_id?: string;
 }

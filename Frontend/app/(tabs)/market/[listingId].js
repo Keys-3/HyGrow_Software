@@ -17,6 +17,7 @@ import { requestCoolifyMarketplace } from '../../../src/services/coolifyMarketpl
 import { useMarketCart } from '../../../src/components/MarketCart';
 import MarketListingCard, { QuantityControl } from '../../../src/components/MarketListingCard';
 import { useCheckoutCustomer } from '../../../src/hooks/useCheckoutCustomer';
+import { RazorpayPayment, useRazorpayPayment } from '../../../src/components/RazorpayPayment';
 
 export default function ListingDetailScreen() {
   const { listingId, checkout } = useLocalSearchParams();
@@ -45,6 +46,8 @@ export default function ListingDetailScreen() {
   const [problem, setProblem] = useState('');
   const [sending, setSending] = useState(false);
   const [placed, setPlaced] = useState(false);
+  const [paidOnline, setPaidOnline] = useState(false);
+  const payment = useRazorpayPayment(actorId, accountId, () => { setPaidOnline(true); setPlaced(true); });
   const busy = useRef(false);
   const key = useRef(null);
   const opened = useRef(false);
@@ -96,7 +99,7 @@ export default function ListingDetailScreen() {
   const subtotal = listing.price * amount;
   const bill = checkoutAmounts(subtotal, charges);
   const total = money(bill.total);
-  const placeOrder = async () => {
+  const placeOrder = async (online = false) => {
     if (!canBuy || bill.remaining || busy.current || useAppStore.getState().user?.id !== actorId) return;
     const message = addressIssue(form);
     if (message) { setProblem(message); return; }
@@ -112,11 +115,16 @@ export default function ListingDetailScreen() {
       }
       if (useAppStore.getState().user?.id !== actorId) return;
       key.current ??= randomUUID();
-      await requestCoolifyMarketplace('/orders', { method:'POST', authenticated:true, accountId, body:{
+      const body = {
         listing_id:listing.id, quantity:amount, idempotency_key:key.current, expected_unit_price:listing.price,
         shipping_address:shippingLine(form), shipping_city:form.city.trim(), shipping_state:form.state.trim(),
         shipping_pincode:form.pincode.trim(),
-      } });
+      };
+      if (online) {
+        await payment.start(body);
+        return;
+      }
+      await requestCoolifyMarketplace('/orders', { method:'POST', authenticated:true, accountId, body });
       if (useAppStore.getState().user?.id !== actorId) return;
       setPlaced(true);
     } catch (err) {
@@ -124,7 +132,7 @@ export default function ListingDetailScreen() {
     } finally { busy.current = false; setSending(false); }
   };
   const close = () => {
-    if (busy.current) return;
+    if (busy.current || payment.busy) return;
     setOpen(false);
     if (placed) navigate('/orders', 'Orders', 'tab');
   };
@@ -157,7 +165,7 @@ export default function ListingDetailScreen() {
         {listing.is_demo ? <Text style={styles.body}>Preview only · You can add this to your cart, but it isn’t available for delivery.</Text> :
           <View style={styles.purchaseInfo}>
             <View style={styles.inline}>
-              <Banknote size={18} color={c.textSecondary} /><Text style={styles.body}>Cash on delivery</Text>
+              <Banknote size={18} color={c.textSecondary} /><Text style={styles.body}>{charges?.online_payment ? 'Razorpay or cash on delivery' : 'Cash on delivery'}</Text>
             </View>
             {canBuy && !accountId && <PressableScale accessibilityRole="button" style={styles.back}
               onPress={() => router.push({ pathname:'/settings', params:{ section:'addresses' } })}>
@@ -216,30 +224,30 @@ export default function ListingDetailScreen() {
           </View>
           {placed ? <View style={styles.success}>
             <Check size={28} color={c.success} />
-            <Text style={styles.body}>{listing.title} · {total} due on delivery</Text>
+            <Text style={styles.body}>{paidOnline ? 'Payment confirmed by Razorpay' : listing.title + ' · ' + total + ' due on delivery'}</Text>
             <PressableScale style={styles.action} onPress={close} accessibilityRole="button"><Text style={styles.actionLabel}>View orders</Text></PressableScale>
           </View> : <>
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
               <Text style={styles.label}>{listing.title} · {money(listing.price)} / {unit}</Text>
               <View style={styles.inline}>
-                <PressableScale style={styles.icon} accessibilityLabel="Decrease quantity" accessibilityRole="button" disabled={sending || amount <= 1}
+                <PressableScale style={styles.icon} accessibilityLabel="Decrease quantity" accessibilityRole="button" disabled={sending || !!payment.payment || amount <= 1}
                   onPress={() => setAmount(q => q - 1)}><Minus color={c.accent} size={18} /></PressableScale>
                 <Text style={styles.label}>{amount} × {packSize(unit)}</Text>
-                <PressableScale style={styles.icon} accessibilityLabel="Increase quantity" accessibilityRole="button" disabled={sending || amount >= limit}
+                <PressableScale style={styles.icon} accessibilityLabel="Increase quantity" accessibilityRole="button" disabled={sending || !!payment.payment || amount >= limit}
                   onPress={() => setAmount(q => q + 1)}><Plus color={c.accent} size={18} /></PressableScale>
               </View>
               <CheckoutBill subtotal={subtotal} charges={charges} exempt={!!listing.exempt_hsn} savings={previous ? (previous-listing.price)*amount : 0} units={amount} />
               <Text style={styles.label}>Deliver to</Text>
               {saved.map((address, index) => <AddressCard key={index} index={index} address={address}
-                selected={selected === index} onSelect={() => { if (!sending) { setSelected(index); setRemember(false); setProblem(''); } }} />)}
+                selected={selected === index} onSelect={() => { if (!sending && !payment.payment) { setSelected(index); setRemember(false); setProblem(''); } }} />)}
               {!!saved.length && <PressableScale accessibilityRole="radio" aria-checked={selected === -1} accessibilityState={{ checked:selected === -1 }}
-                style={styles.back} disabled={sending} onPress={() => { setProblem(''); setSelected(-1); setDraft(blankAddress(user)); }}>
+                style={styles.back} disabled={sending || !!payment.payment} onPress={() => { setProblem(''); setSelected(-1); setDraft(blankAddress(user)); }}>
                 <Plus size={17} color={c.accent} /><Text style={styles.link}>Use a different address</Text>
               </PressableScale>}
               {selected < 0 && <>
-                <AddressFields form={draft} onChange={value => { setProblem(''); setDraft(value); }} disabled={sending} withLabel={remember} />
+                <AddressFields form={draft} onChange={value => { setProblem(''); setDraft(value); }} disabled={sending || !!payment.payment} withLabel={remember} />
                 {saved.length < 10 && <PressableScale style={styles.back} accessibilityRole="checkbox" aria-checked={remember}
-                  disabled={sending} accessibilityState={{ checked:remember }} onPress={() => setRemember(!remember)}>
+                  disabled={sending || !!payment.payment} accessibilityState={{ checked:remember }} onPress={() => setRemember(!remember)}>
                   <View style={styles.box}>{remember && <Check color={c.accent} size={16} />}</View>
                   <Text style={styles.label}>Save address to my account</Text>
                 </PressableScale>}
@@ -247,10 +255,13 @@ export default function ListingDetailScreen() {
             </ScrollView>
             <View style={styles.summary}>
               {!!problem && <Text accessibilityRole="alert" style={styles.problem}>{problem}</Text>}
-              <Text style={styles.label} accessibilityLiveRegion="polite">Cash on delivery · {total}</Text>
-              <PressableScale accessibilityRole="button" disabled={sending || !!bill.remaining} style={styles.action} onPress={placeOrder}>
-                <Text style={styles.actionLabel}>{sending ? 'Placing order…' : 'Place order'}</Text>
-              </PressableScale>
+              {charges?.online_payment && <RazorpayPayment flow={payment} onStart={() => placeOrder(true)} disabled={(sending && !payment.payment) || !!bill.remaining} />}
+              {!payment.payment && <>
+                <Text style={styles.label} accessibilityLiveRegion="polite">Cash on delivery · {total}</Text>
+                <PressableScale accessibilityRole="button" disabled={sending || payment.busy || !!bill.remaining} style={styles.action} onPress={() => placeOrder()}>
+                  <Text style={styles.actionLabel}>{sending ? 'Placing order…' : 'Place order · Cash on delivery'}</Text>
+                </PressableScale>
+              </>}
             </View>
           </>}
         </View>

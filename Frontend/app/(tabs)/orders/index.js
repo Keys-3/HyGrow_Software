@@ -41,7 +41,7 @@ function OrderCard({ order, onPress, styles: propStyles }) {
   const styles = propStyles || fallbackStyles;
   const items = order.items || [];
   const first = items[0];
-  const payment = 'Cash on delivery';
+  const payment = order.payment_method === 'Razorpay' ? 'Paid online · Razorpay' : 'Cash on delivery';
   return <PressableScale accessibilityRole="button" accessibilityLabel={'View order ' + order.id} style={styles.cardWrap} onPress={onPress}>
     <View style={styles.compactCard} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
       <View style={styles.compactTop}>

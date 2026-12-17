@@ -20,6 +20,8 @@ const rules = {
     [['POST'], /^\/orders(?:\/cart)?$/i, ['customer']],
     [['GET', 'POST'], /^\/cart$/i, ['customer']],
     [['PATCH', 'DELETE'], /^\/cart\/[a-z0-9-]+$/i, ['customer']],
+    [['POST'], /^\/payments(?:\/[a-z0-9-]+\/check)?$/i, ['customer']],
+    [['GET'], /^\/payments\/current$/i, ['customer']],
   ],
   devices: [
     [['GET'], new RegExp('^(?:/cycles|/devices(?:/presence)?|' + device + '/(?:latest|cycles))$', 'i'), ['farmer']],
@@ -49,7 +51,7 @@ export function createAdminWorkspaceAccess(pool, area) {
     req.workspaceAccount = account;
     if (req.method !== 'GET') {
       const subject = area === 'chat' ? 'conversation' : path.startsWith('/orders') ? 'order'
-        : path.startsWith('/cart') ? 'cart'
+        : path.startsWith('/cart') ? 'cart' : path.startsWith('/payments') ? 'payment'
         : path.endsWith('/listing') ? 'listing' : area === 'market' ? 'inventory'
           : path.includes('/cycles') ? 'crop' : 'device';
       const action = req.method.toLowerCase() + '_' + subject;

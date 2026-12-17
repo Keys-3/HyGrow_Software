@@ -12,6 +12,7 @@ import SafeImage from '../../../src/components/SafeImage';
 import useInventory from '../../../src/hooks/useInventory';
 import { useCheckoutCustomer } from '../../../src/hooks/useCheckoutCustomer';
 import useAppStore from '../../../src/store/useAppStore';
+import { RazorpayPayment, useRazorpayPayment } from '../../../src/components/RazorpayPayment';
 import { useAccountWorkspace } from '../../../src/components/AccountWorkspace';
 import type { DeliveryAddress } from '../../../src/store/slices/authSlice';
 import { displayFont, useThemeColors } from '../../../src/theme/theme';
@@ -55,13 +56,17 @@ function MarketCartContents() {
   const [review, setReview] = useState<Review>();
   const [placed, setPlaced] = useState(false);
   const retry = useRef(null);
+  const payment = useRazorpayPayment(actorId, accountId, () => {
+    refreshCart?.();
+    setPlaced(true);
+  }, Boolean(user?.role === 'customer' && charges?.online_payment && !review));
   useFocusEffect(useCallback(() => subscribeToMarketListings(), [subscribeToMarketListings]));
   const { lines, payable, units, total, savings, blocked } = cartSummary(items, listings);
   const belowMinimum = checkoutAmounts(total, charges).remaining > 0;
   const saved: DeliveryAddress[] = addressesFor(user);
   const address = (chosen && (accountId || chosen.revision === user?.addressBookRevision) ? chosen.address : saved[0]);
   const deliver = address && !addressIssue(address) ? address : undefined;
-  const canReview = payable.length > 0 && !blocked && !belowMinimum && !updating;
+  const canReview = payable.length > 0 && !blocked && !belowMinimum && !updating && !payment.payment;
   const shop = () => { setPlaced(false); router.navigate('/market'); };
   const signIn = () => router.push({ pathname:'/login', params:{ shopping:'cart' } });
   const checkout = () => {
@@ -88,6 +93,7 @@ function MarketCartContents() {
       {refreshCart && button('Retry cart', refreshCart)}
     </View>}
     {!!addressError && <Text accessibilityRole="alert" style={s.issue}>{addressError}</Text>}
+    {(payment.payment || payment.error) && <View style={s.panel}><RazorpayPayment flow={payment} primaryOnly /></View>}
     {placed && <View style={[s.panel, s.row, { flexWrap:'wrap' }]} accessibilityLiveRegion="polite">
       <CircleCheck color={c.success} size={24} />
       <Text style={[s.name,s.fill]}>Order placed</Text>
@@ -160,7 +166,7 @@ function MarketCartContents() {
           <View style={s.panel}>
             <View style={s.row}><Banknote size={21} color={c.accent} /><Text style={s.name}>Payment method</Text></View>
             <View style={[s.row,s.method]}>
-              <Text style={[s.product,s.fill]}>Cash on delivery</Text><Check size={18} color={c.accent} />
+              <Text style={[s.product,s.fill]}>{charges?.online_payment ? 'Razorpay or cash on delivery' : 'Cash on delivery'}</Text><Check size={18} color={c.accent} />
             </View>
           </View>
           <View style={s.panel}>
