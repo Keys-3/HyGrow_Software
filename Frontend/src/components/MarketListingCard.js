@@ -11,22 +11,22 @@ import { marketThumbnail } from '../utils/marketThumbnail';
 
 export function QuantityControl({ listing, full = false, compact = false }) {
   const c = useThemeColors();
-  const { items, ready, add, setQuantity } = useMarketCart();
+  const { items, ready, updating, add, setQuantity } = useMarketCart();
   const { id, title } = listing;
   const stock = Math.min(10000, listing.stock);
   const quantity = items.find(item => item.id === id)?.quantity ?? 0;
   const styles = useMemo(() => createStyles(c), [c]);
   const MinusIcon = quantity === 1 ? Trash2 : Minus;
   if (!quantity) return <PressableScale accessibilityRole="button" accessibilityLabel={'Add ' + title + ' to cart'}
-    disabled={!ready || !stock} onPress={() => add(listing)} style={[styles.add, compact && { paddingHorizontal:8 }, full && styles.full]}>
+    disabled={!ready || updating || !stock} onPress={() => add(listing)} style={[styles.add, compact && { paddingHorizontal:8 }, full && styles.full]}>
     <Plus size={17} color={c.accent} /><Text style={styles.addLabel}>Add to cart</Text>
   </PressableScale>;
   return <View style={[styles.adjust, full && styles.full]}>
     <PressableScale accessibilityRole="button" accessibilityLabel={(quantity === 1 ? 'Remove ' : 'Decrease quantity of ') + title}
-      style={styles.icon} onPress={() => setQuantity(id, quantity - 1)}><MinusIcon color={c.accent} size={17} /></PressableScale>
+      disabled={updating} style={styles.icon} onPress={() => setQuantity(id, quantity - 1)}><MinusIcon color={c.accent} size={17} /></PressableScale>
     <Text accessibilityLiveRegion="polite" style={styles.number}>{quantity}</Text>
     <PressableScale accessibilityRole="button" accessibilityLabel={'Increase quantity of ' + title}
-      disabled={quantity >= stock} style={styles.icon} onPress={() => setQuantity(id, quantity + 1)}>
+      disabled={updating || quantity >= stock} style={styles.icon} onPress={() => setQuantity(id, quantity + 1)}>
       <Plus color={quantity >= stock ? c.borderStrong : c.accent} size={18} />
     </PressableScale>
   </View>;

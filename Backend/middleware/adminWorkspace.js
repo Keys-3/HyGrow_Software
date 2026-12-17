@@ -17,6 +17,9 @@ const rules = {
     [['POST', 'DELETE'], /^\/inventory\/[a-z0-9-]+\/listing$/i, ['farmer']],
     [['GET'], /^\/orders(?:\/[a-z0-9-]+)?$/i, ['farmer', 'customer']],
     [['PATCH'], /^\/orders\/[a-z0-9-]+\/status$/i, ['farmer', 'customer']],
+    [['POST'], /^\/orders(?:\/cart)?$/i, ['customer']],
+    [['GET', 'POST'], /^\/cart$/i, ['customer']],
+    [['PATCH', 'DELETE'], /^\/cart\/[a-z0-9-]+$/i, ['customer']],
   ],
   devices: [
     [['GET'], new RegExp('^(?:/cycles|/devices(?:/presence)?|' + device + '/(?:latest|cycles))$', 'i'), ['farmer']],
@@ -45,7 +48,8 @@ export function createAdminWorkspaceAccess(pool, area) {
     if (!account) throw new HttpError(404, 'Account not found for this action.');
     req.workspaceAccount = account;
     if (req.method !== 'GET') {
-      const subject = area === 'chat' ? 'conversation' : path.startsWith('/orders/') ? 'order'
+      const subject = area === 'chat' ? 'conversation' : path.startsWith('/orders') ? 'order'
+        : path.startsWith('/cart') ? 'cart'
         : path.endsWith('/listing') ? 'listing' : area === 'market' ? 'inventory'
           : path.includes('/cycles') ? 'crop' : 'device';
       const action = req.method.toLowerCase() + '_' + subject;

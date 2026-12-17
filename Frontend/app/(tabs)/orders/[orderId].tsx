@@ -57,7 +57,8 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
   const styles = createStyles(themeColors, width < 680 * Math.max(1, fontScale));
   const { orders, loading: ordersLoading, error: orderError, fetchOrders, cancelOrder, updateOrderStatus } = ordersState;
   const signedInUser = useAppStore((state) => state.user);
-  const user = useAccountWorkspace()?.account ?? signedInUser;
+  const workspace = useAccountWorkspace();
+  const user = workspace?.account ?? signedInUser;
   const [updating, setUpdating] = useState(false);
   const [customAlert, setCustomAlert] = useState({ visible: false, title: '', message: '', buttons: [] as any });
 
@@ -99,7 +100,8 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
 
   const statusConfig = getStatusConfig(themeColors)[order.status as OrderStatus] || getStatusConfig(themeColors).pending;
   const currentStepIndex = STATUS_FLOW.indexOf(order.status as OrderStatus);
-  const actions = coolifyOrderActions(order, user);
+  const delegated = Boolean(workspace && signedInUser?.role === 'admin');
+  const actions = coolifyOrderActions(order, user, delegated);
   const canCancel = actions.canCancel;
   const canUpdateStatus = Boolean(actions.nextStatus);
 
@@ -293,7 +295,7 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
         {canUpdateStatus && (
           <Pressable accessibilityRole="button" style={[styles.actionBtn, styles.updateBtn]} onPress={openUpdateModal} disabled={updating}>
             {updating ? <ActivityIndicator color={themeColors.background} /> : (
-              <Text style={styles.updateBtnText}>Update Tracking</Text>
+              <Text style={styles.updateBtnText}>{delegated ? 'Update order status' : 'Update Tracking'}</Text>
             )}
           </Pressable>
         )}
@@ -321,7 +323,7 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
             keyboardDismissMode="on-drag"
             accessibilityViewIsModal
           >
-            <Text style={styles.modalTitle}>Update Order Tracking</Text>
+            <Text style={styles.modalTitle}>{delegated ? 'Update order status' : 'Update Order Tracking'}</Text>
 
             <Text style={styles.inputLabel}>Status</Text>
             <View style={styles.statusChips}>

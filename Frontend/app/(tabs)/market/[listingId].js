@@ -1,5 +1,5 @@
 import { CheckoutBill } from '../../../src/components/CheckoutBill';
-import { AddressCard, AddressFields, addressesFor, blankAddress, addressIssue, shippingLine, saveAddresses } from '../../../src/components/DeliveryAddresses';
+import { AddressCard, AddressFields, addressesFor, blankAddress, addressIssue, shippingLine } from '../../../src/components/DeliveryAddresses';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useWindowDimensions, View, Text, StyleSheet, ScrollView, ActivityIndicator, Modal, KeyboardAvoidingView, Platform } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
@@ -16,6 +16,7 @@ import { useNavigationTransition } from '../../../src/components/transitions/Scr
 import { requestCoolifyMarketplace } from '../../../src/services/coolifyMarketplace';
 import { useMarketCart } from '../../../src/components/MarketCart';
 import MarketListingCard, { QuantityControl } from '../../../src/components/MarketListingCard';
+import { useCheckoutCustomer } from '../../../src/hooks/useCheckoutCustomer';
 
 export default function ListingDetailScreen() {
   const { listingId, checkout } = useLocalSearchParams();
@@ -29,7 +30,7 @@ export default function ListingDetailScreen() {
   const [listing, setListing] = useState(null);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
-  const user = useAppStore(state => state.user);
+  const { user, accountId, actorId, loading: addressLoading, error: addressError, save } = useCheckoutCustomer();
   const cart = useMarketCart();
   const { listings, subscribeToMarketListings } = useInventory();
   useFocusEffect(useCallback(() => subscribeToMarketListings(), [subscribeToMarketListings]));
@@ -63,13 +64,17 @@ export default function ListingDetailScreen() {
   }, [listingId, retry]);
 
   useEffect(() => {
+    if (accountId && !addressLoading && saved[0] && !addressIssue(saved[0])) setSelected(0);
+  }, [accountId, addressLoading]);
+
+  useEffect(() => {
     if ((checkout !== 'cart' && checkout !== 'buy') || opened.current || !listing || listing.id !== listingId ||
-        listing.is_demo || user?.role !== 'customer' || user.id === listing.farmer_id || !listing.stock) return;
+        addressLoading || listing.is_demo || user?.role !== 'customer' || user.id === listing.farmer_id || !listing.stock) return;
     if (checkout === 'cart' && (!line || line.quantity > listing.stock)) return;
     opened.current = true;
     setAmount(checkout === 'cart' ? line.quantity : 1);
     setOpen(true);
-  }, [checkout, line, listing, listingId, user]);
+  }, [checkout, line, listing, listingId, user, addressLoading]);
 
   if (!listing) return <View style={styles.center}>
     {error ? <>
@@ -92,7 +97,7 @@ export default function ListingDetailScreen() {
   const bill = checkoutAmounts(subtotal, charges);
   const total = money(bill.total);
   const placeOrder = async () => {
-    if (!canBuy || bill.remaining || busy.current || useAppStore.getState().user?.id !== user.id) return;
+    if (!canBuy || bill.remaining || busy.current || useAppStore.getState().user?.id !== actorId) return;
     const message = addressIssue(form);
     if (message) { setProblem(message); return; }
     if (remember && !form.label.trim()) { setProblem('Enter an address label.'); return; }
@@ -101,19 +106,18 @@ export default function ListingDetailScreen() {
     setProblem('');
     try {
       if (selected < 0 && remember) {
-        await saveAddresses(user, [...saved, form]);
+        await save(user, [...saved, form]);
         setSelected(saved.length);
         setRemember(false);
       }
-      if (useAppStore.getState().user?.id !== user.id) return;
+      if (useAppStore.getState().user?.id !== actorId) return;
       key.current ??= randomUUID();
-      await requestCoolifyMarketplace('/orders', { method:'POST', authenticated:true, body:{
+      await requestCoolifyMarketplace('/orders', { method:'POST', authenticated:true, accountId, body:{
         listing_id:listing.id, quantity:amount, idempotency_key:key.current, expected_unit_price:listing.price,
         shipping_address:shippingLine(form), shipping_city:form.city.trim(), shipping_state:form.state.trim(),
         shipping_pincode:form.pincode.trim(),
       } });
-      if (useAppStore.getState().user?.id !== user.id) return;
-      cart.remove(listing.id);
+      if (useAppStore.getState().user?.id !== actorId) return;
       setPlaced(true);
     } catch (err) {
       setProblem(err.message || 'Could not place the order. Check your connection and try again.');
@@ -147,12 +151,15 @@ export default function ListingDetailScreen() {
           {!!previous && <Text style={styles.link}>Save {money(previous - listing.price)}</Text>}
         </View>
         {!!listing.description && <Text style={styles.body}>{listing.description}</Text>}
+        {!!accountId && <Text style={styles.label}>Shopping for {user.name}</Text>}
+        {!!addressError && <Text accessibilityRole="alert" style={styles.body}>{addressError}</Text>}
+        {!!cart.error && <Text accessibilityRole="alert" style={styles.body}>{cart.error}</Text>}
         {listing.is_demo ? <Text style={styles.body}>Preview only · You can add this to your cart, but it isn’t available for delivery.</Text> :
           <View style={styles.purchaseInfo}>
             <View style={styles.inline}>
               <Banknote size={18} color={c.textSecondary} /><Text style={styles.body}>Cash on delivery</Text>
             </View>
-            {canBuy && <PressableScale accessibilityRole="button" style={styles.back}
+            {canBuy && !accountId && <PressableScale accessibilityRole="button" style={styles.back}
               onPress={() => router.push({ pathname:'/settings', params:{ section:'addresses' } })}>
               <MapPin color={c.accent} size={17} />
               <Text style={[styles.link, { flexShrink:1 }]}>{saved[0]?.city ? 'Deliver to ' + saved[0].city : 'Add delivery address'}</Text>
@@ -168,7 +175,7 @@ export default function ListingDetailScreen() {
         </PressableScale> : !placed && (!user || user.role === 'customer') && <View style={[styles.buy, compact && { flexDirection:'column' }]}>
           <View style={!compact && { flex:1 }}><QuantityControl listing={listing} full /></View>
           {!listing.is_demo && (!user || canBuy) && <PressableScale style={[styles.action, !compact && { flex:1 }]}
-            accessibilityRole="button" disabled={!cart.ready || !listing.stock}
+            accessibilityRole="button" disabled={addressLoading || (!user && !cart.ready) || !listing.stock}
             onPress={() => {
               if (!user) {
                 cart.add(listing);

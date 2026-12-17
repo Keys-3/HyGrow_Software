@@ -16,6 +16,7 @@ const owners = new Map([[farmer, 'farmer'], [another, 'farmer'], [buyer, 'custom
 function fixture() {
   const stock = new Map([[farmer, [{ id: 'item-a', quantity: 1 }]], [another, [{ id: 'item-b', quantity: 3 }]]]);
   const order = { id: 'order-a', seller_id: farmer, customer_id: buyer, status: 'pending' };
+  const carts = new Map();
   const logs = [];
   const activity = [];
   const pool = { async query(sql, params) {
@@ -67,8 +68,13 @@ function fixture() {
         return item;
       },
       async orders(account) { return [farmer, buyer].includes(account.uid) ? [order] : []; },
-      async updateOrderStatus(account, id, changes) {
-        if (account.uid !== order.seller_id || id !== order.id) throw new HttpError(404, 'Order not found.');
+      async cart(account) { return carts.get(account.uid) ?? []; },
+      async mergeCart(account, { items }) { carts.set(account.uid, items); return items; },
+      async createOrder(account, body, actor) {
+        return { customer_id: account.uid, listing_id: body.listing_id, updated_by: actor };
+      },
+      async updateOrderStatus(account, id, changes, actor) {
+        if ((account.uid !== order.seller_id && !(actor && account.uid === order.customer_id)) || id !== order.id) throw new HttpError(404, 'Order not found.');
         Object.assign(order, changes);
         return order;
       },
@@ -106,8 +112,24 @@ test('admin inventory and order changes persist for the selected account only', 
   assert.equal((await send('PATCH', '/market/inventory/item-a', { actor: another, target: farmer, body: { quantity: 99 } })).status, 403);
   assert.equal((await send('PATCH', '/market/orders/order-a/status', { target: farmer, body: { status: 'confirmed' } })).status, 200);
   assert.equal((await send('GET', '/market/orders', { actor: buyer })).body.orders[0].status, 'confirmed');
-  assert.equal((await send('POST', '/market/orders', { target: buyer })).status, 403);
   assert.deepEqual(activity, [['administrator', farmer, 'patch_inventory'], ['administrator', farmer, 'patch_order']]);
+});
+
+test('delegated shopping shares the selected customer’s cart and order state', async () => {
+  const { send, activity } = fixture();
+  const items = [{ id: 'produce', quantity: 2 }];
+  assert.equal((await send('POST', '/market/cart', { target: farmer, body: { items } })).status, 404);
+  assert.equal((await send('POST', '/market/cart', { actor: farmer, target: buyer, body: { items } })).status, 403);
+  assert.equal((await send('POST', '/market/cart', { target: buyer, body: { items } })).status, 200);
+  assert.deepEqual((await send('GET', '/market/cart', { actor: buyer })).body.items, items);
+  await send('POST', '/market/cart', { actor: buyer, body: { items: [] } });
+  assert.deepEqual((await send('GET', '/market/cart', { target: buyer })).body.items, []);
+  const placed = await send('POST', '/market/orders', { target: buyer, body: { listing_id: 'produce' } });
+  assert.equal(placed.status, 201);
+  assert.deepEqual(placed.body.order, { customer_id: buyer, listing_id: 'produce', updated_by: 'administrator' });
+  assert.equal((await send('PATCH', '/market/orders/order-a/status', { target: buyer, body: { status: 'confirmed' } })).status, 200);
+  assert.equal((await send('GET', '/market/orders', { actor: buyer })).body.orders[0].status, 'confirmed');
+  assert.deepEqual(activity, [['administrator', buyer, 'post_cart'], ['administrator', buyer, 'post_order'], ['administrator', buyer, 'patch_order']]);
 });
 
 test('admin log writes use the selected device owner and cannot access credentials or pairing', async () => {

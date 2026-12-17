@@ -77,6 +77,13 @@ export const postgresMarketplaceSchema = `
   ALTER TABLE hygrow_market_orders ALTER COLUMN customer_id DROP NOT NULL,
     ALTER COLUMN seller_id DROP NOT NULL, ALTER COLUMN inventory_id DROP NOT NULL;
   ALTER TABLE hygrow_market_order_tracking ALTER COLUMN updated_by DROP NOT NULL;
+  CREATE TABLE IF NOT EXISTS hygrow_market_cart (
+    customer_id uuid NOT NULL REFERENCES hygrow_accounts(uid) ON DELETE CASCADE,
+    listing_id uuid NOT NULL,
+    title varchar(100) NOT NULL,
+    quantity integer NOT NULL CHECK (quantity BETWEEN 1 AND 10000),
+    PRIMARY KEY (customer_id, listing_id)
+  );
 `;
 
 const uuidPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -256,7 +263,7 @@ function cartInputs(body) {
   return inputs.sort((a, b) => a.listingId.localeCompare(b.listingId));
 }
 
-async function placeOrder(client, customer, input, hash) {
+async function placeOrder(client, customer, input, hash, actor, fromCart = false) {
   const prior = await readOrderRetry(client, customer, input.key, hash);
   if (prior) return readOrder(client, prior);
   const { rows: candidates } = await client.query(`${activeListings} AND item.listing_id = $1 FOR UPDATE OF item`, [input.listingId]);
@@ -283,7 +290,9 @@ async function placeOrder(client, customer, input, hash) {
   const order = rows[0];
   await client.query('UPDATE hygrow_market_inventory SET quantity = quantity - $2, updated_at = now() WHERE id = $1',
     [item.id, input.quantity]);
-  await addTracking(client, order.id, 'pending', customer, 'Order placed.');
+  if (fromCart) await client.query('DELETE FROM hygrow_market_cart WHERE customer_id = $1 AND listing_id = $2 AND quantity = $3',
+    [customer, input.listingId, input.quantity]);
+  await addTracking(client, order.id, 'pending', actor ?? customer, 'Order placed.');
   return readOrder(client, order);
 }
 
@@ -295,8 +304,39 @@ function addTracking(client, id, status, actor, notes) {
 
 export function createPostgresMarketplace(pool) {
   const ownedInventory = 'WHERE id = $1 AND farmer_id = $2 AND archived_at IS NULL';
+  const cartItems = async (client, owner) => (await client.query(
+    'SELECT listing_id AS id, title, quantity FROM hygrow_market_cart WHERE customer_id = $1 ORDER BY listing_id', [owner],
+  )).rows;
+  const putCartLine = (client, owner, listingId, count, merge) => client.query(
+    `INSERT INTO hygrow_market_cart (customer_id, listing_id, title, quantity)
+     SELECT $1, catalog.listing_id, catalog.name, $3 FROM (${publicListings}) AS catalog
+     WHERE catalog.listing_id = $2 AND catalog.quantity >= $3
+     ON CONFLICT (customer_id, listing_id) ${merge ? 'DO NOTHING' : 'DO UPDATE SET quantity = EXCLUDED.quantity'}
+     RETURNING listing_id`, [owner, listingId, count]);
 
   return {
+    cart(user) { return cartItems(pool, userId(user, 'customer')); },
+    async mergeCart(user, body) {
+      const owner = userId(user, 'customer');
+      if (!Array.isArray(body?.items) || body.items.length > 100) throw new HttpError(400, 'Invalid saved cart.');
+      const lines = body.items.map(line => [uuid(line?.id, 'listing ID'), quantity(line?.quantity)]);
+      return transaction(pool, async client => {
+        for (const [id, count] of lines.sort(([a], [b]) => a.localeCompare(b))) await putCartLine(client, owner, id, count, true);
+        return cartItems(client, owner);
+      });
+    },
+    async setCartLine(user, id, count) {
+      const owner = userId(user, 'customer');
+      const listingId = uuid(id, 'listing ID');
+      return transaction(pool, async client => {
+        if (count === 0) await client.query('DELETE FROM hygrow_market_cart WHERE customer_id = $1 AND listing_id = $2', [owner, listingId]);
+        else {
+          const result = await putCartLine(client, owner, listingId, quantity(count), false);
+          if (!result.rows.length) throw new HttpError(409, 'This quantity is no longer available.');
+        }
+        return cartItems(client, owner);
+      });
+    },
     async listings() {
       const { rows } = await pool.query(`${publicListings} ORDER BY is_demo, listed_at DESC, listing_id LIMIT 100`);
       return rows.map(marketListing);
@@ -413,26 +453,26 @@ export function createPostgresMarketplace(pool) {
       return readOrder(pool, requireRow(rows[0], 'Order'));
     },
 
-    async createOrder(user, body) {
+    async createOrder(user, body, actor) {
       const customer = userId(user, 'customer');
       const input = orderInput(body);
       const hash = createHash('sha256').update(JSON.stringify(input)).digest('hex');
-      return transaction(pool, client => placeOrder(client, customer, input, hash));
+      return transaction(pool, client => placeOrder(client, customer, input, hash, actor));
     },
 
-    async createCartOrders(user, body) {
+    async createCartOrders(user, body, actor) {
       const customer = userId(user, 'customer');
       const inputs = cartInputs(body);
       // Bind every retry key to the complete basket. No retry can silently add or remove a line.
       const hash = createHash('sha256').update(JSON.stringify(inputs)).digest('hex');
       return transaction(pool, async client => {
         const orders = [];
-        for (const input of inputs) orders.push(await placeOrder(client, customer, input, hash));
+        for (const input of inputs) orders.push(await placeOrder(client, customer, input, hash, actor, true));
         return orders;
       });
     },
 
-    async updateOrderStatus(user, id, body) {
+    async updateOrderStatus(user, id, body, adminActor) {
       const actor = userId(user);
       const orderId = uuid(id, 'order ID');
       if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !['status', 'notes'].includes(key)) ||
@@ -443,9 +483,9 @@ export function createPostgresMarketplace(pool) {
         const { rows: existing } = await client.query(`SELECT * FROM hygrow_market_orders
           WHERE id = $1 AND ${participant} = $2 FOR UPDATE`, [orderId, actor]);
         const order = requireRow(existing[0], 'Order');
-        if (user.role === 'customer' && body.status !== 'cancelled') throw new HttpError(403, 'A customer can only cancel a pending order.');
+        if (!adminActor && user.role === 'customer' && body.status !== 'cancelled') throw new HttpError(403, 'A customer can only cancel a pending order.');
         if (order.status === body.status) return readOrder(client, order);
-        if (user.role === 'customer' && order.status !== 'pending') throw new HttpError(403, 'A customer can only cancel a pending order.');
+        if (!adminActor && user.role === 'customer' && order.status !== 'pending') throw new HttpError(403, 'A customer can only cancel a pending order.');
         if (!statusTransitions[order.status].includes(body.status)) throw new HttpError(409, 'Invalid order status transition.');
         if (body.status === 'cancelled') {
           await client.query('UPDATE hygrow_market_inventory SET quantity = quantity + $2, updated_at = now() WHERE id = $1',
@@ -453,7 +493,7 @@ export function createPostgresMarketplace(pool) {
         }
         const { rows } = await client.query('UPDATE hygrow_market_orders SET status = $2, updated_at = clock_timestamp() WHERE id = $1 RETURNING *',
           [orderId, body.status]);
-        await addTracking(client, orderId, body.status, actor, notes);
+        await addTracking(client, orderId, body.status, adminActor ?? actor, notes);
         return readOrder(client, rows[0]);
       });
     },

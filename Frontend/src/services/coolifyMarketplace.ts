@@ -9,7 +9,7 @@ interface MarketRequest {
   accountId?: string;
 }
 
-const marketPath = /^\/(?:(?:inventory|listings|orders)(?:\/[a-z0-9-]+){0,2}|postal-codes\/[1-9]\d{5})$/i;
+const marketPath = /^\/(?:(?:inventory|listings|orders|cart)(?:\/[a-z0-9-]+){0,2}|postal-codes\/[1-9]\d{5})$/i;
 
 // Only /market HTML can supply this single-use, anonymous initial response.
 // Refreshes, deep links, native clients and all account requests use the normal transport.

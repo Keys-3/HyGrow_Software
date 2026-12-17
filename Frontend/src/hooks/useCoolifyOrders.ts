@@ -15,8 +15,9 @@ const sellerNextStatus = {
   pending: 'confirmed', confirmed: 'processing', processing: 'out_for_delivery', out_for_delivery: 'delivered',
 } as const;
 
-export function coolifyOrderActions(order: CoolifyOrder, user: { id: string; role: string } | null) {
-  if (user?.role === 'farmer' && user.id === order.seller_id) {
+export function coolifyOrderActions(order: CoolifyOrder, user: { id: string; role: string } | null, delegated = false) {
+  if ((user?.role === 'farmer' && user.id === order.seller_id) ||
+      (delegated && user?.role === 'customer' && user.id === order.customer_id)) {
     const nextStatus = sellerNextStatus[order.status as keyof typeof sellerNextStatus];
     return { nextStatus, canCancel: Boolean(nextStatus && order.status !== 'out_for_delivery') };
   }
@@ -35,7 +36,7 @@ export default function useCoolifyOrders(orderId?: string | null) {
   const [snapshot, setSnapshot] = useState<{ scope: string; orders: CoolifyOrder[]; loading: boolean; error: string | null }>();
   const visible = snapshot?.scope === scope ? snapshot : undefined;
 
-  const fetchOrders = useCallback(async () => {
+  const fetchOrders = useCallback(async (background = false) => {
     const current = captureAuthSession(actor);
     if (!current()) {
       setSnapshot({ scope, orders: [], loading: false, error: 'Sign in again to load orders.' });
@@ -47,7 +48,7 @@ export default function useCoolifyOrders(orderId?: string | null) {
     }
     const request = ++revision.current;
     const isCurrent = () => currentScope.current === scope && revision.current === request && current();
-    setSnapshot(previous => ({ scope, orders: previous?.scope === scope ? previous.orders : [], loading: true, error: null }));
+    if (!background) setSnapshot(previous => ({ scope, orders: previous?.scope === scope ? previous.orders : [], loading: true, error: null }));
     try {
       const path = orderId ? `/orders/${encodeURIComponent(orderId)}` : '/orders';
       const result = await requestCoolifyMarketplace<{ orders?: CoolifyOrder[]; order?: CoolifyOrder }>(path, { authenticated: true, accountId });
@@ -67,7 +68,8 @@ export default function useCoolifyOrders(orderId?: string | null) {
 
   useFocusEffect(useCallback(() => {
     void fetchOrders();
-    return () => { revision.current++; };
+    const timer = setInterval(() => void fetchOrders(true), 6000);
+    return () => { clearInterval(timer); revision.current++; };
   }, [fetchOrders]));
 
   const updateOrderStatus = async (id: string, status: Order['status'], notes?: string) => {

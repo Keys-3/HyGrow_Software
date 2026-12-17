@@ -36,3 +36,9 @@ test('only the Customer who owns a pending order may cancel it', () => {
   }
   assert.equal(coolifyOrderActions({ ...order, status: 'pending' }, { ...customer, id: 'another' }).canCancel, false);
 });
+
+test('an admin can advance an order inside the selected customer workspace', () => {
+  const currentOrder = { ...order, status: 'confirmed' };
+  assert.equal(coolifyOrderActions(currentOrder, customer, true).nextStatus, 'processing');
+  assert.equal(coolifyOrderActions(currentOrder, { ...customer, id: 'other' }, true).nextStatus, undefined);
+});

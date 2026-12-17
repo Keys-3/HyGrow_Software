@@ -1,13 +1,17 @@
 import { Stack } from 'expo-router';
 import { useDetailScreenTransition } from '../../../src/components/transitions/ScreenTransitionProvider';
 import useAppStore from '../../../src/store/useAppStore';
+import { useAccountWorkspace } from '../../../src/components/AccountWorkspace';
+import { CloudMarketCartProvider } from '../../../src/components/MarketCart';
 
 export default function MarketLayout() {
   const isAuthenticated = useAppStore((state) => state.isAuthenticated);
   const user = useAppStore((state) => state.user);
-  const canUseCart = !isAuthenticated || user?.role === 'customer';
+  const workspace = useAccountWorkspace();
+  const accountId = user?.role === 'admin' && workspace?.account.role === 'customer' ? workspace.account.id : undefined;
+  const canUseCart = !isAuthenticated || user?.role === 'customer' || Boolean(accountId);
   const transition = useDetailScreenTransition();
-  return (
+  const screens = (
     <Stack screenOptions={{ headerShown: false, ...transition, contentStyle: { backgroundColor: 'transparent' } }}>
       <Stack.Screen name="index" dangerouslySingular />
       <Stack.Screen name="[listingId]" />
@@ -16,4 +20,5 @@ export default function MarketLayout() {
       </Stack.Protected>
     </Stack>
   );
+  return accountId ? <CloudMarketCartProvider key={accountId} customerId={accountId} delegated>{screens}</CloudMarketCartProvider> : screens;
 }

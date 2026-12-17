@@ -10,6 +10,7 @@ import { addressLine, addressesFor, addressIssue } from '../../../src/components
 import { CartAddressDialog, CartReviewDialog } from '../../../src/components/CartDialogs';
 import SafeImage from '../../../src/components/SafeImage';
 import useInventory from '../../../src/hooks/useInventory';
+import { useCheckoutCustomer } from '../../../src/hooks/useCheckoutCustomer';
 import useAppStore from '../../../src/store/useAppStore';
 import type { DeliveryAddress } from '../../../src/store/slices/authSlice';
 import { displayFont, useThemeColors } from '../../../src/theme/theme';
@@ -25,9 +26,9 @@ export default function MarketCartScreen() {
   const compact = width / fontScale < 940;
   const slim = width / fontScale < 580;
   const s = useMemo(() => createStyles(c, slim), [c, slim]);
-  const { items, remove, ready } = useMarketCart();
+  const { items, remove, ready, updating, error: cartError, refresh: refreshCart } = useMarketCart();
   const { listings, charges, error, loading, subscribeToMarketListings, fetchMarketListings } = useInventory();
-  const user = useAppStore(state => state.user);
+  const { user, actorId, accountId, error: addressError, loading: addressLoading, save } = useCheckoutCustomer();
   const [selecting, setSelecting] = useState(false);
   const [chosen, setChosen] = useState<{ address:DeliveryAddress; revision?:number }>();
   const [review, setReview] = useState<Review>();
@@ -37,7 +38,7 @@ export default function MarketCartScreen() {
   const { lines, payable, units, total, savings, blocked } = cartSummary(items, listings);
   const belowMinimum = checkoutAmounts(total, charges).remaining > 0;
   const saved: DeliveryAddress[] = addressesFor(user);
-  const address = (chosen && chosen.revision === user?.addressBookRevision ? chosen.address : saved[0]);
+  const address = (chosen && (accountId || chosen.revision === user?.addressBookRevision) ? chosen.address : saved[0]);
   const deliver = address && !addressIssue(address) ? address : undefined;
   const shop = () => { setPlaced(false); router.navigate('/market'); };
   const signIn = () => router.push({ pathname:'/login', params:{ shopping:'cart' } });
@@ -58,12 +59,18 @@ export default function MarketCartScreen() {
         <ArrowLeft size={16} color={c.accent} /><Text style={s.linkLabel}>{slim ? 'Back to shop' : 'Continue shopping'}</Text>
       </PressableScale>}
     </View>
+    {!!accountId && <Text style={s.copy}>Shopping for {user?.name}</Text>}
+    {!!cartError && <View style={s.panel}>
+      <Text accessibilityRole="alert" style={s.issue}>{cartError}</Text>
+      {refreshCart && button('Retry cart', refreshCart)}
+    </View>}
+    {!!addressError && <Text accessibilityRole="alert" style={s.issue}>{addressError}</Text>}
     {placed && <View style={[s.panel, s.row, { flexWrap:'wrap' }]} accessibilityLiveRegion="polite">
       <CircleCheck color={c.success} size={24} />
       <Text style={[s.name,s.fill]}>Order placed</Text>
       {button('View orders', () => { setPlaced(false); router.navigate('/orders'); })}
     </View>}
-    {!ready || (items.length > 0 && loading) ? <Text style={s.copy}>Checking availability…</Text>
+    {!ready || (items.length > 0 && loading) ? !cartError && <Text style={s.copy}>Checking availability…</Text>
       : !items.length ? !placed && <View style={s.emptyCart} testID="empty-market-cart">
         <ShoppingBasket size={40} color={c.accent} />
         <Text style={s.name}>Your cart is empty</Text>
@@ -97,7 +104,7 @@ export default function MarketCartScreen() {
                   </> : <Text style={s.issue}>No longer available</Text>}
                 </View>
                 {(!product || quantity > 1) && <PressableScale accessibilityRole="button" accessibilityLabel={'Remove ' + title + ' from cart'}
-                  style={s.remove} onPress={() => remove(id)}><Trash2 size={18} color={c.textSecondary} /></PressableScale>}
+                  disabled={updating} style={s.remove} onPress={() => remove(id)}><Trash2 size={18} color={c.textSecondary} /></PressableScale>}
                 {!slim && product && <>
                   <QuantityControl listing={product} />
                   <Text style={[s.product, s.price]}>{money(amount)}</Text>
@@ -137,19 +144,19 @@ export default function MarketCartScreen() {
             <View style={s.row}><ReceiptText size={21} color={c.accent} /><Text style={s.name}>Bill details</Text></View>
             <CheckoutBill subtotal={total} charges={charges} exempt={payable.every(line => line.product.exempt_hsn)} savings={savings} units={units} />
             {blocked && <Text style={s.issue}>Update unavailable items before checkout.</Text>}
-            {button(!user ? 'Sign in to check out' : !deliver ? 'Add delivery address' : 'Review order', checkout, blocked || belowMinimum)}
+            {button(!user ? 'Sign in to check out' : !deliver ? 'Add delivery address' : 'Review order', checkout, blocked || belowMinimum || addressLoading || updating)}
           </View>
         </View>}
       </View>}
-    {selecting && user && <CartAddressDialog user={user} current={address} onClose={() => setSelecting(false)}
+    {selecting && user && <CartAddressDialog user={user} save={save} current={address} onClose={() => setSelecting(false)}
       onChoose={(value:DeliveryAddress) => {
-        setChosen({ address:value, revision:useAppStore.getState().user?.addressBookRevision });
+        setChosen({ address:value, revision:accountId ? user.addressBookRevision : useAppStore.getState().user?.addressBookRevision });
         setSelecting(false);
       }} />}
-    {review && user && <CartReviewDialog user={user} review={review} retry={retry}
+    {review && user && <CartReviewDialog user={user} actorId={actorId} accountId={accountId} review={review} retry={retry}
       onClose={() => { setReview(undefined); void fetchMarketListings(true); }}
       onPlaced={() => {
-        review.payable.forEach(item => remove(item.id));
+        refreshCart?.();
         setReview(undefined);
         setPlaced(true);
       }} />}

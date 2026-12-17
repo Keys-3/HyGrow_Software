@@ -23,10 +23,11 @@ export default function MarketScreen() {
   const c = useThemeColors();
   const styles = useMemo(() => createStyles(c), [c]);
   const { listings, loading, error, subscribeToMarketListings, fetchMarketListings } = useInventory();
-  const { filters, filter, items } = useMarketCart();
+  const { filters, filter, items, error: cartError, refresh: refreshCart } = useMarketCart();
   const account = useAppStore(state => state.user);
   const user = useAccountWorkspace()?.account ?? account;
-  const canBuy = !account || (account.role === 'customer' && user?.role === 'customer');
+  const canBuy = !account || user?.role === 'customer';
+  const delegatedShopping = account?.role === 'admin' && canBuy;
   const canPublish = canOpenMarketInventory(user?.role);
   const availableWidth = width / fontScale - (!canBuy && width >= 768 ? 108 : 0);
   const mobile = availableWidth < 700;
@@ -143,6 +144,10 @@ export default function MarketScreen() {
               </Text>}
             </View>
             {sort}
+            {delegatedShopping && <PressableScale accessibilityRole="button"
+              onPress={() => router.navigate('/market/cart')} style={styles.chip}>
+              <ShoppingBasket size={18} color={c.accent} /><Text style={styles.option}>Cart</Text>
+            </PressableScale>}
           </View>
           {!filtered && !filters.sort && !sortOpen && <ShopDeals listings={listings} now={now} mobile={!sidebar || availableWidth < 1160} />}
           {!sidebar && !!categoriesMenu && <ScrollView horizontal showsHorizontalScrollIndicator={false}
@@ -160,6 +165,10 @@ export default function MarketScreen() {
           {!!error && <View style={styles.row}><AlertCircle color={c.danger} size={20} />
             <Text accessibilityRole="alert" style={[styles.sub,{ flex:1 }]}>{error}</Text>
             <PressableScale style={styles.chip} accessibilityRole="button" onPress={() => fetchMarketListings()}><Text style={styles.link}>Try again</Text></PressableScale>
+          </View>}
+          {!!cartError && <View style={styles.row}>
+            <Text accessibilityRole="alert" style={[styles.sub, { flex:1 }]}>{cartError}</Text>
+            <PressableScale accessibilityRole="button" onPress={refreshCart} style={styles.chip}><Text style={styles.link}>Retry cart</Text></PressableScale>
           </View>}
         </View>}
         ListEmptyComponent={firstLoad ? <SkeletonLoader height={200} radius={18} /> : error ? null :

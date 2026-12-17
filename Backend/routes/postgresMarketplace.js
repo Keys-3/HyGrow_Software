@@ -35,8 +35,12 @@ export function createPostgresMarketplaceRouter({ marketplace, authenticate, bro
   });
   router.get('/orders', async (req, res) => res.json({ orders: await marketplace.orders(workspaceAccount(req)) }));
   router.get('/orders/:id', async (req, res) => res.json({ order: await marketplace.order(workspaceAccount(req), req.params.id) }));
-  router.post('/orders/cart', async (req, res) => res.status(201).json({ orders: await marketplace.createCartOrders(req.user, req.body) }));
-  router.post('/orders', async (req, res) => res.status(201).json({ order: await marketplace.createOrder(req.user, req.body) }));
-  router.patch('/orders/:id/status', async (req, res) => res.json({ order: await marketplace.updateOrderStatus(workspaceAccount(req), req.params.id, req.body) }));
+  router.get('/cart', async (req, res) => res.json({ items: await marketplace.cart(workspaceAccount(req)) }));
+  router.post('/cart', async (req, res) => res.json({ items: await marketplace.mergeCart(workspaceAccount(req), req.body) }));
+  router.patch('/cart/:id', async (req, res) => res.json({ items: await marketplace.setCartLine(workspaceAccount(req), req.params.id, req.body?.quantity) }));
+  router.delete('/cart/:id', async (req, res) => res.json({ items: await marketplace.setCartLine(workspaceAccount(req), req.params.id, 0) }));
+  router.post('/orders/cart', async (req, res) => res.status(201).json({ orders: await marketplace.createCartOrders(workspaceAccount(req), req.body, req.workspaceAccount && req.user.uid) }));
+  router.post('/orders', async (req, res) => res.status(201).json({ order: await marketplace.createOrder(workspaceAccount(req), req.body, req.workspaceAccount && req.user.uid) }));
+  router.patch('/orders/:id/status', async (req, res) => res.json({ order: await marketplace.updateOrderStatus(workspaceAccount(req), req.params.id, req.body, req.workspaceAccount && req.user.uid) }));
   return router;
 }

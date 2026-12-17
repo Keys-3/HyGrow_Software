@@ -36,7 +36,7 @@ function CartDialog({ title, onClose, busy, problem, children, action, onSubmit 
   </Modal>;
 }
 
-export function CartAddressDialog({ user, current, onChoose, onClose }) {
+export function CartAddressDialog({ user, current, onChoose, onClose, save = saveAddresses }) {
   const saved = addressesFor(user);
   const c = useThemeColors();
   const match = saved.find(item => JSON.stringify(item) === JSON.stringify(current));
@@ -51,7 +51,7 @@ export function CartAddressDialog({ user, current, onChoose, onClose }) {
     if (editing && remember) {
       if (!form.label.trim()) { setProblem('Enter an address label.'); return; }
       setBusy(true);
-      try { await saveAddresses(user, [...saved, form]); }
+      try { await save(user, [...saved, form]); }
       catch (e) { setProblem(e.message); setBusy(false); return; }
     }
     onChoose(editing && !remember ? { ...form, label:'' } : form);
@@ -76,14 +76,14 @@ export function CartAddressDialog({ user, current, onChoose, onClose }) {
   </CartDialog>;
 }
 
-export function CartReviewDialog({ user, review, onClose, onPlaced, retry }) {
+export function CartReviewDialog({ user, actorId = user.id, accountId, review, onClose, onPlaced, retry }) {
   const c = useThemeColors();
   const { payable, total, address } = review;
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
   const place = async () => {
-    if (submitting.current || user.id !== useAppStore.getState().user?.id) return;
+    if (submitting.current || actorId !== useAppStore.getState().user?.id) return;
     submitting.current = true;
     setBusy(true);
     setProblem('');
@@ -99,9 +99,9 @@ export function CartReviewDialog({ user, review, onClose, onPlaced, retry }) {
         retry.current = { signature, body:{ ...body, items:body.items.map(line => ({ ...line, idempotency_key:randomUUID() })) } };
       }
       const result = await requestCoolifyMarketplace('/orders/cart', {
-        method:'POST', authenticated:true, body:retry.current.body,
+        method:'POST', authenticated:true, accountId, body:retry.current.body,
       });
-      if (user.id !== useAppStore.getState().user?.id) return;
+      if (actorId !== useAppStore.getState().user?.id) return;
       if (result.orders?.length !== payable.length) throw new Error('Check Orders to confirm your purchase before trying again.');
       retry.current = null;
       onPlaced();

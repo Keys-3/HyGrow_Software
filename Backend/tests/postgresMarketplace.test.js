@@ -106,6 +106,8 @@ test('PostgreSQL publishes Farmer-owned inventory and keeps stock and COD orders
       INSERT INTO hygrow_accounts(uid,email,name,role,password_hash,created_at) VALUES($1,$2,$3,$4,$5,now())`,
     [account.uid, `fixture-${index}@example.test`, `Grower ${index}`, account.role, 'fixture-hash'])));
     const actorId = randomUUID();
+    await pool.query(`INSERT INTO hygrow_accounts(uid,email,name,role,password_hash,created_at)
+      VALUES($1,'admin@example.test','Fixture administrator','admin','fixture-hash',now())`, [actorId]);
     const market = createPostgresMarketplace(pool);
     assert.deepEqual(await market.listings(), []);
     const item = await market.createInventory(farmer, {
@@ -157,7 +159,7 @@ test('PostgreSQL publishes Farmer-owned inventory and keeps stock and COD orders
     await assert.rejects(market.order(otherCustomer, first.id), { status: 404 });
     await assert.rejects(market.updateOrderStatus(customer, first.id, { status: 'confirmed' }), { status: 403 });
     assert.deepEqual((await market.orders(farmer)).map(order => order.id), [first.id]);
-    await market.updateOrderStatus(farmer, first.id, { status: 'confirmed' });
+    await market.updateOrderStatus(customer, first.id, { status: 'confirmed' }, actorId);
     await assert.rejects(market.updateOrderStatus(customer, first.id, { status: 'cancelled' }), { status: 403 });
     await Promise.all([1, 2].map(() => market.updateOrderStatus(farmer, first.id, { status: 'cancelled' })));
     assert.equal((await market.listing(listing.id)).stock, 3);
@@ -188,6 +190,9 @@ test('PostgreSQL publishes Farmer-owned inventory and keeps stock and COD orders
       items:produce.map(p => ({ listing_id:p.id, quantity:2, expected_unit_price:p.price, idempotency_key:randomUUID() }))
         .sort((a,b) => a.listing_id.localeCompare(b.listing_id)) };
     const [one, two] = basket.items;
+    await market.mergeCart(otherCustomer, { items: basket.items.map(item => ({ id: item.listing_id, quantity: item.quantity })) });
+    assert.deepEqual((await market.cart(otherCustomer)).map(item => item.id), [one.listing_id, two.listing_id]);
+    assert.deepEqual(await market.cart(customer), []);
     for (const change of [{ quantity:4 }, { expected_unit_price:34 }]) {
       await assert.rejects(market.createCartOrders(otherCustomer, { ...basket, items:[one, { ...two, ...change }] }), { status:409 });
       assert.equal((await market.listing(one.listing_id)).stock, 3);
@@ -201,6 +206,7 @@ test('PostgreSQL publishes Farmer-owned inventory and keeps stock and COD orders
     assert.equal(cart.reduce((n,o) => n + o.total_amount, 0), 140);
     assert.ok(cart.every(o => o.charges.delivery_paise === 0 && o.charges.tax_added_paise === 0 && o.charges.handling_paise === 0));
     assert.deepEqual(cart.map(o => o.id), repeated.map(o => o.id));
+    assert.deepEqual(await market.cart(otherCustomer), []);
     assert.equal((await market.listing(one.listing_id)).stock, 1);
     assert.equal((await market.listing(two.listing_id)).stock, 1);
     await assert.rejects(market.createCartOrders(otherCustomer, { ...basket, items:[one] }), { status:409 });
