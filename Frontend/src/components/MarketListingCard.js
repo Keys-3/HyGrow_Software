@@ -19,7 +19,7 @@ export function QuantityControl({ listing, full = false, compact = false }) {
   const MinusIcon = quantity === 1 ? Trash2 : Minus;
   if (!quantity) return <PressableScale accessibilityRole="button" accessibilityLabel={'Add ' + title + ' to cart'}
     disabled={!ready || !stock} onPress={() => add(listing)} style={[styles.add, compact && { paddingHorizontal:8 }, full && styles.full]}>
-    <Plus size={17} color={c.accent} /><Text style={styles.addLabel}>{full && !compact ? 'Add to cart' : 'Add'}</Text>
+    <Plus size={17} color={c.accent} /><Text style={styles.addLabel}>Add to cart</Text>
   </PressableScale>;
   return <View style={[styles.adjust, full && styles.full]}>
     <PressableScale accessibilityRole="button" accessibilityLabel={(quantity === 1 ? 'Remove ' : 'Decrease quantity of ') + title}
@@ -66,7 +66,13 @@ function MarketListingCard({ listing, canBuy, compact, now }) {
         </View>
         {compact && <Text style={styles.pack}>{unit}</Text>}
       </View>
-      {canBuy && <QuantityControl listing={listing} compact={compact} full={compact} />}
+      {canBuy && <QuantityControl listing={listing} compact={compact} full />}
+      {canBuy && !listing.is_demo && listing.stock > 0 && <Link
+        href={{ pathname: '/market/[listingId]', params: { listingId: listing.id, checkout: 'buy' } }} asChild>
+        <PressableScale accessibilityRole="link" accessibilityLabel={'Buy ' + listing.title + ' now'} style={styles.buyNow}>
+          <Text style={styles.buyNowLabel}>Buy now</Text>
+        </PressableScale>
+      </Link>}
     </View>
   </View>;
 }
@@ -92,6 +98,8 @@ const createStyles = c => StyleSheet.create({
   was:{ fontSize:14, color:c.textMuted, textDecorationLine:'line-through' },
   add:{ minHeight:44, minWidth:58, flexDirection:'row', alignItems:'center', justifyContent:'center', gap:5, backgroundColor:c.activeTint, borderWidth:1, borderColor:c.accent, paddingHorizontal:13, borderRadius:11 },
   addLabel:{ color:c.accent, fontWeight:'700', fontSize:14 },
+  buyNow:{ width:'100%', minHeight:44, alignItems:'center', justifyContent:'center', borderRadius:11, backgroundColor:c.action, paddingHorizontal:8 },
+  buyNowLabel:{ color:c.actionText, fontWeight:'700', fontSize:14, textAlign:'center' },
   adjust:{ flexDirection:'row', alignItems:'center', justifyContent:'space-between', backgroundColor:c.activeTint, borderRadius:12 },
   full:{ width:'100%' },
   number:{ fontWeight:'800', color:c.text, minWidth:20, textAlign:'center' },

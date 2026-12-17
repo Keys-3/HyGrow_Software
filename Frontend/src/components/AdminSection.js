@@ -291,7 +291,7 @@ class WorkspaceBoundary extends Component {
   }
 }
 
-export function AdminSection({ adminId, section, screenName, selected, deviceSelections, onSelect, children }) {
+export function AdminSection({ adminId, section, screenName, selected: selectedAccount, deviceSelections, onSelect, children }) {
   const theme = useThemeColors();
   const router = useRouter();
   const styles = createStyles(theme);
@@ -299,10 +299,16 @@ export function AdminSection({ adminId, section, screenName, selected, deviceSel
   const [isChoosing, setChoosing] = useState(false);
   const [search, setSearch] = useState('');
   const [notice, setNotice] = useState('');
-  const [title, description, filterLabel] = sectionInfo[section];
+  const [title, description, accountType] = sectionInfo[section];
+  const sharedSection = accountType === 'Account';
+  const [sharedRole, setSharedRole] = useState(section === 'settings' ? selectedAccount?.role ?? 'farmer' : 'customer');
+  const role = sharedSection ? sharedRole : 'farmer';
+  const filterLabel = roleLabel(role);
+  const selected = selectedAccount?.role === role ? selectedAccount : undefined;
   const inlineDirectory = !selected && ['dashboard', 'devices', 'plants', 'inventory', 'orders'].includes(section);
   const directory = useAdminRead(adminId, isChoosing || inlineDirectory
-    ? '/accounts?section=' + section + '&search=' + encodeURIComponent(isChoosing ? search : '') : null);
+    ? '/accounts?section=' + section + '&role=' + role + '&search=' + encodeURIComponent(isChoosing ? search : '') : null);
+  const accounts = directory.data?.accounts.filter(account => account.role === role);
   const editableView = Boolean(selected && (screenName === 'device-thresholds' || section === 'dashboard' ||
     section === 'inventory' || section === 'orders' || section === 'plants' || section === 'market' ||
     section === 'ai'));
@@ -370,9 +376,9 @@ export function AdminSection({ adminId, section, screenName, selected, deviceSel
       {inlineDirectory && !isChoosing && <>
         {directory.loading && <ActivityIndicator color={theme.accent} accessibilityLabel="Loading accounts" />}
         {!!directory.error && <RecordCard styles={styles} title="Retry loading accounts" subtitle={directory.error} onPress={directory.retry} />}
-        {directory.data?.accounts.slice(0, 5).map(account => <RecordCard key={account.uid} styles={styles}
+        {accounts?.slice(0, 5).map(account => <RecordCard key={account.uid} styles={styles}
           title={account.name} subtitle={detail(account.email, roleLabel(account.role))} onPress={() => choose(account)} />)}
-        {directory.data?.accounts.length === 0 && <Text style={styles.secondary}>No accounts available for this section.</Text>}
+        {accounts?.length === 0 && <Text style={styles.secondary}>No {role} accounts available.</Text>}
       </>}
       {!!result.data && <SectionRecords key={selected.uid} section={section} data={result.data}
         styles={styles} workspace={workspace} router={router} onSaved={onSelect}
@@ -387,14 +393,23 @@ export function AdminSection({ adminId, section, screenName, selected, deviceSel
               <X size={20} color={theme.text} />
             </PressableScale>
           </View>
+          {sharedSection && <View style={styles.filterBar} accessibilityLabel="Account type">
+            {['customer', 'farmer'].map(option => <PressableScale key={option} accessibilityRole="button"
+              accessibilityState={{ selected: role === option }}
+              {...(Platform.OS === 'web' && { 'aria-pressed': role === option })}
+              style={[styles.control, role === option && styles.selected]}
+              onPress={() => { setSearch(''); setSharedRole(option); }}>
+              <Text style={styles.controlLabel}>{roleLabel(option)}s</Text>
+            </PressableScale>)}
+          </View>}
           <TextInput accessibilityLabel="Search accounts" placeholder="Search name or email" placeholderTextColor={theme.textMuted}
             style={styles.input} value={search} onChangeText={setSearch} autoCapitalize="none" autoCorrect={false} maxLength={100} />
           <ScrollView keyboardShouldPersistTaps="handled" style={styles.accountList}>
             {directory.loading && <ActivityIndicator color={theme.accent} accessibilityLabel="Loading accounts" />}
             {!!directory.error && <RecordCard styles={styles} title="Retry loading accounts" subtitle={directory.error} onPress={directory.retry} />}
-            {directory.data?.accounts.map(account => <RecordCard key={account.uid} styles={styles} title={account.name}
+            {accounts?.map(account => <RecordCard key={account.uid} styles={styles} title={account.name}
               subtitle={detail(account.email, roleLabel(account.role))} selected={selected?.uid === account.uid} onPress={() => choose(account)} />)}
-            {directory.data?.accounts.length === 0 && <Text style={styles.secondary}>No matching accounts.</Text>}
+            {accounts?.length === 0 && <Text style={styles.secondary}>No matching {role} accounts.</Text>}
             {directory.data?.hasMore && <Text style={styles.secondary}>Showing the first 50 matches. Refine your search for more.</Text>}
           </ScrollView>
           <RecordCard styles={styles} title="Default view" selected={!selected} onPress={() => choose(null)} />

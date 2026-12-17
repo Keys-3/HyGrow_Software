@@ -50,7 +50,10 @@ export function createAdminAccountsRouter({ pool, authenticate, devices, marketp
   });
 
   router.get('/accounts', async (req, res) => {
-    const roles = rolesFor(req.query.section);
+    const allowedRoles = rolesFor(req.query.section);
+    const role = req.query.role;
+    if (role !== undefined && !allowedRoles.includes(role)) throw new HttpError(400, 'Choose a valid role for this section.');
+    const roles = role === undefined ? allowedRoles : [role];
     const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase().slice(0, 100) : '';
     const { rows } = await pool.query(
       `SELECT uid, name, email, role, preferences #> '{farmerFeatures,sensors}' AS sensors FROM hygrow_accounts

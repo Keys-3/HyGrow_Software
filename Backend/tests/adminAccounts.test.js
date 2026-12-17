@@ -53,6 +53,9 @@ test('admin account reads require an admin account and enforce section roles', a
     assert.equal((await get('/accounts?section=orders', role)).status, 403);
   }
   assert.deepEqual((await get('/accounts?section=inventory')).body.accounts, [farmer]);
+  assert.deepEqual((await get('/accounts?section=orders&role=farmer')).body.accounts, [farmer]);
+  assert.deepEqual((await get('/accounts?section=orders&role=customer')).body.accounts, [buyer]);
+  assert.equal((await get('/accounts?section=inventory&role=customer')).status, 400);
   assert.deepEqual((await get('/accounts?section=orders&search=BUYER')).body.accounts, [buyer]);
   assert.equal((await get('/accounts/' + buyer.uid + '/inventory')).status, 404);
   assert.equal((await get('/accounts/' + buyer.uid + '/orders', 'admin', 'POST')).status, 404);

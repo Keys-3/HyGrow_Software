@@ -63,10 +63,11 @@ export default function ListingDetailScreen() {
   }, [listingId, retry]);
 
   useEffect(() => {
-    if (checkout !== 'cart' || opened.current || !line || !listing || listing.id !== listingId ||
-        listing.is_demo || user?.role !== 'customer' || user.id === listing.farmer_id || line.quantity > listing.stock) return;
+    if ((checkout !== 'cart' && checkout !== 'buy') || opened.current || !listing || listing.id !== listingId ||
+        listing.is_demo || user?.role !== 'customer' || user.id === listing.farmer_id || !listing.stock) return;
+    if (checkout === 'cart' && (!line || line.quantity > listing.stock)) return;
     opened.current = true;
-    setAmount(line.quantity);
+    setAmount(checkout === 'cart' ? line.quantity : 1);
     setOpen(true);
   }, [checkout, line, listing, listingId, user]);
 

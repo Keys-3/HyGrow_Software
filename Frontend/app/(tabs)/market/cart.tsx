@@ -54,9 +54,9 @@ export default function MarketCartScreen() {
   return <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.page}>
     <View style={[s.row, { justifyContent:'space-between', flexWrap:'wrap' }]}>
       <Text accessibilityRole="header" aria-level={1} style={s.heading}>Your cart</Text>
-      <PressableScale accessibilityRole="button" onPress={shop} style={s.link}>
+      {items.length > 0 && <PressableScale accessibilityRole="button" onPress={shop} style={s.link}>
         <ArrowLeft size={16} color={c.accent} /><Text style={s.linkLabel}>{slim ? 'Back to shop' : 'Continue shopping'}</Text>
-      </PressableScale>
+      </PressableScale>}
     </View>
     {placed && <View style={[s.panel, s.row, { flexWrap:'wrap' }]} accessibilityLiveRegion="polite">
       <CircleCheck color={c.success} size={24} />
@@ -64,11 +64,13 @@ export default function MarketCartScreen() {
       {button('View orders', () => { setPlaced(false); router.navigate('/orders'); })}
     </View>}
     {!ready || (items.length > 0 && loading) ? <Text style={s.copy}>Checking availability…</Text>
-      : !items.length ? !placed && <View style={s.empty}>
+      : !items.length ? !placed && <View style={s.emptyCart} testID="empty-market-cart">
         <ShoppingBasket size={40} color={c.accent} />
         <Text style={s.name}>Your cart is empty</Text>
         <Text style={s.copy}>Add produce to review prices and quantities here.</Text>
-        {button('Shop produce', shop)}
+        <PressableScale accessibilityRole="button" onPress={shop} style={[s.action, s.marketButton]}>
+          <Text style={s.actionLabel}>Go to Marketplace</Text>
+        </PressableScale>
       </View> : error ? <View style={s.empty}>
         <Text accessibilityRole="alert" style={s.copy}>{error}</Text>
         {button('Try again', () => fetchMarketListings())}
@@ -155,7 +157,7 @@ export default function MarketCartScreen() {
 }
 
 const createStyles = (c: ReturnType<typeof useThemeColors>, slim:boolean) => StyleSheet.create({
-  page:{ width:'100%', maxWidth:1180, alignSelf:'center', padding:slim ? 14 : 30, gap:slim ? 12 : 22, paddingBottom:32 },
+  page:{ flexGrow:1, width:'100%', maxWidth:1180, alignSelf:'center', padding:slim ? 14 : 30, gap:slim ? 12 : 22, paddingBottom:32 },
   heading:{ fontFamily:displayFont, fontSize:slim ? 30 : 36, color:c.text, letterSpacing:-1, fontWeight:'700' },
   columns:{ flexDirection:'row', alignItems:'flex-start', gap:22 },
   stack:{ gap:slim ? 12 : 18, minWidth:0 },
@@ -166,6 +168,8 @@ const createStyles = (c: ReturnType<typeof useThemeColors>, slim:boolean) => Sty
   rule:{ borderTopWidth:1, borderColor:c.border, paddingTop:14, marginTop:4 },
   method:{ backgroundColor:c.surfaceLight, borderRadius:6, padding:14 },
   empty:{ padding:24, gap:16, alignItems:'center' },
+  emptyCart:{ flexGrow:1, minHeight:280, justifyContent:'center', alignItems:'center', padding:16, gap:16 },
+  marketButton:{ width:'100%', maxWidth:340, minHeight:58, borderRadius:14 },
   copy:{ color:c.textSecondary, fontSize:14, lineHeight:22 },
   muted:{ color:c.textMuted, fontSize:12, lineHeight:18 },
   issue:{ color:c.danger, fontSize:14, lineHeight:22 },

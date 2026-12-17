@@ -130,7 +130,8 @@ export default function MarketScreen() {
       </ScrollView>}
       <FlatList role="region" aria-label="Product catalog" showsVerticalScrollIndicator={false} style={{ flex:1, minWidth:0 }} ref={list} testID="produce-list" keyboardShouldPersistTaps="handled"
         key={columns} numColumns={columns} data={products} keyExtractor={item => item.id} renderItem={render}
-        contentContainerStyle={[styles.grid, sidebar && styles.besideRail, mobile && { paddingHorizontal:6, paddingTop:10 }]}
+        contentContainerStyle={[styles.grid, sidebar && styles.besideRail, mobile && { paddingHorizontal:6, paddingTop:10 },
+          canBuy && !sidebar && items.length > 0 && { paddingBottom:88 }]}
         ListHeaderComponent={<View style={[styles.heading, mobile && { paddingHorizontal:4, gap:5 }]}>
           <View role="group" aria-label="Results and sorting" style={styles.row}>
             <View style={{ flex:1, gap:4 }}>
@@ -172,11 +173,20 @@ export default function MarketScreen() {
             </View>
           </View>} />
     </View>
+    {canBuy && !sidebar && items.length > 0 && <PressableScale accessibilityRole="button"
+      onPress={() => router.navigate('/market/cart')} style={styles.floatingCart}>
+      <ShoppingBasket size={20} color={c.actionText} />
+      <Text style={styles.floatingCartLabel}>View cart · {items.reduce((total, item) => total + item.quantity, 0)}</Text>
+      <ChevronRight size={18} color={c.actionText} />
+    </PressableScale>}
   </View>;
 }
 
 const createStyles = c => StyleSheet.create({
   screen:{ flex:1, backgroundColor:c.background },
+  floatingCart:{ position:'absolute', alignSelf:'center', bottom:12, width:'90%', maxWidth:360, minHeight:52,
+    flexDirection:'row', alignItems:'center', gap:10, paddingHorizontal:16, borderRadius:14, backgroundColor:c.action },
+  floatingCartLabel:{ flex:1, color:c.actionText, fontSize:15, fontWeight:'700' },
   // Center the products, keeping the right gutter inside the browser's scrollable list.
   catalog:{ flex:1, width:'100%', alignSelf:'center', flexDirection:'row',
     ...Platform.select({
