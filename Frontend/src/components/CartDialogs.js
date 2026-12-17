@@ -11,6 +11,7 @@ import useAppStore from '../store/useAppStore';
 import { useThemeColors } from '../theme/theme';
 import { money, packSize } from '../utils/marketShop';
 import { RazorpayPayment, useRazorpayPayment } from './RazorpayPayment';
+import { MarketPaymentOptions } from './MarketPaymentOptions';
 
 function CartDialog({ title, onClose, busy, problem, children, action, onSubmit }) {
   const c = useThemeColors();
@@ -83,6 +84,7 @@ export function CartReviewDialog({ user, actorId = user.id, accountId, review, o
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
+  const [online, setOnline] = useState(false);
   const payment = useRazorpayPayment(actorId, accountId, () => { retry.current = null; onPlaced(); });
   const place = async (online = false) => {
     if (submitting.current) return;
@@ -120,7 +122,7 @@ export function CartReviewDialog({ user, actorId = user.id, accountId, review, o
     } finally { submitting.current = false; setBusy(false); }
   };
   return <CartDialog title="Review order" onClose={onClose} busy={busy || payment.busy} problem={problem}
-    action={payment.payment ? undefined : 'Place order · Cash on delivery'} onSubmit={() => place()}>
+    action={online ? undefined : 'Place order · Cash on delivery'} onSubmit={() => place()}>
     <Text style={[styles.label,{ color:c.text }]}>Deliver to {address.recipient}</Text>
     <Text style={{ color:c.textSecondary, fontSize:15, lineHeight:22 }}>
       {[addressLine(address), address.phone].filter(Boolean).join(', ')}
@@ -129,7 +131,9 @@ export function CartReviewDialog({ user, actorId = user.id, accountId, review, o
       <Text style={{ flex:1, fontSize:15, color:c.text }}>{product.title} · {packSize(product.unit)} × {quantity}</Text>
       <Text style={[styles.label,{ color:c.text }]}>{money(amount)}</Text>
     </View>)}
-    {review.charges?.online_payment && <RazorpayPayment flow={payment} onStart={() => place(true)} disabled={busy && !payment.payment} />}
+    <MarketPaymentOptions online={online} onChange={setOnline} available={review.charges?.online_payment}
+      disabled={busy || payment.busy || Boolean(payment.payment)} />
+    {online && review.charges?.online_payment && <RazorpayPayment flow={payment} onStart={() => place(true)} disabled={busy && !payment.payment} />}
     <CheckoutBill subtotal={total} charges={review.charges} exempt={payable.every(line => line.product.exempt_hsn)} savings={review.savings} units={review.units} />
     {payable.length > 1 && <Text style={{ color:c.textSecondary, fontSize:14, lineHeight:21 }}>
       You’ll see a separate order for each product so you can track it individually.

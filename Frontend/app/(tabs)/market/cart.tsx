@@ -1,7 +1,7 @@
 import { CheckoutBill } from '../../../src/components/CheckoutBill';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { ArrowLeft, Banknote, Check, CircleCheck, MapPin, ReceiptText, ShoppingBasket, Trash2 } from 'lucide-react-native';
+import { ArrowLeft, Banknote, CircleCheck, MapPin, ReceiptText, ShoppingBasket, Trash2 } from 'lucide-react-native';
 import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { PressableScale } from '../../../src/components/PressableScale';
 import { useMarketCart } from '../../../src/components/MarketCart';
@@ -166,7 +166,7 @@ function MarketCartContents() {
           <View style={s.panel}>
             <View style={s.row}><Banknote size={21} color={c.accent} /><Text style={s.name}>Payment method</Text></View>
             <View style={[s.row,s.method]}>
-              <Text style={[s.product,s.fill]}>{charges?.online_payment ? 'Razorpay or cash on delivery' : 'Cash on delivery'}</Text><Check size={18} color={c.accent} />
+              <Text style={[s.product,s.fill]}>Cash on delivery or online payment</Text>
             </View>
           </View>
           <View style={s.panel}>
