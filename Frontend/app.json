@@ -2,7 +2,7 @@
   "expo": {
     "name": "HyGrow",
     "slug": "hygrow-root",
-    "version": "1.7.7",
+    "version": "1.7.8",
     "orientation": "portrait",
     "icon": "./assets/branding/hygrow-icon-light.png",
     "scheme": ["farmhelp", "hygrow-auth"],
@@ -36,7 +36,7 @@
       "./native/plugins/withAndroidMemory"
     ],
     "ios": {
-      "buildNumber": "135",
+      "buildNumber": "136",
       "supportsTablet": true,
       "bundleIdentifier": "com.hygrow",
       "icon": {
@@ -64,7 +64,7 @@
       }
     },
     "android": {
-      "versionCode": 135,
+      "versionCode": 136,
       "package": "com.hygrow",
       "permissions": [
         "INTERNET",
