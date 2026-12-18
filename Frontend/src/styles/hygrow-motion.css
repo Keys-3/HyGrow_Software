@@ -196,8 +196,9 @@ input, textarea { caret-color: var(--hg-ink); }
     scrollbar-width:thin;
     justify-content:flex-start;
   }
-  [data-hg-scroll] [data-hygrow-rail-item] { --hg-zoom:1 !important; overflow:hidden; }
-  [data-hg-scroll] [data-hygrow-rail-action] { overflow:hidden; }
+  [data-hg-scroll] [data-hygrow-rail-item] { --hg-zoom:1 !important; }
+  [data-hg-scroll] [data-hygrow-rail-label],
+  [data-hg-scroll] [data-hygrow-rail-action] > [aria-hidden="true"] { display:none; }
 }
 [data-hygrow-rail-action] { text-decoration:none; transition:transform .14s ease,background-color .14s ease; }
 [data-hygrow-rail-action]:active { transform:scale(.95); }
