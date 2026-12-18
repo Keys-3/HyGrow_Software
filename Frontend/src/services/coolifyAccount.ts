@@ -259,11 +259,24 @@ export async function changeCoolifyPhone(phoneRegion: string, phoneNumber: strin
     { phoneRegion, phoneNumber, ...(currentPassword !== undefined && { currentPassword }) })).user);
 }
 
-export async function coolifyPhoneVerification(send = false, code?: string): Promise<NotificationContact> {
-  const response = await requestSignedInAccount('/phone/verify', send ? 'POST' : 'GET', send ? { code } : undefined);
-  const { configured, verified, address } = record(response.contact);
+type PhoneVerification = NotificationContact & {
+  challenge?: { businessPhone: string; message: string; expiresAt: string };
+};
+
+export async function coolifyPhoneVerification(start = false): Promise<PhoneVerification> {
+  const response = await requestSignedInAccount('/phone/verify', start ? 'POST' : 'GET', start ? { channel: 'whatsapp' } : undefined);
+  const { configured, verified, address, challenge } = record(response.contact);
   if (typeof configured !== 'boolean' || typeof verified !== 'boolean' || (address !== null && typeof address !== 'string')) {
     throw new Error('The account service returned an invalid phone verification status.');
+  }
+  if (start && !verified) {
+    const { businessPhone, message, expiresAt } = record(challenge);
+    if (!configured || !address || typeof businessPhone !== 'string' || !/^\+[1-9]\d{7,14}$/.test(businessPhone) ||
+        typeof message !== 'string' || !/^Verify my HyGrow number: [\w-]{22}$/.test(message) ||
+        typeof expiresAt !== 'string' || !Number.isFinite(Date.parse(expiresAt))) {
+      throw new Error('Could not prepare WhatsApp verification. Please try again.');
+    }
+    return { configured, verified, address, challenge: { businessPhone, message, expiresAt } };
   }
   return { configured, verified, address };
 }

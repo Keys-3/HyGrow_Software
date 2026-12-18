@@ -11,6 +11,8 @@ import { createPostgresContactRouter } from './routes/postgresContact.js';
 import { createPostgresGoogleAccountsRouter } from './routes/postgresGoogleAccounts.js';
 import { createPostgresMarketplaceRouter } from './routes/postgresMarketplace.js';
 import { createSensorNotificationsRouter } from './routes/sensorNotifications.js';
+import { createWhatsAppWebhookRouter } from './routes/whatsappWebhook.js';
+import { createWhatsAppVerification, whatsAppConfig } from './services/whatsappVerification.js';
 import { createCoolifyRuntime } from './services/coolifyRuntime.js';
 import { createDeviceCredentials } from './services/deviceCredentials.js';
 import { createDeviceSetupService } from './services/deviceSetup.js';
@@ -110,12 +112,16 @@ async function startCoolify() {
     });
     const senders = { email: sendEmail };
     const notifications = createSensorNotifications({ pool: runtime.pool, getRedis: runtime.getRedis, devices, senders });
+    const whatsapp = whatsAppConfig(process.env);
+    const phoneVerification = createWhatsAppVerification({ pool: runtime.pool, businessPhone: whatsapp?.businessPhone });
     const recovery = createAccountRecovery({
-      pool: runtime.pool, sendEmail, sendSms: senders.sms, publicOrigin: process.env.HYGROW_ACCOUNT_EMAIL_WEB_ORIGIN,
+      pool: runtime.pool, sendEmail, publicOrigin: process.env.HYGROW_ACCOUNT_EMAIL_WEB_ORIGIN,
       phoneVerification: {
-        status: async (account, queryable) => (await notifications.settings(account, queryable)).contacts.sms,
-        verify: async (account, code) => (await notifications.verify(account, 'sms', code)).contacts.sms,
-        forget: (uid, queryable) => queryable.query("DELETE FROM hygrow_notification_contacts WHERE uid = $1 AND channel = 'sms'", [uid]),
+        ...phoneVerification,
+        async forget(uid, client) {
+          await phoneVerification.forget(uid, client);
+          await client.query("DELETE FROM hygrow_notification_contacts WHERE uid = $1 AND channel = 'sms'", [uid]);
+        },
       },
     });
     let delivering = false;
@@ -137,6 +143,8 @@ async function startCoolify() {
         .catch(() => console.warn('Could not prune expired HyGrow account links.'));
       void runtime.pool.query('DELETE FROM hygrow_password_reset_codes WHERE expires_at <= now()')
         .catch(() => console.warn('Could not prune expired password reset codes.'));
+      void runtime.pool.query('DELETE FROM hygrow_whatsapp_verifications WHERE expires_at <= now()')
+        .catch(() => console.warn('Could not prune expired WhatsApp challenges.'));
       void marketplace.reconcileExpiredPayments().catch(() => console.warn('Could not reconcile expired Marketplace payments.'));
     }
     pruneSamples = setInterval(pruneExpiredData, 15 * 60_000).unref();
@@ -158,6 +166,7 @@ async function startCoolify() {
       marketplaceRouter: createPostgresMarketplaceRouter({ marketplace, authenticate: authenticateAccount, workspaceAccess: createAdminWorkspaceAccess(runtime.pool, 'market') }),
       contactRouter: createPostgresContactRouter({ getRedis: runtime.getRedis }),
       notificationRouter: createSensorNotificationsRouter({ authenticate: authenticateAccount, notifications, getRedis: runtime.getRedis }),
+      whatsappWebhookRouter: whatsapp && createWhatsAppWebhookRouter({ ...whatsapp, receive: phoneVerification.receive }),
       deviceRouter: createDeviceSetupRouter({
         database: async () => database,
         authenticate,

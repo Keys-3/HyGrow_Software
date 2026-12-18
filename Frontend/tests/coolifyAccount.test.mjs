@@ -76,6 +76,33 @@ function client(nextResponse, values = new Map(), { native = false, origin = coo
   return { api, calls, values, writes };
 }
 
+test('WhatsApp verification starts explicitly and only accepts a prefilled message for a phone number', async () => {
+  const contact = { configured: true, address: '+12025550123', verified: false };
+  const challenge = { businessPhone: '+12025550199', message: 'Verify my HyGrow number: ' + 'X'.repeat(22), expiresAt };
+  for (const native of [true, false]) {
+    let result = { ...contact };
+    const { api, calls, values } = client(async url => url.endsWith('/login') ? { body: { token, expiresAt, user } }
+      : { body: { contact: result } }, new Map(), { native });
+    await api.loginCoolifyAccount(user.email, 'a sufficient password');
+    assert.equal((await api.coolifyPhoneVerification()).verified, false);
+    assert.equal(calls[1].options.method, 'GET');
+    assert.equal(calls[1].options.body, undefined);
+    result = { ...contact, challenge };
+    assert.equal((await api.coolifyPhoneVerification(true)).challenge.message, challenge.message);
+    assert.ok(calls[2].url.endsWith('/api/account/phone/verify'));
+    assert.equal(calls[2].options.method, 'POST');
+    assert.deepEqual(JSON.parse(calls[2].options.body), { channel: 'whatsapp' });
+    assert.equal(calls[2].options.headers.Authorization, 'Bearer ' + token);
+    assert.ok(!JSON.stringify([...values]).includes(challenge.message));
+    for (const override of [{ businessPhone: 'https://example.test' }, { expiresAt: 'invalid' }, { message: 'Edited' }]) {
+      result = { ...contact, challenge: { ...challenge, ...override } };
+      await assert.rejects(api.coolifyPhoneVerification(true), /Could not prepare WhatsApp verification/);
+    }
+    result = { ...contact, verified: true };
+    assert.equal((await api.coolifyPhoneVerification()).verified, true);
+  }
+});
+
 test('Coolify verifies the saved web session through its same-origin API after opening a new tab', async () => {
   const first = client(async () => ({ body: { token, expiresAt, user } }));
   const profile = await first.api.loginCoolifyAccount(user.email, 'a sufficient password');

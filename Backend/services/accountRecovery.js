@@ -185,12 +185,18 @@ export function createAccountRecovery({ pool, sendEmail, sendSms, phoneVerificat
     },
 
     async phoneStatus(token, body) {
-      if (body !== undefined) validateFields(body, ['code']);
+      if (body !== undefined) {
+        validateFields(body, ['channel']);
+        if (body.channel !== 'whatsapp') throw new HttpError(400, 'Update HyGrow to verify with WhatsApp.');
+        if (!phoneVerification) throw new HttpError(503, 'WhatsApp verification is unavailable.');
+        return withSignedInAccount(token, (client, account, sessionHash) =>
+          phoneVerification.start(account, client, sessionHash));
+      }
       const { uid } = await signedIn(pool, requireToken(token));
       const { rows: [account] } = await pool.query(`SELECT ${accountColumns} FROM hygrow_accounts WHERE uid = $1`, [uid]);
       if (!account) throw new HttpError(401, 'Sign in to continue.');
       if (!phoneVerification) return { address: account.phone, verified: false, configured: false };
-      return body === undefined ? phoneVerification.status(account) : phoneVerification.verify(account, body.code);
+      return phoneVerification.status(account);
     },
 
     async resetCodeMethods(token) {

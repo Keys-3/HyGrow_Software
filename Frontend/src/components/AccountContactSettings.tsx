@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Platform, StyleSheet, Text, TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
+import { AppState, Linking, Platform, StyleSheet, Text, TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
 import { CheckCircle2 } from 'lucide-react-native';
 import type { User } from '../store/slices/authSlice';
 import {
@@ -17,7 +17,7 @@ import SurfaceDialog from './SurfaceDialog';
 
 type Contact = 'email' | 'phone';
 type Dialog = { contact: Contact; action: 'edit' | 'verify' };
-type SmsContact = Awaited<ReturnType<typeof coolifyPhoneVerification>>;
+type PhoneContact = Awaited<ReturnType<typeof coolifyPhoneVerification>>;
 
 export function AccountContactSettings({ user, editingProfile, rowStyle, onProfile }: {
   user: User;
@@ -34,21 +34,62 @@ export function AccountContactSettings({ user, editingProfile, rowStyle, onProfi
   const [feedback, setFeedback] = useState('');
   const [complete, setComplete] = useState('');
   const [verificationSent, setVerificationSent] = useState(false);
-  const [smsContact, setSmsContact] = useState<SmsContact>();
-  const [code, setCode] = useState('');
+  const [phoneContact, setPhoneContact] = useState<PhoneContact>();
+  const [challenge, setChallenge] = useState<PhoneContact['challenge']>();
+  const [waiting, setWaiting] = useState(false);
   const pending = useRef(false);
   const requiresGoogle = user.hasPassword === false && user.googleLinked === true;
   const phoneAddress = (user.phone ?? '').replace(/[\s()-]/g, '');
-  const phoneVerified = smsContact?.address === phoneAddress && smsContact.verified;
+  const phoneVerified = phoneContact?.address === phoneAddress && phoneContact.verified;
 
   useEffect(() => {
     if (!user.phone || editingProfile) return;
     let active = true;
     coolifyPhoneVerification().then(contact => {
-      if (active) setSmsContact(previous => previous?.verified && previous.address === phoneAddress ? previous : contact);
+      if (active) setPhoneContact(previous => previous?.verified && previous.address === phoneAddress ? previous : contact);
     }).catch(() => {});
     return () => { active = false; };
   }, [editingProfile, user.id, user.phone, phoneAddress]);
+
+  useEffect(() => {
+    if (!challenge) return;
+    const deadline = Date.parse(challenge.expiresAt);
+    let active = true;
+    let checking = false;
+    async function refresh() {
+      if (checking || pending.current || AppState.currentState === 'background') return;
+      checking = true;
+      // The user may return from WhatsApp after expiry with a message already accepted.
+      const expired = Date.now() >= deadline;
+      try {
+        const contact = await coolifyPhoneVerification();
+        if (!active || pending.current) return;
+        if (contact.verified && contact.address === phoneAddress) {
+          setPhoneContact(contact);
+          setChallenge(undefined);
+          setFeedback('');
+          setComplete('Phone number verified.');
+        } else if (expired) {
+          setChallenge(undefined);
+          setFeedback('This code expired. Generate a new code to try again.');
+        }
+      } catch {
+        if (active && expired && !pending.current) {
+          setChallenge(undefined);
+          setFeedback('Reconnect to check your number or generate a new code.');
+        }
+      } finally { checking = false; }
+    }
+    const expiry = setTimeout(refresh, Math.max(0, deadline - Date.now()));
+    const poll = setInterval(refresh, 5000);
+    const resume = AppState.addEventListener('change', state => { if (state === 'active') void refresh(); });
+    return () => {
+      active = false;
+      clearTimeout(expiry);
+      clearInterval(poll);
+      resume.remove();
+    };
+  }, [challenge, phoneAddress]);
 
   async function run(action: () => Promise<void>) {
     if (pending.current) return;
@@ -64,7 +105,7 @@ export function AccountContactSettings({ user, editingProfile, rowStyle, onProfi
     setEmail('');
     setPhone(mobileNumberParts(user));
     setPassword('');
-    setCode('');
+    setChallenge(undefined);
     setFeedback('');
     setComplete('');
     setVerificationSent(false);
@@ -74,7 +115,7 @@ export function AccountContactSettings({ user, editingProfile, rowStyle, onProfi
   const close = () => {
     if (pending.current) return;
     setPassword('');
-    setCode('');
+    setChallenge(undefined);
     setDialog(undefined);
   };
 
@@ -116,19 +157,32 @@ export function AccountContactSettings({ user, editingProfile, rowStyle, onProfi
     else setVerificationSent(true);
   });
 
-  const verifyPhone = (enteredCode?: string) => void run(async () => {
-    const contact = await coolifyPhoneVerification(true, enteredCode);
-    setSmsContact(contact);
-    if (contact.verified && contact.address === phoneAddress) setComplete('Phone number verified.');
-    else setVerificationSent(true);
+  const verifyPhone = (start: boolean) => void run(async () => {
+    const { challenge: next, ...contact } = await coolifyPhoneVerification(start);
+    if (contact.address !== phoneAddress) throw new Error('Your phone number changed. Reopen Account to continue.');
+    setPhoneContact(contact);
+    if (contact.verified) {
+      setChallenge(undefined);
+      setComplete('Phone number verified.');
+    } else if (next) {
+      setWaiting(false);
+      setChallenge(next);
+    } else setWaiting(true);
+  });
+
+  const openWhatsApp = () => void run(async () => {
+    if (!challenge || Date.parse(challenge.expiresAt) <= Date.now()) return;
+    const link = 'https://wa.me/' + challenge.businessPhone.slice(1) + '?text=' + encodeURIComponent(challenge.message);
+    try { await Linking.openURL(link); }
+    catch { throw new Error('Could not open WhatsApp. Copy the message above and send it manually.'); }
   });
 
   const input = [styles.input, { backgroundColor: theme.surface, borderColor: theme.borderStrong, color: theme.text }];
   const copy = [typography.bodySmall, { color: theme.textSecondary }];
   const button = (label: string, onPress: () => void, options: {
-    primary?: boolean; google?: boolean; disabled?: boolean; accessibilityLabel?: string;
+    primary?: boolean; google?: boolean; disabled?: boolean; accessibilityLabel?: string; paired?: boolean;
   } = {}) => <PressableScale accessibilityRole="button" accessibilityLabel={options.accessibilityLabel}
-    disabled={busy || options.disabled} onPress={onPress} style={[styles.button, {
+    disabled={busy || options.disabled} onPress={onPress} style={[styles.button, options.paired && styles.paired, {
       borderColor: options.primary ? theme.action : theme.borderStrong,
       backgroundColor: options.primary ? theme.action : theme.surface,
       opacity: busy || options.disabled ? 0.55 : 1,
@@ -159,7 +213,7 @@ export function AccountContactSettings({ user, editingProfile, rowStyle, onProfi
     {dialog && title && <SurfaceDialog title={title} testID="account-contact-dialog" onClose={close} keyboardAware>
       {complete ? <>
         <Text accessibilityLiveRegion="polite" style={copy}>{complete}</Text>
-        <View style={styles.actions}>{button('Done', close, { primary: true })}</View>
+        <View style={[styles.actions, dialog.contact === 'phone' && styles.centerActions]}>{button('Done', close, { primary: true })}</View>
       </> : dialog.action === 'edit' ? <>
         {dialog.contact === 'email' ? <>
           <Text style={copy}>Approve the change from both inboxes before signing in with your new email.</Text>
@@ -191,19 +245,29 @@ export function AccountContactSettings({ user, editingProfile, rowStyle, onProfi
           {button(verificationSent ? 'Resend link' : 'Send verification link', sendEmail, { primary: !verificationSent })}
           {verificationSent && button('Check verification', () => void run(checkEmail), { primary: true })}
         </View>
-      </> : smsContact?.configured === false ? <>
-        <Text style={copy}>SMS verification is currently unavailable.</Text>
-        <View style={styles.actions}>{button('Done', close, { primary: true })}</View>
-      </> : <>
+      </> : phoneContact?.configured === false ? <>
+        <Text style={copy}>WhatsApp verification is unavailable right now. Your number is saved.</Text>
+        <View style={[styles.actions, styles.centerActions]}>{button('Done', close, { primary: true })}</View>
+      </> : challenge ? <>
         <Text accessibilityLiveRegion="polite" style={copy}>
-          {verificationSent ? 'Enter the six-digit code sent to ' : 'Send a six-digit code to '}{user.phone}.
+          Send the prefilled message from {phoneAddress}, then return here. HyGrow will check automatically.
         </Text>
-        {verificationSent && <TextInput accessibilityLabel="Verification code" placeholder="Six-digit code"
-          placeholderTextColor={theme.textMuted} value={code} onChangeText={value => setCode(value.replace(/\D/g, '').slice(0, 6))}
-          editable={!busy} keyboardType="number-pad" autoComplete="sms-otp" maxLength={6} style={input} />}
-        <View style={styles.actions}>
-          {button(verificationSent ? 'Resend code' : 'Send code', () => verifyPhone(), { primary: !verificationSent })}
-          {verificationSent && button('Verify code', () => verifyPhone(code), { primary: true, disabled: !/^\d{6}$/.test(code) })}
+        <View style={[styles.preview, { backgroundColor: theme.surface, borderColor: theme.borderStrong }]}>
+          <Text selectable style={copy}>HyGrow · {challenge.businessPhone}</Text>
+          <Text selectable style={[typography.bodySmall, { color: theme.text }]}>{challenge.message}</Text>
+        </View>
+        <View style={[styles.actions, styles.centerActions]}>
+          {button('Check verification', () => verifyPhone(false), { paired: true })}
+          {button('Open WhatsApp', openWhatsApp, { primary: true, paired: true })}
+        </View>
+        {waiting && !feedback && <Text accessibilityLiveRegion="polite" style={[copy, styles.waiting]}>
+          Still waiting. Check that you sent the message without editing it.
+        </Text>}
+      </> : <>
+        <Text style={copy}>Use WhatsApp on {phoneAddress} to send a one-time code to HyGrow. The code expires in 10 minutes.</Text>
+        <View style={[styles.actions, styles.centerActions]}>
+          {button('Cancel', close, { paired: true })}
+          {button(busy ? 'Please wait…' : 'Generate code', () => verifyPhone(true), { primary: true, paired: true })}
         </View>
       </>}
       {feedback && <Text accessibilityRole="alert" style={[typography.bodySmall, { color: theme.danger }]}>{feedback}</Text>}
@@ -212,6 +276,10 @@ export function AccountContactSettings({ user, editingProfile, rowStyle, onProfi
 }
 
 const styles = StyleSheet.create({
+  centerActions: { justifyContent: 'center' },
+  paired: { flexBasis: 136, flexGrow: 1, maxWidth: 196, paddingHorizontal: spacing.sm },
+  waiting: { textAlign: 'center' },
+  preview: { padding: spacing.sm, gap: spacing.xs, borderWidth: 1, borderRadius: borderRadius.md },
   actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.sm, marginTop: spacing.xs },
   input: { ...typography.body, minHeight: 48, borderWidth: 1, borderRadius: borderRadius.md, paddingHorizontal: spacing.md },
   button: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', maxWidth: '100%',

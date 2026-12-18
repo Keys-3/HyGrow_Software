@@ -5,7 +5,7 @@ import { errorHandler } from './utils/errors.js';
 
 export function createCoolifyApp(runtime, {
   accountRouter, googleRouter, deviceRouter, aiRouter, marketplaceRouter, contactRouter,
-  notificationRouter, adminRouter, telemetryArchive, origins = process.env.ALLOWED_ORIGINS,
+  notificationRouter, whatsappWebhookRouter, adminRouter, telemetryArchive, origins = process.env.ALLOWED_ORIGINS,
   behindCoolifyProxy = false,
 } = {}) {
   const app = express();
@@ -27,6 +27,7 @@ export function createCoolifyApp(runtime, {
     const [readiness, mongo] = await Promise.all([runtime.checkReadiness(), telemetryArchive?.checkReadiness()]);
     res.status(readiness.ready ? 200 : 503).json(mongo === undefined ? readiness : { ...readiness, mongo });
   });
+  if (whatsappWebhookRouter) app.use('/api/whatsapp/webhook', whatsappWebhookRouter);
   if (notificationRouter) app.use('/api/account/notifications', express.json({ limit: '4kb', strict: true }), notificationRouter);
   if (googleRouter) app.use('/api/account', googleRouter);
   if (adminRouter) app.use('/api/account/admin', adminRouter);

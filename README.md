@@ -84,6 +84,7 @@ With development PostgreSQL and Redis running, choose **8** to create `Backend/.
 | Contributing | [Repository working guide](AGENTS.md) · [Development and backup guide](docs/DEVELOPMENT.md) |
 | App | [Frontend structure and setup](Frontend/README.md) · [App security](Frontend/SECURITY.md) · [Native device module](Frontend/native/modules/hygrow-device/README.md) |
 | API | [Backend setup and API reference](Backend/README.md) · [Ask HyGrow capabilities and evaluation](docs/ASK_HYGROW.md) |
+| Phone verification | [Set up incoming WhatsApp verification with Meta and Coolify](docs/WHATSAPP.md) |
 | Growing and devices | [Pairing, telemetry, and crop records](docs/TELEMETRY.md) · [Crop profiles and photo credits](docs/CROP_PROFILES.md) · [Firmware updates](docs/TELEMETRY.md#firmware-updates) |
 | Deployment | [Coolify operations and storage](docs/COOLIFY.md) · [Docker services and environment](docs/DOCKER.md) |
 

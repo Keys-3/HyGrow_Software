@@ -74,6 +74,17 @@ export const postgresAccountsSchema = `
   CREATE INDEX IF NOT EXISTS hygrow_account_sessions_account_uid ON hygrow_account_sessions (account_uid);
   CREATE INDEX IF NOT EXISTS hygrow_account_sessions_expires_at ON hygrow_account_sessions (expires_at);
   ALTER TABLE hygrow_account_sessions ADD COLUMN IF NOT EXISTS reauthenticated_at timestamptz;
+  CREATE TABLE IF NOT EXISTS hygrow_whatsapp_verifications (
+    account_uid uuid PRIMARY KEY REFERENCES hygrow_accounts(uid) ON DELETE CASCADE,
+    address text NOT NULL,
+    session_hash varchar(64) REFERENCES hygrow_account_sessions(token_hash) ON DELETE CASCADE,
+    code_hash text UNIQUE,
+    created_at timestamptz NOT NULL,
+    expires_at timestamptz,
+    verified_at timestamptz,
+    CHECK ((verified_at IS NULL AND session_hash IS NOT NULL AND code_hash IS NOT NULL AND expires_at IS NOT NULL)
+        OR (verified_at IS NOT NULL AND session_hash IS NULL AND code_hash IS NULL AND expires_at IS NULL))
+  );
   CREATE TABLE IF NOT EXISTS hygrow_account_email_links (
     token_hash text PRIMARY KEY CHECK (token_hash ~ '^[0-9a-f]{64}$'),
     account_uid uuid NOT NULL REFERENCES hygrow_accounts(uid) ON DELETE CASCADE,

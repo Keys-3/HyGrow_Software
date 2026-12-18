@@ -49,7 +49,9 @@ Adapted from the Department of Posts, Ministry of Communications, Government of 
 
 With SMTP configured, the API sends a welcome email after password or Google signup. Use port 465 for implicit TLS. Other ports require STARTTLS, including the default port 587. Set `HYGROW_ACCOUNT_EMAIL_WEB_ORIGIN` to the public HTTPS web origin to include a link to the app. Notification verification and sensor alerts use the same email transport.
 
-Account recovery uses the same SMTP configuration. Manage or verify contact details under **Settings → Account**. A sign-in email change requires approval from both inboxes. **Forgot password** on the sign-in page sends a reset link valid for 20 minutes. Inside **Sign-in and security**, it sends a six-digit code to a verified contact. Codes expire in 10 minutes and are tied to the signed-in session. A successful reset revokes all sessions. Phone verification and phone recovery require an SMS sender. The current deployment configures email delivery only.
+Account recovery uses the same SMTP configuration. Manage or verify contact details under **Settings → Account**. A sign-in email change requires approval from both inboxes. **Forgot password** on the sign-in page sends a reset link valid for 20 minutes. Inside **Sign-in and security**, it sends a six-digit code to a verified email address. Codes expire in 10 minutes and are tied to the signed-in session. A successful reset revokes all sessions.
+
+[Incoming WhatsApp verification](../docs/WHATSAPP.md) verifies the saved phone number only. An authenticated `POST /api/account/phone/verify` with `{"channel":"whatsapp"}` prepares a one-time message. The user sends it to the business number. Meta delivers it to `/api/whatsapp/webhook`. The app reads the status with `GET /api/account/phone/verify`. This flow sends no outbound messages and grants no password recovery or notification permissions.
 
 `POST /api/contact` accepts `subject`, `text`, `replyTo`, and an optional inline image attachment. `SUPPORT_EMAIL` selects the destination. The form uses SMTP settings on the server. Keep SMTP, database, and provider credentials in backend configuration.
 
