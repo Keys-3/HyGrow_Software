@@ -14,8 +14,8 @@ import {
   Camera,
   Users,
 } from 'lucide-react-native';
-import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
-import { useEffect, useMemo, useState } from 'react';
+import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent, type PointerEvent } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import useAppStore from '../store/useAppStore';
 import { useThemeColors } from '../theme/theme';
@@ -24,6 +24,14 @@ import { useNavigationTransition } from './transitions/ScreenTransitionProvider'
 
 const navIcons = { management: Users, dashboard: House, ai: Bot, plants: Camera, inventory: Boxes, market: ShoppingBag, cart: ShoppingCart, orders: ClipboardList, settings: Settings };
 const isWeb = Platform.OS === 'web';
+
+// The hit areas stay fixed. Only their circular faces follow the pointer.
+function resetMagnification(group: HTMLElement | null) {
+  group?.querySelectorAll<HTMLElement>('[data-hygrow-rail-item]').forEach(link => {
+    link.style.removeProperty('--hg-zoom');
+    delete link.dataset.hgNear;
+  });
+}
 
 interface FloatingTooltipProps {
   visible?: boolean;
@@ -75,10 +83,15 @@ export function Sidebar() {
   const { width, height } = useWindowDimensions();
   const { railWidth, itemSize, inset } = getDesktopSidebarMetrics(width);
   const user = useAppStore((state) => state.user);
+  const farmerFeatures = useAppStore((state) => state.farmerFeatures);
+  const navItems = user ? getPrimaryNavigation(user.role, farmerFeatures) : [];
   const tightHeight = height < (user?.role === 'admin' ? 720 : 640);
   const tapSize = tightHeight ? 44 : itemSize;
-  const iconSize = Math.round(tapSize * 0.46);
-  const farmerFeatures = useAppStore((state) => state.farmerFeatures);
+  const slot = isWeb ? Math.max(44, Math.min(tapSize + 20,
+    Math.floor((height - 3 * tapSize - (tightHeight ? 76 : 108)) / Math.max(1, navItems.length)))) : tapSize;
+  const face = isWeb ? Math.min(44, Math.floor(slot / 1.53)) : tapSize;
+  const iconSize = isWeb ? Math.max(18, Math.round(face / 2)) : Math.round(tapSize * 0.46);
+  const pointerGroup = useRef<HTMLElement | null>(null);
   const isDarkMode = useAppStore((state) => state.isDarkMode);
   const toggleTheme = useThemeSwitch();
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
@@ -88,6 +101,8 @@ export function Sidebar() {
 
   useEffect(() => {
     const clearLabels = () => {
+      resetMagnification(pointerGroup.current);
+      pointerGroup.current = null;
       setHoveredKey(null);
       setKeyboardFocusLabel(null);
       setTouchFocusLabel(null);
@@ -106,7 +121,7 @@ export function Sidebar() {
       window.removeEventListener('blur', clearLabels);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [pathname]);
+  }, [pathname, slot, user?.role]);
 
   const styles = useMemo(() => createStyles(themeColors, railWidth, tapSize, tightHeight, inset), [themeColors, railWidth, tapSize, tightHeight, inset]);
 
@@ -114,13 +129,27 @@ export function Sidebar() {
     return null;
   }
 
-  const navItems = getPrimaryNavigation(user.role, farmerFeatures);
   const activeIndex = navItems.findIndex(item => isPrimaryDestinationActive(item, pathname, user.role));
-  const itemGap = tightHeight ? 4 : 8;
+  const itemGap = isWeb ? 0 : tightHeight ? 4 : 8;
   const home = navItems[0];
   const userInitial = (user.name || user.email || 'H').charAt(0).toUpperCase();
   const magnifierLabel = touchFocusLabel ?? hoveredKey ?? keyboardFocusLabel;
   const magnifierIndex = navItems.findIndex(item => item.name === magnifierLabel);
+
+  const followPointer = (event: PointerEvent) => {
+    if (event.nativeEvent.pointerType === 'touch') return;
+    const group = event.currentTarget as unknown as HTMLElement;
+    pointerGroup.current = group;
+    const y = event.nativeEvent.clientY - group.getBoundingClientRect().top;
+    // Only moving to a different link needs a React update.
+    group.querySelectorAll<HTMLElement>('[data-hygrow-rail-item]').forEach((link, index) => {
+      const distance = (y - (index + 0.5) * slot) / (slot * 0.81);
+      const scale = 1 + 0.75 * Math.exp(-distance * distance);
+      link.style.setProperty('--hg-zoom', scale.toFixed(3));
+      if (scale > 1.12) link.dataset.hgNear = 'true';
+      else delete link.dataset.hgNear;
+    });
+  };
 
   const navigate = (event: GestureResponderEvent, href: string, name: string, mode: 'sidebar' | 'section' = 'sidebar') => {
     if (isWeb && event) {
@@ -132,7 +161,8 @@ export function Sidebar() {
   };
 
   return (
-    <View style={styles.floatingContainer} {...(isWeb && { dataSet: { hygrowRail: 'true' } })}>
+    <View style={styles.floatingContainer} {...(isWeb && { dataSet: { hygrowRail: 'true',
+      hgScroll: height < 44 * (navItems.length + 3) + 62 ? 'true' : undefined } })}>
       {/* Brand Header */}
       <View style={styles.header}>
         <Pressable
@@ -167,11 +197,15 @@ export function Sidebar() {
           role={isWeb ? 'navigation' : undefined}
           accessibilityLabel="Primary navigation"
           testID="desktop-primary-navigation"
+          {...(isWeb && {
+            onPointerMove: followPointer,
+            onPointerLeave: () => {
+              resetMagnification(pointerGroup.current);
+              pointerGroup.current = null;
+              setHoveredKey(null);
+            },
+          })}
         >
-          {isWeb && activeIndex >= 0 && (
-            <View aria-hidden pointerEvents="none" testID="desktop-sidebar-selection"
-              style={{ transform: [{ translateY: activeIndex * (tapSize + itemGap) + (tapSize - 18) / 2 }] }} />
-          )}
           {navItems.map((item, index) => {
             const Icon = navIcons[item.key];
             const isActive = index === activeIndex;
@@ -190,6 +224,8 @@ export function Sidebar() {
                   onHoverOut={() => setHoveredKey((current) => current === item.name ? null : current)}
                   onFocus={(event) => {
                     if (Platform.OS !== 'web' || (event.currentTarget as unknown as HTMLElement).matches(':focus-visible')) {
+                      resetMagnification(pointerGroup.current);
+                      setHoveredKey(null);
                       setKeyboardFocusLabel(item.name);
                     }
                   }}
@@ -198,7 +234,7 @@ export function Sidebar() {
                   onPressOut={() => setTouchFocusLabel(null)}
                   style={StyleSheet.flatten([
                     styles.navItem,
-                    { zIndex: isTop ? 30 : 1 },
+                    { height: slot, zIndex: isTop ? 30 : 1 },
                   ])}
                   {...(isWeb && {
                     dataSet: { hygrowRailItem: 'true', hgHighlighted: isTop ? 'true' : undefined,
@@ -209,14 +245,9 @@ export function Sidebar() {
                   <View
                     style={[
                       styles.iconWrap,
-                      isTop && styles.iconWrapTop,
-                      !isTop && isActive && styles.iconWrapActive,
-                      Platform.select({
-                        web: {
-                          boxShadow: 'none',
-                        } as any,
-                        default: {},
-                      }),
+                      { width: face, height: face, borderRadius: face / 2 },
+                      !isWeb && isTop && styles.iconWrapTop,
+                      !isWeb && !isTop && isActive && styles.iconWrapActive,
                     ]}
                     {...(isWeb && { dataSet: { hygrowRailIcon: 'true' } })}
                   >
@@ -239,7 +270,8 @@ export function Sidebar() {
                     style={[
                       styles.magnifyLabel,
                       {
-                        left: (railWidth + tapSize) / 2 + 10,
+                        top: (slot - 38) / 2,
+                        left: isWeb ? (tapSize - face) / 2 + face + 14 : (railWidth + tapSize) / 2 + 10,
                         opacity: isTop ? 1 : 0,
                         transform: [{ translateX: isTop ? 0 : -8 }],
                         zIndex: isTop ? 40 : 2,
@@ -318,10 +350,10 @@ const createStyles = (colors: any, railWidth: number, itemSize: number, tightHei
     floatingContainer: {
       position: Platform.OS === 'web' ? 'fixed' : 'absolute',
       left: inset,
-      top: 12,
-      bottom: 12,
+      top: isWeb ? '50%' : 12,
+      bottom: isWeb ? undefined : 12,
       width: railWidth,
-      borderRadius: colors.isDarkMode ? 16 : 24,
+      borderRadius: railWidth / 2,
       backgroundColor: colors.surface,
       borderWidth: 1,
       borderColor: colors.border,
@@ -335,10 +367,8 @@ const createStyles = (colors: any, railWidth: number, itemSize: number, tightHei
     header: {
       width: '100%',
       alignItems: 'center',
-      paddingTop: tightHeight ? 4 : 12,
+      paddingTop: tightHeight ? 8 : 14,
       paddingBottom: tightHeight ? 4 : 12,
-      borderBottomWidth: 1,
-      borderBottomColor: colors.border,
       position: 'relative',
       overflow: 'visible',
     },
@@ -369,7 +399,7 @@ const createStyles = (colors: any, railWidth: number, itemSize: number, tightHei
       borderColor: colors.surface,
     },
     navContainer: {
-      flex: 1,
+      flex: isWeb ? undefined : 1,
       width: '100%',
       paddingVertical: tightHeight ? 4 : 12,
       alignItems: 'center',
@@ -386,7 +416,7 @@ const createStyles = (colors: any, railWidth: number, itemSize: number, tightHei
     navItem: {
       width: itemSize,
       height: itemSize,
-      borderRadius: colors.isDarkMode ? 8 : 12,
+      borderRadius: itemSize / 2,
       flexDirection: 'row',
       justifyContent: 'center',
       alignItems: 'center',
@@ -406,7 +436,7 @@ const createStyles = (colors: any, railWidth: number, itemSize: number, tightHei
       position: 'absolute',
       justifyContent: 'center',
       alignItems: 'center',
-      backgroundColor: 'transparent',
+      backgroundColor: isWeb ? undefined : 'transparent',
     },
     iconWrapTop: {
       backgroundColor: colors.activeTint,
@@ -424,9 +454,7 @@ const createStyles = (colors: any, railWidth: number, itemSize: number, tightHei
       height: 38,
       paddingHorizontal: 14,
       borderRadius: 12,
-      borderWidth: 1,
-      borderColor: colors.borderActive,
-      backgroundColor: colors.isDarkMode ? colors.surfaceLight : colors.activeTint,
+      backgroundColor: colors.isDarkMode ? '#353535' : '#10241B',
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
@@ -444,11 +472,11 @@ const createStyles = (colors: any, railWidth: number, itemSize: number, tightHei
       width: 10,
       height: 10,
       borderRadius: 2,
-      backgroundColor: colors.isDarkMode ? colors.surfaceLight : colors.activeTint,
+      backgroundColor: colors.isDarkMode ? '#353535' : '#10241B',
       transform: [{ rotate: '45deg' }],
     },
     magnifyLabelText: {
-      color: colors.text,
+      color: '#FFFFFF',
       fontSize: 15,
       lineHeight: 18,
       fontWeight: '700',
@@ -461,15 +489,13 @@ const createStyles = (colors: any, railWidth: number, itemSize: number, tightHei
       paddingVertical: 8,
       alignItems: 'center',
       gap: 8,
-      borderTopWidth: 1,
-      borderTopColor: colors.border,
       position: 'relative',
       overflow: 'visible',
     },
     themeButton: {
       width: itemSize,
       height: itemSize,
-      borderRadius: 12,
+      borderRadius: itemSize / 2,
       backgroundColor: colors.surfaceLight,
       justifyContent: 'center',
       alignItems: 'center',

@@ -22,6 +22,10 @@ function mountSidebar(width = 1200) {
   const modules = {
     'react/jsx-runtime': { jsx, jsxs: jsx },
     react: {
+      useRef: initial => {
+        const slot = stateIndex++;
+        return state[slot] ??= { current: initial };
+      },
       useMemo: compute => compute(),
       useEffect: effect => {
         if (mounted) return;
@@ -61,6 +65,10 @@ function mountSidebar(width = 1200) {
     window,
     document,
     visits,
+    primary() {
+      stateIndex = 0;
+      return find(exports.Sidebar({}), element => element?.props?.testID === 'desktop-primary-navigation').props;
+    },
     dashboard(name = 'Dashboard') {
       stateIndex = 0;
       const tree = exports.Sidebar({});
@@ -142,6 +150,37 @@ test('the hovered icon and its neighbours follow the pointer without moving link
   assert.deepEqual(distances(), [undefined, '2', '1', '0', '1']);
   sidebar.dashboard('Inventory').trigger.onHoverOut();
   assert.ok(distances().every(value => value === undefined));
+  sidebar.unmount();
+});
+
+test('the rail zooms continuously by pointer distance and resets transient styles on exit and blur', () => {
+  const sidebar = mountSidebar();
+  const nav = sidebar.primary();
+  const links = Array.from({ length: 5 }, () => {
+    const style = new Map();
+    return { dataset: {}, style: { setProperty: style.set.bind(style), removeProperty: style.delete.bind(style) },
+      zoom: () => Number(style.get('--hg-zoom') ?? 1) };
+  });
+  const slot = sidebar.dashboard().trigger.style.height;
+  const currentTarget = { getBoundingClientRect: () => ({ top: 50 }), querySelectorAll: () => links };
+  const move = (index, pointerType = 'mouse') => nav.onPointerMove({
+    currentTarget, nativeEvent: { clientY: 50 + (index + 0.5) * slot, pointerType },
+  });
+  move(2, 'touch');
+  assert.ok(links.every(link => link.zoom() === 1));
+  move(2);
+  assert.equal(links[2].zoom(), 1.75);
+  assert.equal(links[1].zoom(), links[3].zoom());
+  assert.equal(links[1].dataset.hgNear, 'true');
+  assert.ok(links[1].zoom() > links[0].zoom());
+  move(2.5);
+  assert.equal(links[2].zoom(), links[3].zoom());
+  assert.ok(links[2].zoom() > 1.4 && links[2].zoom() < 1.75);
+  nav.onPointerLeave();
+  assert.ok(links.every(link => link.zoom() === 1 && !link.dataset.hgNear));
+  move(1);
+  sidebar.window.dispatchEvent(new Event('blur'));
+  assert.ok(links.every(link => link.zoom() === 1));
   sidebar.unmount();
 });
 
