@@ -348,7 +348,9 @@ export function createPostgresMarketplace(pool, razorpay) {
      RETURNING listing_id`, [owner, listingId, count]);
   const paymentResult = checkout => ({
     id: checkout.id, status: checkout.status, amount: checkout.amount_paise,
-    ...(checkout.status === 'pending' && { url: checkout.url }),
+    ...(checkout.status === 'pending' && (checkout.gateway_id.startsWith('order_')
+      ? { order_id: checkout.gateway_id, currency: 'INR', keyId: razorpay.keyId }
+      : { url: checkout.url })),
     ...(checkout.status === 'paid' && { orderIds: checkout.order_ids }),
   });
   function requireRazorpay() {
@@ -360,9 +362,9 @@ export function createPostgresMarketplace(pool, razorpay) {
       "SELECT 1 FROM hygrow_market_payment_checkouts WHERE customer_id = $1 AND status = 'pending'", [owner]);
     if (rowCount) throw new HttpError(409, 'Finish or wait for the existing Razorpay checkout before placing another order.');
   }
-  async function reconcilePayment(checkout) {
+  async function reconcilePayment(checkout, verifiedPaymentId) {
     if (checkout.status !== 'pending') return paymentResult(checkout);
-    const outcome = await razorpay.inspect(checkout);
+    const outcome = await razorpay.inspect(checkout, verifiedPaymentId);
     if (outcome.status === 'pending') return paymentResult(checkout);
     return transaction(pool, async client => {
       const { rows: [locked] } = await client.query('SELECT * FROM hygrow_market_payment_checkouts WHERE id = $1 FOR UPDATE', [checkout.id]);
@@ -388,7 +390,7 @@ export function createPostgresMarketplace(pool, razorpay) {
 
   return {
     onlinePayments: Boolean(razorpay),
-    async createPayment(user, body, actor) {
+    async createPayment(user, body, actor, standard = false) {
       const owner = userId(user, 'customer');
       requireRazorpay();
       const fromCart = Object.hasOwn(body ?? {}, 'items');
@@ -422,14 +424,15 @@ export function createPostgresMarketplace(pool, razorpay) {
           await client.query('UPDATE hygrow_market_inventory SET quantity = quantity - $2, updated_at = now() WHERE id = $1',
             [item.id, input.quantity]);
         }
+        if (standard && amount < 100) throw new HttpError(400, 'Online checkout requires at least ₹1.');
         if (amount > 1_000_000_000) throw new HttpError(400, 'Order total is too large.');
         const id = randomUUID();
         const expiresAt = Date.now() + 30 * 60_000;
-        const link = await razorpay.create(id, amount, expiresAt);
+        const gateway = standard ? await razorpay.createOrder(id, amount) : await razorpay.create(id, amount, expiresAt);
         const { rows: [created] } = await client.query(`INSERT INTO hygrow_market_payment_checkouts
           (id, customer_id, actor_id, request_hash, amount_paise, gateway_id, url, expires_at, lines, from_cart)
           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-        [id, owner, actor ?? owner, hash, amount, link.id, link.short_url, new Date(expiresAt), JSON.stringify(lines), fromCart]);
+        [id, owner, actor ?? owner, hash, amount, gateway.id, gateway.short_url ?? '', new Date(expiresAt), JSON.stringify(lines), fromCart]);
         for (const { item } of lines) await client.query(
           'INSERT INTO hygrow_market_payment_holds (checkout_id, inventory_id) VALUES ($1,$2)', [id, item.id]);
         return paymentResult(created);
@@ -441,6 +444,16 @@ export function createPostgresMarketplace(pool, razorpay) {
       const { rows: [checkout] } = await pool.query('SELECT * FROM hygrow_market_payment_checkouts WHERE id = $1 AND customer_id = $2',
         [uuid(id, 'checkout ID'), owner]);
       return reconcilePayment(requireRow(checkout, 'Checkout'));
+    },
+    async verifyPayment(user, id, body) {
+      const owner = userId(user, 'customer');
+      requireRazorpay();
+      const { rows: [row] } = await pool.query('SELECT * FROM hygrow_market_payment_checkouts WHERE id = $1 AND customer_id = $2',
+        [uuid(id, 'checkout ID'), owner]);
+      const checkout = requireRow(row, 'Checkout');
+      const paymentId = razorpay.verifyOrderSignature(checkout.gateway_id, body);
+      if (checkout.status === 'paid' && checkout.payment_id !== paymentId) throw new HttpError(400, 'Payment does not match the captured order.');
+      return reconcilePayment(checkout, paymentId);
     },
     async pendingPayment(user) {
       const owner = userId(user, 'customer');
@@ -460,7 +473,17 @@ export function createPostgresMarketplace(pool, razorpay) {
       if (!razorpay) return;
       const { rows } = await pool.query(`SELECT * FROM hygrow_market_payment_checkouts
         WHERE status = 'pending' AND expires_at <= now() ORDER BY expires_at LIMIT 20`);
-      await Promise.allSettled(rows.map(reconcilePayment));
+      await Promise.allSettled(rows.map(async checkout => {
+        try {
+          await reconcilePayment(checkout);
+        } finally {
+          // Razorpay Orders can still be paid after the modal closes. Keep their
+          // reservation and move their next check behind other due checkouts.
+          if (checkout.gateway_id.startsWith('order_')) await pool.query(
+            "UPDATE hygrow_market_payment_checkouts SET expires_at = now() + interval '15 minutes' WHERE id = $1 AND status = 'pending'",
+            [checkout.id]);
+        }
+      }));
     },
     cart(user) { return cartItems(pool, userId(user, 'customer')); },
     async mergeCart(user, body) {

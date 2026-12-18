@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Linking, StyleSheet, Text, View } from 'react-native';
+import { Linking, Platform, StyleSheet, Text, View } from 'react-native';
 import { PressableScale } from './PressableScale';
 import { captureAuthSession } from '../services/authHeaders';
 import { requestCoolifyMarketplace } from '../services/coolifyMarketplace';
 import { borderRadius, spacing, useThemeColors } from '../theme/theme';
 import { money } from '../utils/marketShop';
+import { openRazorpayWebCheckout } from '../services/razorpayWebCheckout';
 
 type Payment = {
   id: string;
@@ -12,6 +13,9 @@ type Payment = {
   status: 'pending' | 'paid' | 'expired';
   url?: string;
   existing?: boolean;
+  order_id?: string;
+  currency?: 'INR';
+  keyId?: string;
 };
 
 export function useRazorpayPayment(actorId: string | undefined, accountId: string | undefined, onPaid: () => void, loadPending = false) {
@@ -51,9 +55,10 @@ export function useRazorpayPayment(actorId: string | undefined, accountId: strin
         onPaid();
       } else if (result.status === 'expired') {
         setPayment(undefined);
-        setError('This payment link expired. Review the current prices before starting again.');
+        setError('This checkout expired. Review the current prices before starting again.');
       } else {
         setPayment(result);
+        return result;
       }
     } catch (failure) {
       if (requestRevision === revision.current) setError(failure instanceof Error ? failure.message : 'Could not check the payment.');
@@ -62,14 +67,42 @@ export function useRazorpayPayment(actorId: string | undefined, accountId: strin
       if (requestRevision === revision.current) setBusy(false);
     }
   }
+  async function open(checkout: Payment) {
+    if (Platform.OS === 'web' && checkout.order_id && checkout.keyId && checkout.currency) {
+      const scope = revision.current;
+      const session = captureAuthSession(actorId);
+      const current = () => scope === revision.current && session();
+      if (!current()) return;
+      try {
+        await openRazorpayWebCheckout({
+          key: checkout.keyId, order_id: checkout.order_id, amount: checkout.amount,
+          currency: checkout.currency, name: 'HyGrow',
+          handler: proof => {
+            if (current()) void submit('/payments/' + checkout.id + '/verify', proof);
+          },
+          modal: { ondismiss: () => { if (current()) setError('Checkout closed. You can reopen it or check payment status.'); } },
+        }, () => {
+          if (current()) setError('Payment failed. Retry in Razorpay or check the payment status.');
+        }, current);
+      } catch (failure) {
+        if (current()) setError(failure instanceof Error ? failure.message : 'Could not open Razorpay.');
+      }
+      return;
+    }
+    if (!checkout.url || !/^https:\/\/rzp\.io\//i.test(checkout.url)) {
+      setError('Open this checkout in HyGrow on the web, or check its payment status here.');
+      return;
+    }
+    void Linking.openURL(checkout.url).catch(() => setError('Could not open Razorpay. Try opening the payment link again.'));
+  }
   return {
     payment, busy, error,
-    start: (body: unknown) => submit('/payments', body),
-    check: () => payment && submit('/payments/' + payment.id + '/check'),
-    open: () => {
-      if (!payment?.url || !/^https:\/\/rzp\.io\//i.test(payment.url)) return;
-      void Linking.openURL(payment.url).catch(() => setError('Could not open Razorpay. Try opening the payment link again.'));
+    start: async (body: unknown) => {
+      const checkout = await submit(Platform.OS === 'web' ? '/payments/create-order' : '/payments', body);
+      if (Platform.OS === 'web' && checkout?.order_id && !checkout.existing) await open(checkout);
     },
+    check: () => payment && submit('/payments/' + payment.id + '/check'),
+    open: () => { if (payment) void open(payment); },
   };
 }
 

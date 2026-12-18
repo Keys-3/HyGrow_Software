@@ -217,6 +217,16 @@ test('PostgreSQL publishes Farmer-owned inventory and keeps stock and COD orders
         assert.equal(amount, 7000);
         return { id: 'plink_' + id, short_url: 'https://rzp.io/i/fixture' };
       },
+      keyId: 'rzp_test_fixture',
+      async createOrder(_id, amount) {
+        assert.equal(amount, 7000);
+        return { id: 'order_fixture' };
+      },
+      verifyOrderSignature(orderId, body) {
+        assert.equal(orderId, 'order_fixture');
+        assert.equal(body.razorpay_signature, 'fixture');
+        return 'pay_fixture';
+      },
       async inspect() { return paymentStatus; },
     });
     const orderBody = {
@@ -236,9 +246,14 @@ test('PostgreSQL publishes Farmer-owned inventory and keeps stock and COD orders
     assert.equal((await online.checkPayment(customer, pending.id)).status, 'expired');
     assert.equal((await market.listing(one.listing_id)).stock, 3);
     paymentStatus = { status: 'pending' };
-    const replacement = await online.createPayment(customer, orderBody, actorId);
+    const replacement = await online.createPayment(customer, orderBody, actorId, true);
+    assert.equal(replacement.order_id, 'order_fixture');
+    assert.equal(replacement.currency, 'INR');
+    await assert.rejects(online.verifyPayment(otherCustomer, replacement.id, {}), { status: 404 });
+    const proof = { razorpay_signature: 'fixture' };
+    assert.equal((await online.verifyPayment(customer, replacement.id, proof)).status, 'pending');
     paymentStatus = { status: 'paid', paymentId: 'pay_fixture' };
-    const confirmations = await Promise.all([1, 2].map(() => online.checkPayment(customer, replacement.id)));
+    const confirmations = await Promise.all([1, 2].map(() => online.verifyPayment(customer, replacement.id, proof)));
     assert.deepEqual(confirmations[0].orderIds, confirmations[1].orderIds);
     const [paidId] = confirmations[0].orderIds;
     assert.equal((await market.order(customer, paidId)).payment_method, 'Razorpay');

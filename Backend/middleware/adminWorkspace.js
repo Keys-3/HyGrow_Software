@@ -20,7 +20,7 @@ const rules = {
     [['POST'], /^\/orders(?:\/cart)?$/i, ['customer']],
     [['GET', 'POST'], /^\/cart$/i, ['customer']],
     [['PATCH', 'DELETE'], /^\/cart\/[a-z0-9-]+$/i, ['customer']],
-    [['POST'], /^\/payments(?:\/[a-z0-9-]+\/check)?$/i, ['customer']],
+    [['POST'], /^\/payments(?:\/create-order|\/[a-z0-9-]+\/(?:check|verify))?$/i, ['customer']],
     [['GET'], /^\/payments\/current$/i, ['customer']],
   ],
   devices: [

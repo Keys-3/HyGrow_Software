@@ -45,6 +45,11 @@ export function createPostgresMarketplaceRouter({ marketplace, authenticate, bro
   router.patch('/cart/:id', async (req, res) => res.json({ items: await marketplace.setCartLine(workspaceAccount(req), req.params.id, req.body?.quantity) }));
   router.delete('/cart/:id', async (req, res) => res.json({ items: await marketplace.setCartLine(workspaceAccount(req), req.params.id, 0) }));
   router.post('/payments', async (req, res) => res.json(await marketplace.createPayment(workspaceAccount(req), req.body, req.workspaceAccount && req.user.uid)));
+  router.post('/payments/create-order', async (req, res) => res.json(await marketplace.createPayment(workspaceAccount(req), req.body, req.workspaceAccount && req.user.uid, true)));
+  router.post('/payments/:id/verify', async (req, res) => {
+    const result = await marketplace.verifyPayment(workspaceAccount(req), req.params.id, req.body);
+    res.status(result.status === 'paid' ? 200 : 202).json({ ...result, success: result.status === 'paid' });
+  });
   router.get('/payments/current', async (req, res) => res.json({ payment: await marketplace.pendingPayment(workspaceAccount(req)) }));
   router.post('/payments/:id/check', async (req, res) => res.json(await marketplace.checkPayment(workspaceAccount(req), req.params.id)));
   router.post('/orders/cart', async (req, res) => res.status(201).json({ orders: await marketplace.createCartOrders(workspaceAccount(req), req.body, req.workspaceAccount && req.user.uid) }));
