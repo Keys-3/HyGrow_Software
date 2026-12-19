@@ -1,628 +1,293 @@
-import { selectInventorySection, inventorySectionHref } from '../../utils/inventorySections';
-import { InventorySectionTabs } from './InventorySectionTabs';
-import { canOpenMarketOrders, getDesktopSidebarMetrics } from '../../utils/appNavigation';
-import SafeImage from '../SafeImage';
-import { useCallback, useState, useMemo } from 'react';
-import { View, Text, StyleSheet, FlatList, RefreshControl, ActivityIndicator, Platform, useWindowDimensions } from 'react-native';
+import { useCallback, useState, useMemo, memo } from 'react';
+import {
+  View, Text, StyleSheet, FlatList, RefreshControl, ActivityIndicator,
+  TextInput, Pressable, useWindowDimensions,
+} from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { ShoppingBag, Plus, Lock, PackageOpen, ChevronRight } from 'lucide-react-native';
+import { ShoppingBag, Plus, Lock, PackageOpen, ArrowRight, Search, X, Sprout, RefreshCw, ChevronDown, ChevronUp } from 'lucide-react-native';
 
 import useInventory from '../../hooks/useInventory';
-import { CommercePageHeader, CommerceToolbar } from '../CommercePage';
-import { FloatingNotice } from '../FloatingNotice';
 import { useAccountWorkspace } from '../AccountWorkspace';
 import useAppStore from '../../store/useAppStore';
-import { useThemeColors, spacing, borderRadius, typography, buttonLabelAlignment } from '../../theme/theme';
+import { useThemeColors, typography, buttonLabelAlignment } from '../../theme/theme';
+import { listAllDeviceCycles } from '../../services/ownedDevices';
+import { canOpenMarketOrders, getDesktopSidebarMetrics } from '../../utils/appNavigation';
+import { harvestsToRecord, inventoryDate, inventoryMoney, inventoryQuantity, selectInventorySection, inventorySectionHref } from '../../utils/inventorySections';
+import { InventorySectionTabs } from './InventorySectionTabs';
+import { InventoryPhoto } from './InventoryPhoto';
 import PressableScale from '../PressableScale';
-import { getProduceImageSource } from '../../utils/produceImages';
 
-function InventoryCard({ item, onPress, themeColors, styles }) {
-  const inStock = Number(item.quantity) > 0;
-  const state = !inStock ? 'Out of stock' : item.is_listed ? 'Listed' : 'Unlisted';
-  return <PressableScale accessibilityRole="button" accessibilityLabel={'Manage inventory item ' + (item.name || item.title)} style={styles.cardWrap} onPress={onPress}>
-    <View style={styles.stockCard} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
-      <View style={styles.stockTop}>
-        <SafeImage source={getProduceImageSource(item.name || item.title, item.category, item.image_url)} style={styles.stockThumb} resizeMode="cover" />
-        <View style={styles.stockCopy}><Text style={styles.stockTitle} numberOfLines={2}>{item.name || item.title || 'Untitled produce'}</Text><Text style={styles.stockCaption} numberOfLines={1}>{[item.category || 'Produce', item.farmer_name].filter(Boolean).join(' · ')}</Text></View>
-      </View>
-      <View style={styles.stockNumbers}>
-        <View style={styles.stockNumber}><Text style={styles.stockCaption}>Available</Text><Text style={styles.stockValue}>{item.quantity} {item.unit || 'units'}</Text></View>
-        <View style={styles.stockNumber}><Text style={styles.stockCaption}>Unit price</Text><Text style={styles.stockValue}>₹{item.price_per_unit}<Text style={styles.stockCaption}> /{item.unit || 'unit'}</Text></Text></View>
-      </View>
-      <View style={styles.stockFooter}>
-        <Text style={[styles.stockState, { color: inStock && item.is_listed ? themeColors.primary : themeColors.textSecondary }]}>{state}</Text>
-        <View style={styles.stockManage}><Text style={styles.stockManageText}>{item.is_listed ? 'Manage listing' : 'Prepare listing'}</Text><ChevronRight size={15} color={themeColors.accent} /></View>
-      </View>
+const keyOf = item => item.id;
+const StockRow = memo(function StockRow({ item, last, onEdit, colors, styles, compact }) {
+  const soldOut = !item.quantity;
+  const active = item.is_listed && !soldOut;
+  const price = item.price_per_unit ? inventoryMoney(item.price_per_unit) + ' / ' + item.unit : 'Not set';
+  const quantity = inventoryQuantity(item.quantity, item.unit);
+  const action = soldOut ? 'Restock' : active ? 'Edit listing' : 'Prepare to sell';
+  const detail = [item.category, inventoryDate(item.created_at)].filter(Boolean).join(' · ');
+  return <Pressable accessibilityRole="button" accessibilityLabel={[action, item.name, quantity, price].join(', ')}
+    onPress={() => onEdit(item.id)}
+    style={({ hovered, pressed }) => [styles.row, last && styles.rowEnd, (hovered || pressed) && styles.highlight]}>
+    <InventoryPhoto item={item} style={styles.thumb} />
+    <View style={styles.identity}>
+      <Text style={styles.name} numberOfLines={2}>{item.name}</Text>
+      <Text style={styles.secondary}>{detail}</Text>
+      {compact && <Text style={styles.value}>{soldOut ? 'Out of stock' : quantity}   ·   {item.price_per_unit ? price : 'Set price'}</Text>}
     </View>
-  </PressableScale>;
+    {!compact && <>
+      <Text style={[styles.number, soldOut && { color: colors.danger }]}>{soldOut ? 'Out of stock' : quantity}</Text>
+      <Text style={[styles.number, !item.price_per_unit && styles.secondary]}>{price}</Text>
+    </>}
+    <View style={styles.next}>
+      <Text style={styles.nextLabel}>{action}</Text>
+      <ArrowRight size={16} color={colors.accent} />
+    </View>
+  </Pressable>;
+});
+
+function HarvestImports({ user, stock, colors, styles, onImport }) {
+  const workspace = useAccountWorkspace();
+  const [source, setSource] = useState(null);
+  const [expanded, setExpanded] = useState(false);
+  const [retry, setRetry] = useState(0);
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    listAllDeviceCycles(workspace ?? undefined).then(({ cycles }) => {
+      if (active) setSource({ uid: user.id, cycles });
+    }).catch(() => {
+      if (active) setSource({ uid: user.id, failed: true });
+    });
+    return () => { active = false; };
+  }, [workspace, user.id, retry]));
+  if (!source || source.uid !== user.id) return null;
+  if (source.failed) return <View style={styles.inlineError}>
+    <Text style={styles.secondary}>Plant Logs could not load.</Text>
+    <PressableScale accessibilityRole="button" onPress={() => { setSource(null); setRetry(x => x + 1); }} style={styles.link}>
+      <Text style={styles.nextLabel}>Retry</Text>
+    </PressableScale>
+  </View>;
+  const pending = harvestsToRecord(source.cycles, stock);
+  if (!pending.length) return null;
+  const remaining = pending.length - 2;
+  return <View style={styles.imports}>
+    <View style={styles.line}>
+      <Sprout size={18} color={colors.leaf} />
+      <Text accessibilityRole="header" style={styles.importTitle}>From Plant Logs</Text>
+    </View>
+    <Text style={styles.secondary}>Add a quantity to bring {pending.length === 1 ? 'this harvest' : 'these harvests'} into stock.</Text>
+    {(expanded ? pending : pending.slice(0, 2)).map(cycle => <PressableScale key={cycle.id}
+      accessibilityRole="button" accessibilityLabel={'Add ' + cycle.crop + ' from Plant Logs'}
+      style={styles.importRow} onPress={() => onImport(cycle)}>
+      <InventoryPhoto item={{ name: cycle.crop }} style={styles.importPhoto} />
+      <View style={styles.identity}>
+        <Text style={styles.importTitle} numberOfLines={2}>{cycle.crop}</Text>
+        <Text style={styles.secondary}>{[cycle.deviceName, inventoryDate(cycle.endedAt)].filter(Boolean).join(' · ')}</Text>
+      </View>
+      <View style={styles.line}>
+        <Plus size={16} color={colors.accent} />
+        <Text style={styles.nextLabel}>Add stock</Text>
+      </View>
+    </PressableScale>)}
+    {remaining > 0 && <PressableScale accessibilityRole="button" accessibilityState={{ expanded }}
+      onPress={() => setExpanded(!expanded)} style={styles.link}>
+      <Text style={styles.nextLabel}>{expanded ? 'Show fewer' : 'Show ' + remaining + ' more'}</Text>
+      {expanded ? <ChevronUp size={16} color={colors.accent} /> : <ChevronDown size={16} color={colors.accent} />}
+    </PressableScale>}
+  </View>;
 }
 
 export default function InventoryWorkspace({ section = 'available' }) {
   const router = useRouter();
   const { inventory, loading, error, fetchInventory, refreshInventory } = useInventory();
-
-  const signedInUser = useAppStore((state) => state.user);
+  const signedInUser = useAppStore(state => state.user);
   const user = useAccountWorkspace()?.account ?? signedInUser;
-
-  const [dismissedError, setDismissedError] = useState('');
+  const listed = section === 'listed';
+  const defaultFilter = listed ? 'all' : 'in-stock';
   const [search, setSearch] = useState('');
-  const [stockFilter, setStockFilter] = useState(section === 'available' ? 'in-stock' : 'all');
-  const searchTerm = search.trim().toLowerCase();
+  const [stockFilter, setStockFilter] = useState(defaultFilter);
   const { width } = useWindowDimensions();
-  const sidebarWidth = width >= 768 ? getDesktopSidebarMetrics(width).reservedWidth : 0;
-  const isMobile = width - sidebarWidth < 760;
-  const themeColors = useThemeColors();
-  const styles = useMemo(() => createStyles(themeColors, isMobile), [themeColors, isMobile]);
+  const usable = width - (width >= 768 ? getDesktopSidebarMetrics(width).reservedWidth : 0);
+  const compact = usable < 830;
+  const colors = useThemeColors();
+  const styles = useMemo(() => createStyles(colors, compact, usable < 530), [colors, compact, usable]);
+  useFocusEffect(useCallback(() => fetchInventory(), [fetchInventory]));
+  const navigateToEdit = useCallback((id, cycle) => {
+    const base = '/(tabs)/inventory/edit?returnTo=' + section;
+    if (cycle) router.push({ pathname: '/inventory/edit',
+      params: { returnTo: section, harvestCrop: cycle.crop, harvestCycleId: cycle.id } });
+    else router.push(id ? base + '&inventoryId=' + encodeURIComponent(id) : base);
+  }, [router, section]);
 
-  useFocusEffect(useCallback(() => {
-    return fetchInventory();
-  }, [fetchInventory]));
-
-  const navigateToEdit = (itemId = null) => {
-    if (itemId) {
-      router.push(`/(tabs)/inventory/edit?inventoryId=${encodeURIComponent(itemId)}&returnTo=${section}`);
-    } else {
-      router.push('/(tabs)/inventory/edit?returnTo=' + section);
-    }
-  };
-
-  const onRefresh = () => {
-    setDismissedError('');
-    if (refreshInventory) return refreshInventory();
-    return fetchInventory();
-  };
-
-  const listedCount = inventory.filter(item => item.is_listed === true).length;
+  const sectionItems = useMemo(() => selectInventorySection(inventory, section), [inventory, section]);
+  const filtered = useMemo(() => selectInventorySection(sectionItems, section, stockFilter, search),
+    [sectionItems, section, stockFilter, search]);
+  const listedCount = listed ? sectionItems.length : inventory.length - sectionItems.length;
   const availableCount = inventory.length - listedCount;
-  const canPublishExistingStock = section === 'listed' && availableCount > 0;
-  const filteredInventory = selectInventorySection(inventory, section, stockFilter, search);
-  const sectionItems = selectInventorySection(inventory, section);
-  const inStockCount = sectionItems.filter(item => Number.isFinite(item.quantity) && item.quantity > 0).length;
-  const outOfStockCount = sectionItems.filter(item => Number.isFinite(item.quantity) && item.quantity <= 0).length;
-  const filtersApplied = Boolean(searchTerm || stockFilter !== (section === 'available' ? 'in-stock' : 'all'));
+  const filtersApplied = !!search.trim() || stockFilter !== defaultFilter;
+  const canPrepare = listed && availableCount > 0;
+  const inStock = sectionItems.filter(item => item.quantity > 0).length;
+  const filters = [
+    ['all', 'All', sectionItems.length],
+    ['in-stock', 'In stock', inStock],
+    ['out-of-stock', 'Out of stock', sectionItems.length - inStock],
+  ];
+  const renderItem = useCallback(({ item, index }) => <StockRow item={item}
+    last={index === filtered.length - 1} colors={colors} styles={styles} compact={compact} onEdit={navigateToEdit} />,
+  [filtered.length, colors, styles, compact, navigateToEdit]);
 
-  if (user?.role !== 'farmer') {
-    return (
-      <View style={styles.restrictedContainer}>
-        <View style={styles.restrictedIconCircle}>
-          <Lock size={32} color={themeColors.warning} />
+  if (user?.role !== 'farmer') return <View style={styles.empty}>
+    <Lock size={30} color={colors.accent} />
+    <Text style={styles.heading}>Grower inventory</Text>
+    <Text style={styles.center}>Sign in as a grower to manage your harvests.</Text>
+  </View>;
+
+  return <View style={styles.container}>
+    <FlatList contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled"
+      data={filtered} keyExtractor={keyOf} renderItem={renderItem}
+      refreshControl={<RefreshControl refreshing={loading && inventory.length > 0} onRefresh={refreshInventory} tintColor={colors.primary} />}
+      ListHeaderComponent={<>
+        <View style={styles.header}>
+          <View style={styles.intro}>
+            <Text style={styles.title} accessibilityRole="header">Inventory</Text>
+            <Text style={styles.description}>{listed
+              ? 'Edit your listings here. Customers only see produce in stock.'
+              : 'Save your harvests here, then choose what to sell.'}</Text>
+          </View>
+          <View style={styles.actions}>
+            {canOpenMarketOrders(user?.role) && <PressableScale accessibilityRole="button" style={styles.button} onPress={() => router.push('/orders')}>
+              <ShoppingBag size={17} color={colors.text} />
+              <Text style={styles.buttonText}>Orders</Text>
+            </PressableScale>}
+            <PressableScale accessibilityRole="button" style={[styles.button, styles.primary]} onPress={() => navigateToEdit()}>
+              <Plus size={18} color={colors.actionText} />
+              <Text style={styles.primaryText}>Add harvest</Text>
+            </PressableScale>
+          </View>
         </View>
-        <Text style={styles.emptyTitle}>Access Restricted</Text>
-        <Text style={styles.emptySubtitle}>
-          {'Sign in as a Farmer to manage inventory and publish harvest batches.'}
+        <InventorySectionTabs selected={section} availableCount={availableCount} listedCount={listedCount}
+          onSelect={next => router.replace(inventorySectionHref(next))} />
+        {!listed && !loading && !error && <HarvestImports stock={inventory} user={user} styles={styles} colors={colors}
+          onImport={cycle => navigateToEdit(null, cycle)} />}
+        {error ? <View style={styles.inlineError}>
+          <Text accessibilityRole="alert" style={styles.secondary}>{error}</Text>
+          <PressableScale accessibilityRole="button" disabled={loading} style={styles.link} onPress={refreshInventory}>
+            <RefreshCw size={16} color={colors.accent} />
+            <Text style={styles.nextLabel}>Try again</Text>
+          </PressableScale>
+        </View> : null}
+        {sectionItems.length > 0 && <View style={styles.toolbar}>
+          <View style={styles.searchBox}>
+            <Search size={18} color={colors.textMuted} />
+            <TextInput style={styles.search} accessibilityLabel="Search produce" placeholder="Search produce or category"
+              placeholderTextColor={colors.textMuted} value={search} onChangeText={setSearch} />
+            {!!search && <Pressable accessibilityRole="button" accessibilityLabel="Clear search" style={styles.clear} onPress={() => setSearch('')}>
+              <X size={17} color={colors.text} />
+            </Pressable>}
+          </View>
+          <View style={styles.filters}>
+            {filters.map(([key, label, count]) => {
+              const selected = key === stockFilter;
+              return <Pressable key={key} accessibilityRole="button" accessibilityLabel={label + ', ' + count}
+                accessibilityState={{ selected }} onPress={() => setStockFilter(key)}
+                style={[styles.filter, selected && styles.filterActive]}>
+                <Text style={[styles.filterText, selected && styles.filterSelected]}>{label}  {count}</Text>
+              </Pressable>;
+            })}
+          </View>
+        </View>}
+        {!!filtered.length && !compact && <View style={styles.columns}>
+          <Text style={[styles.column, styles.identity]}>Produce</Text>
+          <Text style={[styles.column, styles.numberColumn]}>Quantity</Text>
+          <Text style={[styles.column, styles.numberColumn]}>Selling price</Text>
+          <View style={styles.finalColumn} />
+        </View>}
+      </>}
+      ListEmptyComponent={loading ? <View style={styles.empty}>
+        <ActivityIndicator color={colors.accent} />
+        <Text style={styles.center}>Loading inventory…</Text>
+      </View> : error ? null : <View style={styles.empty}>
+        <PackageOpen size={36} color={colors.accent} />
+        <Text accessibilityRole="header" style={styles.heading}>
+          {filtersApplied ? 'No matches' : sectionItems.length ? 'Nothing in stock' : listed ? 'No listings yet' : 'No saved harvests yet'}
         </Text>
-      </View>
-    );
-  }
-
-  return (
-    <View style={styles.container}>
-      <FlatList
-        keyboardShouldPersistTaps="handled"
-        ListHeaderComponent={
-          <>
-            <CommercePageHeader title="Inventory" subtitle={section === 'listed' ? 'Manage produce published on Marketplace.' : 'Prepare unlisted harvests for Marketplace.'}
-              meta={section === 'listed' ? listedCount + ' published batches' : availableCount + ' unlisted batches'}
-              actionLabel="Add stock" onAction={() => navigateToEdit()} actionIcon={<Plus size={16} color={themeColors.studioActionText} />} primary>
-              {canOpenMarketOrders(user?.role) && <PressableScale accessibilityRole="button"
-                style={styles.ordersShortcut} onPress={() => router.push('/orders')}>
-                <ShoppingBag size={16} color={themeColors.accent} />
-                <Text style={styles.ordersShortcutLabel}>Customer orders</Text>
-              </PressableScale>}
-            </CommercePageHeader>
-            <InventorySectionTabs selected={section} availableCount={availableCount} listedCount={listedCount} onSelect={next => router.replace(inventorySectionHref(next))} />
-            <CommerceToolbar search={search} onSearch={setSearch} searchLabel={section === 'listed' ? 'Search listed items' : 'Search available stock'} filters={[{ key: 'all', label: section === 'listed' ? 'All listed' : 'All unlisted', count: sectionItems.length }, { key: 'in-stock', label: 'In stock', count: inStockCount }, { key: 'out-of-stock', label: 'Out of stock', count: outOfStockCount }]} selected={stockFilter} onSelect={setStockFilter} resultLabel={loading && !inventory.length ? 'Loading inventory…' : filteredInventory.length + ' batches'} />
-
-            {/* Loading Indicator */}
-            {loading && filteredInventory.length === 0 ? (
-              <View style={styles.loadingContainer}>
-                <ActivityIndicator size="small" color={themeColors.accent} />
-                <Text style={styles.loadingText}>Fetching inventory batches...</Text>
-              </View>
-            ) : null}
-          </>
-        }
-        data={filteredInventory}
-        keyExtractor={(item) => item.id}
-        renderItem={({ item }) => (
-          <InventoryCard
-            item={item}
-            onPress={() => navigateToEdit(item.id)}
-            themeColors={themeColors}
-            styles={styles}
-          />
-        )}
-        contentContainerStyle={styles.listContent}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={loading}
-            onRefresh={onRefresh}
-            tintColor={themeColors.primary}
-            colors={[themeColors.primary]}
-          />
-        }
-        ListEmptyComponent={
-          !loading && !error ? (
-            <View style={styles.emptyContainer} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
-              <View style={styles.emptyIconCircle}>
-                <PackageOpen size={36} color={themeColors.textSecondary} />
-              </View>
-              <Text style={styles.emptyTitle}>{filtersApplied ? 'No matching batches' : sectionItems.length ? 'No in-stock batches' : section === 'listed' ? 'No listed items yet' : 'No unlisted stock yet'}</Text>
-              <Text style={styles.emptySubtitle}>{filtersApplied ? 'Try a different search or stock filter.' : sectionItems.length ? 'Use Out of stock to restock existing batches.' : canPublishExistingStock ? 'Publish a batch from Available stock to see it here.' : 'Add a harvest batch, then publish it when ready.'}</Text>
-              <PressableScale accessibilityRole="button" style={styles.emptyBtn} onPress={() => {
-                if (filtersApplied) { setSearch(''); setStockFilter(section === 'available' ? 'in-stock' : 'all'); }
-                else if (sectionItems.length) setStockFilter('out-of-stock');
-                else if (canPublishExistingStock) router.replace('/inventory');
-                else navigateToEdit();
-              }}>
-                <Text style={styles.emptyBtnText}>{filtersApplied ? 'Clear filters' : sectionItems.length ? 'View out of stock' : canPublishExistingStock ? 'Open available stock' : 'Add first batch'}</Text>
-              </PressableScale>
-            </View>
-          ) : null
-        }
-      />
-      <FloatingNotice message={error && error !== dismissedError ? error : ''} onDismiss={() => setDismissedError(error)}
-        action={{ label: 'Try again', run: onRefresh, disabled: loading }} />
-    </View>
-  );
+        <Text style={styles.center}>{filtersApplied ? 'Try a different crop or clear the filters.'
+          : sectionItems.length ? 'Open an empty batch to add more stock.'
+            : canPrepare ? 'Choose a harvest, set a price and publish it here.'
+              : 'Save a batch privately. You can add photos and a selling price later.'}</Text>
+        <PressableScale accessibilityRole="button" style={[styles.button, styles.primary]} onPress={() => {
+          if (filtersApplied) { setSearch(''); setStockFilter(defaultFilter); }
+          else if (sectionItems.length) setStockFilter('out-of-stock');
+          else if (canPrepare) router.replace('/inventory');
+          else navigateToEdit();
+        }}>
+          <Text style={styles.primaryText}>{filtersApplied ? 'Clear filters' : sectionItems.length ? 'View out of stock'
+            : canPrepare ? 'Choose a harvest' : 'Add first batch'}</Text>
+        </PressableScale>
+      </View>}
+    />
+  </View>;
 }
 
-const createStyles = (theme, isMobile = false) =>
-  StyleSheet.create({
-    stockCard: { flexDirection: isMobile ? 'column' : 'row', alignItems: isMobile ? 'stretch' : 'center', gap: isMobile ? 16 : 20, padding: isMobile ? spacing.md : spacing.lg, borderWidth: 1, borderColor: theme.border, borderRadius: borderRadius.xl, backgroundColor: theme.surface, minWidth: 0, maxWidth: '100%' },
-    stockTop: { flexDirection: 'row', alignItems: 'center', gap: 12, minWidth: 0, flex: isMobile ? undefined : 1 },
-    stockThumb: { width: isMobile ? 96 : 120, height: isMobile ? 96 : 120, borderRadius: borderRadius.md, backgroundColor: theme.surfaceLight },
-    stockCopy: { flex: 1, minWidth: 0, gap: 5 },
-    stockTitle: { fontSize: 19, lineHeight: 25, fontWeight: '700', color: theme.text, flexShrink: 1 },
-    stockCaption: { fontSize: 12, lineHeight: 18, color: theme.textSecondary, flexShrink: 1 },
-    stockNumbers: { flexDirection: 'row', gap: 16, minWidth: 0, flexBasis: isMobile ? 'auto' : 200, maxWidth: '100%' },
-    stockNumber: { flex: 1, minWidth: 0, gap: 3 },
-    stockValue: { fontSize: 17, lineHeight: 24, fontWeight: '600', color: theme.text, flexShrink: 1 },
-    stockFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, minWidth: 0, flexBasis: isMobile ? 'auto' : 200, borderTopWidth: isMobile ? 1 : 0, borderTopColor: theme.border, paddingTop: isMobile ? 12 : 0 },
-    stockState: { fontSize: 12, fontWeight: '600', flexShrink: 1, backgroundColor: theme.surfaceLight, paddingHorizontal: 10, paddingVertical: 6, borderRadius: borderRadius.full, overflow: 'hidden' },
-    stockManage: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, paddingHorizontal: 10, borderRadius: borderRadius.md, backgroundColor: theme.surfaceLight },
-    stockManageText: { fontSize: 13, fontWeight: '600', color: theme.studioAccent },
-    ordersShortcut: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm, minHeight: 44,
-      flexShrink: 1, minWidth: 0, paddingHorizontal: spacing.md, paddingVertical: 10, borderRadius: borderRadius.md,
-      backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border },
-    ordersShortcutLabel: { color: theme.studioAccent, fontSize: 14, fontWeight: '600', textAlign: 'center', flexShrink: 1 },
-    container: {
-      flex: 1,
-    },
-    listContent: {
-      paddingHorizontal: isMobile ? 16 : spacing.lg,
-      paddingTop: isMobile ? 16 : spacing.lg,
-      paddingBottom: isMobile ? 70 : 48,
-      width: '100%',
-      maxWidth: 1200,
-      alignSelf: 'center',
-    },
-    header: {
-      marginBottom: spacing.lg,
-    },
-    headerBadge: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      backgroundColor: theme.primaryGlow,
-      paddingHorizontal: 10,
-      paddingVertical: 4,
-      borderRadius: 9999,
-      borderWidth: 1,
-      borderColor: theme.adapt('rgba(16, 185, 129, 0.25)', theme.border),
-      alignSelf: 'flex-start',
-      marginBottom: 8,
-    },
-    headerBadgeText: {
-      fontSize: 12,
-      fontWeight: '800',
-      letterSpacing: 0.8,
-      color: theme.adapt('#34D399', theme.primaryLight),
-    },
-    title: {
-      fontSize: 28,
-      fontWeight: '800',
-      color: theme.adapt('#F8FAF8', theme.text),
-      letterSpacing: -0.8,
-    },
-    subtitle: {
-      fontSize: 15,
-      color: theme.adapt('#9CB0A2', theme.textSecondary),
-      marginTop: 4,
-      lineHeight: 20,
-    },
-    heroBanner: {
-      marginBottom: spacing.lg,
-      height: 130,
-      borderRadius: borderRadius.lg,
-      overflow: 'hidden',
-      position: 'relative',
-      borderWidth: 1,
-      borderColor: theme.adapt('rgba(52, 211, 153, 0.25)', theme.border),
-    },
-    heroBannerImage: {
-      width: '100%',
-      height: '100%',
-    },
-    heroBannerOverlay: {
-      position: 'absolute',
-      left: 0,
-      right: 0,
-      top: 0,
-      bottom: 0,
-    },
-    heroBannerContent: {
-      position: 'absolute',
-      left: spacing.lg,
-      right: spacing.lg,
-      bottom: spacing.md,
-    },
-    heroPill: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      backgroundColor: theme.primaryGlow,
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: 9999,
-      alignSelf: 'flex-start',
-      marginBottom: 6,
-      borderWidth: 1,
-      borderColor: 'rgba(52, 211, 153, 0.35)',
-    },
-    heroPillText: {
-      fontSize: 12,
-      fontWeight: '800',
-      color: theme.adapt('#34D399', theme.primaryLight),
-      letterSpacing: 0.6,
-    },
-    heroBannerTitle: {
-      fontSize: 18,
-      fontWeight: '800',
-      color: theme.adapt('#F8FAF8', theme.text),
-      letterSpacing: -0.3,
-    },
-    heroBannerSub: {
-      fontSize: 13,
-      color: theme.primaryLight,
-      marginTop: 2,
-      fontWeight: '500',
-    },
-    searchContainer: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      backgroundColor: theme.surface,
-      marginBottom: spacing.md,
-      paddingHorizontal: spacing.md,
-      borderRadius: borderRadius.lg,
-      borderWidth: 1,
-      borderColor: theme.adapt('rgba(52, 211, 153, 0.22)', theme.border),
-      gap: spacing.sm,
-      ...Platform.select({
-        web: {
-          boxShadow: '0 4px 16px rgba(0, 0, 0, 0.25)',
-        },
-      }),
-    },
-    searchInput: {
-      flex: 1,
-      minWidth: 0,
-      paddingVertical: spacing.md,
-      ...typography.body,
-      color: theme.text,
-    },
-    clearSearch: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-    statsRow: {
-      flexWrap: 'wrap',
-      flexDirection: 'row',
-      gap: spacing.sm,
-      marginBottom: spacing.md,
-    },
-    statCard: {
-      flex: 1,
-      flexBasis: isMobile ? '44%' : '20%',
-      minWidth: 0,
-      backgroundColor: theme.surface,
-      borderRadius: 14,
-      padding: spacing.md,
-      borderWidth: 1,
-      borderColor: theme.adapt('rgba(52, 211, 153, 0.22)', theme.border),
-      ...Platform.select({
-        web: {
-          boxShadow: '0 4px 16px rgba(0, 0, 0, 0.25)',
-        },
-      }),
-    },
-    statCardTop: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 5,
-      marginBottom: 4,
-    },
-    statLabel: {
-      minWidth: 0,
-      flexShrink: 1,
-      fontSize: 12,
-      color: theme.textMuted,
-      fontWeight: '600',
-    },
-    statValue: {
-      fontSize: 22,
-      fontWeight: '800',
-      color: theme.text,
-      letterSpacing: -0.5,
-    },
-    addBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 8,
-      backgroundColor: theme.action,
-      paddingVertical: 14,
-      borderRadius: borderRadius.lg,
-      marginBottom: spacing.lg,
-      ...Platform.select({
-        web: {
-          boxShadow: '0 4px 12px rgba(10, 77, 60, 0.25)',
-        },
-        default: {
-          shadowColor: theme.primary,
-          shadowOffset: { width: 0, height: 3 },
-          shadowOpacity: 0.3,
-          shadowRadius: 6,
-          elevation: 3,
-        },
-      }),
-    },
-    addBtnText: {
-      ...buttonLabelAlignment,
-      ...typography.body,
-      color: theme.actionText,
-      fontWeight: '700',
-      letterSpacing: 0.2,
-    },
-    loadingContainer: {
-      alignItems: 'center',
-      padding: spacing.xl,
-      gap: spacing.sm,
-    },
-    loadingText: {
-      ...typography.bodySmall,
-      color: theme.textSecondary,
-    },
-    cardWrap: {
-      marginBottom: spacing.md,
-    },
-    card: {
-      backgroundColor: theme.surface,
-      borderRadius: borderRadius.xl,
-      borderWidth: 1,
-      borderColor: theme.adapt('rgba(52, 211, 153, 0.22)', theme.border),
-      overflow: 'hidden',
-      ...Platform.select({
-        web: {
-          boxShadow: '0 4px 16px rgba(0, 0, 0, 0.25)',
-        },
-      }),
-    },
-    cardMainRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      padding: isMobile ? 12 : spacing.md,
-      gap: isMobile ? 12 : spacing.md,
-    },
-    cardThumbWrap: {
-      width: isMobile ? 74 : 84,
-      height: isMobile ? 74 : 84,
-      borderRadius: borderRadius.md,
-      overflow: 'hidden',
-      position: 'relative',
-      backgroundColor: theme.surfaceMuted,
-      borderWidth: 1,
-      borderColor: theme.adapt('rgba(52, 211, 153, 0.2)', theme.border),
-    },
-    cardThumb: {
-      width: '100%',
-      height: '100%',
-    },
-    thumbBadgeWrap: {
-      position: 'absolute',
-      bottom: 4,
-      left: 4,
-      right: 4,
-    },
-    cardContent: {
-      flex: 1,
-      justifyContent: 'center',
-    },
-    cardMetricsInline: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      marginTop: 6,
-      flexWrap: 'wrap',
-      gap: 6,
-    },
-    metricItem: {
-      flexDirection: 'row',
-      alignItems: 'center',
-    },
-    metricBullet: {
-      color: '#4B5563',
-      fontSize: 13,
-    },
-    cardHeader: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'flex-start',
-      padding: spacing.lg,
-      paddingBottom: spacing.sm,
-    },
-    cardTitleBlock: {
-      flex: 1,
-      marginRight: spacing.md,
-    },
-    categoryRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      marginBottom: 6,
-    },
-    categoryPill: {
-      backgroundColor: theme.surfaceLight,
-      paddingHorizontal: 8,
-      paddingVertical: 2,
-      borderRadius: borderRadius.full,
-      borderWidth: 1,
-      borderColor: theme.border,
-    },
-    categoryText: {
-      fontSize: 12,
-      fontWeight: '600',
-      color: theme.textSecondary,
-      textTransform: 'uppercase',
-      letterSpacing: 0.4,
-    },
-    farmerPill: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      backgroundColor: theme.surfaceLight,
-      paddingHorizontal: 8,
-      paddingVertical: 2,
-      borderRadius: borderRadius.full,
-    },
-    farmerText: {
-      fontSize: 12,
-      color: theme.textSecondary,
-      fontWeight: '500',
-    },
-    cardTitle: {
-      ...typography.h3,
-      color: theme.text,
-      fontWeight: '700',
-    },
-    cardBody: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingHorizontal: spacing.lg,
-      paddingVertical: spacing.md,
-      backgroundColor: theme.surfaceLight + '50',
-      borderTopWidth: 1,
-      borderBottomWidth: 1,
-      borderColor: theme.border,
-    },
-    metricBlock: {
-      flex: 1,
-    },
-    metricDivider: {
-      width: 1,
-      height: 32,
-      backgroundColor: theme.border,
-      marginHorizontal: spacing.md,
-    },
-    metricLabel: {
-      ...typography.caption,
-      color: theme.textMuted,
-      marginBottom: 2,
-    },
-    metricValue: {
-      fontSize: 18,
-      fontWeight: '700',
-      color: theme.text,
-    },
-    metricUnit: {
-      fontSize: 13,
-      fontWeight: '500',
-      color: theme.textSecondary,
-    },
-    cardFooter: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      paddingHorizontal: spacing.lg,
-      paddingVertical: spacing.sm,
-    },
-    dateRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 5,
-    },
-    cardDate: {
-      ...typography.caption,
-      color: theme.textMuted,
-    },
-    editActionRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 2,
-    },
-    cardEdit: {
-      ...typography.caption,
-      color: theme.accent,
-      fontWeight: '700',
-    },
-    emptyContainer: {
-      borderWidth: 1,
-      borderColor: theme.border,
-      borderRadius: borderRadius.lg,
-      backgroundColor: theme.surface,
-      alignItems: 'center',
-      padding: spacing.xxl,
-      marginTop: spacing.xl,
-    },
-    emptyIconCircle: {
-      width: 72,
-      height: 72,
-      borderRadius: 36,
-      backgroundColor: theme.surfaceLight,
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginBottom: spacing.md,
-      borderWidth: 1,
-      borderColor: theme.border,
-    },
-    emptyTitle: {
-      ...typography.h2,
-      color: theme.text,
-      marginBottom: 4,
-    },
-    emptySubtitle: {
-      ...typography.body,
-      color: theme.textSecondary,
-      textAlign: 'center',
-      lineHeight: 20,
-      maxWidth: 340,
-      marginBottom: spacing.lg,
-    },
-    emptyBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      backgroundColor: theme.action,
-      paddingHorizontal: spacing.lg,
-      paddingVertical: 12,
-      borderRadius: borderRadius.md,
-    },
-    emptyBtnText: {
-      ...buttonLabelAlignment,
-      ...typography.bodySmall,
-      color: theme.actionText,
-      fontWeight: '700',
-    },
-    restrictedContainer: {
-      flex: 1,
-      alignItems: 'center',
-      justifyContent: 'center',
-      padding: spacing.xxl,
-    },
-    restrictedIconCircle: {
-      width: 64,
-      height: 64,
-      borderRadius: 32,
-      backgroundColor: theme.warning + '15',
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginBottom: spacing.md,
-    },
+const createStyles = (c, compact, narrow) => {
+  const secondary = { fontSize: 13, lineHeight: 19, color: c.textMuted, flexShrink: 1 };
+  const button = { ...buttonLabelAlignment, fontSize: 14, lineHeight: 20, fontWeight: '700', flexShrink: 1 };
+  const number = { width: '18%', fontVariant: ['tabular-nums'] };
+  const line = { flexDirection: 'row', alignItems: 'center', gap: 7 };
+  const grid = { ...line, gap: 16, paddingHorizontal: 20, borderWidth: 1, borderColor: c.border };
+  const top = { borderTopLeftRadius: 14, borderTopRightRadius: 14 };
+  const end = { borderBottomLeftRadius: 14, borderBottomRightRadius: 14 };
+  return StyleSheet.create({
+    container: { flex: 1 },
+    content: { width: '100%', maxWidth: 1170, alignSelf: 'center', padding: narrow ? 16 : 26, paddingBottom: 82 },
+    header: { flexDirection: compact ? 'column' : 'row', alignItems: compact ? 'stretch' : 'center', gap: 18, marginBottom: compact ? 15 : 24 },
+    intro: { flex: compact ? undefined : 1, gap: 5 },
+    title: { ...(compact ? typography.h1 : typography.display), color: c.text },
+    description: { fontSize: 15, lineHeight: 22, color: c.textSecondary },
+    actions: { ...line, gap: 10 },
+    button: { ...line, justifyContent: 'center', flexGrow: narrow ? 1 : 0, minHeight: 46, paddingVertical: 10, paddingHorizontal: narrow ? 12 : 18,
+      borderWidth: 1, borderColor: c.border, borderRadius: 11, backgroundColor: c.surface },
+    buttonText: { ...button, color: c.text },
+    primary: { backgroundColor: c.action, borderColor: c.action },
+    primaryText: { ...button, color: c.actionText },
+    line,
+    link: { ...line, minHeight: 44, justifyContent: 'center' },
+    imports: { padding: narrow ? 14 : 18, gap: 5, borderRadius: 14, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, marginBottom: 18 },
+    importRow: { ...line, borderTopWidth: 1, borderColor: c.border, marginTop: 7, paddingTop: 11, gap: 12 },
+    importPhoto: { width: 48, height: 48, borderRadius: 10, backgroundColor: c.surfaceLight },
+    importTitle: { fontSize: 16, lineHeight: 22, fontWeight: '700', color: c.text },
+    inlineError: { ...line, justifyContent: 'space-between', padding: 12, marginBottom: 14, borderWidth: 1, borderRadius: 12, borderColor: c.border, backgroundColor: c.surface },
+    toolbar: { flexDirection: compact ? 'column' : 'row', alignItems: compact ? 'stretch' : 'center',
+      justifyContent: 'space-between', gap: 10, marginBottom: 14 },
+    searchBox: { ...line, flex: compact ? undefined : 1, maxWidth: compact ? undefined : 420, backgroundColor: c.surface,
+      borderWidth: 1, borderColor: c.border, paddingLeft: 14, borderRadius: 11 },
+    search: { minWidth: 0, flex: 1, minHeight: 44, paddingHorizontal: 5, fontSize: 14, color: c.text },
+    clear: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
+    filters: { ...line, gap: 2, backgroundColor: c.surfaceLight, padding: 3, borderRadius: 12 },
+    filter: { minHeight: 42, flexGrow: 1, flexShrink: 1, alignItems: 'center', justifyContent: 'center',
+      borderRadius: 9, borderWidth: 1, borderColor: 'transparent', paddingHorizontal: narrow ? 5 : 14, paddingVertical: 6 },
+    filterActive: { borderColor: c.border, backgroundColor: c.surface },
+    filterText: { ...button, color: c.textMuted, fontSize: narrow ? 12 : 13 },
+    filterSelected: { color: c.text },
+    columns: { ...grid, ...top, paddingVertical: 13, backgroundColor: c.surfaceLight },
+    column: { ...secondary, fontSize: 13, fontWeight: '700', color: c.textSecondary },
+    numberColumn: number,
+    finalColumn: { width: 150 },
+    row: { ...grid, backgroundColor: c.surface, borderTopWidth: compact ? 1 : 0,
+      ...(compact && { ...top, ...end, flexWrap: 'wrap', marginBottom: 12, gap: 12, paddingHorizontal: 14 }),
+      paddingVertical: compact ? 14 : 17 },
+    rowEnd: end,
+    highlight: { backgroundColor: c.surfaceMuted },
+    identity: { flex: 1, minWidth: 0, gap: 4 },
+    thumb: { width: narrow ? 76 : 84, height: narrow ? 76 : 70, backgroundColor: c.surfaceLight, borderRadius: 11 },
+    name: { fontSize: compact ? 17 : 18, fontWeight: '700', lineHeight: 23, color: c.text, flexShrink: 1 },
+    secondary,
+    number: { ...number, fontSize: 16, lineHeight: 22, fontWeight: '600', color: c.text },
+    value: { fontSize: 14, lineHeight: 20, fontWeight: '600', color: c.text },
+    next: { ...line, justifyContent: 'center', width: compact ? '100%' : 150, minHeight: 44, borderRadius: 10, backgroundColor: c.surfaceLight },
+    nextLabel: { ...button, color: c.accent, fontSize: 13 },
+    empty: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 22, paddingVertical: 44, gap: 12,
+      borderWidth: 1, borderColor: c.border, borderRadius: 14, backgroundColor: c.surface },
+    heading: { ...typography.h1, fontSize: 23, lineHeight: 30, textAlign: 'center', color: c.text },
+    center: { ...secondary, fontSize: 15, lineHeight: 22, textAlign: 'center', maxWidth: 340, marginBottom: 6 },
   });
+};

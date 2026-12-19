@@ -1,6 +1,7 @@
 import { DeliveryAddresses } from '../../src/components/DeliveryAddresses';
 import { PostalFields } from '../../src/components/PostalFields';
-import { MapPin } from 'lucide-react-native';
+import { MapPin, Wallet } from 'lucide-react-native';
+import { PaymentSettings } from '../../src/components/PaymentSettings';
 import { useState, useEffect, useId, useMemo } from 'react';
 import { nativeApplicationVersion } from 'expo-application';
 import appManifest from '../../app.json';
@@ -283,6 +284,7 @@ export default function SettingsScreen() {
   const titles = {
     account: 'Account',
     ...(isCustomer && { addresses: 'Delivery addresses' }),
+    ...((isCustomer || isFarmer) && { payments: isFarmer ? 'Payout account' : 'Payment methods' }),
     security: 'Sign-in and security',
     permissions: 'Permissions',
     support: 'App and support',
@@ -310,6 +312,8 @@ export default function SettingsScreen() {
   ];
   const accountLinks = [
     ...(isCustomer ? [{ icon: MapPin, title: titles.addresses, section: 'addresses', description: 'Add, edit or choose a default address' }] : []),
+    ...((isCustomer || isFarmer) ? [{ icon: Wallet, title: titles.payments, section: 'payments',
+      description: isFarmer ? 'Receive your share of online sales' : 'Choose your default at checkout' }] : []),
     { icon: ShieldCheck, title: titles.security, section: 'security', description: 'Google, password, and account access' },
     { icon: Camera, iconColor: themeColors.purple, title: titles.permissions, section: 'permissions', description: 'Camera, media, and notifications' },
     { icon: LifeBuoy, iconColor: themeColors.info, title: titles.support, section: 'support', description: 'App version and help' },
@@ -422,8 +426,8 @@ export default function SettingsScreen() {
     {user && <AccountContactSettings key={`${user.id}:${isEditingProfile}`} user={user} editingProfile={isEditingProfile}
       rowStyle={styles.accountRow} onProfile={profile => {
         if (useAppStore.getState().user?.id !== profile.id) return;
-        const { email, emailVerified, phone, phoneRegion, phoneCountryCode, phoneNationalNumber } = profile;
-        useAppStore.getState().updateUser({ email, emailVerified, phone, phoneRegion, phoneCountryCode, phoneNationalNumber });
+        const { email, emailVerified, phone, phoneRegion, phoneCountryCode, phoneNationalNumber, phoneVerificationRequired, phoneVerified } = profile;
+        useAppStore.getState().updateUser({ email, emailVerified, phone, phoneRegion, phoneCountryCode, phoneNationalNumber, phoneVerificationRequired, phoneVerified });
       }} />}
   </>;
   const locationDetails = [
@@ -547,14 +551,16 @@ export default function SettingsScreen() {
         </View>
       )}
 
+      {section === 'payments' && <PaymentSettings key={user.id} grower={isFarmer} />}
       {section === 'sensors' && <SensorCustomization />}
       {section === 'notifications' && user?.id ? <NotificationSettings key={user.id} uid={user.id} /> : null}
   </>;
 
   return (
     <SettingsPage key={section || 'overview'} title={titles[section] || 'Settings'} actions={accountActions}
-      testID="settings-page" keyboardAware={section === 'addresses' || section === 'notifications' || section === 'security' || (section === 'account' && isEditingProfile)}
-      contentContainerStyle={section === 'addresses' ? [styles.detailPage, { maxWidth: 860 }] : section ? styles.detailPage : desktop ? styles.desktopPage : undefined}
+      testID="settings-page" keyboardAware={section === 'payments' || section === 'addresses' || section === 'notifications' || section === 'security' || (section === 'account' && isEditingProfile)}
+      contentContainerStyle={section === 'payments' ? [styles.detailPage, { maxWidth: 688 }]
+        : section === 'addresses' ? [styles.detailPage, { maxWidth: 860 }] : section ? styles.detailPage : desktop ? styles.desktopPage : undefined}
       onBack={section ? () => {
         if (Platform.OS !== 'web' && router.canGoBack()) router.back();
         else router.replace('/settings');

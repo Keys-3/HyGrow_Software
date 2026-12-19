@@ -33,7 +33,7 @@ export function useAdminRead(adminId, path) {
           ? Array.isArray(body.items) && Number.isInteger(body.total) && body.pageSize > 0
           : path.startsWith('/accounts?') ? Array.isArray(body.accounts)
             : body.account?.uid === path.split('/')[2];
-        if (!valid) {
+        if (!valid || (path.startsWith('/management/overview?') && !Number.isInteger(body.delivered?.count))) {
           throw new Error('The server returned an incomplete account response. Try again.');
         }
         if (!controller.signal.aborted && stillSignedIn()) setRequest({ path, revision, data: body });

@@ -23,6 +23,13 @@ export async function permanentlyDeleteAccount(pool, uid, email, actorId) {
       `SELECT 1 FROM hygrow_market_orders WHERE (customer_id = $1 OR seller_id = $1)
         AND status NOT IN ('delivered', 'cancelled') LIMIT 1`, [uid]);
     if (openOrders) throw new HttpError(409, 'Complete or cancel this account’s open orders before deleting it.');
+    // A customer deletion cascades to the checkout used for transfer reconciliation.
+    const { rowCount: unresolved } = await client.query(
+      `SELECT 1 FROM hygrow_market_orders WHERE
+        ((customer_id = $1 OR seller_id = $1) AND payout_status IN ('pending', 'failed'))
+        OR (seller_id = $1 AND status = 'delivered' AND payout_status = 'manual' AND reconciled_at IS NULL)
+        LIMIT 1`, [uid]);
+    if (unresolved) throw new HttpError(409, 'Resolve outstanding transfers or cash collections before deleting this account.');
     const { rowCount: pendingPayments } = await client.query(
       `SELECT 1 FROM hygrow_market_payment_checkouts AS checkout
        LEFT JOIN hygrow_market_payment_holds AS hold ON hold.checkout_id = checkout.id

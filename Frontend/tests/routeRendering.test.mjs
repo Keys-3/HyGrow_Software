@@ -219,6 +219,8 @@ test('Settings opens focused sections, shows the installed version, and hides ma
       assert.equal(overview.title, 'Settings');
       assert.ok(!overview.actions);
       assert.equal(collect(overview, node => node.testID === 'settings-sign-out').length, 1);
+      assert.equal(collect(overview, node => node.title === 'Payout account').length, user.role === 'farmer' ? 1 : 0);
+      assert.equal(collect(overview, node => node.title === 'Payment methods').length, user.role === 'customer' ? 1 : 0);
       section = 'account';
       const account = Settings();
       assert.equal(collect(account.actions, node => node.children === 'Edit profile').length, 1);
@@ -236,8 +238,8 @@ test('Settings opens focused sections, shows the installed version, and hides ma
     assert.equal(collect(customer, node => node.testID === overviewId).length, 1);
     assert.equal(collect(customer, node => node.testID === 'settings-sign-out').length, 1);
     assert.deepEqual(collect(customer, node => node.type === 'SettingsRow').map(row => row.title),
-      ['Delivery addresses', 'Sign-in and security', 'Permissions', 'App and support']);
-    for (const [destination, label] of [['account', 'Account'], ['addresses', 'Delivery addresses'], ['security', 'Sign-in and security']]) {
+      ['Delivery addresses', 'Payment methods', 'Sign-in and security', 'Permissions', 'App and support']);
+    for (const [destination, label] of [['account', 'Account'], ['addresses', 'Delivery addresses'], ['payments', 'Payment methods'], ['security', 'Sign-in and security']]) {
       collect(customer, node => node.accessibilityLabel === label || node.title === label)[0].onPress();
       section = navigation.at(-1).params.section;
       assert.equal(section, destination);

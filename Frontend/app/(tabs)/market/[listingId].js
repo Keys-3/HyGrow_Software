@@ -19,6 +19,8 @@ import MarketListingCard, { QuantityControl } from '../../../src/components/Mark
 import { useCheckoutCustomer } from '../../../src/hooks/useCheckoutCustomer';
 import { RazorpayPayment, useRazorpayPayment } from '../../../src/components/RazorpayPayment';
 import { MarketPaymentOptions } from '../../../src/components/MarketPaymentOptions';
+import { usePaymentChoice } from '../../../src/hooks/usePaymentChoice';
+import { canPayOnline } from '../../../src/services/paymentSettings';
 
 export default function ListingDetailScreen() {
   const { listingId, checkout } = useLocalSearchParams();
@@ -48,8 +50,9 @@ export default function ListingDetailScreen() {
   const [sending, setSending] = useState(false);
   const [placed, setPlaced] = useState(false);
   const [paidOnline, setPaidOnline] = useState(false);
-  const [online, setOnline] = useState(false);
-  const payment = useRazorpayPayment(actorId, accountId, () => { setPaidOnline(true); setPlaced(true); });
+  const available = canPayOnline(Platform.OS === 'web', !!accountId, !!charges?.online_payment, listing ? [listing] : []);
+  const { online, setOnline, preferred, loadingChoice } = usePaymentChoice(open, available, actorId);
+  const payment = useRazorpayPayment(actorId, accountId, () => { setPaidOnline(true); setPlaced(true); }, false, preferred);
   const busy = useRef(false);
   const key = useRef(null);
   const opened = useRef(false);
@@ -167,7 +170,7 @@ export default function ListingDetailScreen() {
         {listing.is_demo ? <Text style={styles.body}>Preview only · You can add this to your cart, but it isn’t available for delivery.</Text> :
           <View style={styles.purchaseInfo}>
             <View style={styles.inline}>
-              <Banknote size={18} color={c.textSecondary} /><Text style={styles.body}>Cash on delivery or online payment</Text>
+              <Banknote size={18} color={c.textSecondary} /><Text style={styles.body}>{available ? 'Cash on delivery or online payment' : 'Cash on delivery'}</Text>
             </View>
             {canBuy && !accountId && <PressableScale accessibilityRole="button" style={styles.back}
               onPress={() => router.push({ pathname:'/settings', params:{ section:'addresses' } })}>
@@ -254,13 +257,14 @@ export default function ListingDetailScreen() {
                   <Text style={styles.label}>Save address to my account</Text>
                 </PressableScale>}
               </>}
-              <MarketPaymentOptions online={online} onChange={setOnline} available={charges?.online_payment}
+              <MarketPaymentOptions online={online} onChange={setOnline} available={available} preferred={preferred}
                 disabled={sending || payment.busy || Boolean(payment.payment)} />
             </ScrollView>
             <View style={styles.summary}>
               {!!problem && <Text accessibilityRole="alert" style={styles.problem}>{problem}</Text>}
-              {online && charges?.online_payment && <RazorpayPayment flow={payment} onStart={() => placeOrder(true)} disabled={(sending && !payment.payment) || !!bill.remaining} />}
-              {!online && <>
+              {loadingChoice && <Text style={styles.body}>Loading payment preference…</Text>}
+              {online && !loadingChoice && <RazorpayPayment flow={payment} onStart={() => placeOrder(true)} disabled={(sending && !payment.payment) || !!bill.remaining} />}
+              {!online && !loadingChoice && <>
                 <Text style={styles.label} accessibilityLiveRegion="polite">Cash on delivery · {total}</Text>
                 <PressableScale accessibilityRole="button" disabled={sending || payment.busy || !!bill.remaining} style={styles.action} onPress={() => placeOrder()}>
                   <Text style={styles.actionLabel}>{sending ? 'Placing order…' : 'Place order · Cash on delivery'}</Text>

@@ -16,6 +16,7 @@ import { DashboardAlerts } from '../../src/components/DashboardAlerts';
 import { DashboardLoadingSkeleton } from '../../src/components/DashboardLoadingSkeleton';
 import { TelemetrySourceIcon } from '../../src/components/TelemetrySourceIcon';
 import useAuth from '../../src/hooks/useAuth';
+import { needsVerification, VerificationRequired } from '../../src/components/VerificationRequired';
 import { AdminSelectionContext, useAdminSelection } from '../../src/hooks/useAdminSelection';
 import useAlerts from '../../src/hooks/useAlerts';
 import { useMultiSensorSets } from '../../src/hooks/useMultiSensorSets';
@@ -68,7 +69,7 @@ export default function TabLayout() {
   const isFocused = useIsFocused();
   const { user, isAuthenticated, authInitialized, authRestoreError, retryAuthRestore } = useAuth();
   const detailTransition = useDetailScreenTransition();
-  const adminSelection = useAdminSelection(isAuthenticated && user?.role === 'admin' ? user.id : undefined);
+  const adminSelection = useAdminSelection(isAuthenticated && user?.role === 'admin' && !needsVerification(user) ? user.id : undefined);
   const workspaceDevices = useRef(new Map()).current;
   const toggleTheme = useThemeSwitch();
   const themeColors = useThemeColors(pathname === '/dashboard' ? 'dashboard' : undefined);
@@ -86,6 +87,7 @@ export default function TabLayout() {
       : <SessionRestoreNotice error={authRestoreError} retry={retryAuthRestore} />;
   }
 
+  if (isAuthenticated && needsVerification(user)) return <VerificationRequired user={user} key={user.id} />;
   const canManageFarm = isAuthenticated && user?.role === 'farmer';
   const isAdmin = isAuthenticated && user?.role === 'admin';
   const shopper = user?.role === 'customer' || (!isAuthenticated && (route === 'market' || route === 'orders'));

@@ -438,7 +438,7 @@ export function DeviceCropWorkspace({ renderCatalog, isDetail = false }) {
     {role === 'farmer' && cycle?.status === 'harvested' && <View style={styles.card} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>
       <Text accessibilityRole="header" style={styles.heading}>Harvest recorded</Text>
       <Button label="Add harvest to inventory" centered primary onPress={() => router.push({
-        pathname: '/inventory/edit', params: { harvestCrop: cycle.crop },
+        pathname: '/inventory/edit', params: { harvestCrop: cycle.crop, harvestCycleId: cycle.id },
       })} />
     </View>}
     {action === 'harvest' && <View style={styles.card} {...(Platform.OS === 'web' && { dataSet: { hygrowPanel: 'true' } })}>

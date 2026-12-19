@@ -1,3 +1,5 @@
+import type { checkoutDisplay } from './paymentSettings';
+
 export type RazorpayProof = {
   razorpay_payment_id: string;
   razorpay_order_id: string;
@@ -10,6 +12,7 @@ type CheckoutOptions = {
   amount: number;
   currency: 'INR';
   name: string;
+  config?: ReturnType<typeof checkoutDisplay>;
   handler: (proof: RazorpayProof) => void;
   modal: { ondismiss: () => void };
 };

@@ -1,4 +1,5 @@
 export type Product = {
+  online_payment?: boolean;
   id: string; title: string; category: string; farmer_name?: string; farmer_id?: string | null; unit: string;
   exempt_hsn?:string | null; is_demo?: boolean; price: number; stock: number; image_url?: string | null; previous_price?: number; deal_until?: string;
 };

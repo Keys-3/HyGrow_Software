@@ -1,13 +1,15 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { Banknote, CreditCard } from 'lucide-react-native';
 import { PressableScale } from './PressableScale';
+import { paymentMethods, type Method } from '../services/paymentSettings';
 import { borderRadius, spacing, useThemeColors } from '../theme/theme';
 
-export function MarketPaymentOptions({ online, onChange, disabled, available }: {
+export function MarketPaymentOptions({ online, onChange, disabled, available, preferred }: {
   online: boolean;
   onChange: (online: boolean) => void;
   disabled?: boolean;
   available?: boolean;
+  preferred?: Method;
 }) {
   const theme = useThemeColors();
   return <View style={styles.group} accessibilityRole="radiogroup" accessibilityLabel="Payment method">
@@ -17,13 +19,15 @@ export function MarketPaymentOptions({ online, onChange, disabled, available }: 
       { value: true, label: 'Online payment', Icon: CreditCard },
     ].map(({ value, label, Icon }) => {
       const checked = value === online;
+      const unavailable = value && !available;
       return <PressableScale key={label} accessibilityRole="radio" accessibilityState={{ checked }} aria-checked={checked}
-        accessibilityLabel={label} disabled={disabled} onPress={() => onChange(value)}
+        accessibilityLabel={label} disabled={disabled || unavailable} onPress={() => onChange(value)}
         style={[styles.option, { borderColor: checked ? theme.accent : theme.border, backgroundColor: checked ? theme.activeTint : theme.surface }]}>
         <Icon size={18} color={checked ? theme.accent : theme.textSecondary} />
         <View style={styles.copy}>
           <Text style={[styles.label, { color: theme.text }]}>{label}</Text>
-          {value && <Text style={{ color: theme.textSecondary }}>{available ? 'UPI and other methods via Razorpay' : 'Razorpay is currently unavailable'}</Text>}
+          {value && <Text style={{ color: theme.textSecondary }}>{unavailable ? 'Unavailable for this checkout'
+            : preferred && preferred !== 'cod' && preferred !== 'online' ? paymentMethods[preferred] + ' preferred · Razorpay' : 'UPI, cards and netbanking via Razorpay'}</Text>}
         </View>
         <View style={[styles.radio, { borderColor: checked ? theme.accent : theme.borderStrong }]}>
           {checked && <View style={[styles.dot, { backgroundColor: theme.accent }]} />}

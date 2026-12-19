@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { configDotenv } from 'dotenv';
 import { coolifyAuthLimits, createCoolifyApp } from './coolifyApp.js';
 import { createAdminWorkspaceAccess } from './middleware/adminWorkspace.js';
-import { createRequireAuth } from './middleware/auth.js';
+import { createAccountAccess } from './middleware/accountAccess.js';
 import { createDeviceSetupRouter } from './routes/deviceSetup.js';
 import { createAdminAccountsRouter } from './routes/adminAccounts.js';
 import { createPostgresAccountsRouter } from './routes/postgresAccounts.js';
@@ -98,10 +98,6 @@ async function startCoolify() {
       pool: runtime.pool, getRedis: runtime.getRedis, accounts, clientId: googleClientId, onRegistered,
     }) : null;
     const authLimits = coolifyAuthLimits(runtime);
-    const authenticateAccount = createRequireAuth(token => accounts.verifyToken(token));
-    const authenticate = createRequireAuth(token => token.startsWith('hgd1.')
-      ? credentials.verify(token)
-      : accounts.verifyToken(token));
     const devices = createDeviceSetupService(database, {
       deviceCredentials: credentials,
       readRecentTelemetry: telemetryArchive?.recent,
@@ -114,6 +110,12 @@ async function startCoolify() {
     const notifications = createSensorNotifications({ pool: runtime.pool, getRedis: runtime.getRedis, devices, senders });
     const whatsapp = whatsAppConfig(process.env);
     const phoneVerification = createWhatsAppVerification({ pool: runtime.pool, businessPhone: whatsapp?.businessPhone });
+    const access = createAccountAccess({
+      accounts, phoneVerification,
+      requirePhone: Boolean(whatsapp) && process.env.HYGROW_REQUIRE_VERIFIED_PHONE === 'true',
+    });
+    const authenticateAccount = access.authenticate;
+    const authenticate = access.withDevices(credentials);
     const recovery = createAccountRecovery({
       pool: runtime.pool, sendEmail, publicOrigin: process.env.HYGROW_ACCOUNT_EMAIL_WEB_ORIGIN,
       phoneVerification: {
@@ -135,6 +137,7 @@ async function startCoolify() {
     const marketplace = createPostgresMarketplace(runtime.pool, createRazorpayCheckout({
       key: process.env.RAZORPAY_KEY_ID, secret: process.env.RAZORPAY_KEY_SECRET,
       webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET,
+      routeEnabled: process.env.HYGROW_RAZORPAY_ROUTE_ENABLED === 'true',
     }));
     function pruneExpiredData() {
       void database.pruneExpiredSamples().catch(() => console.warn('Could not prune expired sensor samples.'));
@@ -154,8 +157,8 @@ async function startCoolify() {
       behindCoolifyProxy: process.env.HYGROW_BEHIND_COOLIFY_PROXY === 'true',
       telemetryArchive,
       adminRouter: createAdminAccountsRouter({ pool: runtime.pool, authenticate: authenticateAccount, devices, marketplace, chatArchive }),
-      accountRouter: createPostgresAccountsRouter({ accounts, authLimits, recovery, recoveryLimits }),
-      googleRouter: google ? createPostgresGoogleAccountsRouter({ google, authLimits: authLimits.slice(0, 1) }) : undefined,
+      accountRouter: createPostgresAccountsRouter({ accounts, authLimits, recovery, recoveryLimits, access }),
+      googleRouter: google ? createPostgresGoogleAccountsRouter({ google, authLimits: authLimits.slice(0, 1), access }) : undefined,
       aiRouter: createPostgresAiRouter({
         authenticate: authenticateAccount, getRedis: runtime.getRedis,
         workspaceAccess: createAdminWorkspaceAccess(runtime.pool, 'chat'),

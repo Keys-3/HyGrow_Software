@@ -1,17 +1,18 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { HttpError } from '../utils/errors.js';
 import Razorpay from 'razorpay';
+import { linkedAccountPattern } from './marketPayments.js';
 
-export function createRazorpayCheckout({ key, secret, webhookSecret, fetchImpl = fetch, sdk }) {
+export function createRazorpayCheckout({ key, secret, webhookSecret, routeEnabled = false, fetchImpl = fetch, sdk }) {
   if (!key || !secret) return undefined;
+  const canSplit = routeEnabled === true && Boolean(webhookSecret);
   const orders = (sdk ?? new Razorpay({ key_id: key, key_secret: secret })).orders;
   const authorization = 'Basic ' + Buffer.from(key + ':' + secret).toString('base64');
-  async function request(path, body) {
+  async function request(path, version = 'v1') {
     try {
-      const response = await fetchImpl('https://api.razorpay.com/v1' + path, {
-        method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(8000),
+      const response = await fetchImpl('https://api.razorpay.com/' + version + path, {
+        method: 'GET', redirect: 'error', signal: AbortSignal.timeout(8000),
         headers: { Authorization: authorization, 'Content-Type': 'application/json' },
-        ...(body && { body: JSON.stringify(body) }),
       });
       if (!response.ok) throw new Error('Razorpay request failed');
       return await response.json();
@@ -21,12 +22,31 @@ export function createRazorpayCheckout({ key, secret, webhookSecret, fetchImpl =
   }
   return {
     keyId: key,
-    async createOrder(id, amount) {
+    routeEnabled: canSplit,
+    async verifyLinkedAccount(id, email) {
+      if (!canSplit || !linkedAccountPattern.test(id)) throw new HttpError(409, 'Invalid Route account.');
+      const account = await request('/accounts/' + id, 'v2');
+      // The account API reports created/suspended. The reviewer separately
+      // confirms the Route product activation in the merchant dashboard.
+      if (account.id !== id || account.type !== 'route' || account.status !== 'created' ||
+          typeof account.email !== 'string' || account.email.trim().toLowerCase() !== email.toLowerCase()) {
+        throw new HttpError(409, 'Check the linked account status and the grower’s verified email in Razorpay.');
+      }
+    },
+    async createOrder(id, amount, transfers) {
+      if (!canSplit || !Number.isSafeInteger(amount) || amount < 100 ||
+          !Array.isArray(transfers) || !transfers.length ||
+          transfers.some(row => !linkedAccountPattern.test(row?.account) || row.currency !== 'INR' ||
+            !Number.isSafeInteger(row.amount) || row.amount < 100) ||
+          new Set(transfers.map(row => row.account)).size !== transfers.length ||
+          transfers.reduce((sum, row) => sum + row.amount, 0) !== Math.round(amount * 4 / 5)) {
+        throw new HttpError(409, 'A verified payout split is required for online payment.');
+      }
       let order;
       let timeout;
       try {
         order = await Promise.race([
-          orders.create({ amount, currency: 'INR', receipt: id, partial_payment: false }),
+          orders.create({ amount, currency: 'INR', receipt: id, partial_payment: false, transfers }),
           new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('Razorpay request timed out')), 10000); }),
         ]);
       } catch {
@@ -36,6 +56,13 @@ export function createRazorpayCheckout({ key, secret, webhookSecret, fetchImpl =
       }
       if (!/^order_[a-z0-9]+$/i.test(order?.id) || order.amount !== amount || order.currency !== 'INR' || order.receipt !== id) {
         throw new HttpError(500, 'Razorpay returned an invalid checkout order.');
+      }
+      if (!Array.isArray(order.transfers) || order.transfers.length !== transfers.length ||
+          new Set(order.transfers.map(row => row.id)).size !== transfers.length ||
+          !transfers.every(expected => order.transfers.some(row =>
+            /^trf_[a-z0-9]+$/i.test(row.id) && row.source === order.id && row.status === 'created' &&
+            row.recipient === expected.account && row.amount === expected.amount && row.currency === 'INR'))) {
+        throw new HttpError(502, 'Razorpay did not confirm the complete payout split.');
       }
       return order;
     },
@@ -50,17 +77,13 @@ export function createRazorpayCheckout({ key, secret, webhookSecret, fetchImpl =
       if (!timingSafeEqual(expected, Buffer.from(razorpay_signature, 'hex'))) throw new HttpError(400, 'Invalid payment signature.');
       return razorpay_payment_id;
     },
-    async create(id, amount, expiresAt) {
-      const link = await request('/payment_links', {
-        amount, currency: 'INR', reference_id: id, accept_partial: false,
-        expire_by: Math.floor(expiresAt / 1000), description: 'HyGrow produce checkout',
-        notify: { sms: false, email: false }, reminder_enable: false,
-      });
-      if (!/^plink_[a-z0-9]+$/i.test(link.id) || link.reference_id !== id || link.amount !== amount ||
-          link.currency !== 'INR' || !/^https:\/\/rzp\.io\//i.test(link.short_url)) {
-        throw new HttpError(502, 'Razorpay returned an invalid checkout link.');
+    async transferStatus(id, amount) {
+      const transfer = await request('/transfers/' + encodeURIComponent(id));
+      if (transfer.id !== id || transfer.currency !== 'INR' || transfer.amount !== amount) {
+        throw new HttpError(409, 'Transfer does not match this payout.');
       }
-      return link;
+      if (transfer.amount_reversed > 0 || ['reversed', 'partially_reversed'].includes(transfer.status)) return 'reversed';
+      return ['processed', 'failed'].includes(transfer.status) ? transfer.status : 'pending';
     },
     async inspect(checkout, verifiedPaymentId) {
       if (checkout.gateway_id.startsWith('order_')) {
@@ -97,6 +120,9 @@ export function createRazorpayCheckout({ key, secret, webhookSecret, fetchImpl =
       let event;
       try { event = JSON.parse(body.toString('utf8')); }
       catch { throw new HttpError(400, 'Invalid payment webhook.'); }
+      if (['transfer.processed', 'transfer.failed', 'transfer.reversed', 'transfer.partially_reversed'].includes(event.event)) {
+        return event.payload?.transfer?.entity?.id;
+      }
       if (event.event === 'order.paid') return event.payload?.order?.entity?.id;
       if (!['payment_link.paid', 'payment_link.expired', 'payment_link.cancelled'].includes(event.event)) return undefined;
       return event.payload?.payment_link?.entity?.id;

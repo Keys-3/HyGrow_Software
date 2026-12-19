@@ -22,6 +22,8 @@ export interface User {
   hasPassword?: boolean;
   googleLinked?: boolean;
   emailVerified?: boolean;
+  phoneVerificationRequired?: boolean;
+  phoneVerified?: boolean;
   avatar_url?: string;
   phone?: string;
   phoneRegion?: string;

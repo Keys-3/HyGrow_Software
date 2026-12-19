@@ -74,6 +74,12 @@ Never paste secrets into chat, frontend settings, screenshots, logs or Git. Meta
 
 In [Graph API Explorer](https://developers.facebook.com/tools/explorer/), select the same app, choose an account authorized for your business and grant `whatsapp_business_management`. With the current API version, submit **GET** `/<WABA_ID>/subscribed_apps` using the Messaging account ID. If the app is missing, submit **POST** to that same path with an empty body. Confirm success and repeat **GET** to check the app ID. See [Meta's subscription guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/solution-providers/manage-webhooks). HyGrow never needs the Explorer access token.
 
+### Require a verified number
+
+Leave `HYGROW_REQUIRE_VERIFIED_PHONE=false` while setting up the app. A valid configuration alone cannot prove that Meta is delivering messages. First verify a real number through the production site, confirm that a wrong sender fails, and check the flow for a new account with no phone saved. Make sure every administrator can verify their own number.
+
+Once the production receiving number works for ordinary users, set `HYGROW_REQUIRE_VERIFIED_PHONE=true` on the Coolify backend and redeploy. When configured, HyGrow then requires a verified email and the current phone number before opening the workspace. The contact and recovery routes stay available. If inbound delivery fails, reset the flag to `false` and redeploy. Email verification remains mandatory.
+
 ### Troubleshooting
 
 - **Still waiting** — Check the sending number, destination, unchanged message, app subscription and Phone number ID. Meta's sample webhook cannot verify a real account. If a username hides the sender's phone number, HyGrow cannot verify it from the user ID alone. See [Meta's webhook payloads](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/overview).

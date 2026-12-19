@@ -11,7 +11,7 @@ import { borderRadius, spacing, typography, useThemeColors } from '../src/theme/
 
 const complete = {
   'password-reset': { title: 'Password reset', text: 'Sign in with your new password.' },
-  'email-verified': { title: 'Email verified', text: 'You can now use this email to recover your password.' },
+  'email-verified': { title: 'Email verified', text: 'Return to HyGrow to continue. You can also use this email to recover your password.' },
   'email-pending': { title: 'Email confirmed', text: 'Open the link sent to the other address to finish changing your sign-in email.' },
   'email-changed': { title: 'Sign-in email changed', text: 'Sign in using your new email address or your linked Google account.' },
 };

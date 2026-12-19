@@ -2,7 +2,7 @@ import { CheckoutBill } from '../../../src/components/CheckoutBill';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { ArrowLeft, Banknote, CircleCheck, MapPin, ReceiptText, ShoppingBasket, Trash2 } from 'lucide-react-native';
-import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { PressableScale } from '../../../src/components/PressableScale';
 import { useMarketCart } from '../../../src/components/MarketCart';
 import { QuantityControl } from '../../../src/components/MarketListingCard';
@@ -59,7 +59,7 @@ function MarketCartContents() {
   const payment = useRazorpayPayment(actorId, accountId, () => {
     refreshCart?.();
     setPlaced(true);
-  }, Boolean(user?.role === 'customer' && charges?.online_payment && !review));
+  }, Boolean(user?.role === 'customer' && !accountId && !review));
   useFocusEffect(useCallback(() => subscribeToMarketListings(), [subscribeToMarketListings]));
   const { lines, payable, units, total, savings, blocked } = cartSummary(items, listings);
   const belowMinimum = checkoutAmounts(total, charges).remaining > 0;
@@ -166,7 +166,8 @@ function MarketCartContents() {
           <View style={s.panel}>
             <View style={s.row}><Banknote size={21} color={c.accent} /><Text style={s.name}>Payment method</Text></View>
             <View style={[s.row,s.method]}>
-              <Text style={[s.product,s.fill]}>Cash on delivery or online payment</Text>
+              <Text style={[s.product,s.fill]}>{Platform.OS === 'web' && !accountId && charges?.online_payment && payable.every(line => line.product.online_payment)
+                ? 'Cash on delivery or online payment' : 'Cash on delivery'}</Text>
             </View>
           </View>
           <View style={s.panel}>

@@ -13,6 +13,7 @@ const rules = {
   market: [
     [['GET', 'POST'], /^\/inventory$/i, ['farmer']],
     [['GET'], /^\/inventory\/listings$/i, ['farmer']],
+    [['GET'], /^\/inventory\/[a-z0-9-]+\/photo$/i, ['farmer']],
     [['GET', 'PATCH', 'DELETE'], /^\/inventory\/[a-z0-9-]+$/i, ['farmer']],
     [['POST', 'DELETE'], /^\/inventory\/[a-z0-9-]+\/listing$/i, ['farmer']],
     [['GET'], /^\/orders(?:\/[a-z0-9-]+)?$/i, ['farmer', 'customer']],

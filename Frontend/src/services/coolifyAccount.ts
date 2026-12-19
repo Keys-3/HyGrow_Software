@@ -11,7 +11,8 @@ export const coolifyMinimumPasswordLength = 8;
 const sessionPattern = /^[A-Za-z0-9_-]{43}$/;
 
 type Credentials = { token: string; expiresAt: string };
-type CachedProfile = Pick<User, 'id' | 'email' | 'name' | 'role' | 'created_at' | 'preferences'>;
+type CachedProfile = Pick<User, 'id' | 'email' | 'name' | 'role' | 'created_at' | 'preferences'
+  | 'emailVerified' | 'phoneVerificationRequired' | 'phoneVerified'>;
 type NotificationContact = { configured: boolean; verified: boolean; address: string | null };
 export type NotificationSettings = {
   preferences: NotificationPreferences;
@@ -50,9 +51,17 @@ function validCredentials(value: unknown): Credentials | null {
   return { token, expiresAt };
 }
 
+function verificationFlags(value: unknown) {
+  const { emailVerified, phoneVerificationRequired, phoneVerified } = record(value);
+  return {
+    ...(typeof emailVerified === 'boolean' && { emailVerified }),
+    ...(phoneVerificationRequired === true && { phoneVerificationRequired, phoneVerified: phoneVerified === true }),
+  };
+}
+
 function accountUser(value: unknown): User {
   const { uid, name, email, phone, role, createdAt, preferences, hasPassword, googleLinked, profileDetails,
-    emailVerified, phoneRegion, phoneCountryCode, phoneNationalNumber } = record(value);
+    phoneRegion, phoneCountryCode, phoneNationalNumber } = record(value);
   if (typeof uid !== 'string' || !uid || typeof name !== 'string' || typeof email !== 'string' ||
     (phone !== null && typeof phone !== 'string') || (role !== 'farmer' && role !== 'customer' && role !== 'admin') ||
     typeof createdAt !== 'string' || !Number.isFinite(Date.parse(createdAt))) {
@@ -75,7 +84,7 @@ function accountUser(value: unknown): User {
   return { ...(role === 'customer' && typeof book.addressBookRevision === 'number' &&
     { deliveryAddresses, addressBookRevision: book.addressBookRevision }), id: uid, name, email, phone: phone ?? undefined, role, created_at: createdAt, preferences: savedPreferences, ...savedDetails,
     ...(typeof hasPassword === 'boolean' && { hasPassword }), ...(typeof googleLinked === 'boolean' && { googleLinked }),
-    ...(typeof emailVerified === 'boolean' && { emailVerified }),
+    ...verificationFlags(value),
     ...(typeof phoneRegion === 'string' && typeof phoneCountryCode === 'string' && typeof phoneNationalNumber === 'string' &&
       { phoneRegion, phoneCountryCode, phoneNationalNumber }) };
 }
@@ -83,7 +92,7 @@ function accountUser(value: unknown): User {
 function cacheProfile(user: User): CachedProfile {
   const { id, email, name, role, created_at } = user;
   const notifications = user.preferences?.notifications;
-  return { id, email, name, role, created_at, ...(notifications && { preferences: { notifications } }) };
+  return { id, email, name, role, created_at, ...verificationFlags(user), ...(notifications && { preferences: { notifications } }) };
 }
 
 function readCachedProfile(value: unknown): CachedProfile | undefined {
@@ -91,7 +100,7 @@ function readCachedProfile(value: unknown): CachedProfile | undefined {
   if (typeof id !== 'string' || !id || typeof email !== 'string' || typeof name !== 'string' ||
     (role !== 'farmer' && role !== 'customer' && role !== 'admin') || typeof created_at !== 'string' || !Number.isFinite(Date.parse(created_at))) return;
   const notifications = record(preferences).notifications;
-  return { id, email, name, role, created_at,
+  return { id, email, name, role, created_at, ...verificationFlags(value),
     ...(notifications ? { preferences: { notifications: normalizeNotificationPreferences(notifications) } } : {}) };
 }
 

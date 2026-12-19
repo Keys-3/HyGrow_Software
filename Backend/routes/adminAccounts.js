@@ -2,7 +2,7 @@ import { json, Router } from 'express';
 import { checkedAddresses, checkedPreferences, checkedProfileDetails, checkedText, validateFields } from '../services/postgresAccounts.js';
 import { latestTelemetrySample } from '../services/deviceTelemetry.js';
 import { permanentlyDeleteAccount } from '../services/adminAccountDeletion.js';
-import { manageAccess, managementPage } from '../services/adminManagement.js';
+import { manageAccess, managementPage, reconcileCash } from '../services/adminManagement.js';
 import { HttpError } from '../utils/errors.js';
 
 const sectionRoles = {
@@ -39,7 +39,28 @@ export function createAdminAccountsRouter({ pool, authenticate, devices, marketp
   });
 
   router.get('/management/:section', async (req, res) => {
-    res.json(await managementPage(pool, req.params.section, req.query));
+    const page = await managementPage(pool, req.params.section, req.query);
+    if (['overview', 'payouts'].includes(req.params.section)) page.onlineAvailable = marketplace?.onlinePayments === true;
+    res.json(page);
+  });
+
+  router.post('/accounts/:accountId/payout', json({ limit: '2kb', strict: true }), async (req, res) => {
+    const uid = req.params.accountId.toLowerCase();
+    if (!accountId.test(uid) || uid === req.user.uid.toLowerCase()) throw new HttpError(404, 'Grower not found.');
+    await marketplace.reviewPayout(req.user, uid, req.body);
+    res.status(204).end();
+  });
+
+  router.post('/orders/:orderId/reconcile', json({ limit: '2kb', strict: true }), async (req, res) => {
+    if (!accountId.test(req.params.orderId)) throw new HttpError(404, 'Order not found.');
+    await reconcileCash(pool, req.user.uid, req.params.orderId, req.body);
+    res.status(204).end();
+  });
+
+  router.post('/orders/:orderId/refresh-transfer', async (req, res) => {
+    if (!accountId.test(req.params.orderId)) throw new HttpError(404, 'Order not found.');
+    await marketplace.refreshTransfer(req.user, req.params.orderId);
+    res.status(204).end();
   });
 
   router.post('/accounts/:accountId/access', json({ limit: '2kb', strict: true }), async (req, res) => {

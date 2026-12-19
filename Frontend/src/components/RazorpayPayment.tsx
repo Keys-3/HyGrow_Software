@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Linking, Platform, StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
+import { checkoutDisplay, type Method } from '../services/paymentSettings';
 import { PressableScale } from './PressableScale';
 import { captureAuthSession } from '../services/authHeaders';
 import { requestCoolifyMarketplace } from '../services/coolifyMarketplace';
@@ -11,14 +12,13 @@ type Payment = {
   id: string;
   amount: number;
   status: 'pending' | 'paid' | 'expired';
-  url?: string;
   existing?: boolean;
   order_id?: string;
   currency?: 'INR';
   keyId?: string;
 };
 
-export function useRazorpayPayment(actorId: string | undefined, accountId: string | undefined, onPaid: () => void, loadPending = false) {
+export function useRazorpayPayment(actorId: string | undefined, accountId: string | undefined, onPaid: () => void, loadPending = false, preferred?: Method) {
   const [payment, setPayment] = useState<Payment>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -77,6 +77,7 @@ export function useRazorpayPayment(actorId: string | undefined, accountId: strin
         await openRazorpayWebCheckout({
           key: checkout.keyId, order_id: checkout.order_id, amount: checkout.amount,
           currency: checkout.currency, name: 'HyGrow',
+          config: checkoutDisplay(preferred),
           handler: proof => {
             if (current()) void submit('/payments/' + checkout.id + '/verify', proof);
           },
@@ -89,17 +90,14 @@ export function useRazorpayPayment(actorId: string | undefined, accountId: strin
       }
       return;
     }
-    if (!checkout.url || !/^https:\/\/rzp\.io\//i.test(checkout.url)) {
-      setError('Open this checkout in HyGrow on the web, or check its payment status here.');
-      return;
-    }
-    void Linking.openURL(checkout.url).catch(() => setError('Could not open Razorpay. Try opening the payment link again.'));
+    setError('Check the payment status here or return to HyGrow on the web.');
   }
   return {
     payment, busy, error,
     start: async (body: unknown) => {
-      const checkout = await submit(Platform.OS === 'web' ? '/payments/create-order' : '/payments', body);
-      if (Platform.OS === 'web' && checkout?.order_id && !checkout.existing) await open(checkout);
+      if (Platform.OS !== 'web' || accountId) return;
+      const checkout = await submit('/payments/create-order', body);
+      if (checkout?.order_id && !checkout.existing) await open(checkout);
     },
     check: () => payment && submit('/payments/' + payment.id + '/check'),
     open: () => { if (payment) void open(payment); },
@@ -120,7 +118,7 @@ export function RazorpayPayment({ flow, onStart, disabled, primaryOnly = false }
       {payment.existing ? 'Earlier checkout' : 'Payment pending'} · {money(payment.amount / 100)}. Return here after paying to check the result.
     </Text>}
     {!!error && <Text accessibilityRole="alert" style={{ color: theme.danger }}>{error}</Text>}
-    {(payment || onStart) && <PressableScale accessibilityRole="button" disabled={disabled || busy}
+    {Platform.OS === 'web' && (payment ? Boolean(payment.order_id && payment.keyId) : !!onStart) && <PressableScale accessibilityRole="button" disabled={disabled || busy}
       onPress={payment ? flow.open : onStart}
       style={[styles.button, { borderColor: theme.borderStrong, backgroundColor: primaryOnly || payment ? theme.action : theme.surfaceLight }]}>
       <Text style={{ color: primaryOnly || payment ? theme.actionText : theme.text, fontWeight: '700' }}>

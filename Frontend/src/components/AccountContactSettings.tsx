@@ -19,11 +19,13 @@ type Contact = 'email' | 'phone';
 type Dialog = { contact: Contact; action: 'edit' | 'verify' };
 type PhoneContact = Awaited<ReturnType<typeof coolifyPhoneVerification>>;
 
-export function AccountContactSettings({ user, editingProfile, rowStyle, onProfile }: {
+export function AccountContactSettings({ user, editingProfile, rowStyle, onProfile, phoneOnly = false, onPhoneVerified }: {
   user: User;
   editingProfile: boolean;
   rowStyle?: StyleProp<ViewStyle>;
   onProfile: (profile: User) => void;
+  phoneOnly?: boolean;
+  onPhoneVerified?: () => void;
 }) {
   const theme = useThemeColors();
   const [dialog, setDialog] = useState<Dialog>();
@@ -41,6 +43,10 @@ export function AccountContactSettings({ user, editingProfile, rowStyle, onProfi
   const requiresGoogle = user.hasPassword === false && user.googleLinked === true;
   const phoneAddress = (user.phone ?? '').replace(/[\s()-]/g, '');
   const phoneVerified = phoneContact?.address === phoneAddress && phoneContact.verified;
+
+  useEffect(() => {
+    if (phoneVerified) onPhoneVerified?.();
+  }, [phoneVerified, onPhoneVerified]);
 
   useEffect(() => {
     if (!user.phone || editingProfile) return;
@@ -208,7 +214,7 @@ export function AccountContactSettings({ user, editingProfile, rowStyle, onProfi
     : dialog.contact === 'email' ? 'Change sign-in email' : user.phone ? 'Change phone number' : 'Add phone number');
 
   return <>
-    {row('email', 'Email', user.email, user.emailVerified === true)}
+    {!phoneOnly && row('email', 'Email', user.email, user.emailVerified === true)}
     {row('phone', 'Phone number', user.phone, phoneVerified)}
     {dialog && title && <SurfaceDialog title={title} testID="account-contact-dialog" onClose={close} keyboardAware>
       {complete ? <>

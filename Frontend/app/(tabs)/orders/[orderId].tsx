@@ -249,6 +249,24 @@ function OrderDetailScreen({ orderId, ordersState }: { orderId: string | null; o
               {order.payment_method === 'Razorpay' ? 'Paid online · Razorpay' : 'Cash on delivery'}
             </Text>
           </View>
+          {user?.role === 'farmer' && typeof order.grower_paise === 'number' && typeof order.platform_paise === 'number' && <>
+            <View style={styles.divider} />
+            <View style={styles.paymentRow}>
+              <Text style={styles.paymentLabel}>Grower share · 80%</Text>
+              <Text style={styles.paymentMethod}>₹{(order.grower_paise / 100).toFixed(2)}</Text>
+            </View>
+            <View style={styles.paymentRow}>
+              <Text style={styles.paymentLabel}>HyGrow · 20%</Text>
+              <Text style={styles.paymentMethod}>₹{(order.platform_paise / 100).toFixed(2)}</Text>
+            </View>
+            <Text style={styles.addressText}>
+              {order.status === 'cancelled' || order.status === 'returned' ? 'Order closed. Contact HyGrow for settlement details.'
+                : order.payment_method !== 'Razorpay' ? (order.reconciled_at ? 'Cash payment reconciled' : 'Cash on delivery · Manual settlement')
+                : order.payout_status === 'processed' ? 'Transfer processed by Razorpay'
+                : order.payout_status === 'failed' || order.payout_status === 'reversed' ? 'Transfer needs attention. Contact HyGrow.'
+                : 'Transfer pending'}
+            </Text>
+          </>}
         </View>
 
         {/* Shipping Address */}

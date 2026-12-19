@@ -8,6 +8,8 @@ import { requestCoolifyMarketplace } from '../services/coolifyMarketplace';
 
 interface InventoryItem {
   id: string;
+  has_photo?: boolean;
+  harvest_cycle_id?: string;
   farmer_id: string;
   name: string;
   description: string | null;
@@ -47,6 +49,8 @@ interface MarketListing {
 
 interface CreateInventoryData {
   name: string;
+  harvest_cycle_id?: string;
+  image_base64?: string;
   description?: string | null;
   category: string;
   quantity: number;
@@ -90,7 +94,7 @@ export default function useInventory(itemId?: string) {
     setLoading(true);
     setError(null);
     try {
-      const result = await requestCoolifyMarketplace<{ inventory: InventoryItem[] }>(accountId && itemId ? itemPath(itemId) : '/inventory', {
+      const result = await requestCoolifyMarketplace<{ inventory: InventoryItem[] }>(itemId ? itemPath(itemId) : '/inventory', {
         authenticated: true, signal: controller.signal, accountId,
       });
       if (!isCurrent()) return;
@@ -159,8 +163,10 @@ export default function useInventory(itemId?: string) {
     return item;
   }
 
-  async function updateInventoryItem(id: string, updates: Partial<CreateInventoryData>) {
-    await write(itemPath(id), 'PATCH', updates);
+  async function updateInventoryItem(id: string, updates: Partial<CreateInventoryData>, expectedUpdatedAt?: string) {
+    const { item } = await write<{ item: InventoryItem }>(itemPath(id), 'PATCH',
+      { ...updates, expected_updated_at: expectedUpdatedAt });
+    return item;
   }
 
   async function deleteInventoryItem(id: string) {
@@ -168,7 +174,8 @@ export default function useInventory(itemId?: string) {
   }
 
   async function listItemToMarket(item: InventoryItem) {
-    const { listing } = await write<{ listing: MarketListing }>(itemPath(item.id) + '/listing', 'POST');
+    const { listing } = await write<{ listing: MarketListing }>(itemPath(item.id) + '/listing', 'POST',
+      { expected_updated_at: item.updated_at });
     return listing;
   }
 

@@ -41,5 +41,9 @@ export interface Order {
   items?: OrderItem[];
   tracking?: OrderTracking[];
   payment_method?: 'COD' | 'UPI' | 'ONLINE' | 'Razorpay';
+  grower_paise?: number;
+  platform_paise?: number;
+  payout_status?: 'manual' | 'pending' | 'processed' | 'failed' | 'reversed';
+  reconciled_at?: string | null;
   transaction_id?: string;
 }
