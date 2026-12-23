@@ -8,7 +8,7 @@ const HEIGHT = 36;
 const INSET = 5;
 const numberFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 
-export default function SensorTrend({ readings, color, unit, compact = false, saved = false, inline = false, plotHeight, captionColor }) {
+export default function SensorTrend({ readings, color, unit, compact = false, saved = false, plotHeight, captionColor }) {
   const theme = useThemeColors();
   const [plot, setPlot] = useState({ width: 0, height: 0 });
   const trend = useMemo(() => buildSensorTrend(readings), [readings]);
@@ -22,13 +22,13 @@ export default function SensorTrend({ readings, color, unit, compact = false, sa
   const spanLabel = minLabel === maxLabel ? minLabel : `${minLabel}–${maxLabel}`;
   const observedRange = trend?.count > 1 ? `${spanLabel}${unit ? ` ${unit}` : ''}` : null;
   // Compact cards can still show the measured range on wider charts.
-  const showRange = !compact || (!inline && width >= 224);
+  const showRange = !compact || width >= 224;
   const x = point => INSET + point.x * (width - INSET * 2);
   const y = point => INSET + point.y * (height - INSET * 2);
   const latest = trend?.segments.at(-1)?.at(-1);
 
   return (
-    <View style={[styles.container, compact && styles.compact, inline && styles.inline]}>
+    <View style={[styles.container, compact && styles.compact]}>
       <View style={[styles.plot, { minHeight: plotHeight ?? (compact ? 26 : HEIGHT), maxHeight: plotHeight }]} onLayout={event => {
         const { width, height } = event.nativeEvent.layout;
         setPlot({ width, height });
@@ -65,7 +65,6 @@ export default function SensorTrend({ readings, color, unit, compact = false, sa
 const styles = StyleSheet.create({
   container: { flexGrow: 1, paddingTop: spacing.sm, zIndex: 1 },
   compact: { paddingTop: spacing.xs },
-  inline: { flex: 1, minWidth: 0, paddingTop: 0, alignSelf: 'stretch' },
   plot: { flexGrow: 1 },
   captionRow: { paddingTop: spacing.xs, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: spacing.sm },
   caption: { fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },

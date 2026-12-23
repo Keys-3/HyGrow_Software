@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { Activity, ArrowRight, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, ClipboardList, CloudOff, Settings2, Sprout, WifiOff, X } from 'lucide-react-native';
+import { Activity, ArrowRight, ChevronDown, CircleAlert, CircleCheck, ClipboardList, CloudOff, Settings2, Sprout, WifiOff, X } from 'lucide-react-native';
 import { useIsFocused, useRouter } from 'expo-router';
-import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DashboardAlerts } from '../../../src/components/DashboardAlerts';
@@ -10,6 +9,7 @@ import { TelemetrySourceIcon } from '../../../src/components/TelemetrySourceIcon
 import DashboardDeviceIllustration from '../../../src/components/DashboardDeviceIllustration';
 import { DashboardLoadingSkeleton } from '../../../src/components/DashboardLoadingSkeleton';
 import { DashboardDeviceSetup } from '../../../src/components/DashboardDeviceSetup';
+import { FirmwareUpdateBanner } from '../../../src/components/FirmwareUpdateBanner';
 import { PressableScale } from '../../../src/components/PressableScale';
 import SensorCard from '../../../src/components/SensorCard';
 import SkeletonLoader from '../../../src/components/SkeletonLoader';
@@ -26,10 +26,11 @@ import { formatSensorValue, getSensorStatus } from '../../../src/utils/helpers';
 import { targetStatus } from '../../../src/utils/plantThresholds';
 import { SENSOR_CHANNELS } from '../../../src/utils/sensorPreferences';
 import { alertEligible, formatSampleAge, freshness, SENSOR_HEALTH_KEYS, telemetrySourceName } from '../../../src/utils/telemetry';
-import { DASHBOARD_SENSOR_MIN_HEIGHT, dashboardPageLayout, dashboardSensorRows, mobileReadingHeight, sensorPriority } from '../../../src/utils/dashboardLayout';
+import { DASHBOARD_SENSOR_MIN_HEIGHT, MOBILE_SENSOR_MIN_HEIGHT, dashboardSensorRows, sensorPriority } from '../../../src/utils/dashboardLayout';
 import { dashboardTrendPoints, recentDashboardHistory } from '../../../src/utils/dashboardTelemetry';
 
 const dashboardLabels = { ...SENSOR_CHANNELS, tds: 'Total dissolved solids', vpd: 'Vapor pressure deficit' };
+const mobileLabels = { ...SENSOR_CHANNELS, temperature: 'Air temp', waterTemp: 'Water temp', lightIntensity: 'Light' };
 const MAX_CONTENT_WIDTH = 1460;
 const sampleTimeFormat = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
 
@@ -50,69 +51,6 @@ function ReadingTimestamp({ reading, style }) {
   </Text>;
 }
 
-function SensorPages({ rows, width, perPage, pageCount, styles, accent, onLayout, children: renderRow }) {
-  const scroll = useRef(null);
-  const drag = useRef(null);
-  const [currentPage, setPage] = useState(0);
-  const reduced = useReducedMotion();
-  if (pageCount === 1) return (
-    <View style={styles.grid} testID="dashboard-sensor-grid" onLayout={onLayout}>
-      {rows.map(row => renderRow(row, true, rows.length))}
-    </View>
-  );
-
-  const navigate = step => {
-    const next = (currentPage + step + pageCount) % pageCount;
-    scroll.current?.scrollTo({ x: next * width, y: 0, animated: !reduced && Math.abs(next - currentPage) === 1 });
-  };
-  // Touch and trackpads use native scrolling. A mouse drag should never open the chart.
-  const mouse = Platform.OS !== 'web' ? {} : {
-    onPointerDown: event => {
-      if (event.pointerType === 'mouse' && event.button === 0) drag.current = { x: event.clientX, y: event.clientY };
-    },
-    onPointerMove: event => {
-      const start = drag.current;
-      if (!start || !event.buttons || start.captured) return;
-      const dx = Math.abs(event.clientX - start.x);
-      if (dx > 9 && dx > Math.abs(event.clientY - start.y)) {
-        start.captured = true;
-        event.currentTarget.setPointerCapture(event.pointerId);
-      }
-    },
-    onPointerCancel: () => { drag.current = null; },
-    onPointerUp: event => {
-      const start = drag.current;
-      drag.current = null;
-      if (start?.captured && Math.abs(event.clientX - start.x) > 36) navigate(event.clientX < start.x ? 1 : -1);
-    },
-  };
-  return <>
-    <View style={styles.pages} onLayout={onLayout} testID="dashboard-sensor-grid" {...mouse}>
-      <ScrollView horizontal pagingEnabled ref={scroll} showsHorizontalScrollIndicator={false}
-        testID="dashboard-sensor-pager" directionalLockEnabled scrollEventThrottle={32}
-        onScroll={({ nativeEvent }) => setPage(Math.max(0, Math.min(pageCount - 1, Math.round(nativeEvent.contentOffset.x / width))))}>
-        {Array.from({ length: pageCount }, (_, i) => (
-          <View key={i} style={[styles.grid, { width }]} aria-hidden={i !== currentPage}
-            importantForAccessibility={i === currentPage ? 'auto' : 'no-hide-descendants'}>
-            {rows.slice(i * perPage, (i + 1) * perPage).map(row => renderRow(row, i === currentPage, Math.min(perPage, rows.length - i * perPage)))}
-          </View>
-        ))}
-      </ScrollView>
-    </View>
-    <View style={styles.pager}>
-      <PressableScale accessibilityRole="button" accessibilityLabel="Previous sensors" style={styles.pageButton}
-        onPress={() => navigate(-1)}>
-        <ChevronLeft size={18} color={accent} />
-      </PressableScale>
-      <Text style={styles.secondary} accessibilityLiveRegion="polite">Sensors · {currentPage + 1} of {pageCount}</Text>
-      <PressableScale accessibilityRole="button" accessibilityLabel="Next sensors" style={styles.pageButton}
-        onPress={() => navigate(1)}>
-        <ChevronRight size={18} color={accent} />
-      </PressableScale>
-    </View>
-  </>;
-}
-
 export default function DashboardScreen() {
   const router = useRouter();
   const focused = useIsFocused();
@@ -129,6 +67,7 @@ export default function DashboardScreen() {
   const [gridTop, setGridTop] = useState(0);
   const [contentWidth, setContentWidth] = useState(null);
   const [showDeviceChooser, setShowDeviceChooser] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
   const closeChooser = useRef(null);
   useEffect(() => { if (!focused) setShowDeviceChooser(false); }, [focused]);
   const {
@@ -210,12 +149,13 @@ export default function DashboardScreen() {
     return row;
   });
   const widestRow = sensorRows[0]?.length || 1;
-  const compactCards = (availableWidth - cardGap * (widestRow - 1)) / widestRow < (desktop ? 242 : 208) * Math.max(1, fontScale);
-  const gridHeight = viewport - readingsTop - gridTop - Math.max(desktop ? spacing.sm : spacing.md, bottom);
-  const { perPage, pageCount, tight: compactHeight } = dashboardPageLayout(sensorRows.length, desktop ? 0 : gridHeight, cardGap, fontScale);
+  const gridHeight = viewport - readingsTop - gridTop - Math.max(spacing.sm, bottom);
   const rowHeight = (gridHeight + cardGap) / Math.max(1, sensorRows.length) - cardGap;
-  const tight = !desktop && (compactHeight || (filtering && rowHeight < DASHBOARD_SENSOR_MIN_HEIGHT));
-  const minCardHeight = desktop ? Math.max(156, Math.min(DASHBOARD_SENSOR_MIN_HEIGHT, Math.floor(rowHeight))) : tight ? 98 : 156;
+  const cardWidth = (availableWidth - cardGap * (widestRow - 1)) / widestRow;
+  const compactCards = !desktop || Math.min(cardWidth / 242, rowHeight / DASHBOARD_SENSOR_MIN_HEIGHT) < Math.max(1, fontScale);
+  const minCardHeight = desktop ? Math.max(156, Math.min(DASHBOARD_SENSOR_MIN_HEIGHT, Math.floor(rowHeight))) : MOBILE_SENSOR_MIN_HEIGHT;
+  const labels = desktop ? dashboardLabels : mobileLabels;
+  const measureGrid = desktop ? event => setGridTop(Math.ceil(event.nativeEvent.layout.y)) : undefined;
   const canAdjust = Boolean(activeSet?.deviceId);
   if (!desktop && !activeSet && loading) return <DashboardLoadingSkeleton />;
 
@@ -268,13 +208,14 @@ export default function DashboardScreen() {
       <ScrollView
         style={styles.scroll}
         testID="dashboard-scroll"
-        onLayout={event => setViewport(Math.floor(event.nativeEvent.layout.height))}
+        scrollEventThrottle={64}
+        onScroll={({ nativeEvent }) => setScrolled(nativeEvent.contentOffset.y > 8)}
+        onLayout={desktop ? event => setViewport(Math.floor(event.nativeEvent.layout.height)) : undefined}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.sections} onLayout={event => setContentWidth(event.nativeEvent.layout.width)} testID="dashboard-content">
           {!desktop && <Text accessibilityRole="header" style={styles.title}>Dashboard</Text>}
-
           {noDevices && workspace && <View style={styles.notice}>
             <Text style={styles.noticeTitle}>No device paired for {workspace.account.name}</Text>
             <Text style={[styles.secondary, styles.noticeMessage]}>Devices will appear here once this farmer pairs a device.</Text>
@@ -344,7 +285,7 @@ export default function DashboardScreen() {
             </View>}
           </View>}
 
-          {showDeviceDashboard && <View style={styles.readings} onLayout={event => setReadingsTop(Math.ceil(event.nativeEvent.layout.y))}>
+          {showDeviceDashboard && <View style={styles.readings} onLayout={desktop ? event => setReadingsTop(Math.ceil(event.nativeEvent.layout.y)) : undefined}>
             <View style={styles.readingsHeader}>
               <Text accessibilityRole="header" style={styles.sectionTitle}>
                 {isLastKnown && !switchingTo ? 'Saved readings' : 'Sensor readings'}
@@ -380,30 +321,21 @@ export default function DashboardScreen() {
                 <Text style={styles.deviceSwitchText}>Open sensor settings</Text>
               </PressableScale>
             </View> : null}
-            {firstLoad && sensors.length > 0 ? <View style={styles.grid} accessibilityState={{ busy: true }} onLayout={event => setGridTop(Math.ceil(event.nativeEvent.layout.y))}>
-              {sensorRows.slice(0, perPage).map(row => <View key={row[0].key} style={styles.sensorRow}>
+            {firstLoad && sensors.length > 0 ? <View style={styles.grid} accessibilityState={{ busy: true }} onLayout={measureGrid}>
+              {sensorRows.map(row => <View key={row[0].key} style={styles.sensorRow}>
                 {row.map(({ key }) => <View key={key} style={styles.gridItem}>
                   <SkeletonLoader height={minCardHeight} radius={borderRadius.lg} />
                 </View>)}
               </View>)}
             </View> : null}
-            {(current || switchingTo) && sensors.length > 0 && <SensorPages
-              key={[activeSet?.id, filtering, perPage, pageCount, availableWidth].join(':')}
-              rows={sensorRows} width={availableWidth} perPage={perPage} pageCount={pageCount}
-              styles={styles} accent={theme.accent} onLayout={event => setGridTop(Math.ceil(event.nativeEvent.layout.y))}>
-              {(row, active, pageRows) => {
-                const height = desktop ? rowHeight : mobileReadingHeight(pageRows, gridHeight, cardGap, pageCount > 1);
-                const scaledHeight = height / Math.max(1, fontScale);
-                const inline = !desktop && (height ? scaledHeight < 175 : tight);
-                const compact = compactCards || (!inline && scaledHeight < DASHBOARD_SENSOR_MIN_HEIGHT);
-                return <View key={row[0].key} style={[styles.sensorRow, styles.liveSensorRow,
-                  !desktop && pageRows === 1 && { flexGrow: 0 }]}>
-                  {row.map(({ key, config, value, points, status, health }) => <View key={key} style={[styles.gridItem, filtering && styles.filteredCard]}>
+            {(current || switchingTo) && sensors.length > 0 && <View style={styles.grid} testID="dashboard-sensor-grid" onLayout={measureGrid}>
+              {sensorRows.map(row => (
+                <View key={row[0].key} style={[styles.sensorRow, desktop && styles.liveSensorRow]}>
+                  {row.map(({ key, config, value, points, status, health }) => <View key={key} style={[styles.gridItem, desktop && filtering && styles.filteredCard]}>
                     <SensorCard
-                      active={active}
-                      minCardHeight={!desktop && pageRows === 1 ? Math.max(minCardHeight, height) : minCardHeight}
-                      compact={compact}
-                      tight={inline}
+                      minCardHeight={minCardHeight}
+                      compact={compactCards}
+                      narrow={cardWidth < 215 * Math.max(1, fontScale)}
                       thresholds={thresholds}
                       stale={!live}
                       switching={Boolean(switchingTo)}
@@ -415,19 +347,22 @@ export default function DashboardScreen() {
                       value={value}
                       displayValue={formatSensorValue(key, value)}
                       unit={config.unit}
-                      label={inline && availableWidth / widestRow < 290 && (key === 'tds' || key === 'vpd')
-                        ? key.toUpperCase() : dashboardLabels[key] ?? config.label}
+                      label={labels[key] ?? config.label}
                       color={theme.sensor?.[key] ?? config.color}
                       recentReadings={points}
                       onPress={() => router.push({ pathname: '/dashboard/[sensorId]', params: { sensorId: key, ...(workspace && activeSet?.deviceId && { deviceId: activeSet.deviceId }) } })}
                     />
                   </View>)}
-                </View>;
-              }}
-            </SensorPages>}
+                </View>
+              ))}
+            </View>}
           </View>}
         </View>
       </ScrollView>
+
+      {focused && !workspace && deviceDirectoryConfirmed && !deviceDirectoryError && activeSet?.deviceId &&
+        <FirmwareUpdateBanner deviceId={activeSet.deviceId} deviceName={activeSet.name} hidden={scrolled}
+          reportedVersion={live ? current?.firmwareVersion : undefined} />}
 
       <Modal visible={showDeviceChooser && focused} transparent statusBarTranslucent navigationBarTranslucent animationType="fade"
         onShow={() => closeChooser.current?.focus?.()} onRequestClose={() => setShowDeviceChooser(false)}>
@@ -494,8 +429,6 @@ function createStyles(theme, desktop, inset, cardGap, safeBottom, roomy) {
     cropLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     deviceDetail: { ...typography.bodySmall, flexShrink: 1, fontSize: roomy ? 15 : 14, color: theme.textSecondary },
     deviceFooter: { width: '100%', maxWidth: desktop ? 520 : undefined, borderTopWidth: 1, borderTopColor: theme.border, gap: roomy ? 12 : spacing.sm, paddingTop: roomy ? 12 : spacing.sm },
-    pager: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.md },
-    pageButton: { ...surface, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
     readingsHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, flexWrap: 'wrap' },
     rangeFilter: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: borderRadius.md,
       borderWidth: 1, borderColor: theme.borderStrong, backgroundColor: theme.surface, paddingHorizontal: 12 },
@@ -530,10 +463,9 @@ function createStyles(theme, desktop, inset, cardGap, safeBottom, roomy) {
     notice: { ...surface, padding: spacing.md, gap: spacing.sm },
     noticeMessage: { textAlign: 'center' },
     noticeTitle: { ...typography.h4, color: theme.text, textAlign: 'center' },
-    readings: { flexGrow: 1, gap: spacing.sm },
+    readings: { flexGrow: desktop ? 1 : 0, gap: spacing.sm },
     sectionTitle: { ...typography.h2, fontSize: 20, color: theme.text },
-    pages: { flexGrow: 1, minWidth: 0, width: '100%' },
-    grid: { flexGrow: 1, gap: cardGap },
+    grid: { flexGrow: desktop ? 1 : 0, gap: cardGap },
     sensorRow: { flexDirection: 'row', gap: cardGap },
     liveSensorRow: { flexGrow: 1, alignItems: 'stretch' },
     gridItem: { flex: 1, minWidth: 0 },

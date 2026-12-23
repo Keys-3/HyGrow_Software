@@ -1,14 +1,13 @@
-import { Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { borderRadius, spacing, useThemeColors } from '../theme/theme';
+import { MOBILE_SENSOR_MIN_HEIGHT } from '../utils/dashboardLayout';
 import { BrandIcon } from './BrandIcon';
 import SkeletonLoader from './SkeletonLoader';
 
 export function DashboardLoadingSkeleton({ withHeader = false }: { withHeader?: boolean }) {
   const theme = useThemeColors('dashboard');
   const insets = useSafeAreaInsets();
-  const { width, fontScale } = useWindowDimensions();
-  const columns = width - 2 * spacing.md >= 280 * Math.max(fontScale, 1) + spacing.sm ? 2 : 1;
   const serif = Platform.select({ web: 'Fraunces, Georgia, serif', ios: 'Georgia', android: 'serif' });
 
   return (
@@ -32,10 +31,10 @@ export function DashboardLoadingSkeleton({ withHeader = false }: { withHeader?: 
           <SkeletonLoader width="46%" height={18} />
         </View>
         <Text accessibilityRole="header" style={[styles.section, { color: theme.text }]}>Sensor readings</Text>
-        {Array.from({ length: 6 / columns }, (_, row) => (
+        {Array.from({ length: 3 }, (_, row) => (
           <View key={row} style={styles.row}>
-            {Array.from({ length: columns }, (_, column) => (
-              <View key={column} style={styles.card}><SkeletonLoader height={94} radius={borderRadius.lg} /></View>
+            {Array.from({ length: 2 }, (_, column) => (
+              <View key={column} style={styles.card}><SkeletonLoader height={MOBILE_SENSOR_MIN_HEIGHT} radius={borderRadius.lg} /></View>
             ))}
           </View>
         ))}

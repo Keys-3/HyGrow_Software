@@ -33,8 +33,7 @@ const SENSOR_ICONS = {
 
 export default function SensorCard({
   sensorKey,
-  active = true,
-  tight = false,
+  narrow = false,
   minCardHeight = DASHBOARD_SENSOR_MIN_HEIGHT,
   value,
   displayValue = value,
@@ -53,7 +52,7 @@ export default function SensorCard({
   compact = false,
 }) {
   const theme = useThemeColors('dashboard');
-  const styles = useMemo(() => createStyles(theme, compact, tight), [theme, compact, tight]);
+  const styles = useMemo(() => createStyles(theme, compact, narrow), [theme, compact, narrow]);
 
   const available = typeof value === 'number' && Number.isFinite(value);
   const range = thresholds?.[sensorKey];
@@ -75,7 +74,7 @@ export default function SensorCard({
   );
 
   return (
-    <PressableScale onPress={onPress} tabIndex={active ? 0 : -1} accessibilityRole="button" accessibilityState={{ busy: switching }}
+    <PressableScale onPress={onPress} accessibilityRole="button" accessibilityState={{ busy: switching }}
       testID={`dashboard-sensor-${sensorKey}`} style={styles.cardContainer}>
       <View
         style={[styles.card, {minHeight:minCardHeight}, status === 'critical' && { borderColor: theme.danger }, status === 'warning' && { borderColor: theme.warning }]}
@@ -88,19 +87,19 @@ export default function SensorCard({
             </View>
             <Text style={styles.label}>{label}</Text>
           </View>
-          {(!compact || tight) && statusBadge}
+          {!compact && statusBadge}
         </View>
 
-        <View style={tight ? styles.tightBody : styles.body}>
+        <View style={styles.body}>
           <View style={styles.valueRow}>
             <View style={styles.reading}>
               <Text style={styles.value}>{available ? displayValue : '--'}</Text>
               {available && unit ? <Text style={styles.unit}>{unit}</Text> : null}
             </View>
-            {compact && !tight && statusBadge}
+            {compact && statusBadge}
           </View>
 
-          <SensorTrend captionColor={theme.textSecondary} saved={Boolean(provenance)} readings={recentReadings} color={color} unit={unit} compact={compact || tight} inline={tight} />
+          <SensorTrend captionColor={theme.textSecondary} saved={Boolean(provenance)} readings={recentReadings} color={color} unit={unit} compact={compact} />
         </View>
         {!!advice && <View style={styles.advice} testID="critical-sensor-tip">
           <Text style={styles.adviceLabel}>{advice.direction === 'low' ? 'Critically low' : 'Critically high'}</Text>
@@ -112,16 +111,16 @@ export default function SensorCard({
   );
 }
 
-const createStyles = (theme, compact, tight) =>
+const createStyles = (theme, compact, narrow) =>
   StyleSheet.create({
     cardContainer: {
-      flex: 1,
+      flexGrow: 1,
       width: '100%',
     },
     card: {
-      flex: 1,
+      flexGrow: 1,
       borderRadius: borderRadius.lg,
-      padding: tight ? 8 : compact ? 12 : 16,
+      padding: narrow ? 10 : compact ? 12 : 16,
       borderWidth: 1,
       borderColor: theme.border,
       overflow: 'hidden',
@@ -134,7 +133,7 @@ const createStyles = (theme, compact, tight) =>
       alignItems: 'center',
       flexWrap: 'wrap',
       gap: spacing.xs,
-      marginBottom: tight ? 2 : spacing.xs,
+      marginBottom: spacing.xs,
       zIndex: 1,
     },
     sensorLabel: {
@@ -142,11 +141,11 @@ const createStyles = (theme, compact, tight) =>
       alignItems: 'center',
       flexShrink: 1,
       minWidth: 0,
-      gap: spacing.sm,
+      gap: narrow ? 6 : spacing.sm,
     },
     iconBadge: {
-      width: tight ? 24 : compact ? 28 : 36,
-      height: tight ? 24 : compact ? 28 : 36,
+      width: narrow ? 24 : compact ? 28 : 36,
+      height: narrow ? 24 : compact ? 28 : 36,
       borderRadius: borderRadius.md,
       justifyContent: 'center',
       alignItems: 'center',
@@ -160,17 +159,17 @@ const createStyles = (theme, compact, tight) =>
       flexShrink: 1,
     },
     body: { flexGrow: 1 },
-    tightBody: { flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     valueRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
+      flexDirection: narrow ? 'column' : 'row',
+      alignItems: narrow ? 'flex-start' : 'center',
       justifyContent: 'space-between',
-      flexWrap: 'wrap',
+      flexWrap: narrow ? 'nowrap' : 'wrap',
       gap: spacing.xs,
       zIndex: 1,
     },
     reading: {
       flexDirection: 'row',
+      maxWidth: '100%',
       alignItems: 'baseline',
       flexWrap: 'wrap',
       columnGap: spacing.xs,
@@ -178,7 +177,7 @@ const createStyles = (theme, compact, tight) =>
     value: {
       color: theme.text,
       fontVariant: ['tabular-nums'],
-      fontSize: tight ? 24 : compact ? 34 : 42,
+      fontSize: narrow ? 28 : compact ? 34 : 42,
       fontWeight: theme.isDarkMode ? '800' : '700',
       letterSpacing: -0.8,
     },

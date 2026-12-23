@@ -327,6 +327,3 @@ input, textarea { caret-color: var(--hg-ink); }
     transition-timing-function: ease-out !important;
   }
 }
-
-[data-testid="dashboard-sensor-pager"] { overscroll-behavior-x: contain; user-select: none; }
-[data-testid="dashboard-sensor-pager"] > div > div { scroll-snap-stop: always; }

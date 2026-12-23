@@ -133,7 +133,7 @@ test('published firmware metadata requires a stable tag and a valid application 
   const asset = { name: 'hygrow-esp32-s3-n16r8.bin', size: stableImage.size, digest: 'sha256:' + stableImage.sha256, state: 'uploaded' };
   const release = { tag_name: 'firmware-v3.2.8', draft: false, prerelease: false, assets: [asset] };
   const preview = { ...release, tag_name: 'firmware-test-v3.2.8', prerelease: true };
-  assert.deepEqual(parseFirmwareRelease(release), stableImage);
+  assert.deepEqual(parseFirmwareRelease(release), { ...stableImage, releaseNotes: [] });
   for (const candidate of [preview, { ...release, prerelease: true }, { ...preview, prerelease: false },
     { ...release, draft: true }, { ...release, assets: [asset, asset] },
     { ...release, assets: 'ignored' }, { ...release, assets: [null, { ...asset, size: 0x300001 }] },
@@ -143,10 +143,49 @@ test('published firmware metadata requires a stable tag and a valid application 
   assert.equal(newerFirmware(['3.2.8'], '3.2.7'), false);
 });
 
+test('firmware highlights are bounded plain text from the validated release body', () => {
+  const asset = { name: 'hygrow-esp32-s3-n16r8.bin', size: stableImage.size, digest: 'sha256:' + stableImage.sha256, state: 'uploaded' };
+  const parse = body => parseFirmwareRelease({ tag_name: 'firmware-v3.2.17', draft: false, prerelease: false, assets: [asset], body }).releaseNotes;
+  assert.deepEqual(parse(null), []);
+  assert.deepEqual(parse([
+    '### Changing Wi-Fi', '', 'Choose a network in **Manage devices → Connection settings**.',
+    '- **Steady blue** means you can release BOOT at 3 seconds.',
+    '* Improve retry by @fixture in https://github.com/example/repo/pull/1',
+    '- Improve retry', '<script>ignore()</script>', '~~~', 'example shell command', '~~~',
+    'SHA256: ' + stableImage.sha256, '**Full Changelog**: https://github.com/example/repo/compare/old...new',
+    '[Full changelog](https://github.com/example/repo/compare/old...new)',
+  ].join('\r\n')), ['Choose a network in Manage devices → Connection settings.',
+    'Steady blue means you can release BOOT at 3 seconds.', 'Improve retry']);
+  const long = parse(Array.from({ length: 20 }, (_, i) => 'Fix ' + i + ' ' + '🌱'.repeat(400)).join('\n'));
+  assert.equal(long.length, 8);
+  assert.ok(long.every(note => Array.from(note).length === 360 && note.endsWith('…')));
+});
+
+test('firmware notes match only the primary owner’s available or installed latest version and never enter jobs', async () => {
+  const releaseNotes = ['Choose a network at the board.'];
+  let latest = { ...stableImage, releaseNotes };
+  const { board, db, service } = otaFixture({ getLatest: async () => latest });
+  const status = () => service.info('buyer', boardId);
+  assert.deepEqual((await status()).releaseNotes, []);
+  await service.poll(board, boardReport);
+  assert.deepEqual((await service.info('partner', boardId)).releaseNotes, []);
+  assert.deepEqual((await status()).releaseNotes, releaseNotes);
+  latest = { ...latest, version: boardReport.version };
+  const installed = await status();
+  assert.equal(installed.availableVersion, null);
+  assert.deepEqual(installed.releaseNotes, releaseNotes);
+  latest = { ...latest, version: '3.2.6' };
+  assert.deepEqual((await status()).releaseNotes, []);
+  latest = { ...stableImage, releaseNotes };
+  assert.deepEqual((await service.install('buyer', boardId, installIntent)).releaseNotes, []);
+  assert.deepEqual((await status()).releaseNotes, []);
+  assert.equal(Object.hasOwn(db.data.get(registry).firmwareUpdate.job, 'releaseNotes'), false);
+});
+
 test('OTA requires the first device owner and stays scoped to the current pairing even after ownership changes', async () => {
   const { board, db, registered, service } = otaFixture();
   assert.deepEqual(await service.info('buyer', boardId), {
-    currentVersion: '3.2.6', ready: false, canUpdate: true, availableVersion: null, job: null,
+    currentVersion: '3.2.6', ready: false, canUpdate: true, availableVersion: null, releaseNotes: [], job: null,
   });
   await assert.rejects(service.install('buyer', boardId, installIntent), { status: 409 });
   await assert.rejects(service.info('stranger', boardId), { status: 404 });
@@ -231,7 +270,7 @@ test('newer authenticated USB recovery telemetry clears stale idle OTA readiness
   advance(1000);
   report('3.2.6', startTime + 1000);
   assert.deepEqual(await service.info('buyer', boardId), {
-    ready: false, currentVersion: '3.2.6', availableVersion: null, canUpdate: true, job: null,
+    ready: false, currentVersion: '3.2.6', availableVersion: null, releaseNotes: [], canUpdate: true, job: null,
   });
   await assert.rejects(service.install('buyer', boardId, installIntent), { status: 409 });
   report('3.2.7', startTime + 1000);
@@ -241,7 +280,7 @@ test('newer authenticated USB recovery telemetry clears stale idle OTA readiness
   advance(1000);
   report('3.2.8', startTime + 2000);
   assert.deepEqual(await service.info('buyer', boardId), {
-    ready: true, currentVersion: '3.2.7', availableVersion: null, canUpdate: true,
+    ready: true, currentVersion: '3.2.7', availableVersion: null, releaseNotes: [], canUpdate: true,
     job: { version: '3.2.8', state: 'downloading', progress: { stage: 'downloading', bytesSent: 0, totalBytes: stableImage.size } },
   });
   await service.poll(board, { ...boardReport, jobId: job.id, result: 'installed', version: '3.2.8' });

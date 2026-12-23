@@ -68,7 +68,7 @@ const actionTitles: Record<Exclude<DeviceActionsView, 'actions'>, string> = {
 
 export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initialBackLabel, onBack, onOpenDevice, onOpenCrop, onAssignCrop, onOpenThresholds, onStartSetup, onRemoved }: {
   deviceId?: string;
-  initialView?: 'actions' | 'calibration' | 'hardware';
+  initialView?: 'actions' | 'calibration' | 'hardware' | 'firmware';
   initialBackLabel?: string;
   onBack?: () => void;
   onOpenDevice?: (id: string) => void;
@@ -579,7 +579,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
     Keyboard.dismiss();
     if (pairingActive) stopPairing();
     if (pairingActive && (deviceId || pairing)) return;
-    if (actionsView === 'hardware' && initialView === 'hardware') onBack?.();
+    if (actionsView === initialView && (initialView === 'hardware' || initialView === 'firmware')) onBack?.();
     else if (deviceId && actionsView !== 'actions') showActionsView('actions');
     else onBack?.();
   }
@@ -790,7 +790,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
   </View>;
 
   if (!actionDevice) return <View>
-    <SettingsHeading title="Device details" backLabel="Manage devices" onBack={onBack} />
+    <SettingsHeading title="Device details" backLabel={initialBackLabel ?? 'Manage devices'} onBack={onBack} />
     <View style={styles.card}>
       {listError ? <>
         <Text accessibilityRole="alert" style={styles.error}>{listError}</Text>
@@ -1259,6 +1259,27 @@ function FirmwareUpdateProgress({ job, running, theme, styles }: {
   </View>;
 }
 
+function FirmwareReleaseNotes({ version, notes, theme, styles }: {
+  version: string; notes: string[]; theme: DeviceTheme; styles: ThemedStyles;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const visible = expanded ? notes : notes.slice(0, 3);
+  return <View testID="firmware-release-notes" style={styles.firmwareNotes}>
+    <Text role="heading" aria-level={2} style={styles.title}>What’s new in {version}</Text>
+    {visible.length ? <View role="list" style={styles.firmwareNotesList}>
+      {visible.map((note, index) => <View key={index} role="listitem" style={styles.firmwareNote}>
+        <View aria-hidden style={styles.firmwareNoteDot} />
+        <Text style={styles.firmwareNoteCopy}>{note}</Text>
+      </View>)}
+    </View> : <Text style={styles.secondary}>Release notes aren’t available for this update.</Text>}
+    {notes.length > 3 && <PressableScale accessibilityRole="button" accessibilityState={{ expanded }}
+      onPress={() => setExpanded(value => !value)} style={styles.firmwareNotesToggle}>
+      <Text style={styles.actionText}>{expanded ? 'Show fewer changes' : 'Show all ' + notes.length + ' changes'}</Text>
+      <ChevronRight size={16} color={theme.accent} aria-hidden style={{ transform: [{ rotate: expanded ? '-90deg' : '90deg' }] }} />
+    </PressableScale>}
+  </View>;
+}
+
 function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
   device: OwnedDevice; ownerUid: string; theme: DeviceTheme; styles: ThemedStyles;
 }) {
@@ -1351,9 +1372,15 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
   const restoring = confirmation?.mode === 'restore';
   const inRestoreFlow = restoreOpen && canRestore;
   const choosingRestore = inRestoreFlow && !confirmation;
+  const notes = Array.isArray(status?.releaseNotes)
+    ? status.releaseNotes.filter(note => typeof note === 'string' && note.trim().length > 0).map(note => note.trim())
+    : [];
+  // Only attach notes to a version the API has identified. Restore and active jobs may target another release.
+  const notesVersion = canRequestUpdate && !inRestoreFlow && !confirmation
+    ? availableVersion ?? (notes.length ? status.currentVersion : null) : null;
   const canCheckAgain = !running && (!!checkError || !!status?.canUpdate && !usbRequired);
   const showActions = !confirmation && !inRestoreFlow && (canCheckAgain || (canRequestUpdate && !!availableVersion));
-  const showStatus = !!((job && (!confirmation || restoring)) || (checking && !status) || checkError ||
+  const showStatus = !!(notesVersion || (job && (!confirmation || restoring)) || (checking && !status) || checkError ||
     (installError && !inRestoreFlow) || (status && (!status.ready && !running || !status.canUpdate)));
 
   async function install() {
@@ -1425,7 +1452,8 @@ function FirmwareUpdatePanel({ device, ownerUid, theme, styles }: {
             {status && !status.ready && !running && <Text style={styles.secondary}>{usbRequired
               ? 'Install the update-enabled firmware over USB once to enable future wireless updates.'
               : 'Waiting for the device to report wireless update support. Connect it to the internet, then check again.'}</Text>}
-            {status && !status.canUpdate && <Text style={styles.secondary}>The first paired owner can install firmware updates.</Text>}
+            {status && !status.canUpdate && <Text style={styles.secondary}>Only the primary owner can install firmware updates.</Text>}
+            {notesVersion && <FirmwareReleaseNotes key={notesVersion} version={notesVersion} notes={notes} theme={theme} styles={styles} />}
           </View>}
           {showActions && <View style={styles.firmwareControls}>
             {canRequestUpdate && availableVersion && <Button stretch style={styles.firmwareButton} label="Update firmware" icon={Download} primary disabled={checking || submitting}
@@ -1660,6 +1688,12 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean, c
   actionButtons: { ...(stackActions ? stackedActions : inlineActions), justifyContent: 'flex-end' },
   ownerRow: stackActions ? { flexDirection: 'column', alignItems: 'stretch', gap: spacing.sm } : {},
   ownerCopy: { flexGrow: 1, flexShrink: 1, minWidth: 0, gap: spacing.xs },
+  firmwareNotes: { gap: spacing.sm, maxWidth: 740, minWidth: 0 },
+  firmwareNotesList: { gap: spacing.sm },
+  firmwareNote: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
+  firmwareNoteDot: { marginTop: 8, width: 6, height: 6, borderRadius: 3, backgroundColor: theme.info },
+  firmwareNoteCopy: { ...typography.body, color: theme.text, flex: 1, minWidth: 0 },
+  firmwareNotesToggle: { minHeight: 44, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   firmwareProgress: { gap: spacing.sm },
   connectionWorkspace: { width: '100%', maxWidth: 820, alignSelf: 'center' },
   hardwareLayout: { flexDirection: stackActions ? 'column' : 'row', gap: spacing.lg },

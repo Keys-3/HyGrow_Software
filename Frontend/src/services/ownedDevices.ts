@@ -45,6 +45,8 @@ export interface DeviceOwner {
 export interface DeviceFirmwareStatus {
   currentVersion: string | null;
   availableVersion: string | null;
+  /** Plain text for the offered version, or the installed version if it is the latest. */
+  releaseNotes?: string[];
   ready: boolean;
   canUpdate: boolean;
   canRestore?: boolean;

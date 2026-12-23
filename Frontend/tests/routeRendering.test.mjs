@@ -309,8 +309,10 @@ test('Manage devices opens a board page and forwards old calibration links', () 
   params = { calibrationDeviceId: 'paired-board' };
   assert.equal(Manage().href.params.view, 'calibration');
 
+  params = { deviceId: 'paired-board', view: 'calibration' };
   const Detail = loadRoute('(tabs)/manage-devices/[deviceId].js', {
-    'expo-router': { useLocalSearchParams: () => ({ deviceId: 'paired-board', view: 'calibration' }), useRouter: () => ({}) },
+    'expo-router': { useLocalSearchParams: () => params,
+      useRouter: () => ({ canGoBack: () => false, replace: href => navigation.push(href) }) },
     '../../../src/components/layout/PageScrollView': { PageScrollView: 'PageScrollView' },
     '../../../src/components/ManagedDevicesPanel': { ManagedDevicesPanel: 'ManagedDevicesPanel' },
     '../../../src/components/transitions/ScreenTransitionProvider': {
@@ -323,6 +325,13 @@ test('Manage devices opens a board page and forwards old calibration links', () 
   detail.children.onOpenCrop('paired-board');
   assert.equal(navigation[1].pathname, '/plant-log');
   assert.equal(navigation[1].params.deviceId, 'paired-board');
+
+  params = { deviceId: 'paired-board', view: 'firmware', returnTo: 'dashboard' };
+  const firmware = Detail().children;
+  assert.equal(firmware.initialView, 'firmware');
+  assert.equal(firmware.initialBackLabel, 'Dashboard');
+  firmware.onBack();
+  assert.equal(navigation.at(-1), '/dashboard');
 });
 
 test('device navigation keeps the current threshold screen and replaces it for a different board', () => {
@@ -778,6 +787,7 @@ test('a direct logout waits for account sign-out before leaving the route', asyn
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(actions, ['restore', 'sign out', '/']);
 });
+
 function renderBluetoothSetup({ owner = false, rejectAccess = false, mismatched = false, disconnect } = {}) {
   const slots = [];
   let cursor = 0;
@@ -943,4 +953,140 @@ test('hidden network uses exact SSID and a successful join keeps the cloud claim
   await button('Connect to Wi-Fi').onPress();
   unmount();
   assert.deepEqual(calls.slice(-2), [['join', ' Garden ', 'fixture-password', false], ['finish', ' Garden ', false]]);
+});
+
+test('firmware banner links to the selected board and scopes dismissal to its owner, pairing and release', async () => {
+  const board = { deviceId: 'fixture-board', ownershipEpoch: 4 };
+  const directory = { devices: [board], activeDeviceId: board.deviceId, uid: 'fixture-owner' };
+  const storage = new Map();
+  const navigation = [];
+  const eligible = { ready: true, canUpdate: true, currentVersion: '3.2.16', availableVersion: '3.2.17' };
+  let response = eligible, version, effect;
+  const Banner = loadRoute('../src/components/FirmwareUpdateBanner.tsx', {
+    react: {
+      useState: () => [version, value => { version = value; }],
+      useEffect: callback => { effect = callback; }, useRef: current => ({ current }),
+    },
+    'react-native': { ...native, AppState: { addEventListener: () => ({ remove: noop }) } },
+    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) },
+    '@react-native-async-storage/async-storage': { __esModule: true, default: {
+      getItem: async key => storage.get(key), setItem: async (key, value) => storage.set(key, value),
+    } },
+    'expo-router': { useRouter: () => ({ push: href => navigation.push(href) }) },
+    '../theme/theme': { useThemeColors: () => theme, borderRadius: scale, shadows: {} },
+    '../store/deviceDirectory': { useDeviceDirectory: () => directory },
+    '../services/ownedDevices': { fetchDeviceFirmware: async id => {
+      assert.equal(id, board.deviceId);
+      return response;
+    } },
+  }, 'FirmwareUpdateBanner', { setInterval: noop, clearInterval: noop });
+  const render = async (reportedVersion, hidden = false) => {
+    const notice = Banner({ deviceId: board.deviceId, deviceName: 'Basil', reportedVersion, hidden });
+    if (!notice) return null;
+    version = null;
+    notice.type(notice);
+    const cleanup = effect();
+    await new Promise(resolve => setImmediate(resolve));
+    cleanup();
+    return notice.type(notice);
+  };
+  assert.equal(await render(undefined, true), null);
+  const [review, dismiss] = collect(await render(), node => node.accessibilityRole === 'button');
+  review.onPress();
+  assert.equal(navigation[0].pathname, '/manage-devices/[deviceId]');
+  assert.deepEqual({ ...navigation[0].params }, { deviceId: board.deviceId, view: 'firmware', returnTo: 'dashboard' });
+  dismiss.onPress();
+  assert.equal(await render(), null);
+  directory.uid = 'next-owner';
+  assert.ok(await render());
+  directory.uid = 'fixture-owner';
+  board.ownershipEpoch++;
+  assert.ok(await render());
+  board.ownershipEpoch--;
+  response = { ...eligible, availableVersion: '3.2.18' };
+  assert.ok(await render());
+  assert.equal(await render('3.2.18'), null);
+  for (const state of [{ ready: false }, { canUpdate: false }, { job: { state: 'queued' } },
+    { job: { state: 'downloading' } }, { currentVersion: '3.2.18' }, { availableVersion: null }]) {
+    response = { ...eligible, availableVersion: '3.2.18', ...state };
+    assert.equal(await render(), null);
+  }
+  response = { ...eligible, availableVersion: '3.2.18' };
+  directory.activeDeviceId = 'other-board';
+  assert.equal(await render(), null);
+});
+
+test('firmware details show matching notes with an explicit owner confirmation and tolerate earlier servers', async () => {
+  let slots = [], cursor = 0, effects = [];
+  const installs = [];
+  const device = { deviceId: 'fixture-board', name: 'Fixture', ownershipEpoch: 3 };
+  const state = { devices: [device], uid: 'fixture-owner' };
+  const updates = { currentVersion: '3.2.16', availableVersion: '3.2.17', ready: true, canUpdate: true,
+    job: null, releaseNotes: ['Wi-Fi list', 'Signal bars', 'Clearer lights', 'Bluetooth retry'] };
+  let response;
+  const Panel = loadRoute('../src/components/ManagedDevicesPanel.tsx', {
+    react: {
+      useState(initial) {
+        const slot = cursor++;
+        if (!(slot in slots)) slots[slot] = typeof initial === 'function' ? initial() : initial;
+        return [slots[slot], value => { slots[slot] = typeof value === 'function' ? value(slots[slot]) : value; }];
+      },
+      useRef: current => ({ current }), useEffect: fn => effects.push(fn),
+    },
+    'react-native': { ...native, AppState: { currentState: 'active', addEventListener: () => ({ remove: noop }) } },
+    'expo-router': { useIsFocused: () => true },
+    '../theme/theme': { useThemeColors: () => theme, spacing: scale, typography: {}, borderRadius: scale },
+    '../services/deviceTransport': { isDeviceTransportAvailable: () => false, isWebDoctorAvailable: () => false },
+    '../services/ownedDevices': {
+      fetchDeviceFirmware: async () => response,
+      installDeviceFirmware: async (...args) => { installs.push(args); return { ...updates, job: { state: 'queued' } }; },
+    },
+    '../store/deviceDirectory': { useDeviceDirectory: Object.assign(() => state, { getState: () => state }) },
+    '../store/useAppStore': { __esModule: true, default: select => select({}) },
+    '../hooks/useOwnedDevicePresence': { useOwnedDevicePresence: () => () => 'online' },
+  }, 'ManagedDevicesPanel', { setTimeout: noop, clearTimeout: noop });
+
+  const tree = Panel({ deviceId: device.deviceId, initialView: 'firmware' });
+  const component = collect(tree, node => node.type?.name === 'FirmwareUpdatePanel')[0];
+  const button = (tree, label) => collect(tree, node => node.label === label)[0];
+  const notes = tree => collect(tree, node => node.type?.name === 'FirmwareReleaseNotes')[0];
+  function render() {
+    cursor = 0;
+    effects = [];
+    return component.type(component);
+  }
+  async function mount(status) {
+    slots = [];
+    response = status;
+    render();
+    effects.forEach(effect => effect());
+    await new Promise(resolve => setImmediate(resolve));
+    return render();
+  }
+  const offered = await mount(updates);
+  const section = notes(offered);
+  assert.equal(section.version, updates.availableVersion);
+  const details = section.type(section);
+  assert.equal(collect(details, node => node.role === 'listitem').length, 3);
+  collect(details, node => node.accessibilityState?.expanded === false)[0].onPress();
+  render();
+  assert.equal(collect(section.type(section), node => node.role === 'listitem').length, 4);
+  button(offered, 'Update firmware').onPress();
+  assert.equal(installs.length, 0);
+  const confirm = render();
+  assert.equal(notes(confirm), undefined);
+  await button(confirm, 'Start update').onPress();
+  assert.deepEqual(installs[0].slice(0, 3), ['fixture-board', '3.2.17', 3]);
+  assert.equal(notes(render()), undefined);
+  assert.equal(button(render(), 'Update firmware'), undefined);
+
+  const legacy = notes(await mount({ ...updates, releaseNotes: undefined }));
+  assert.ok(collect(legacy.type(legacy), node => node.children === 'Release notes aren’t available for this update.').length);
+  const current = await mount({ ...updates, currentVersion: '3.2.17', availableVersion: null });
+  assert.equal(notes(current).version, '3.2.17');
+  assert.equal(button(current, 'Update firmware'), undefined);
+  const other = await mount({ ...updates, canUpdate: false });
+  assert.equal(notes(other), undefined);
+  assert.equal(button(other, 'Update firmware'), undefined);
+  assert.equal(installs.length, 1);
 });

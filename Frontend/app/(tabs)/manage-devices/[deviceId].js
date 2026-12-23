@@ -13,17 +13,20 @@ export default function ManageDeviceScreen() {
   if (typeof deviceId !== 'string' || !deviceId) return <Redirect href="/manage-devices" />;
   const hardwareView = view === 'hardware';
   const fromThresholds = hardwareView && returnTo === 'thresholds';
+  const firmwareView = view === 'firmware';
+  const fromDashboard = firmwareView && returnTo === 'dashboard';
   const back = () => {
     if ((Platform.OS !== 'web' || fromThresholds || returnTo === 'devices' || returnTo === 'dashboard') && router.canGoBack()) router.back();
     else if (fromThresholds) router.replace({ pathname: '/device-thresholds', params: { deviceId } });
-    else if (hardwareView) router.replace({ pathname: '/manage-devices/[deviceId]', params: { deviceId } });
+    else if (fromDashboard) router.replace('/dashboard');
+    else if (hardwareView || firmwareView) router.replace({ pathname: '/manage-devices/[deviceId]', params: { deviceId } });
     else router.replace('/manage-devices');
   };
 
   return <PageScrollView ref={scrollRef} testID="manage-device-page" automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}>
     <ManagedDevicesPanel key={`${deviceId}:${view ?? ''}`} deviceId={deviceId}
-      initialView={hardwareView ? 'hardware' : view === 'calibration' ? 'calibration' : 'actions'}
-      initialBackLabel={fromThresholds ? 'Adjust thresholds' : undefined}
+      initialView={firmwareView ? 'firmware' : hardwareView ? 'hardware' : view === 'calibration' ? 'calibration' : 'actions'}
+      initialBackLabel={fromDashboard ? 'Dashboard' : fromThresholds ? 'Adjust thresholds' : undefined}
       onBack={back} onRemoved={() => Platform.OS === 'web'
         ? router.replace('/manage-devices')
         : router.dismissTo('/manage-devices')}

@@ -36,6 +36,34 @@ function restorableFirmware(version, current) {
   return newerFirmware(current, version) && !newerFirmware(oldestRestoreTarget, version);
 }
 
+// Display release copy as plain text. Skip headings, build metadata, fenced
+// code, markup and generated GitHub attribution even for very large bodies.
+function firmwareNotes(body) {
+  if (typeof body !== 'string') return [];
+  const notes = new Set();
+  let fence = '';
+  for (const raw of body.slice(0, 16384).split(/\r\n?|\n/)) {
+    const line = raw.trim();
+    if (/^(```|~~~)/.test(line)) {
+      if (!fence || line.startsWith(fence)) fence = fence ? '' : line.slice(0, 3);
+      continue;
+    }
+    if (fence || !line || line.startsWith('#') || line.includes('<') || line.includes('>')) continue;
+    const text = line.replace(/^(?:[-*+•]|\d+[.)])\s+/, '')
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      .replace(/\s+by @[\w-]+ in https?:\/\/github\.com\/\S+/gi, '')
+      .replace(/(?:https?:\/\/|www\.)\S+|\b[a-f0-9]{7,}\b/gi, '')
+      .replace(/[*_`~\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '')
+      .replace(/\s+/g, ' ').trim();
+    if (!/\p{L}/u.test(text) || /^(?:(?:full )?changelog|sha-?256|checksum|digest|commit|asset|build|tag|version|size|model)\s*(?::|$)/i.test(text)) continue;
+    const characters = Array.from(text);
+    notes.add(characters.length > 360 ? characters.slice(0, 359).join('').trimEnd() + '…' : text);
+    if (notes.size === 8) break;
+  }
+  return [...notes];
+}
+
 export function parseFirmwareRelease(release) {
   const tagPrefix = firmwareTag('');
   const version = typeof release?.tag_name === 'string' && release.tag_name.startsWith(tagPrefix) ? release.tag_name.slice(tagPrefix.length) : '';
@@ -45,7 +73,7 @@ export function parseFirmwareRelease(release) {
   const { size, digest, state } = images[0];
   if (state !== 'uploaded' || !Number.isSafeInteger(size) || size < 64 * 1024 || size > 0x300000 ||
       typeof digest !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(digest)) return null;
-  return { version, size, sha256: digest.slice(7) };
+  return { version, size, sha256: digest.slice(7), releaseNotes: firmwareNotes(release.body) };
 }
 
 const releaseCache = new Map();
@@ -143,15 +171,17 @@ function publicJob(job) {
   return { ...details, progress: { stage, bytesSent, totalBytes } };
 }
 
-function publicStatus(device, uid, state, { reading, offer } = {}) {
+function publicStatus(device, uid, state, { reading, latest } = {}) {
   const { version, ready } = currentFirmware(device, state, reading);
   const canUpdate = firstDeviceOwner(device) === uid;
+  const availableVersion = newerFirmware(latest?.version, version) ? latest.version : null;
   return {
     currentVersion: version,
     ready,
     canUpdate,
     ...(ready && canUpdate && state.restoreSupported && { canRestore: true }),
-    availableVersion: offer?.version ?? null,
+    availableVersion,
+    releaseNotes: latest?.version === (availableVersion ?? version) ? latest?.releaseNotes ?? [] : [],
     job: publicJob(state.job),
   };
 }
@@ -184,10 +214,9 @@ export function createDeviceFirmwareService(db, {
   async function info(uid, id) {
     const { device, reading } = await readOwnerDevice(uid, id);
     const state = firmwareState(device, now());
-    const { ready, version } = currentFirmware(device, state, reading);
+    const { ready } = currentFirmware(device, state, reading);
     const latest = ready && firstDeviceOwner(device) === uid && !activeStates.has(state.job?.state) ? await getLatest() : null;
-    const offer = newerFirmware(latest?.version, version) ? latest : null;
-    return status(device, uid, now(), { reading, offer });
+    return status(device, uid, now(), { reading, latest });
   }
 
   async function releases(uid, id) {
@@ -248,7 +277,8 @@ export function createDeviceFirmwareService(db, {
         throw new HttpError(409, 'This device is not ready for that firmware version.');
       }
       const firmwareUpdate = { ...current.firmwareUpdate, epoch: current.ownershipEpoch, currentVersion, previousVersion,
-        job: { ...release, ...(restore && { mode: 'restore' }), fromVersion: currentVersion, id: randomBytes(16).toString('hex'), requestedBy: uid,
+        job: { version: release.version, size: release.size, sha256: release.sha256,
+          ...(restore && { mode: 'restore' }), fromVersion: currentVersion, id: randomBytes(16).toString('hex'), requestedBy: uid,
           state: 'queued', attempts: 0, expiresAt: time + jobLifetime },
       };
       transaction.update(ref, { firmwareUpdate });
