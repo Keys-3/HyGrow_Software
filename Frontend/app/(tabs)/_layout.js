@@ -34,13 +34,14 @@ function LiveSensorConnection() {
   return null;
 }
 
-function MobileDashboardIndicators() {
+function MobileDashboardIndicators({ managingDevices }) {
   const openDeviceScreen = useOpenDeviceScreen();
   const { activeSet, activeSetAlerts, activeTelemetry, refresh, loading, switchingTo, isLastKnown, localError, source: readingSource } = useMultiSensorSets();
   const live = readingSource === 'local' || readingSource === 'cloud';
   const source = live ? readingSource : loading ? 'loading' : isLastKnown ? 'saved' : 'offline';
   return <>
-    {activeSet && <TelemetrySourceIcon source={source} firmwareVersion={activeTelemetry?.firmwareVersion} onConnected={refresh} localError={localError}
+    {/* Device setup reports its own link. The dashboard may have a different board selected. */}
+    {activeSet && !managingDevices && <TelemetrySourceIcon source={source} firmwareVersion={activeTelemetry?.firmwareVersion} onConnected={refresh} localError={localError}
       switchingTo={switchingTo} offline={!live && !loading && !switchingTo} />}
     <DashboardAlerts compact alerts={activeSetAlerts} deviceName={activeSet?.name}
       onAdjust={() => activeSet?.deviceId
@@ -162,7 +163,7 @@ export default function TabLayout() {
               <Text numberOfLines={1} style={styles.mobileBrandText}>HyGrow</Text>
             </View>
             <View style={styles.mobileHeaderActions}>
-              {canManageFarm ? <MobileDashboardIndicators /> : <PressableScale
+              {canManageFarm ? <MobileDashboardIndicators managingDevices={route === 'manage-devices'} /> : <PressableScale
                 style={styles.mobileThemeBtn}
                 onPress={(event) => {
                   playSelectionHaptic();

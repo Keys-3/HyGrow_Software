@@ -78,6 +78,7 @@ export interface CycleObservation {
 }
 
 export interface PairingProof {
+  bleSession?: number;
   deviceId: string;
   resetCounter: number;
   challenge: string;
@@ -129,7 +130,11 @@ async function request<T>(path: string, method = 'GET', payload?: unknown, signa
   }
 }
 
-export const beginDeviceClaim = (proof: PairingProof) => request<{ claimId: string; pairingKey: string; sealed: SealedDeviceData }>('/claim', 'POST', proof);
+export const beginDeviceClaim = ({ deviceId, resetCounter, challenge, proof, bleSession }: PairingProof) =>
+  request<{ claimId: string; pairingKey: string; sealed: SealedDeviceData }>('/claim', 'POST',
+    { deviceId, resetCounter, challenge, proof, ...(bleSession === 1 && { bleSession }) });
+export const cancelDeviceClaim = (deviceId: string, claimId: string) =>
+  request<{ success: boolean }>('/claim/cancel', 'POST', { deviceId, claimId });
 export const fetchOwnedDevices = (workspace?: AccountWorkspace) => request<{ devices: Array<OwnedDevice & { lanKey?: string }> }>('/devices', 'GET', undefined, undefined, undefined, workspace);
 export const fetchOwnedDevicePresence = (signal?: AbortSignal) => request<{
   devices: Array<{ deviceId: string; ownershipEpoch: number; remainingMs: number }>;

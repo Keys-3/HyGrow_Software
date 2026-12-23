@@ -1,9 +1,10 @@
 import { requireOptionalNativeModule } from 'expo';
 import { PermissionsAndroid, Platform } from 'react-native';
 import type { DeviceEnvelope, PairingDevice, PairingInfo } from './deviceTransport';
-import { checkAdminPassword, checkClaim, parsePairingInfo, parseWifiNetworks, validHex, wifiCredentials } from './pairingProtocol';
+import { beginVerifiedPairing, checkAdminPassword, checkClaim, parsePairingInfo, parseWifiNetworks, validHex, wifiCredentials } from './pairingProtocol';
 
 export type { DeviceEnvelope, PairingDevice, PairingInfo } from './deviceTransport';
+export type { PairingSession, PairingStatus, WifiNetwork } from './pairingProtocol';
 
 type NativeTransport = {
   scan(): Promise<PairingDevice[]>;
@@ -12,6 +13,9 @@ type NativeTransport = {
   read(id: string, characteristic: string): Promise<string>;
   identify(id: string): Promise<void>;
   configure(id: string, key: string, envelope: string, credentials: string): Promise<void>;
+  writePairingFrame?(id: string, key: string, envelope: string, fields: string): Promise<void>;
+  readPairingFrame?(id: string, key: string): Promise<string>;
+  setPairingMode?(deviceId: string, epoch: number, lanKey: string, adminPassword: string, enabled: boolean): Promise<string>;
   cancel(): void;
   connectedSsid(): Promise<string | null>;
   ownedStatus(deviceId: string, epoch: number, lanKey: string): Promise<string>;
@@ -24,6 +28,7 @@ type NativeTransport = {
 
 const transport = requireOptionalNativeModule<NativeTransport>('HyGrowDevice');
 let nextScanId = 0;
+let sessionGeneration = 0;
 
 export function isDeviceTransportAvailable(): boolean {
   return transport !== null;
@@ -54,6 +59,7 @@ export async function listPairingDevices(signal?: AbortSignal, onFound?: (device
   const module = nativeTransport();
   await bluetoothPermissions();
   if (signal?.aborted) return [];
+  cancelPairing();
   const scanId = ++nextScanId;
   const stop = () => module.cancel();
   const subscription = module.scanWithUpdates && module.addListener?.('onPairingDeviceFound', event => {
@@ -89,7 +95,24 @@ export function identifyPairingDevice(id: string): Promise<void> {
 }
 
 export function cancelPairing(): void {
+  sessionGeneration++;
   transport?.cancel();
+}
+
+export function supportsPairingSession(info: PairingInfo): boolean {
+  return info.bleSession === 1 && typeof transport?.writePairingFrame === 'function' && typeof transport?.readPairingFrame === 'function';
+}
+
+export async function openPairingSession(id: string, info: PairingInfo, key: string, adminPassword: string, sealed?: DeviceEnvelope) {
+  const module = nativeTransport();
+  if (!supportsPairingSession(info)) throw new Error('Update the HyGrow app and board firmware to use live Bluetooth setup.');
+  const generation = ++sessionGeneration;
+  return beginVerifiedPairing({
+    current: () => generation === sessionGeneration,
+    close: () => { if (generation === sessionGeneration) cancelPairing(); },
+    send: (envelope, fields) => module.writePairingFrame!(id, key, JSON.stringify(envelope), JSON.stringify(fields)),
+    read: async () => JSON.parse(await module.readPairingFrame!(id, key)),
+  }, info, key, adminPassword, sealed);
 }
 
 export async function configureWifi(
@@ -134,6 +157,16 @@ export async function readOwnedStatus(deviceId: string, ownershipEpoch: number, 
   _address?: string, _signal?: AbortSignal, _timeoutMs?: number): Promise<unknown> {
   checkLocalAccess(deviceId, ownershipEpoch, lanKey);
   return JSON.parse(await nativeTransport().ownedStatus(deviceId, ownershipEpoch, lanKey));
+}
+
+export async function setPairingMode(deviceId: string, epoch: number, lanKey: string, adminPassword: string, enabled: boolean,
+  _address?: string): Promise<void> {
+  checkLocalAccess(deviceId, epoch, lanKey);
+  checkAdminPassword(adminPassword);
+  const module = nativeTransport();
+  if (!module.setPairingMode) throw new Error('Update the HyGrow app to control pairing mode.');
+  const status = JSON.parse(await module.setPairingMode(deviceId, epoch, lanKey, adminPassword, enabled));
+  if (status.pairingMode !== enabled) throw new Error('The board did not confirm pairing mode. Check the device light.');
 }
 
 export function clearWebDeviceKeys(_ownerUid: string | null) {}

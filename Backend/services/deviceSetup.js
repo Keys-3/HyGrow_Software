@@ -5,6 +5,9 @@ import { deviceMembers, firstDeviceOwner, memberFields, requireDeviceMember, upd
 import { HttpError } from '../utils/errors.js';
 
 const claimTtl = 120_000;
+// Interactive setup reserves before scanning. Allow time for several router
+// attempts without holding a disconnected board hostage for the whole session.
+const sessionTtl = 10 * 60_000;
 const keyPattern = /^[a-f0-9]{64}$/;
 const claimPattern = /^[a-f0-9]{32}$/;
 const challengePattern = /^[a-f0-9]{32,64}$/;
@@ -20,7 +23,7 @@ export function verifyBootstrapProof(device, proof, message) {
 }
 
 function sealClaim(deviceId, bootstrapKey, pending) {
-  const { accountUid, pairingIdentity, ...claim } = pending;
+  const { accountUid, pairingIdentity, exclusiveUntil, ...claim } = pending;
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', Buffer.from(bootstrapKey, 'hex'), iv);
   // Existing firmware compares this wire field to the identifier saved during its first pairing.
@@ -109,10 +112,16 @@ export function createDeviceSetupService(db, { now = Date.now, deviceCredentials
       }
       const pending = device.pendingClaim;
       if (pending?.expiresAt > time && pending.resetCounter >= resetCounter) {
-        if ((pending.accountUid ?? pending.ownerUid) === uid && pending.resetCounter === resetCounter && pending.challenge === challenge) {
+        const sameAccount = (pending.accountUid ?? pending.ownerUid) === uid;
+        if (sameAccount && pending.resetCounter === resetCounter && pending.challenge === challenge) {
           return { bootstrapKey: device.bootstrapKey, claim: pending };
         }
-        throw new HttpError(409, 'This device is being set up in another session. Try again shortly.');
+        // A new BLE connection has a new signed challenge. A user can resume
+        // after losing the link. Keep the original exclusivity for other users.
+        if (input.bleSession !== 1 || pending.challenge === challenge || !pending.exclusiveUntil ||
+            (!sameAccount && pending.exclusiveUntil > time)) {
+          throw new HttpError(409, 'This device is being set up in another session. Try again shortly.');
+        }
       }
       if (challenge === device.completedChallenge) throw new HttpError(409, 'Scan for a fresh device challenge.');
       const members = deviceMembers(device);
@@ -129,7 +138,8 @@ export function createDeviceSetupService(db, { now = Date.now, deviceCredentials
         ownershipEpoch: sameRegistration ? device.ownershipEpoch : (device.ownershipEpoch || 0) + 1,
         resetCounter,
         challenge,
-        expiresAt: time + claimTtl,
+        ...(input.bleSession === 1 && { exclusiveUntil: time + claimTtl }),
+        expiresAt: time + (input.bleSession === 1 ? sessionTtl : claimTtl),
       };
       const boardWasReset = resetCounter > previousReset && Boolean(device.lanKey);
       if (boardWasReset) {
@@ -238,6 +248,19 @@ export function createDeviceSetupService(db, { now = Date.now, deviceCredentials
 
   return {
     claim: reserve,
+    async cancelClaim(uid, input) {
+      const ref = registryRef(db, identifier(input?.deviceId));
+      const claimId = input?.claimId;
+      if (typeof claimId !== 'string' || !claimPattern.test(claimId)) throw new HttpError(400, 'Invalid setup attempt.');
+      return db.runTransaction(async transaction => {
+        const pending = (await transaction.get(ref)).data()?.pendingClaim;
+        // Late cancellation must never release a completed pairing or a retry.
+        if (pending?.claimId === claimId && (pending.accountUid ?? pending.ownerUid) === uid) {
+          transaction.update(ref, { pendingClaim: null });
+        }
+        return { success: true };
+      });
+    },
     async complete(input) {
       const deviceId = identifier(input?.deviceId);
       const { claimId, proof } = input;

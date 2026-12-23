@@ -43,6 +43,15 @@ internal class LanFinder(private val context: Context) {
   fun revealWifiPassword(deviceId: String, epoch: Int, lanKey: String, adminPassword: String): String =
     exchange(verifyEndpoint(deviceId, epoch, lanKey).first, deviceId, epoch, lanKey, adminPassword)
 
+  fun setPairingMode(deviceId: String, epoch: Int, lanKey: String, password: String, enabled: Boolean): String {
+    val (endpoint, status) = verifyEndpoint(deviceId, epoch, lanKey)
+    val challenge = JSONObject(status).optString("pairingChallenge")
+    if (!challenge.matches(Regex("[0-9a-f]{32}"))) {
+      transportError("unsupported_board", "Update the board firmware to control pairing from the app.")
+    }
+    return exchange(endpoint, deviceId, epoch, lanKey, password, enabled, challenge)
+  }
+
   fun readDoctorUrl(deviceId: String, epoch: Int, lanKey: String): String =
     doctorUrl(verifyEndpoint(deviceId, epoch, lanKey).first)
 
@@ -218,14 +227,17 @@ internal class LanFinder(private val context: Context) {
       (bytes.size == 16 && (bytes[0].toInt() and 0xfe) == 0xfc)
   }
 
-  private fun exchange(endpoint: Endpoint, deviceId: String, epoch: Int, lanKey: String, adminPassword: String? = null): String {
+  private fun exchange(endpoint: Endpoint, deviceId: String, epoch: Int, lanKey: String, adminPassword: String? = null,
+    pairing: Boolean? = null, challenge: String? = null): String {
     val nonce = randomHex(16)
-    val purpose = if (adminPassword == null) "lan-v1" else "lan-wifi-v1"
+    val purpose = if (pairing != null) "lan-pairing-v1" else if (adminPassword == null) "lan-v1" else "lan-wifi-v1"
     val proof = sign("$purpose\n$deviceId\n$epoch\n$nonce", lanKey)
     val requestBody = JSONObject().put("nonce", nonce).put("ownershipEpoch", epoch).put("proof", proof)
     if (adminPassword != null) {
-      val access = JSONObject().put("nonce", nonce).put("action", "reveal_wifi").put("adminPassword", adminPassword)
-      requestBody.put("wifiAccess", seal(access.toString(), lanKey))
+      val action = when (pairing) { true -> "start_pairing"; false -> "stop_pairing"; null -> "reveal_wifi" }
+      val access = JSONObject().put("nonce", nonce).put("action", action).put("adminPassword", adminPassword)
+      if (challenge != null) access.put("challenge", challenge)
+      requestBody.put(if (pairing != null) "pairingAccess" else "wifiAccess", seal(access.toString(), lanKey))
     }
     val body = requestBody.toString().toByteArray(Charsets.UTF_8)
     // The socket carries an authenticated encrypted payload. Ordinary HTTP keeps the app's cleartext policy.
@@ -239,7 +251,7 @@ internal class LanFinder(private val context: Context) {
         write(body)
         flush()
       }
-      readResponse(BufferedInputStream(socket.getInputStream()))
+      readResponse(BufferedInputStream(socket.getInputStream()), pairing != null)
     }
     val clear = unseal(JSONObject(reply), lanKey)
     if (clear.optString("requestNonce") != nonce || clear.optInt("ownershipEpoch") != epoch) {
@@ -250,8 +262,9 @@ internal class LanFinder(private val context: Context) {
     return status.toString()
   }
 
-  private fun readResponse(stream: InputStream): String {
+  private fun readResponse(stream: InputStream, pairing: Boolean): String {
     val status = readLine(stream).split(' ').getOrNull(1)?.toIntOrNull()
+    if (status == 403 && pairing) transportError("pairing_denied", "Check the device access password and try again.")
     if (status != 200) transportError("lan_request_failed", "The board did not accept the local connection.")
     var length: Int? = null
     repeat(40) {

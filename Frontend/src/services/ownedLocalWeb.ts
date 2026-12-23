@@ -76,7 +76,7 @@ function fromHex(value: unknown, bytes?: number): Uint8Array<ArrayBuffer> {
 }
 
 export async function fetchOwnedLanStatus(deviceId: string, epoch: number, lanKey: string, address: string,
-  signal?: AbortSignal, timeoutMs = 5000, adminPassword?: string): Promise<Record<string, unknown>> {
+  signal?: AbortSignal, timeoutMs = 5000, adminPassword?: string, pairing?: { enabled: boolean; challenge: string }): Promise<Record<string, unknown>> {
   const unsupported = browserLanError();
   if (unsupported) throw new Error(unsupported);
   if (!/^[a-z0-9_-]{1,128}$/i.test(deviceId) || !Number.isSafeInteger(epoch) || epoch < 1) {
@@ -87,15 +87,16 @@ export async function fetchOwnedLanStatus(deviceId: string, epoch: number, lanKe
   const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
   const encoder = new TextEncoder();
   const signer = await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const purpose = adminPassword === undefined ? 'lan-v1' : 'lan-wifi-v1';
+  const purpose = pairing ? 'lan-pairing-v1' : adminPassword === undefined ? 'lan-v1' : 'lan-wifi-v1';
   const proof = hex(new Uint8Array(await crypto.subtle.sign('HMAC', signer, encoder.encode(`${purpose}\n${deviceId}\n${epoch}\n${nonce}`))));
-  let wifiAccess;
+  let access;
   if (adminPassword !== undefined) {
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const encryptor = await crypto.subtle.importKey('raw', key, 'AES-GCM', false, ['encrypt']);
-    const clear = encoder.encode(JSON.stringify({ action: 'reveal_wifi', nonce, adminPassword }));
+    const action = pairing ? pairing.enabled ? 'start_pairing' : 'stop_pairing' : 'reveal_wifi';
+    const clear = encoder.encode(JSON.stringify({ action, nonce, adminPassword, challenge: pairing?.challenge }));
     const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, encryptor, clear));
-    wifiAccess = { iv: hex(iv), ciphertext: hex(sealed.subarray(0, -16)), tag: hex(sealed.subarray(-16)) };
+    access = { iv: hex(iv), ciphertext: hex(sealed.subarray(0, -16)), tag: hex(sealed.subarray(-16)) };
   }
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -105,7 +106,8 @@ export async function fetchOwnedLanStatus(deviceId: string, epoch: number, lanKe
   try {
     const options: RequestInit & { targetAddressSpace: 'local' } = {
       method: 'POST', mode: 'cors', credentials: 'omit', cache: 'no-store', redirect: 'error', targetAddressSpace: 'local',
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nonce, ownershipEpoch: epoch, proof, wifiAccess }), signal: controller.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nonce, ownershipEpoch: epoch, proof, [pairing ? 'pairingAccess' : 'wifiAccess']: access }), signal: controller.signal,
     };
     let response;
     try { response = await fetch(endpoint, options); }
@@ -114,6 +116,7 @@ export async function fetchOwnedLanStatus(deviceId: string, epoch: number, lanKe
       if (await localNetworkPermission() === 'denied') throw new Error(localPermissionDenied);
       throw new Error('Could not reach the board over Wi-Fi.');
     }
+    if (response.status === 403 && pairing) throw new Error('Check the device access password and try again.');
     if (response.status === 403) throw new Error(adminPassword !== undefined
       ? 'Check the device access password and make sure setup mode is open. Password reveal requires firmware 3.2.14 or newer.'
       : 'This address did not verify as the selected board. Check its address or reconnect to your account.');

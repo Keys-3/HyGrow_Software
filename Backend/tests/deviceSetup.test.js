@@ -658,6 +658,60 @@ test('an enrolled board has one active claim and completes with a scoped device 
   assert.deepEqual(await service.complete(complete(claim)), result);
 });
 
+test('Bluetooth setup survives scanning and failed router joins, then expires without granting access', async () => {
+  const { service, advance } = fixture();
+  const attempt = { ...hello(0), bleSession: 1 };
+  const claim = await service.claim('alice', attempt);
+  assert.equal(unseal(claim.sealed).expiresAt, startTime + 600_000);
+  assert.equal(unseal(claim.sealed).exclusiveUntil, undefined);
+  advance(180_000);
+  assert.deepEqual(await service.devices('alice'), []);
+  assert.equal((await service.claim('alice', attempt)).pairingKey, claim.pairingKey);
+  await assert.rejects(service.claim('bob', attempt), rejected(409));
+  await service.complete(complete(claim));
+  const second = await service.claim('bob', { ...hello(0, 'bb'), bleSession: 1 });
+  advance(600_000);
+  await assert.rejects(service.complete(complete(second)), rejected(409));
+  assert.deepEqual(await service.devices('bob'), []);
+  assert.equal((await service.owners('alice', boardId)).length, 1);
+});
+
+test('only a fresh signed Bluetooth connection can replace an abandoned setup', async () => {
+  const { service, advance } = fixture();
+  const first = await service.claim('alice', { ...hello(0), bleSession: 1 });
+  const resume = { ...hello(0, 'ac'), bleSession: 1 };
+  await assert.rejects(service.claim('bob', resume), rejected(409));
+  await assert.rejects(service.claim('alice', { ...resume, proof: '00'.repeat(32) }), rejected(401));
+  const retry = await service.claim('alice', resume);
+  await assert.rejects(service.complete(complete(first)), rejected(409));
+  advance(120_001);
+  const second = await service.claim('bob', { ...hello(0, 'cc'), bleSession: 1 });
+  await assert.rejects(service.complete(complete(retry)), rejected(409));
+  await service.complete(complete(second));
+  assert.deepEqual(await service.devices('alice'), []);
+});
+
+test('cancel is scoped to the signed-in account and the exact unfinished attempt', async () => {
+  const { db, service } = fixture();
+  const app = express();
+  app.use(createDeviceSetupRouter({ database: async () => db, service: () => service,
+    authenticate: (req, res, next) => authenticated(req, res, () => { req.user.role = 'farmer'; next(); }) }));
+  const attempt = { ...hello(0), bleSession: 1 };
+  const claim = await service.claim('buyer', attempt);
+  const cancellation = { deviceId: boardId, claimId: claim.claimId };
+  await service.cancelClaim('other', cancellation);
+  await assert.rejects(service.claim('other', attempt), rejected(409));
+  assert.equal((await request(app, '/claim/cancel', cancellation)).status, 200);
+  const retry = await service.claim('buyer', attempt);
+  assert.notEqual(retry.claimId, claim.claimId);
+  await service.cancelClaim('buyer', cancellation);
+  await assert.rejects(service.complete(complete(claim)), rejected(409));
+  await service.complete(complete(retry));
+  await service.cancelClaim('buyer', { deviceId: boardId, claimId: retry.claimId });
+  assert.equal((await service.devices('buyer')).length, 1);
+  await assert.rejects(service.cancelClaim('buyer', { deviceId: boardId }), rejected(400));
+});
+
 test('transferring the first-owner role keeps both memberships and their crop cycles', async () => {
   const { service } = fixture();
   await pair(service, 'alice');

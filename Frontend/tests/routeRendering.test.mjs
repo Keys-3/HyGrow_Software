@@ -628,7 +628,7 @@ test('native discovery continues across scan windows, stops on navigation and cl
     '../theme/theme': { useThemeColors: () => theme, borderRadius: scale, spacing: scale, typography: {} },
     '../services/deviceTransport': {
       isDeviceTransportAvailable: () => true, isWebDoctorAvailable: () => true,
-      cancelPairing: noop, listPairingDevices: (signal, onFound) => scan(signal, onFound), identifyPairingDevice: async () => {},
+      cancelPairing: noop, supportsPairingSession: () => false, listPairingDevices: (signal, onFound) => scan(signal, onFound), identifyPairingDevice: async () => {},
       getConnectedWifiSsid: async () => 'Home', listWifiNetworks: async () => ['Home', 'Guest'],
       readPairingInfo: async () => ({ deviceId: 'grow-01', ownershipEpoch: 3, hasSavedWifi: true }),
       configureWifi: async (...args) => configured.push(args),
@@ -777,4 +777,170 @@ test('a direct logout waits for account sign-out before leaving the route', asyn
   Logout();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(actions, ['restore', 'sign out', '/']);
+});
+function renderBluetoothSetup({ owner = false, rejectAccess = false, mismatched = false, disconnect } = {}) {
+  const slots = [];
+  let cursor = 0;
+  let mounted = false;
+  let effects;
+  const cleanup = [];
+  const calls = [];
+  const info = { deviceId: 'fixture-board', ownershipEpoch: owner ? 9 : 0, resetCounter: 3,
+    bleSession: 1, hasSavedWifi: owner, proof: 'test-proof', challenge: 'test-challenge' };
+  const uid = 'fixture-account';
+  const owned = { deviceId: info.deviceId, ownershipEpoch: info.ownershipEpoch };
+  const state = { uid, devices: owner ? [owned] : [] };
+  const nearby = [{ ssid: 'Fern', rssi: -60, secure: true }, { ssid: 'Open guest', rssi: -80, secure: false }];
+  const session = {
+    async scan() { calls.push(['scan']); return nearby; },
+    async status() { calls.push(['read']); return { state: 'verified', age: 2000, v: [24, 63, 21, 560, 3000, 6, 50, 1.2] }; },
+    async identify() { calls.push(['identify']); },
+    async join(ssid, password, saved) {
+      calls.push(['join', ssid, password, saved]);
+      if (password === 'bad-password') throw Object.assign(new Error('Password refused'), { code: 'wifi_auth' });
+    },
+    async stop() { calls.push(['stop']); },
+  };
+  const Panel = loadRoute('../src/components/devices/PairingSessionPanel.tsx', {
+    react: {
+      useState(initial) {
+        const i = cursor++;
+        if (!mounted) slots[i] = initial;
+        return [slots[i], value => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; }];
+      },
+      useRef(initial) {
+        const i = cursor++;
+        if (!mounted) slots[i] = { current: initial };
+        return slots[i];
+      },
+      useEffect(callback, dependencies) {
+        const i = cursor++;
+        if (!mounted || dependencies.some((value, index) => value !== slots[i][index])) {
+          effects.push(() => { cleanup[i]?.(); cleanup[i] = callback(); });
+        }
+        slots[i] = dependencies;
+      },
+    },
+    'react-native': { ...native, AppState: { currentState: 'active' }, Keyboard: { dismiss: noop } },
+    '../../theme/theme': { spacing: scale, typography: {} },
+    '../../store/deviceDirectory': { useDeviceDirectory: { getState: () => state } },
+    '../../services/authHeaders': { captureAuthSession: user => () => state.uid === user },
+    '../../services/ownedDevices': {
+      beginDeviceClaim: async proof => {
+        calls.push(['claim', proof.bleSession]);
+        return { claimId: 'fixture-id', pairingKey: 'claim-key', sealed: 'fixture-envelope' };
+      },
+      cancelDeviceClaim: async (...args) => calls.push(['release', ...args]),
+    },
+    '../../services/deviceTransport': {
+      readPairingInfo: async () => mismatched ? { ...info, deviceId: 'different' } : info,
+      supportsPairingSession: proof => proof.bleSession === 1,
+      openPairingSession: async (_id, _info, key, _access, sealed) => {
+        calls.push(['verify', key, sealed]);
+        if (disconnect) throw Object.assign(new Error('Board disconnected'), { code: disconnect });
+        if (rejectAccess) throw Object.assign(new Error('Access denied'), { code: 'admin_password' });
+        return session;
+      },
+    },
+  }, 'PairingSessionPanel', { Error, setTimeout: noop, clearTimeout: noop });
+  function render() {
+    cursor = 0;
+    effects = [];
+    const tree = Panel({
+      uid, info, pairing: { id: 'fixture-ble' }, owner: owner ? owned : undefined, defaultPassword: 'factory-password',
+      getOwnerKey: async () => ({ key: 'owner-key', current: () => state.devices.includes(owned) }),
+      onFinish: (...args) => calls.push(['finish', ...args]), onCancel: () => calls.push(['cancel']),
+      styles: {}, theme,
+    });
+    mounted = true;
+    effects.forEach(effect => effect());
+    return tree;
+  }
+  const by = (key, value) => collect(render(), item => item[key] === value)[0];
+  const button = value => by('label', value);
+  async function verify() {
+    assert.equal(by('testID', 'device-wifi-networks'), undefined);
+    assert.equal(button('Verify device').disabled, true);
+    button('Device access password').onChange('fixture-password');
+    await button('Verify device').onPress();
+    render();
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  return { by, button, verify, calls, state, unmount: () => cleanup.forEach(fn => fn?.()) };
+}
+
+test('owned board uses the offline owner key, displays board signal bars and keeps Bluetooth after a failed join', async () => {
+  const { by, button, verify, calls, unmount } = renderBluetoothSetup({ owner: true });
+  await verify();
+  assert.deepEqual(calls, [['verify', 'owner-key', undefined], ['scan'], ['read']]);
+  by('accessibilityLabel', 'Fern, Secured, 3 of 4 signal bars').onPress();
+  assert.equal(button('Connect to Wi-Fi').disabled, true);
+  button('Wi-Fi password').onChange('bad-password');
+  await button('Connect to Wi-Fi').onPress();
+  assert.equal(by('accessibilityRole', 'alert').children, 'Password refused');
+  assert.equal(button('Wi-Fi password').value, '');
+  assert.ok(by('testID', 'verified-bluetooth-session'));
+  await button('Identify board').onPress();
+  button('Other networks').onPress();
+  await button('Scan again').onPress();
+  by('accessibilityLabel', 'Open guest, Open, 1 of 4 signal bars').onPress();
+  assert.equal(button('Wi-Fi password'), undefined);
+  await button('Connect to Wi-Fi').onPress();
+  unmount();
+  assert.deepEqual(calls.slice(3), [['join', 'Fern', 'bad-password', false], ['identify'], ['scan'],
+    ['join', 'Open guest', '', false], ['finish', 'Open guest', false]]);
+});
+
+test('first-time access reserves a BLE claim and releases it on rejected credentials, explicit stop or navigation', async () => {
+  for (const reason of ['rejected', 'stopped', 'navigation']) {
+    const { button, verify, calls, unmount } = renderBluetoothSetup({ rejectAccess: reason === 'rejected' });
+    await verify();
+    assert.deepEqual(calls.slice(0, 2), [['claim', 1], ['verify', 'claim-key', 'fixture-envelope']]);
+    if (reason === 'rejected') {
+      assert.equal(button('Device access password').value, '');
+      assert.equal(calls.some(([name]) => name === 'scan'), false);
+    } else if (reason === 'stopped') {
+      await button('Turn off pairing').onPress();
+      assert.ok(calls.some(([name]) => name === 'stop'));
+      assert.deepEqual(calls.at(-1), ['finish', null, false]);
+    }
+    unmount();
+    assert.deepEqual(calls.filter(([name]) => name === 'release'), [['release', 'fixture-board', 'fixture-id']]);
+  }
+});
+
+test('native Bluetooth failures offer immediate rediscovery instead of a password retry', async () => {
+  for (const disconnect of ['connection_lost', 'bluetooth_timeout', 'bluetooth_io']) {
+    const ui = renderBluetoothSetup({ owner: true, disconnect });
+    await ui.verify();
+    assert.ok(ui.button('Find device'));
+    assert.equal(ui.button('Verify device'), undefined);
+    ui.unmount();
+  }
+});
+
+test('Bluetooth setup checks the selected board and blocks commands after ownership changes', async () => {
+  const other = renderBluetoothSetup({ mismatched: true });
+  await other.verify();
+  assert.ok(other.button('Find device'));
+  assert.deepEqual(other.calls, []);
+  other.unmount();
+
+  const { button, verify, calls, state, unmount } = renderBluetoothSetup({ owner: true });
+  await verify();
+  state.devices = [];
+  await button('Identify board').onPress();
+  assert.deepEqual(calls.at(-1), ['cancel']);
+  unmount();
+});
+
+test('hidden network uses exact SSID and a successful join keeps the cloud claim', async () => {
+  const { button, verify, calls, unmount } = renderBluetoothSetup();
+  await verify();
+  button('Use hidden network').onPress();
+  button('Hidden Wi-Fi name').onChange(' Garden ');
+  button('Wi-Fi password').onChange('fixture-password');
+  await button('Connect to Wi-Fi').onPress();
+  unmount();
+  assert.deepEqual(calls.slice(-2), [['join', ' Garden ', 'fixture-password', false], ['finish', ' Garden ', false]]);
 });

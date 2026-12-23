@@ -96,6 +96,26 @@ class HyGrowDeviceModule : Module() {
         null
       }
     }
+    AsyncFunction("writePairingFrame") { id: String, key: String, envelope: String, fields: String, promise: Promise ->
+      perform(bluetoothWorker, promise) {
+        val packet = JSONObject(envelope).put("wifi", seal(fields, key))
+        val bytes = (packet.toString() + "\n").toByteArray(Charsets.UTF_8)
+        if (bytes.size > 2500) transportError("invalid_payload", "The Bluetooth setup message is too large.")
+        connectedSession(id).write(bytes)
+        null
+      }
+    }
+    AsyncFunction("readPairingFrame") { id: String, key: String, promise: Promise ->
+      perform(bluetoothWorker, promise) {
+        val packet = JSONObject(connectedSession(id).read(replyId).toString(Charsets.UTF_8))
+        when {
+          packet.has("iv") -> unseal(packet, key).toString()
+          packet.optString("state") == "error" ->
+            JSONObject().put("state", "error").put("code", packet.optString("code")).toString()
+          else -> "null"
+        }
+      }
+    }
     Function("cancel") { cancel() }
     AsyncFunction("connectedSsid") { connectedSsid() }
     AsyncFunction("ownedStatus") { deviceId: String, epoch: Int, lanKey: String, promise: Promise ->
@@ -103,6 +123,9 @@ class HyGrowDeviceModule : Module() {
     }
     AsyncFunction("revealWifiPassword") { deviceId: String, epoch: Int, lanKey: String, adminPassword: String, promise: Promise ->
       perform(lanWorker, promise) { finder.revealWifiPassword(deviceId, epoch, lanKey, adminPassword) }
+    }
+    AsyncFunction("setPairingMode") { deviceId: String, epoch: Int, lanKey: String, password: String, enabled: Boolean, promise: Promise ->
+      perform(lanWorker, promise) { finder.setPairingMode(deviceId, epoch, lanKey, password, enabled) }
     }
     AsyncFunction("ownedDoctorUrl") { deviceId: String, epoch: Int, lanKey: String, promise: Promise ->
       perform(lanWorker, promise) { finder.readDoctorUrl(deviceId, epoch, lanKey) }
@@ -210,6 +233,11 @@ class HyGrowDeviceModule : Module() {
       runCatching { scanner.stopScan(callback) }
     }
   }
+
+  // A verified session is bound to its original GATT connection and challenge.
+  private fun connectedSession(id: String): GattSession =
+    activeSession.get()?.takeIf { it.id == id && !it.closed.get() }
+      ?: transportError("connection_lost", "Bluetooth disconnected. Stay near the board and select it again.")
 
   private fun session(id: String): GattSession {
     val existing = activeSession.get()

@@ -79,7 +79,45 @@ public final class HyGrowDeviceModule: Module {
       } catch { rejectDeviceTransport(promise, error) }
     }
 
+    AsyncFunction("writePairingFrame") { (id: String, key: String, envelope: String, fields: String, promise: Promise) in
+      do {
+        var message = try deviceJSONObject(Data(envelope.utf8))
+        message["wifi"] = try sealDevicePayload(Data(fields.utf8), key: key)
+        var data = try deviceJSONData(message)
+        data.append(10)
+        guard data.count <= 2500 else {
+          throw DeviceTransportError("invalid_payload", "The Bluetooth setup message is too large.")
+        }
+        DispatchQueue.main.async {
+          self.bluetooth.sessionIO(id, write: data) { result in
+            switch result {
+            case .success: promise.resolve(nil)
+            case .failure(let error): rejectDeviceTransport(promise, error)
+            }
+          }
+        }
+      } catch { rejectDeviceTransport(promise, error) }
+    }
+
+    AsyncFunction("readPairingFrame") { (id: String, key: String, promise: Promise) in
+      DispatchQueue.main.async {
+        self.bluetooth.sessionIO(id, write: nil) { result in
+          do {
+            let packet = try deviceJSONObject(result.get())
+            if packet["iv"] != nil {
+              let clear = try openDevicePayload(packet, key: key)
+              promise.resolve(String(decoding: clear, as: UTF8.self))
+            } else if packet["state"] as? String == "error" {
+              let error = try deviceJSONData(["state": "error", "code": packet["code"] as? String ?? ""])
+              promise.resolve(String(decoding: error, as: UTF8.self))
+            } else { promise.resolve("null") }
+          } catch { rejectDeviceTransport(promise, error) }
+        }
+      }
+    }
+
     Function("cancel") { DispatchQueue.main.async { self.bluetooth.cancel() } }
+    OnDestroy { DispatchQueue.main.async { self.bluetooth.cancel() } }
     AsyncFunction("connectedSsid") { () -> String? in nil }
 
     AsyncFunction("ownedStatus") { (deviceId: String, epoch: Int, key: String, promise: Promise) in
@@ -96,6 +134,17 @@ public final class HyGrowDeviceModule: Module {
     AsyncFunction("revealWifiPassword") { (deviceId: String, epoch: Int, key: String, adminPassword: String, promise: Promise) in
       DispatchQueue.main.async {
         self.localNetwork.revealWifiPassword(deviceId, epoch: epoch, key: key, adminPassword: adminPassword) { result in
+          switch result {
+          case .success(let status): promise.resolve(status)
+          case .failure(let error): rejectDeviceTransport(promise, error)
+          }
+        }
+      }
+    }
+
+    AsyncFunction("setPairingMode") { (deviceId: String, epoch: Int, key: String, password: String, enabled: Bool, promise: Promise) in
+      DispatchQueue.main.async {
+        self.localNetwork.setPairingMode(deviceId, epoch: epoch, key: key, password: password, enabled: enabled) { result in
           switch result {
           case .success(let status): promise.resolve(status)
           case .failure(let error): rejectDeviceTransport(promise, error)
@@ -324,6 +373,17 @@ private final class BoardBluetooth: NSObject, CBCentralManagerDelegate, CBPeriph
       case .failure: callback(result)
       }
     }
+  }
+
+  // Never silently reconnect a verified session on a different GATT connection.
+  func sessionIO(_ id: String, write: Data?, _ callback: @escaping IO) {
+    guard !configurationActive else { return callback(.failure(busy)) }
+    guard let board = selected, board.identifier.uuidString == id, board.state == .connected else {
+      return callback(.failure(disconnected))
+    }
+    if let write {
+      sendChunks(write, offset: 0) { result in callback(result.map { _ in Data() }) }
+    } else { performIO(Self.reply, write: nil, callback) }
   }
 
   func configure(_ id: String, _ data: Data, _ callback: @escaping Completion) {

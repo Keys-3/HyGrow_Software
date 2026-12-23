@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createDecipheriv, webcrypto } from 'node:crypto';
+import { createCipheriv, createDecipheriv, randomBytes, webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
@@ -20,6 +20,177 @@ function webTransport(navigator, isSecureContext = true) {
     } });
   return exports;
 }
+
+function testBoard() {
+  const key = '72'.repeat(32);
+  const info = { bleSession: 1, deviceId: 'fixture', resetCounter: 0, ownershipEpoch: 7,
+    challenge: '01'.repeat(16), proof: '02'.repeat(32) };
+  const sent = [];
+  const parts = [];
+  const responses = [];
+  let lastReply;
+  let seq = 0;
+  let state = 'verified';
+  let code;
+  const gatt = {
+    connected: false,
+    async connect() { this.connected = true; },
+    disconnect() { this.connected = false; },
+    async getPrimaryService() {
+      return { async getCharacteristic(id) {
+        return {
+          async readValue() {
+            const payload = id.startsWith('3cee0002') ? info : (lastReply = responses.shift() ?? lastReply);
+            assert.ok(payload);
+            const data = new TextEncoder().encode(JSON.stringify(payload));
+            assert.ok(data.byteLength <= 512);
+            return new DataView(data.buffer);
+          },
+          async writeValueWithResponse(bytes) {
+            assert.ok(id.startsWith('3cee0003'));
+            assert.ok(bytes.length <= 20);
+            parts.push(Buffer.from(bytes));
+            if (bytes.at(-1) !== 10) return;
+            const raw = Buffer.concat(parts.splice(0)).toString();
+            assert.doesNotMatch(raw, /device fixture|network fixture|Lab Net/);
+            const { action, wifi, sealed } = JSON.parse(raw);
+            const decrypt = createDecipheriv('aes-256-gcm', Buffer.from(key, 'hex'), Buffer.from(wifi.iv, 'hex'));
+            decrypt.setAuthTag(Buffer.from(wifi.tag, 'hex'));
+            const fields = JSON.parse(Buffer.concat([decrypt.update(Buffer.from(wifi.ciphertext, 'hex')), decrypt.final()]));
+            assert.equal(fields.challenge, info.challenge);
+            sent.push({ action, sealed, fields });
+            if (action === 'verify') {
+              assert.equal(fields.action, action);
+              assert.equal(fields.ownershipEpoch, info.ownershipEpoch);
+              if (fields.adminPassword !== 'device fixture') return responses.push({ state: 'error', code: 'admin_password' });
+              // A plaintext or stale answer must not authorize a session.
+              responses.push({ state: 'verified', seq: 0, challenge: info.challenge });
+              reply({ state: 'verified', challenge: 'aa'.repeat(16) });
+              return reply({ state });
+            }
+            assert.equal(action, 'session');
+            assert.equal(fields.seq, ++seq);
+            assert.equal(fields.adminPassword, undefined);
+            switch (fields.command) {
+              case 'rescan': return reply({ state, scanning: true });
+              case 'networks':
+                if (!fields.offset) return reply({ state, networks: [{ ssid: 'Lab Net', rssi: -65, secure: true }], next: 1 });
+                assert.equal(fields.offset, 1);
+                return reply({ state, networks: [{ ssid: ' Open ', rssi: -45, secure: false }], next: null });
+              case 'identify': return reply({ state: 'verified' });
+              case 'stop': return reply({ state: 'stopped' });
+              case 'join':
+                state = 'joining';
+                code = fields.password === 'network fixture' || fields.useSavedWifi ? undefined : 'wifi_auth';
+                if (fields.useSavedWifi) {
+                  reply({ state });
+                  return reply({ state: 'paired' });
+                }
+                return reply({ state });
+              case 'status':
+                if (state === 'joining') state = code ? 'error' : 'paired';
+                if (state === 'paired') return reply({ state });
+                return reply({ state, code, age: 759, v: [20, 54, 18, 322, 4750, 6.7, null, 1.05] });
+              default: assert.fail('Unexpected command');
+            }
+          },
+        };
+      } };
+    },
+  };
+  function reply(data) {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', Buffer.from(key, 'hex'), iv);
+    const payload = JSON.stringify({ challenge: info.challenge, seq, ...data });
+    const ciphertext = Buffer.concat([cipher.update(payload), cipher.final()]);
+    responses.push({ iv: iv.toString('hex'), ciphertext: ciphertext.toString('hex'), tag: cipher.getAuthTag().toString('hex') });
+  }
+  const transport = webTransport({ bluetooth: { async requestDevice() { return { id: 'test', name: 'Fixture', gatt }; } } });
+  return { transport, gatt, key, sent, info };
+}
+
+test('verified Bluetooth retains one link and readings across a bad Wi-Fi password and successful retry', async () => {
+  const { transport, gatt, key, sent } = testBoard();
+  const [{ id }] = await transport.listPairingDevices();
+  const info = await transport.readPairingInfo(id);
+  assert.equal(transport.supportsPairingSession(info), true);
+  assert.equal(transport.supportsPairingSession({ ...info, bleSession: undefined }), false);
+  const session = await transport.openPairingSession(id, info, key, 'device fixture');
+  const [networks, status] = await Promise.all([session.scan(), session.status(), session.identify()]);
+  assert.equal(status.age, 759);
+  assert.deepEqual(networks, [{ ssid: ' Open ', rssi: -45, secure: false }, { ssid: 'Lab Net', rssi: -65, secure: true }]);
+  await assert.rejects(session.join('Lab Net', 'bad password'), { code: 'wifi_auth' });
+  assert.equal(gatt.connected, true);
+  const afterFailure = await session.status();
+  assert.equal(afterFailure.state, 'error');
+  assert.equal(afterFailure.v[4], 4750);
+  assert.equal(afterFailure.v[6], null);
+  const retry = session.join('Lab Net', 'network fixture');
+  assert.equal((await session.status()).state, 'paired');
+  await retry;
+  assert.equal(gatt.connected, false);
+  assert.equal(sent.filter(frame => frame.action === 'verify').length, 1);
+});
+
+test('new-board claim verifies before exposing networks, explicit stop clears the session', async () => {
+  const { transport, gatt, key, sent, info } = testBoard();
+  info.ownershipEpoch = 0;
+  const [{ id }] = await transport.listPairingDevices();
+  await transport.readPairingInfo(id);
+  await assert.rejects(transport.openPairingSession(id, info, key, 'device fixture'), { code: 'invalid_claim' });
+  assert.equal(sent.length, 0);
+  const sealed = { iv: '33'.repeat(12), tag: '44'.repeat(16), ciphertext: '55'.repeat(340) };
+  const session = await transport.openPairingSession(id, info, key, 'device fixture', sealed);
+  assert.deepEqual(sent[0].sealed, sealed);
+  await session.stop();
+  assert.equal(gatt.connected, false);
+  await assert.rejects(session.status(), { code: 'disconnected' });
+  assert.equal(sent.length, 2);
+});
+
+test('a final saved-network acknowledgement is read before another status write or reconnect', async () => {
+  const { transport, gatt, key, info, sent } = testBoard();
+  info.hasSavedWifi = true;
+  const [{ id }] = await transport.listPairingDevices();
+  await transport.readPairingInfo(id);
+  const session = await transport.openPairingSession(id, info, key, 'device fixture');
+  await session.join('', '', true);
+  assert.equal(gatt.connected, false);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].fields.useSavedWifi, true);
+  assert.equal(sent[1].fields.password, undefined);
+});
+
+test('turning pairing off interrupts a pending Wi-Fi join without another write', async () => {
+  const { transport, gatt, key, info, sent } = testBoard();
+  const [{ id }] = await transport.listPairingDevices();
+  await transport.readPairingInfo(id);
+  const session = await transport.openPairingSession(id, info, key, 'device fixture');
+  const joining = assert.rejects(session.join('Lab Net', 'network fixture'), { code: 'disconnected' });
+  await session.stop();
+  await joining;
+  assert.equal(gatt.connected, false);
+  assert.deepEqual(sent.map(frame => frame.fields.command), [undefined, 'join', 'stop']);
+});
+
+test('incorrect device password cannot create a session, and cancelling interrupts status polling', async () => {
+  let active = true;
+  const { key, info } = testBoard();
+  const sent = [];
+  const channel = {
+    async send(envelope) { sent.push(envelope); },
+    async read() { return { state: 'error', code: 'admin_password' }; },
+    current() { return active; },
+    close() { active = false; },
+  };
+  await assert.rejects(pairingProtocol.beginVerifiedPairing(channel, info, key, 'bad'), { code: 'admin_password' });
+  assert.equal(sent.length, 1);
+  channel.read = async () => ({ state: 'verified', challenge: info.challenge, seq: 0 });
+  const session = await pairingProtocol.beginVerifiedPairing(channel, info, key, 'device fixture');
+  const pending = session.status();
+  setTimeout(() => channel.close(), 1);
+  await assert.rejects(pending, { code: 'disconnected' });
+});
 
 test('web pairing uses a service-filtered chooser and encrypts setup for the board', async () => {
   const pairingKey = '3a'.repeat(32);

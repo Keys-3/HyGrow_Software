@@ -4,7 +4,7 @@ import { AppState, Platform } from 'react-native';
 import { getCoolifySessionUid } from '../services/coolifyAccount';
 import { fetchOwnedDeviceLatest } from '../services/ownedDevices';
 import useAppStore from '../store/useAppStore';
-import { parseManagedSetId, useDeviceDirectory } from '../store/deviceDirectory';
+import { managedSetId, parseManagedSetId, useDeviceDirectory } from '../store/deviceDirectory';
 import { loadDeviceKey, readOwnedStatus } from '../services/deviceTransport';
 import { browserLanError, discoverOwnedLanStatus } from '../services/ownedLocalWeb';
 import { effectiveConnectionMode, fetchLocalStatus, getLocalTransportError, resolveLocalEndpoint } from '../services/localIotService';
@@ -480,6 +480,20 @@ function createSensorStream(sensorSetId?: string) {
 const dashboardStream = createSensorStream();
 const inactiveStream = createSensorStream();
 const scopedStreams = new Map<string, ReturnType<typeof createSensorStream>>();
+
+// A move can put Direct into temporary Cloud fallback before the router is
+// ready. Re-discover the selected board without changing its owner's preference.
+export function resumeDeviceAfterWifi(deviceId: string) {
+  const directory = useDeviceDirectory.getState();
+  const store = useAppStore.getState();
+  if (!directory.uid || directory.uid !== currentDeviceOwner() || directory.uid !== store.user?.id ||
+      directory.activeDeviceId !== deviceId || !directory.devices.some(device => device.deviceId === deviceId)) return;
+  if (store.cloudFallback && store.connectionMode !== 'cloud') {
+    store.setConnectionMode(store.connectionMode);
+  } else {
+    scopedStreams.get(managedSetId(deviceId))?.refresh();
+  }
+}
 
 export default function useSensorData(sensorSetId?: string | null) {
   let stream = sensorSetId === null ? inactiveStream : dashboardStream;

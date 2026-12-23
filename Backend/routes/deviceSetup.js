@@ -75,6 +75,8 @@ export function createDeviceSetupRouter({
     res.json(await firmware.install(workspaceAccount(req).uid, req.params.deviceId, req.body));
   }));
   router.post('/claim', route(async (devices, req, res) => res.json(await devices.claim(workspaceAccount(req).uid, req.body))));
+  router.post('/claim/cancel', route(async (devices, req, res) =>
+    res.json(await devices.cancelClaim(workspaceAccount(req).uid, req.body))));
   router.get('/devices', route(async (devices, req, res) => {
     const list = await devices.devices(workspaceAccount(req).uid);
     res.json({ devices: req.workspaceAccount ? list.map(({ lanKey, firebaseUid, ...device }) => device) : list });

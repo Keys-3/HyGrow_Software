@@ -14,9 +14,13 @@ connection status are tracked separately.
    HTTPS browser, select **Add device** and choose the board in the browser’s
    Bluetooth picker. Safari and browsers without Web Bluetooth show instructions
    for pairing from the mobile app.
-3. Select the board and enter its **Device access password**. Choose a 2.4 GHz
-   Wi-Fi network, or choose **Keep saved Wi-Fi** for a previously paired board
-   on firmware 3.2.11 or later. First pairing with an account requires internet.
+3. Select the board and enter its **Device access password**. With app 1.8.0
+   and firmware 3.2.17, choose **Verify device** first. The board scans for
+   2.4 GHz networks and lists the strongest signals first. Select a name and
+   enter the router password if required. Use **Keep saved Wi-Fi** when adding
+   a teammate to a board already on the right network. Older builds use the
+   earlier setup form. First pairing requires internet on the phone to start
+   and on the board to finish.
 4. Select the device from the Dashboard or Plant Logs. The display name can
    change. The Device ID, derived from the ESP32 hardware UID on current
    firmware, stays with the board across reboots and ownership transfers.
@@ -31,14 +35,43 @@ supported browser sends the claim and encrypted setup details to the board.
 The board checks the device access password, connects to Wi-Fi, and completes
 the claim with the backend.
 
-To change Wi-Fi or the device access password, open the paired board's
-**Connection settings** in the mobile app or a browser with Web Bluetooth.
-Hold the running board's BOOT button for at least 3 seconds and release it
-before 30 seconds, then follow the Bluetooth prompts. The app verifies the
-current owner key and device access password. A mobile app with the saved
-owner key can change Wi-Fi while offline. Hold BOOT for 30 seconds and release
-it to clear the board's Wi-Fi and pairing and restore the setup password to
-`hygrowadmin`. The next attested online claim updates cloud ownership.
+## Move a board to another Wi-Fi network
+
+1. Open **Manage devices → your board → Connection settings → Change Wi-Fi network**.
+   Keep your signed-in phone nearby with Bluetooth enabled. A phone with the
+   current owner key can do this offline. The existing crop and owners stay
+   with the board.
+2. If the light blinks green, pairing is already on. An owned board opens
+   pairing after 15 seconds without Wi-Fi. If needed, hold BOOT while powered
+   on and release when the light turns steady blue at 3 seconds. On older
+   firmware, release at 3 seconds even without the blue signal. Holding for
+   30 seconds and releasing erases Wi-Fi and ownership and resets device access.
+3. If you can reach the board on its current Wi-Fi, use **Pairing mode**
+   and enter the device access password to turn pairing on or off. This
+   control needs a local connection. Revealing saved Wi-Fi credentials
+   requires opening pairing with the physical button.
+4. Select **Find device**, verify access and choose the router. Cyan means
+   Bluetooth is verified. Keep this screen open to see live readings and
+   identify the board by its light. Use **Scan again** if your network is
+   missing. Check the router's 2.4 GHz setting and move closer. Use
+   **Use hidden network** only for a name the router does not broadcast.
+5. Blue flashes indicate a connection attempt. Two amber flashes mean
+   you can retry over Bluetooth. A successful join lights green briefly,
+   saves the network and ends pairing. For a board already on your account,
+   local Wi-Fi can work even when the router has no internet. The app checks
+   for readings again using your selected connection mode.
+
+**Turn off pairing** closes the session. Leaving the screen disconnects
+the phone. The board stops advertising after five minutes without verified
+activity. A new account has ten minutes to finish interactive setup. If
+that expires, select the board again. A failed password or a missing network
+does not overwrite the saved credentials.
+
+To lend the board, have the other grower pair it from their own account.
+**Device owners → Transfer ownership** makes an existing co-owner responsible
+for firmware and owner management. You stay paired. Removing an account
+ends its cloud access. To invalidate previously issued Direct keys, reset
+ownership and pair again. The next attested online claim updates the server.
 
 ## How data reaches the dashboard
 
@@ -152,7 +185,11 @@ npm --prefix Frontend test
 npm --prefix Frontend run build:web
 ```
 
-On signed iOS and Android builds, verify first pairing, Wi-Fi recovery after
+On signed iOS and Android builds, try a wrong router password and confirm
+that fresh Bluetooth readings, Identify and retry still work. Check an empty
+scan, an open network, hidden Wi-Fi, loss of Bluetooth, manual stop, a router
+without internet and an owner changing Wi-Fi without mobile data. Confirm
+that a failed join retains the old credentials after restart. Verify first pairing, Wi-Fi recovery after
 an IP change, Direct after disconnecting the router's internet, and Cloud
 fallback. On supported desktop browsers, verify Direct permission and the
 separate Web Doctor tab. Use real hardware to validate permissions, readings

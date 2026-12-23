@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createCipheriv, createHmac, randomBytes, webcrypto } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHmac, randomBytes, webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
@@ -17,6 +17,40 @@ const board = 'esp32-12345678f6e8';
 const secret = '37'.repeat(32);
 const inside = { URL, AbortController, TextEncoder, TextDecoder, setTimeout, clearTimeout, crypto: webcrypto, isSecureContext: true };
 const parser = load('localIotService', { ...inside, process: { env: {} } }, { '../utils/telemetry': { resolveMigratedDeviceId: id => id } });
+
+test('pairing mode controls use a fresh board challenge and encrypted owner access for start and stop', async () => {
+  const key = Buffer.from(secret, 'hex');
+  let challenge;
+  let pairingMode = false;
+  let commands = 0;
+  const transport = load('ownedLocalWeb', { ...inside, navigator: { userAgent: 'Chrome/158.0' }, fetch: async (_url, options) => {
+    assert.doesNotMatch(options.body, /fixture password|start_pairing|stop_pairing/);
+    const { nonce, proof, ownershipEpoch, pairingAccess, wifiAccess } = JSON.parse(options.body);
+    assert.equal(wifiAccess, undefined);
+    const purpose = pairingAccess ? 'lan-pairing-v1' : 'lan-v1';
+    assert.equal(proof, createHmac('sha256', key).update(`${purpose}\n${board}\n${ownershipEpoch}\n${nonce}`).digest('hex'));
+    if (pairingAccess) {
+      const decrypt = createDecipheriv('aes-256-gcm', key, Buffer.from(pairingAccess.iv, 'hex'));
+      decrypt.setAuthTag(Buffer.from(pairingAccess.tag, 'hex'));
+      const message = JSON.parse(Buffer.concat([decrypt.update(Buffer.from(pairingAccess.ciphertext, 'hex')), decrypt.final()]));
+      assert.deepEqual(message, { action: pairingMode ? 'stop_pairing' : 'start_pairing', adminPassword: 'fixture password', nonce, challenge });
+      commands++;
+      pairingMode = !pairingMode;
+    }
+    challenge = randomBytes(16).toString('hex');
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', key, iv);
+    const body = { requestNonce: nonce, ownershipEpoch, status: { deviceId: board, pairingMode, pairingChallenge: challenge } };
+    const ciphertext = Buffer.concat([cipher.update(JSON.stringify(body)), cipher.final()]);
+    return { ok: true, json: async () => ({ iv: iv.toString('hex'), ciphertext: ciphertext.toString('hex'), tag: cipher.getAuthTag().toString('hex') }) };
+  } }, { './localIotService': parser });
+  const client = load('deviceTransport', inside, { './ownedLocalWeb': transport, './pairingProtocol': await import('../src/services/pairingProtocol.ts') });
+  await client.setPairingMode(board, 2, secret, 'fixture password', true);
+  assert.equal(pairingMode, true);
+  await client.setPairingMode(board, 2, secret, 'fixture password', false);
+  assert.equal(pairingMode, false);
+  assert.equal(commands, 2);
+});
 
 test('browser Direct signs the existing paired protocol and checks the encrypted reply identity', async () => {
   let tamper = false;

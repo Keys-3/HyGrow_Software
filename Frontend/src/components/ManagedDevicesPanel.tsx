@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, AppState, Keyboard, Linking, Platform, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
-import type { StyleProp, ViewStyle } from 'react-native';
+import { ActivityIndicator, Animated, AppState, Keyboard, Linking, Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import { openBrowserAsync } from 'expo-web-browser';
 import { ArrowRight, Bluetooth, ChevronRight, CircleAlert, CircleCheck, Clock, CloudUpload, Cpu, Download, Droplets, ExternalLink, Eye, EyeOff, FlaskConical, Info, KeyRound, NotebookPen, Pencil, Plus, RefreshCw, RotateCcw, SlidersHorizontal, Sprout, Sun, Thermometer, Trash2, Users, Waves, Wifi, Zap } from 'lucide-react-native';
@@ -9,18 +8,20 @@ import { BrandIcon } from './BrandIcon';
 import { FloatingNotice } from './FloatingNotice';
 import { PressableScale } from './PressableScale';
 import { SettingsHeading } from './SettingsLayout';
+import { Button, SetupField } from './devices/DeviceControls';
+import { PairingSessionPanel, SignalBars } from './devices/PairingSessionPanel';
 import { BluetoothScanStatus } from './devices/BluetoothScanStatus';
 import { borderRadius, buttonLabelAlignment, spacing, typography, useThemeColors } from '../theme/theme';
 import {
   cancelPairing, canRevealSavedWifiPassword, changeDoctorPassword, configureWifi, getConnectedWifiSsid, identifyPairingDevice, isDeviceTransportAvailable,
   isWebDoctorAvailable, listPairingDevices, listWifiNetworks, loadDeviceKey, readOwnedStatus, readPairingInfo, readWebDoctorUrl,
-  recoverWifi, revealSavedWifiPassword, type PairingDevice,
+  recoverWifi, revealSavedWifiPassword, setPairingMode, supportsPairingSession, type PairingDevice, type PairingInfo,
 } from '../services/deviceTransport';
 import { beginDeviceClaim, fetchDeviceFirmware, fetchDeviceFirmwareReleases, fetchDeviceOwners, installDeviceFirmware, releaseOwnedDevice,
   removeDeviceOwner, renameOwnedDevice, transferDeviceOwnership, type DeviceFirmwareReleases, type DeviceFirmwareStatus, type DeviceOwner, type OwnedDevice } from '../services/ownedDevices';
 import { managedSetId, refreshOwnedDevices, selectManagedDevice, useDeviceDirectory } from '../store/deviceDirectory';
 import useAppStore from '../store/useAppStore';
-import useSensorData from '../hooks/useSensorData';
+import useSensorData, { resumeDeviceAfterWifi } from '../hooks/useSensorData';
 import { useIllustrationProgress } from '../hooks/useIllustrationProgress';
 import { useOwnedDevicePresence } from '../hooks/useOwnedDevicePresence';
 import { DeviceCropPhoto } from './DeviceCropPhoto';
@@ -45,15 +46,17 @@ const hardwareSensors = [
 const hardwareQualityLabel = { fault: 'Sensor fault', simulated: 'Simulated', waiting: 'Waiting for readings' } as const;
 const hardwareSettingsAnchor = 'sensor-settings';
 const defaultDoctorPassword = 'hygrowadmin';
+const pairingInstructions = 'Blinking green means pairing is on. Otherwise hold BOOT for 3 seconds. Release on steady blue, or at 3 seconds on older boards. A 30-second hold resets ownership.';
 const browserPairingSteps = [
-  ['Prepare your board', 'With the board on, hold BOOT for 3 seconds, then release.'],
+  ['Check the light', pairingInstructions],
   ['Choose your HyGrow board', 'Select it in the browser’s Bluetooth picker.'],
-  ['Set up Wi-Fi', 'Keep the saved network or choose a new 2.4 GHz network.'],
+  ['Verify and connect', 'Enter the device access password, then choose a 2.4 GHz network.'],
 ];
 type DeviceTarget = Pick<OwnedDevice, 'deviceId' | 'name'>;
 type TargetedSetup = { device: DeviceTarget; action: 'wifi' | 'password' };
-type ConnectionTask = TargetedSetup['action'] | 'reveal';
-const connectionTaskTitles = { wifi: 'Change Wi-Fi network', password: 'Change device access password', reveal: 'Show Wi-Fi password' };
+type ConnectionTask = TargetedSetup['action'] | 'reveal' | 'mode';
+type WifiInfo = { deviceId: string; epoch: number; ssid: string; pairingMode?: boolean; verified?: boolean; rssi?: number; currentSsid?: string };
+const connectionTaskTitles = { wifi: 'Change Wi-Fi network', password: 'Change device access password', reveal: 'Show Wi-Fi password', mode: 'Pairing mode' };
 type SetupDialog = 'network' | 'manual' | 'saved' | 'doctor';
 type DeviceActionsView = 'actions' | 'rename' | 'connection' | 'calibration' | 'hardware' | 'firmware' | 'owners' | 'info' | 'remove';
 type PairingScan = { controller: AbortController; target: TargetedSetup | null; selected?: PairingDevice };
@@ -89,6 +92,8 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
   const reportStatus = useOwnedDevicePresence(uid, focused && !direct && devices.length > 0);
   const [nearby, setNearby] = useState<PairingDevice[] | null>(null);
   const [pairing, setPairing] = useState<PairingDevice | null>(null);
+  const [guided, setGuided] = useState<PairingInfo | null>(null);
+  const [recentJoin, setRecentJoin] = useState<{ deviceId: string; epoch: number } | null>(null);
   const [savedWifi, setSavedWifi] = useState<'available' | 'none' | 'unsupported'>('none');
   const [pairingEnrolled, setPairingEnrolled] = useState(false);
   const [showNetworks, setShowNetworks] = useState(false);
@@ -104,7 +109,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
   const [actionsView, setActionsView] = useState<DeviceActionsView>(initialView);
   const [name, setName] = useState('');
   const [doctorUrl, setDoctorUrl] = useState('');
-  const [wifiInfo, setWifiInfo] = useState<{ deviceId: string; epoch: number; ssid: string } | null>(null);
+  const [wifiInfo, setWifiInfo] = useState<WifiInfo | null>(null);
   const [connectionTask, setConnectionTask] = useState<ConnectionTask | null>(null);
   const [wifiAccessPassword, setWifiAccessPassword] = useState('');
   const [revealedWifi, setRevealedWifi] = useState<string | null>(null);
@@ -122,8 +127,11 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
   const webPairing = Platform.OS === 'web' && canPair;
   const canOpenWebDoctor = isWebDoctorAvailable();
   const actionDevice = devices.find(device => device.deviceId === deviceId);
-  const savedSsid = actionDevice && wifiInfo?.deviceId === actionDevice.deviceId && wifiInfo.epoch === actionDevice.ownershipEpoch
-    ? wifiInfo.ssid : undefined;
+  const connection = actionDevice && wifiInfo?.deviceId === actionDevice.deviceId && wifiInfo.epoch === actionDevice.ownershipEpoch
+    ? wifiInfo : undefined;
+  const savedSsid = connection?.ssid;
+  const modeEnabled = connection?.verified ? connection.pairingMode : undefined;
+  const guidedOwner = guided && devices.find(device => device.deviceId === guided.deviceId && device.ownershipEpoch === guided.ownershipEpoch);
   const web = Platform.OS === 'web';
   const changeFor = setup?.action === 'password' ? setup.device : null;
   const pairingActive = nearby !== null || pairing !== null;
@@ -150,7 +158,18 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
     setWifiAccessPassword('');
     setRevealedWifi(null);
   }, [focused, actionsView, uid, actionDevice?.deviceId, actionDevice?.ownershipEpoch]);
-  useEffect(() => { setWifiInfo(null); }, [uid]);
+  useEffect(() => {
+    setWifiInfo(null);
+    setRecentJoin(null);
+    setPasswordPrompt(null);
+    if (pairingActive) stopPairing();
+  }, [uid, deviceId, actionDevice?.ownershipEpoch]);
+
+  useEffect(() => {
+    if (!recentJoin) return;
+    const timer = setTimeout(() => setRecentJoin(null), 45000);
+    return () => clearTimeout(timer);
+  }, [recentJoin]);
 
   useEffect(() => {
     if (revealedWifi === null) return;
@@ -160,24 +179,35 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
   }, [revealedWifi]);
 
   useEffect(() => {
-    if (!focused || actionsView !== 'connection' || !actionDevice) return;
+    if (!focused || actionsView !== 'connection' || !actionDevice || pairingActive || connectionTask) return;
     let active = true;
-    void (async () => {
+    const check = async () => {
       const { key, current } = await deviceKey(actionDevice);
       const status = web ? (await findWebBoard(actionDevice, false)).status
         : await readOwnedStatus(actionDevice.deviceId, actionDevice.ownershipEpoch, key) as Record<string, unknown>;
       if (active && current() && typeof status.savedWifiSsid === 'string') {
-        setWifiInfo({ deviceId: actionDevice.deviceId, epoch: actionDevice.ownershipEpoch, ssid: status.savedWifiSsid });
+        recordWifi(actionDevice, status);
       }
-    })().catch(() => {});
-    return () => { active = false; };
-  }, [focused, actionsView, uid, actionDevice?.deviceId, actionDevice?.ownershipEpoch]);
+    };
+    let timeout: ReturnType<typeof setTimeout>;
+    const poll = () => {
+      if (AppState.currentState !== 'active' || working.current) {
+        timeout = setTimeout(poll, 10000);
+        return;
+      }
+      void check().catch(() => {
+        if (active) setWifiInfo(previous => previous ? { ...previous, verified: false, pairingMode: undefined } : null);
+      }).finally(() => { if (active) timeout = setTimeout(poll, 20000); });
+    };
+    poll();
+    return () => { active = false; clearTimeout(timeout); };
+  }, [focused, actionsView, uid, actionDevice?.deviceId, actionDevice?.ownershipEpoch, pairingActive, connectionTask]);
 
   useEffect(() => {
     if (!focused) {
       shouldAutoScan.current = true;
       if (activeScan.current && !activeScan.current.controller.signal.aborted) stopPairing();
-      else if (webPairing && pairingActive) stopPairing();
+      else if (pairingActive) stopPairing();
       return;
     }
     if (!deviceId && canPair && !webPairing && uid && !busy && shouldAutoScan.current) {
@@ -194,6 +224,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
     cancelPairing();
     setNearby(null);
     setPairing(null);
+    setGuided(null);
     setSavedWifi('none');
     setPairingEnrolled(false);
     setShowNetworks(false);
@@ -282,6 +313,16 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
           throw new Error('Select the Bluetooth entry for ' + target.device.name + '.');
         }
         if (alive.current) {
+          if (target?.action !== 'password' && supportsPairingSession(proof)) {
+            if (!pageFocused.current || !uid || useDeviceDirectory.getState().uid !== uid) return;
+            if (target && !useDeviceDirectory.getState().devices.some(item =>
+              item.deviceId === proof.deviceId && item.ownershipEpoch === proof.ownershipEpoch)) {
+              throw new Error('Ownership changed. Select Add device to pair again.');
+            }
+            setGuided(proof);
+            setPairing(device);
+            return;
+          }
           const enrolled = proof.ownershipEpoch > 0;
           setPairingEnrolled(enrolled);
           setSavedWifi(enrolled && proof.hasSavedWifi === undefined ? 'unsupported'
@@ -291,7 +332,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
         if (webPairing) cancelPairing();
         throw error;
       }
-      if (!alive.current || (webPairing && !pageFocused.current)) {
+      if (!alive.current || !pageFocused.current) {
         if (webPairing) cancelPairing();
         return;
       }
@@ -377,6 +418,37 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
     });
   }
 
+  function finishSession(ssid: string | null, usedDefaultPassword: boolean) {
+    if (!guided || !pairing || !uid || !pageFocused.current || useDeviceDirectory.getState().uid !== uid) return;
+    stopPairing();
+    setConnectionTask(null);
+    if (ssid === null) {
+      setWifiInfo(previous => previous ? { ...previous, pairingMode: false } : null);
+      setFeedback('Pairing is off.');
+      return;
+    }
+    if (guidedOwner) {
+      setRecentJoin({ deviceId: guided.deviceId, epoch: guided.ownershipEpoch });
+      if (ssid || savedSsid) setWifiInfo({ deviceId: guided.deviceId, epoch: guided.ownershipEpoch, ssid: ssid || savedSsid || '', pairingMode: false });
+      selectManagedDevice(guided.deviceId);
+      resumeDeviceAfterWifi(guided.deviceId);
+    } else {
+      if (usedDefaultPassword) setPasswordPrompt({ deviceId: guided.deviceId, name: pairing.name, ownerUid: uid });
+      void refreshOwnedDevices(uid).then(async () => {
+        if (useDeviceDirectory.getState().uid !== uid) return;
+        if (!useDeviceDirectory.getState().devices.some(device => device.deviceId === guided.deviceId)) await refreshOwnedDevices(uid);
+        const state = useDeviceDirectory.getState();
+        const paired = state.devices.find(device => device.deviceId === guided.deviceId);
+        if (alive.current && pageFocused.current && state.uid === uid && paired) {
+          setRecentJoin({ deviceId: paired.deviceId, epoch: paired.ownershipEpoch });
+          selectManagedDevice(guided.deviceId);
+          resumeDeviceAfterWifi(guided.deviceId);
+        }
+      });
+    }
+    setFeedback((ssid ? 'Connected to ' + ssid : 'Connected to saved Wi-Fi') + '. Pairing is off.');
+  }
+
   async function deviceKey(device: OwnedDevice) {
     if (!uid) throw new Error('Sign in to connect to this paired board.');
     const current = () => alive.current && pageFocused.current && useAppStore.getState().user?.id === uid && useDeviceDirectory.getState().uid === uid &&
@@ -409,6 +481,35 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
     setConnectionTask(task);
   }
 
+  function recordWifi(device: OwnedDevice, status: Record<string, unknown>) {
+    if (typeof status.savedWifiSsid !== 'string') return;
+    setWifiInfo({ deviceId: device.deviceId, epoch: device.ownershipEpoch, ssid: status.savedWifiSsid, verified: true,
+      currentSsid: typeof status.wifiSsid === 'string' ? status.wifiSsid : undefined,
+      rssi: typeof status.wifiRssi === 'number' ? status.wifiRssi : undefined,
+      pairingMode: typeof status.pairingMode === 'boolean' ? status.pairingMode : undefined });
+  }
+
+  function togglePairingMode(device: OwnedDevice) {
+    Keyboard.dismiss();
+    return work(async () => {
+      try {
+        const { key, current } = await deviceKey(device);
+        const board = web ? await findWebBoard(device) : null;
+        const status = board?.status ?? await readOwnedStatus(device.deviceId, device.ownershipEpoch, key) as Record<string, unknown>;
+        if (!current()) return;
+        if (typeof status.pairingMode !== 'boolean') throw new Error('Update the firmware for app controls. You can still use BOOT.');
+        const enable = !modeEnabled;
+        if (status.pairingMode !== enable) await setPairingMode(device.deviceId, device.ownershipEpoch, key, wifiAccessPassword, enable, board?.address);
+        if (!current()) return;
+        recordWifi(device, { ...status, pairingMode: enable });
+        openConnectionTask(connectionTask === 'wifi' ? 'wifi' : null);
+        setFeedback(enable ? 'Pairing is on. Look for a blinking green light.' : 'Pairing is off.');
+      } finally {
+        if (alive.current) setWifiAccessPassword('');
+      }
+    });
+  }
+
   function checkSavedWifi(device: OwnedDevice) {
     return work(async () => {
       const { key, current } = await deviceKey(device);
@@ -416,7 +517,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
         : await readOwnedStatus(device.deviceId, device.ownershipEpoch, key) as Record<string, unknown>;
       if (!current()) return;
       if (typeof status.savedWifiSsid !== 'string') throw new Error('Update this board to firmware 3.2.14 or later to view its saved network.');
-      setWifiInfo({ deviceId: device.deviceId, epoch: device.ownershipEpoch, ssid: status.savedWifiSsid });
+      recordWifi(device, status);
     });
   }
 
@@ -477,7 +578,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
     if (busy && !scanning) return;
     Keyboard.dismiss();
     if (pairingActive) stopPairing();
-    if (deviceId && pairingActive) return;
+    if (pairingActive && (deviceId || pairing)) return;
     if (actionsView === 'hardware' && initialView === 'hardware') onBack?.();
     else if (deviceId && actionsView !== 'actions') showActionsView('actions');
     else onBack?.();
@@ -548,7 +649,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
         </PressableScale>
       </View>}
       {canPair && !webPairing && !pairingActive && <View style={styles.setupStage}>
-        <Text style={styles.secondary}>Keep your board nearby. Hold BOOT for 3 seconds, then release.</Text>
+        <Text style={styles.secondary}>{pairingInstructions}</Text>
         <Button primary label="Add device" onPress={() => scan()} theme={theme} styles={styles} disabled={busy} stretch />
       </View>}
       {!canPair && (Platform.OS === 'web' ? <>
@@ -570,7 +671,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
 
       {passwordPrompt && passwordPrompt.ownerUid === uid && !pairingActive && <View style={styles.subpanel}>
         <Text style={styles.itemTitle}>Change the default device access password</Text>
-        <Text style={styles.secondary}>{passwordPrompt.name} is paired. Hold BOOT for 3 seconds and release, then choose a new password.</Text>
+        <Text style={styles.secondary}>{passwordPrompt.name} is paired. {pairingInstructions}</Text>
         <View style={styles.actions}>
           <Button grouped label="Change password" onPress={() => scan({ device: passwordPrompt, action: 'password' })}
             theme={theme} styles={styles} disabled={busy} />
@@ -589,11 +690,16 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
         {scanning ? <Button label="Cancel search" onPress={stopPairing} theme={theme} styles={styles} stretch />
           : <View style={styles.actions}><Button grouped label="Cancel search" onPress={stopPairing} theme={theme} styles={styles} disabled={busy} />
             {!busy && <Button grouped label="Scan again" onPress={() => scan(setup, true)} primary theme={theme} styles={styles} />}</View>}
-        <Text style={styles.scanHelp}>Board missing? Hold BOOT for 3 seconds, then release.</Text>
+        <Text style={styles.scanHelp}>{pairingInstructions}</Text>
       </View>}
 
-      {pairing && !changeFor && !dialog && <View style={styles.setupStage} testID="device-wifi-networks">
+      {guided && pairing && uid && focused && <PairingSessionPanel
+        key={uid + ':' + guided.deviceId + ':' + guided.ownershipEpoch} uid={uid} pairing={pairing} info={guided}
+        owner={guidedOwner || undefined} getOwnerKey={deviceKey} defaultPassword={defaultDoctorPassword}
+        onCancel={stopPairing} onReconnect={() => scan(setup)} onFinish={finishSession} onStep={onStartSetup} theme={theme} styles={styles} />}
+      {pairing && !guided && !changeFor && !dialog && <View style={styles.setupStage} testID="device-wifi-networks">
         <Text role="heading" aria-level={3} style={styles.title}>Choose Wi-Fi</Text>
+        <Text style={styles.secondary}>This board uses earlier setup. Update the board and app for live Bluetooth readings and Wi-Fi signal bars.</Text>
         {!showNetworks ? <View style={styles.optionList}>
           <OptionCard title="Keep saved Wi-Fi" icon={Wifi}
             description={savedWifi === 'none' ? 'This device has no saved network.' : savedWifi === 'unsupported'
@@ -610,7 +716,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
           {wifiOptions.length === 0 && <Text style={styles.secondary}>No networks found. You can enter the network name manually.</Text>}
           <View style={styles.optionList}>
             {wifiOptions.map(network => <OptionCard key={network} title={network} icon={Wifi}
-              description={connectedSsid === network ? 'Connected on this phone' : undefined}
+              description={connectedSsid === network ? 'Connected on this phone · Board signal unknown' : undefined}
               onPress={() => selectNetwork(network)} disabled={busy} styles={styles} theme={theme} />)}
             <OptionCard title="Enter network manually" icon={Plus} onPress={() => selectNetwork()}
               disabled={busy} styles={styles} theme={theme} />
@@ -650,11 +756,18 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
         <Button label="Retry device list" onPress={() => { void refreshOwnedDevices(); }} theme={theme} styles={styles} disabled={loading} centered />
       </View>}
       {devices.length > 0 && <View style={styles.deviceGrid}>
-        {devices.map(device => <DeviceCard key={device.deviceId} device={device} wide={wide} disabled={busy && !scanning}
-          onPress={() => openDevice(device)} styles={styles} theme={theme}
-          status={direct || device.deviceId === activeDeviceId ? <PairedDeviceStatus deviceId={device.deviceId} direct={direct}
-            cloudStatus={reportStatus(device.deviceId, device.ownershipEpoch)} styles={styles} theme={theme} />
-            : <DeviceStatus status={reportStatus(device.deviceId, device.ownershipEpoch)} styles={styles} theme={theme} />} />)}
+        {devices.map(device => {
+          const joined = recentJoin?.deviceId === device.deviceId && recentJoin.epoch === device.ownershipEpoch;
+          const cloudStatus = reportStatus(device.deviceId, device.ownershipEpoch);
+          const status = guidedOwner === device
+            ? <Text style={[styles.secondary, { color: theme.info }]}>Bluetooth setup</Text>
+            : direct || joined || device.deviceId === activeDeviceId
+              ? <PairedDeviceStatus deviceId={device.deviceId} direct={direct} recentJoin={joined}
+                cloudStatus={cloudStatus} styles={styles} theme={theme} />
+              : <DeviceStatus status={cloudStatus} styles={styles} theme={theme} />;
+          return <DeviceCard key={device.deviceId} device={device} wide={wide} disabled={!!guided || (busy && !scanning)}
+            onPress={() => openDevice(device)} styles={styles} theme={theme} status={status} />;
+        })}
       </View>}
 
       {!webPairing && !actionDevice && !pairingActive && error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
@@ -711,6 +824,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
             </View>
             <View testID="device-crop-status" style={styles.cropStatus}>
               <PairedDeviceStatus deviceId={actionDevice.deviceId} direct={direct}
+                recentJoin={recentJoin?.deviceId === actionDevice.deviceId && recentJoin.epoch === actionDevice.ownershipEpoch}
                 cloudStatus={reportStatus(actionDevice.deviceId, actionDevice.ownershipEpoch)} styles={styles} theme={theme} />
             </View>
           </View>
@@ -720,6 +834,8 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
       <View key={actionsView} style={[actionsView !== 'firmware' && styles.card, wide && actionsView === 'actions' && styles.detailMenu]}>
         {actionsView === 'actions' && <Text role="heading" aria-level={2} style={styles.title}>Device settings</Text>}
         {actionsView === 'actions' && <>
+          <DeviceAction icon={Wifi} label="Connection settings" theme={theme} styles={styles}
+            onPress={() => showActionsView('connection')} />
           <DeviceAction icon={Pencil} label="Edit name" theme={theme} styles={styles} onPress={() => { setName(actionDevice.name); showActionsView('rename'); }} />
           {onOpenCrop && actionDevice.activeCycleId && <DeviceAction icon={NotebookPen} label="Crop log" theme={theme} styles={styles}
             onPress={() => onOpenCrop(actionDevice.deviceId)} />}
@@ -728,8 +844,6 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
           <DeviceAction icon={Cpu} label="Sensor hardware" theme={theme} styles={styles} onPress={() => showActionsView('hardware')} />
           <DeviceAction icon={Droplets} label="Calibrate sensor" theme={theme} styles={styles}
             onPress={() => showActionsView('calibration')} />
-          {(canPair || canOpenWebDoctor) && <DeviceAction icon={Wifi} label="Connection settings" theme={theme} styles={styles}
-            onPress={() => showActionsView('connection')} />}
           {canOpenWebDoctor && <DeviceAction icon={ExternalLink} label={busy ? 'Opening Web Doctor…' : 'Open Web Doctor'} theme={theme} styles={styles}
             disabled={busy} onPress={() => doctorUrl ? void Linking.openURL(doctorUrl) : openWebDoctor(actionDevice)} />}
           {<DeviceAction icon={Download} label="Firmware update" theme={theme} styles={styles}
@@ -767,8 +881,10 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
             <View style={styles.networkIdentity}>
               <View style={styles.iconTile}><Wifi size={19} color={theme.info} aria-hidden /></View>
               <View style={styles.itemCopy}>
-                <Text style={styles.secondary}>Saved Wi-Fi network</Text>
-                <Text style={styles.itemTitle}>{savedSsid === undefined ? 'Network name unavailable' : savedSsid || 'No network saved'}</Text>
+                <Text style={styles.secondary}>{connection?.verified ? 'Connected over local Wi-Fi' : 'Saved Wi-Fi network'}</Text>
+                <Text style={styles.itemTitle}>{connection?.verified && connection.currentSsid ? connection.currentSsid :
+                  savedSsid === undefined ? 'Network name unavailable' : savedSsid || 'No network saved'}</Text>
+                {connection?.verified && typeof connection.rssi === 'number' && <SignalBars rssi={connection.rssi} theme={theme} />}
               </View>
             </View>
             {connectionTask === null && (!web || !browserLanError()) && <PressableScale
@@ -778,6 +894,9 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
               {busy ? <ActivityIndicator size="small" color={theme.info} /> : <RefreshCw size={19} color={theme.info} aria-hidden />}
             </PressableScale>}
           </View>
+          {!connection?.verified && !connectionTask && <Text style={styles.secondary}>{recentJoin?.deviceId === actionDevice.deviceId
+            ? 'Wi-Fi joined. Connect to the same network to see signal strength.'
+            : 'To move this board, use Bluetooth even if the old Wi-Fi is out of range.'}</Text>}
           {connectionTask === null && !!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
           {revealedWifi !== null && <View style={[styles.actionForm, styles.firmwareNotice]}>
             <Text style={styles.secondary}>Saved Wi-Fi password</Text>
@@ -786,27 +905,48 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
           </View>}
           {connectionTask ? <View style={[styles.actionForm, styles.firmwareNotice]} testID="device-connection-task">
             <Text role="heading" aria-level={2} style={styles.itemTitle}>{connectionTaskTitles[connectionTask]}</Text>
-            {connectionTask === 'reveal' ? <>
-              <Text style={styles.secondary}>Connect your phone or computer to the device’s Wi-Fi network. On the device, hold BOOT for 3 seconds, then release.</Text>
+            {connectionTask === 'reveal' || connectionTask === 'mode' ? <>
+              <Text style={styles.secondary}>{connectionTask === 'mode'
+                ? modeEnabled ? 'This disconnects any phone setting up this board. The saved Wi-Fi and owners stay the same.'
+                  : 'Stay on the board’s Wi-Fi. Nearby users need the device access password to set up this board.'
+                : 'Stay on the same Wi-Fi. If you started pairing in the app, turn it off first. Start pairing with BOOT on the board. Release at 3 seconds when the light turns steady blue.'}</Text>
               <SetupField label="Device access password" hint="Use the password you set for your HyGrow device."
                 value={wifiAccessPassword} onChange={setWifiAccessPassword} secret maxLength={64}
                 styles={styles} theme={theme} disabled={busy} />
             </> : <>
-              <Text style={styles.secondary}>Turn on Bluetooth and stay near the device. Hold BOOT on the device for 3 seconds, then release.</Text>
+              <Text style={styles.secondary}>{modeEnabled ? 'Pairing is on. Keep Bluetooth on and stay near the board.'
+                : modeEnabled === false && connectionTask === 'wifi' ? 'Pairing is off. Turn it on here or hold BOOT for 3 seconds and release on steady blue.'
+                  : pairingInstructions}</Text>
               <Text style={styles.secondary}>{connectionTask === 'wifi'
-                ? 'Have the new 2.4 GHz Wi-Fi password and the HyGrow device access password ready.'
+                ? 'Use the device access password, then choose the new 2.4 GHz network. Your crop and owners stay the same.'
                 : 'Have the current HyGrow device access password ready.'}</Text>
+              {connectionTask === 'wifi' && modeEnabled === false && <>
+                <SetupField label="Device access password" value={wifiAccessPassword} onChange={setWifiAccessPassword}
+                  hint="Turn on pairing here, or use BOOT and choose Find device." secret maxLength={64}
+                  styles={styles} theme={theme} disabled={busy} />
+                <Button label={busy ? 'Updating…' : 'Turn on pairing'} primary stretch icon={Bluetooth} disabled={busy || !wifiAccessPassword}
+                  onPress={() => togglePairingMode(actionDevice)} theme={theme} styles={styles} />
+              </>}
             </>}
             {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
             <View style={styles.actionButtons}>
               <Button grouped label="Cancel" disabled={busy} onPress={() => openConnectionTask(null)} theme={theme} styles={styles} />
-              {connectionTask === 'reveal' ? <Button grouped label={busy ? 'Checking…' : 'Show Wi-Fi password'} icon={Eye}
+              {connectionTask === 'mode' ? <Button grouped label={busy ? 'Updating…' : modeEnabled ? 'Turn off pairing' : 'Turn on pairing'} icon={Bluetooth}
+                primary disabled={busy || !wifiAccessPassword} onPress={() => togglePairingMode(actionDevice)} theme={theme} styles={styles} />
+                : connectionTask === 'reveal' ? <Button grouped label={busy ? 'Checking…' : 'Show Wi-Fi password'} icon={Eye}
                 primary disabled={busy || !wifiAccessPassword} onPress={() => showWifiPassword(actionDevice)} theme={theme} styles={styles} />
-                : <Button grouped label={busy ? 'Looking for device…' : 'Find device'} icon={Bluetooth} primary disabled={busy}
-                  onPress={() => scan({ device: actionDevice, action: connectionTask })} theme={theme} styles={styles} />}
+                : <Button grouped label={busy ? 'Looking for device…' : 'Find device'} icon={Bluetooth}
+                  primary={connectionTask !== 'wifi' || modeEnabled !== false} disabled={busy}
+                  onPress={() => { setWifiAccessPassword(''); return scan({ device: actionDevice, action: connectionTask }); }} theme={theme} styles={styles} />}
             </View>
           </View> : <View style={styles.optionList}>
+            {(!web || !browserLanError()) && <OptionCard icon={Bluetooth} title={connectionTaskTitles.mode} accent={theme.info}
+              description={modeEnabled ? 'On · Tap to turn off' : modeEnabled === false ? 'Off · Tap to turn on' : connection?.verified
+                ? 'Update firmware to control pairing here.' : 'Check pairing mode on the board’s Wi-Fi. Away from it? Use BOOT.'}
+              disabled={busy || (connection?.verified && modeEnabled === undefined)}
+              onPress={() => modeEnabled === undefined ? checkSavedWifi(actionDevice) : openConnectionTask('mode')} styles={styles} theme={theme} />}
             {canPair && <OptionCard icon={RefreshCw} title={connectionTaskTitles.wifi} accent={theme.info}
+              description="Choose a network over Bluetooth, even when the board is offline."
               disabled={busy} onPress={() => openConnectionTask('wifi')} styles={styles} theme={theme} />}
             {canRevealSavedWifiPassword() && savedSsid !== '' && revealedWifi === null && <OptionCard icon={Eye}
               title={connectionTaskTitles.reveal} accent={theme.adapt(theme.purple, theme.primary)} disabled={busy} onPress={() => openConnectionTask('reveal')} styles={styles} theme={theme} />}
@@ -848,8 +988,8 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
   </View>;
 }
 
-type ThemedStyles = ReturnType<typeof createStyles>;
-type DeviceTheme = ReturnType<typeof useThemeColors>;
+export type ThemedStyles = ReturnType<typeof createStyles>;
+export type DeviceTheme = ReturnType<typeof useThemeColors>;
 
 function PairingPhone({ styles, theme }: { styles: ThemedStyles; theme: DeviceTheme }) {
   const signal = useIllustrationProgress({ duration: 2800 });
@@ -888,7 +1028,7 @@ function DeviceCard({ device, wide, status, onPress, disabled, styles, theme }: 
   </View>;
 
   if (!wide) return <PressableScale accessibilityRole="button" accessibilityLabel={`View ${device.name}`} onPress={onPress}
-    disabled={disabled} style={[styles.deviceCard, disabled && styles.disabled]}>{summary}</PressableScale>;
+    disabled={disabled} accessibilityState={{ disabled }} style={styles.deviceCard}>{summary}</PressableScale>;
   return <View style={[styles.deviceCard, styles.wideDeviceCard]}>
     {summary}
     <PressableScale accessibilityRole="button" accessibilityLabel={`View ${device.name}`} disabled={disabled} onPress={onPress}
@@ -963,10 +1103,11 @@ function DeviceOwners({ deviceId, ownershipEpoch, onFeedback, theme, styles }: {
 
   return <>
     {!owners && !error && <ActivityIndicator color={theme.accent} accessibilityLabel="Loading device owners" />}
+    {owners && <Text style={styles.secondary}>Moving this board? Use Connection settings to change Wi-Fi. To share access, ask your teammate to pair it from their account. Only transfer ownership if they’ll manage owners and firmware.</Text>}
     {owners?.map(owner => <View style={[styles.actionRow, styles.ownerRow]} key={owner.id}>
       <View style={styles.ownerCopy}>
         <Text style={styles.itemTitle}>{owner.name}{owner.isYou && owner.name !== 'You' ? ' (you)' : ''}</Text>
-        {owner.isFirst && <Text style={styles.secondary}>First owner</Text>}
+        <Text style={styles.secondary}>{owner.isFirst ? 'Primary owner' : 'Co-owner'}</Text>
       </View>
       {owner.canRemove && !selected && <View style={styles.actionButtons}>
         <Button grouped label="Transfer ownership" onPress={() => { setTransferring(true); setSelected(owner); }} styles={styles} theme={theme} />
@@ -1336,12 +1477,13 @@ function DeviceAction({ icon: Icon, label, onPress, styles, theme, disabled, dan
   </PressableScale>;
 }
 
-function PairedDeviceStatus({ deviceId, direct, cloudStatus, styles, theme }: {
-  deviceId: string; direct: boolean; cloudStatus: 'checking' | 'online' | 'offline'; styles: ThemedStyles; theme: DeviceTheme;
+function PairedDeviceStatus({ deviceId, direct, recentJoin, cloudStatus, styles, theme }: {
+  deviceId: string; direct: boolean; recentJoin?: boolean; cloudStatus: 'checking' | 'online' | 'offline'; styles: ThemedStyles; theme: DeviceTheme;
 }) {
   const { localAvailable, cloudAvailable, loading, error, switchingTo } = useSensorData(managedSetId(deviceId));
   if (switchingTo) return <Text accessibilityLiveRegion="polite" style={styles.secondary}>Switching…</Text>;
   const status = localAvailable || cloudAvailable ? 'online' : !direct ? cloudStatus : loading || !error ? 'checking' : 'offline';
+  if (recentJoin && status !== 'online') return <Text accessibilityLiveRegion="polite" style={[styles.secondary, { color: theme.info }]}>Wi-Fi joined · Waiting for readings</Text>;
   return <DeviceStatus status={status} styles={styles} theme={theme} />;
 }
 
@@ -1416,41 +1558,6 @@ function DeviceStatus({ status, styles, theme }: { status: 'checking' | 'online'
     <View style={[styles.statusDot, { backgroundColor: color }]} />
     <Text style={[styles.secondary, { color }]}>{status === 'online' ? 'Online' : 'Offline'}</Text>
   </View>;
-}
-
-function SetupField({ label, hint, value, onChange, maxLength, secret, disabled, styles, theme }: {
-  label: string; hint?: string; value: string; onChange: (value: string) => void; maxLength: number;
-  secret?: boolean; disabled?: boolean; styles: ThemedStyles; theme: DeviceTheme;
-}) {
-  const [visible, setVisible] = useState(false);
-  const VisibilityIcon = visible ? EyeOff : Eye;
-  return <View style={styles.field}>
-    <Text style={styles.fieldLabel}>{label}</Text>
-    <View style={styles.inputRow}>
-      <TextInput accessibilityLabel={label} value={value} onChangeText={onChange} maxLength={maxLength}
-        autoCapitalize="none" autoCorrect={false} autoComplete="off" secureTextEntry={secret && !visible}
-        style={styles.input} editable={!disabled} />
-      {secret && <PressableScale accessibilityRole="button" accessibilityLabel={`${visible ? 'Hide' : 'Show'} ${label}`}
-        onPress={() => setVisible(current => !current)} disabled={disabled} style={styles.iconButton}>
-        <VisibilityIcon size={19} color={theme.textSecondary} />
-      </PressableScale>}
-    </View>
-    {hint && <Text style={styles.secondary}>{hint}</Text>}
-  </View>;
-}
-
-function Button({ label, onPress, styles, theme, disabled, primary, danger, stretch, centered, grouped, style, icon: Icon }: {
-  label: string; onPress: () => void; styles: ReturnType<typeof createStyles>; theme: ReturnType<typeof useThemeColors>;
-  disabled?: boolean; primary?: boolean; danger?: boolean; stretch?: boolean; centered?: boolean; grouped?: boolean; icon?: typeof Cpu;
-  style?: StyleProp<ViewStyle>;
-}) {
-  return <PressableScale accessibilityRole="button" accessibilityState={{ disabled }} style={[
-    styles.action, grouped && styles.groupedAction, stretch && styles.fullAction, centered && styles.centeredAction,
-    primary && styles.primaryAction, disabled && styles.disabled, style,
-  ]} onPress={onPress} disabled={disabled}>
-    {Icon && <Icon size={16} color={primary ? theme.adapt('#151515', '#FFFFFF') : theme.primary} aria-hidden />}
-    <Text style={[styles.actionText, primary && styles.primaryActionText, danger && { color: theme.danger }]}>{label}</Text>
-  </PressableScale>;
 }
 
 const inlineActions = { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm } as const;
@@ -1531,7 +1638,7 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean, c
   wideDetailSummary: { width: '32%' },
   cropSummary: { minWidth: 0, flexGrow: 1, flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   cropSummaryCopy: { minWidth: 0, flex: 1, gap: spacing.xs },
-  cropStatus: { flexShrink: 0 },
+  cropStatus: { flexShrink: 1, maxWidth: '50%' },
   detailMenu: { flex: 1, minWidth: 0, gap: spacing.sm },
   setupStage: { gap: spacing.md },
   scanHelp: { ...typography.bodySmall, color: theme.textSecondary, textAlign: 'center' },

@@ -67,7 +67,8 @@ Set `HYGROW_SETUP_API_URL` and `HYGROW_SETUP_BOOTSTRAP_KEY_HEX` in the board's i
 
 | Path under `/api/device-setup` | Result |
 | --- | --- |
-| `POST /claim` | The Farmer app sends the board challenge and proof and receives a reservation with encrypted setup data. |
+| `POST /claim` | The farmer sends a signed board challenge. Interactive Bluetooth setup (`bleSession: 1`) has ten minutes to finish, including Wi-Fi scanning and retries. Legacy reservations last two minutes. |
+| `POST /claim/cancel` | The same account can cancel its unfinished reservation using `deviceId` and `claimId`. A late request leaves a new attempt or completed pairing intact. |
 | `POST /complete`, `POST /token` | A board proof completes pairing or renews the device token. |
 | `POST /telemetry` | A device token and signed proof submit the latest reading and up to 16 delayed samples from the preceding seven days. |
 | `GET /devices`, `GET /devices/:deviceId/latest` | Returns the account's device list or its selected device's cloud reading. |

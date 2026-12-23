@@ -27,6 +27,7 @@ function harness({deviceId='grow-01',localUrl='',hardwareId=localUrl ? 'esp32-aa
   const settingsListener = () => settingsListeners.forEach(fn => fn());
   const storeApi={subscribe:fn=>{settingsListeners.add(fn);return()=>settingsListeners.delete(fn);},getState:()=>({...store,
     fallbackToCloud: () => { if (!store.cloudFallback) { store.cloudFallback = true; settingsListener(); } },
+    setConnectionMode: mode => {store.connectionMode=mode;store.cloudFallback=false;settingsListener();},
     updateSensorData:data=>{store.sensorData=data;},clearSensorData:()=>{store.sensorData=null;store.isDeviceOnline=false;},setDeviceOnline:online=>{store.isDeviceOnline=online;}})};
   const modules={
     react:{useSyncExternalStore:(_subscribe,get)=>{snapshot=get;return get();},useEffect:fn=>effects.push(fn())},
@@ -36,6 +37,7 @@ function harness({deviceId='grow-01',localUrl='',hardwareId=localUrl ? 'esp32-aa
     '../../firebase':{auth:{currentUser:{uid:'owner'}},db:{}},
     '../store/useAppStore':{default:storeApi,__esModule:true},
     '../store/deviceDirectory':{
+      managedSetId: id => 'device:' + id,
       parseManagedSetId: value => value?.startsWith('device:') ? value.slice(7) : undefined,
       useDeviceDirectory:{getState:()=>({uid:'owner',activeDeviceId,devices}),subscribe:()=>()=>{}},
     },
@@ -67,6 +69,7 @@ function harness({deviceId='grow-01',localUrl='',hardwareId=localUrl ? 'esp32-aa
   const hook=run(code);
   const mount=(setId)=>hook.default(setId);mount(startSet);
   return {resolve: assignments.resolveSensorDeviceId,service,backendRequests,ownedRequests,webRequests,
+    resumeAfterWifi: hook.resumeDeviceAfterWifi,
     configureLegacySets: () => {
       store.sensorSets = [
         { id: 'set-main', deviceId: 'esp32-farm-01' },
@@ -226,6 +229,33 @@ test('an unreachable paired board switches Direct to Cloud for the mobile sessio
   await flush();
   assert.equal(h.store.cloudFallback, false);
   assert.equal(h.snapshot().source, 'local');
+  h.close();
+});
+
+test('joining Wi-Fi retries Direct for the selected board and respects deliberate Cloud mode', async () => {
+  const managed = { deviceId: 'grow-01', ownershipEpoch: 3, hardwareId: 'esp32-aabb' };
+  let moved = false;
+  const h = harness({ coolify: true, platform: 'android', mode: 'auto', startSet: 'device:grow-01', managed,
+    readOwned: async () => {
+      if (!moved) throw Object.assign(new Error('Board moved'), { code: 'device_not_found' });
+      return sample();
+    } });
+  await flush();
+  assert.equal(h.store.cloudFallback, true);
+  moved = true;
+  h.resumeAfterWifi('other');
+  assert.equal(h.store.cloudFallback, true);
+  h.resumeAfterWifi(managed.deviceId);
+  await flush();
+  assert.equal(h.store.cloudFallback, false);
+  assert.equal(h.snapshot().source, 'local');
+  h.setMode('cloud');
+  await flush();
+  const attempts = h.ownedRequests.length;
+  h.resumeAfterWifi(managed.deviceId);
+  await flush();
+  assert.equal(h.store.connectionMode, 'cloud');
+  assert.equal(h.ownedRequests.length, attempts);
   h.close();
 });
 

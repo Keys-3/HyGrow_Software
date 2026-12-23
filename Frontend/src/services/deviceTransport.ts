@@ -1,5 +1,6 @@
-import { checkAdminPassword, checkClaim, parsePairingInfo, parseWifiNetworks, validHex, wifiCredentials } from './pairingProtocol';
+import { beginVerifiedPairing, checkAdminPassword, checkClaim, parsePairingInfo, parseWifiNetworks, validHex, wifiCredentials } from './pairingProtocol';
 import { boardOrigin, browserLanError, defaultBoardAddress, fetchOwnedLanStatus } from './ownedLocalWeb';
+export type { PairingSession, PairingStatus, WifiNetwork } from './pairingProtocol';
 
 export interface PairingDevice {
   id: string;
@@ -11,6 +12,7 @@ export interface PairingInfo {
   resetCounter: number;
   ownershipEpoch: number;
   hasSavedWifi?: boolean;
+  bleSession?: number;
   challenge: string;
   proof: string;
 }
@@ -43,9 +45,9 @@ interface BluetoothDevice extends PairingDevice { readonly gatt?: GattServer }
 interface BluetoothChooser {
   requestDevice(options: { filters: { services: string[] }[] }): Promise<BluetoothDevice>;
 }
-interface PairingSession { id: string; gatt: GattServer; service?: GattService; controller: AbortController }
+interface GattSession { id: string; gatt: GattServer; service?: GattService; controller: AbortController; bound?: boolean }
 
-let selected: PairingSession | null = null;
+let selected: GattSession | null = null;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const hex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
@@ -71,6 +73,7 @@ export async function listPairingDevices(signal?: AbortSignal, _onFound?: (devic
   const bluetooth = webBluetooth();
   if (!bluetooth) return nativeOnly();
   if (signal?.aborted) return [];
+  cancelPairing();
   let device: BluetoothDevice;
   try {
     device = await bluetooth.requestDevice({ filters: [{ services: [serviceId] }] });
@@ -89,7 +92,7 @@ function currentSession(id: string) {
   return selected;
 }
 
-async function bluetoothOperation<T>(session: PairingSession, run: () => Promise<T>) {
+async function bluetoothOperation<T>(session: GattSession, run: () => Promise<T>) {
   const { signal } = session.controller;
   if (signal.aborted) throw new Error('Bluetooth setup was cancelled.');
   let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -107,9 +110,10 @@ async function bluetoothOperation<T>(session: PairingSession, run: () => Promise
   }
 }
 
-async function characteristic(session: PairingSession, uuid: string) {
+async function characteristic(session: GattSession, uuid: string) {
   return bluetoothOperation(session, async () => {
     if (!session.gatt.connected) {
+      if (session.bound) throw Object.assign(new Error('Bluetooth disconnected. Select the board again.'), { code: 'disconnected' });
       session.service = undefined;
       await session.gatt.connect();
       if (session.controller.signal.aborted) {
@@ -122,12 +126,12 @@ async function characteristic(session: PairingSession, uuid: string) {
   });
 }
 
-async function read(session: PairingSession, uuid: string) {
+async function read(session: GattSession, uuid: string) {
   const reader = await characteristic(session, uuid);
   return decoder.decode(await bluetoothOperation(session, () => reader.readValue()));
 }
 
-async function write(session: PairingSession, payload: object) {
+async function write(session: GattSession, payload: object) {
   const frame = encoder.encode(JSON.stringify(payload) + '\n');
   if (frame.length > 2500) throw new Error('The Bluetooth setup message is too large.');
   const writer = await characteristic(session, writeId);
@@ -179,15 +183,42 @@ export async function configureWifi(
   return sendWifi(id, pairingKey, { sealed }, wifiCredentials(ssid, password, adminPassword, useSavedWifi));
 }
 
-async function sendWifi(id: string, pairingKey: string, envelope: object, credentials: object) {
-  const session = currentSession(id);
+async function sealMessage(pairingKey: string, credentials: object) {
   const keyBytes = Uint8Array.from(pairingKey.match(/../g)!, byte => Number.parseInt(byte, 16));
   const key = await crypto.subtle.importKey('raw', keyBytes, 'AES-GCM', false, ['encrypt']);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const encrypted = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, tagLength: 128 }, key,
     encoder.encode(JSON.stringify(credentials))));
+  return { iv: hex(iv), ciphertext: hex(encrypted.slice(0, -16)), tag: hex(encrypted.slice(-16)) };
+}
+
+export function supportsPairingSession(info: PairingInfo) { return info.bleSession === 1; }
+
+export async function openPairingSession(id: string, info: PairingInfo, key: string, adminPassword: string, sealed?: DeviceEnvelope) {
+  const session = currentSession(id);
+  session.bound = true;
+  const bytes = (hex: string) => Uint8Array.from(hex.match(/../g)!, byte => Number.parseInt(byte, 16));
+  return beginVerifiedPairing({
+    current: () => selected === session && session.gatt.connected && !session.controller.signal.aborted,
+    close: () => { if (selected === session) cancelPairing(); },
+    async send(envelope, fields) { await write(session, { ...envelope, wifi: await sealMessage(key, fields) }); },
+    async read() {
+      const value = JSON.parse(await read(session, replyId));
+      if (!value?.iv) return value?.state === 'error' ? { state: 'error', code: value.code } : null;
+      if (!validHex(value.iv, 12) || !validHex(value.tag, 16) || !/^(?:[a-f0-9]{2}){1,256}$/.test(value.ciphertext)) {
+        throw new Error('The board sent an invalid Bluetooth reply.');
+      }
+      const decryptor = await crypto.subtle.importKey('raw', bytes(key), 'AES-GCM', false, ['decrypt']);
+      const clear = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(value.iv) }, decryptor, bytes(value.ciphertext + value.tag));
+      return JSON.parse(decoder.decode(clear));
+    },
+  }, info, key, adminPassword, sealed);
+}
+
+async function sendWifi(id: string, pairingKey: string, envelope: object, credentials: object) {
+  const session = currentSession(id);
   const reply = await characteristic(session, replyId);
-  await write(session, { ...envelope, wifi: { iv: hex(iv), ciphertext: hex(encrypted.slice(0, -16)), tag: hex(encrypted.slice(-16)) } });
+  await write(session, { ...envelope, wifi: await sealMessage(pairingKey, credentials) });
   const deadline = Date.now() + 65000;
   while (Date.now() < deadline) {
     if (!session.gatt.connected) throw new Error('Bluetooth disconnected during setup. Check Manage devices before trying again.');
@@ -227,6 +258,17 @@ export async function readOwnedStatus(
 ): Promise<unknown> {
   if (!address) throw new Error('Enter the board’s IP address in connection settings.');
   return fetchOwnedLanStatus(deviceId, ownershipEpoch, lanKey, address, signal, timeoutMs);
+}
+
+export async function setPairingMode(deviceId: string, epoch: number, lanKey: string, adminPassword: string, enabled: boolean,
+  address = defaultBoardAddress(deviceId)): Promise<void> {
+  checkAdminPassword(adminPassword);
+  if (!address) throw new Error('Enter the board’s IP address in connection settings.');
+  const status = await fetchOwnedLanStatus(deviceId, epoch, lanKey, address, undefined, 25000);
+  const challenge = status.pairingChallenge;
+  if (typeof challenge !== 'string' || !validHex(challenge, 16)) throw new Error('Update the board firmware to control pairing from the app.');
+  const updated = await fetchOwnedLanStatus(deviceId, epoch, lanKey, address, undefined, 8000, adminPassword, { enabled, challenge });
+  if (updated.pairingMode !== enabled) throw new Error('The board did not confirm pairing mode. Check the device light.');
 }
 
 export async function readWebDoctorUrl(

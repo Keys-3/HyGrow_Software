@@ -55,6 +55,22 @@ final class DeviceLocalNetwork {
     }
   }
 
+  func setPairingMode(_ deviceId: String, epoch: Int, key: String, password: String, enabled: Bool,
+    _ completion: @escaping (Result<String, Error>) -> Void) {
+    verifyEndpoint(deviceId, epoch: epoch, key: key) { result in
+      do {
+        let verified = try result.get()
+        let status = try deviceJSONObject(Data(verified.status.utf8))
+        guard let challenge = status["pairingChallenge"] as? String,
+          challenge.range(of: "\\A[0-9a-f]{32}\\z", options: .regularExpression) != nil else {
+          throw DeviceTransportError("unsupported_board", "Update the board firmware to control pairing from the app.")
+        }
+        self.exchange(verified.endpoint, deviceId: deviceId, epoch: epoch, key: key, adminPassword: password,
+          pairing: (enabled, challenge), completion)
+      } catch { completion(.failure(error)) }
+    }
+  }
+
   func readDoctorUrl(_ deviceId: String, epoch: Int, key: String,
     _ completion: @escaping (Result<String, Error>) -> Void) {
     verifyEndpoint(deviceId, epoch: epoch, key: key) { result in
@@ -127,16 +143,22 @@ final class DeviceLocalNetwork {
   }
 
   private func exchange(_ endpoint: LANEndpoint, deviceId: String, epoch: Int, key: String, adminPassword: String? = nil,
+    pairing: (enabled: Bool, challenge: String)? = nil,
     _ completion: @escaping (Result<String, Error>) -> Void) {
     do {
       let url = try endpoint.url(path: statusPath)
       let nonce = try deviceNonce()
-      let purpose = adminPassword == nil ? "lan-v1" : "lan-wifi-v1"
+      let purpose = pairing != nil ? "lan-pairing-v1" : (adminPassword == nil ? "lan-v1" : "lan-wifi-v1")
       let proof = try deviceProof("\(purpose)\n\(deviceId)\n\(epoch)\n\(nonce)", key: key)
       var fields: [String: Any] = ["nonce": nonce, "ownershipEpoch": epoch, "proof": proof]
       if let adminPassword {
-        let clear = try deviceJSONData(["nonce": nonce, "action": "reveal_wifi", "adminPassword": adminPassword])
-        fields["wifiAccess"] = try sealDevicePayload(clear, key: key)
+        var access = ["nonce": nonce, "action": "reveal_wifi", "adminPassword": adminPassword]
+        if let pairing {
+          access["action"] = pairing.enabled ? "start_pairing" : "stop_pairing"
+          access["challenge"] = pairing.challenge
+        }
+        let clear = try deviceJSONData(access)
+        fields[pairing == nil ? "wifiAccess" : "pairingAccess"] = try sealDevicePayload(clear, key: key)
       }
       var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
       request.httpMethod = "POST"
@@ -144,6 +166,10 @@ final class DeviceLocalNetwork {
       request.httpBody = try deviceJSONData(fields)
       LimitedDeviceRequest { response in
         let result = Result<String, Error> {
+          if case .failure(let error as DeviceTransportError) = response,
+            pairing != nil && error.code == "lan_denied_request" {
+            throw DeviceTransportError("pairing_denied", "Check the device access password and try again.")
+          }
           let body = try response.get()
           let decoded = try deviceJSONObject(openDevicePayload(deviceJSONObject(body), key: key))
           guard decoded["requestNonce"] as? String == nonce,
@@ -244,6 +270,7 @@ private final class LimitedDeviceRequest: NSObject, URLSessionDataDelegate, @unc
   private var session: URLSession?
   private var received = Data()
   private var refused = false
+  private var denied = false
 
   init(completion: @escaping (Result<Data, Error>) -> Void) {
     self.completion = completion
@@ -266,6 +293,7 @@ private final class LimitedDeviceRequest: NSObject, URLSessionDataDelegate, @unc
 
   func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+    denied = (response as? HTTPURLResponse)?.statusCode == 403
     guard let status = (response as? HTTPURLResponse)?.statusCode, status == 200,
       response.expectedContentLength <= Int64(maximumResponseBytes) else {
       refused = true
@@ -287,7 +315,8 @@ private final class LimitedDeviceRequest: NSObject, URLSessionDataDelegate, @unc
     session.finishTasksAndInvalidate()
     self.session = nil
     if refused {
-      completion(.failure(DeviceTransportError("lan_request_failed", "The board did not accept the local connection.")))
+      completion(.failure(DeviceTransportError(denied ? "lan_denied_request" : "lan_request_failed",
+        "The board did not accept the local connection.")))
     } else if let error {
       completion(.failure(error))
     } else {
