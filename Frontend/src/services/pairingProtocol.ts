@@ -62,6 +62,11 @@ export interface WifiNetwork {
 export interface PairingStatus {
   state: 'verified' | 'joining' | 'pending' | 'error' | 'paired';
   code?: string;
+  /** Optional dashboard metadata. Older boards only supply a setup preview. */
+  measured?: boolean;
+  wifi?: boolean;
+  interval?: number;
+  sample?: number;
   /** Age of the sample on the board, in milliseconds. */
   age: number | null;
   /** Air °C, humidity %, water °C, TDS ppm, lux, pH, water level %, VPD kPa. */
@@ -85,6 +90,7 @@ interface PairingChannel {
 }
 
 const setupErrors: Record<string, string> = {
+  access_cooldown: 'Too many attempts. Wait 30 seconds before trying the device access password again.',
   admin_password: 'The device access password is incorrect.',
   saved_wifi_unavailable: 'This board has no saved Wi-Fi. Choose a network.',
   invalid_wifi: 'Check the Wi-Fi name and password length.',
@@ -117,7 +123,13 @@ function readings(reply: Record<string, unknown>): PairingStatus {
     || !Array.isArray(v) || v.length !== 8 || !v.every(value => value === null || Number.isFinite(value))) {
     throw setupError('invalid_response');
   }
-  return { age, v, state, ...(typeof code === 'string' && { code }) };
+  return {
+    age, v, state, ...(typeof code === 'string' && { code }),
+    ...(reply.m === true && { measured: true }),
+    ...(typeof reply.w === 'boolean' && { wifi: reply.w }),
+    ...(typeof reply.i === 'number' && Number.isSafeInteger(reply.i) && reply.i > 0 && reply.i <= 2147483647 && { interval: reply.i }),
+    ...(typeof reply.s === 'number' && Number.isSafeInteger(reply.s) && reply.s >= 0 && { sample: reply.s }),
+  };
 }
 
 function network(value: unknown): WifiNetwork {

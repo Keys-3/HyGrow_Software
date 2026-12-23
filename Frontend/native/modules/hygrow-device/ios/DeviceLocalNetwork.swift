@@ -97,6 +97,9 @@ final class DeviceLocalNetwork {
       case .success:
         completion(result)
       case .failure(let error):
+        if (error as? DeviceTransportError)?.code == DeviceTransportError.accessCooldown.code {
+          return completion(.failure(error))
+        }
         if self.endpoints[deviceId] == endpoint { self.endpoints[deviceId] = nil }
         self.searchAndExchange(deviceId, epoch: epoch, key: key, after: (endpoint, error), completion)
       }
@@ -270,7 +273,7 @@ private final class LimitedDeviceRequest: NSObject, URLSessionDataDelegate, @unc
   private var session: URLSession?
   private var received = Data()
   private var refused = false
-  private var denied = false
+  private var statusCode: Int?
 
   init(completion: @escaping (Result<Data, Error>) -> Void) {
     self.completion = completion
@@ -293,8 +296,8 @@ private final class LimitedDeviceRequest: NSObject, URLSessionDataDelegate, @unc
 
   func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-    denied = (response as? HTTPURLResponse)?.statusCode == 403
-    guard let status = (response as? HTTPURLResponse)?.statusCode, status == 200,
+    statusCode = (response as? HTTPURLResponse)?.statusCode
+    guard statusCode == 200,
       response.expectedContentLength <= Int64(maximumResponseBytes) else {
       refused = true
       return completionHandler(.cancel)
@@ -314,8 +317,10 @@ private final class LimitedDeviceRequest: NSObject, URLSessionDataDelegate, @unc
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
     session.finishTasksAndInvalidate()
     self.session = nil
-    if refused {
-      completion(.failure(DeviceTransportError(denied ? "lan_denied_request" : "lan_request_failed",
+    if statusCode == 429 {
+      completion(.failure(DeviceTransportError.accessCooldown))
+    } else if refused {
+      completion(.failure(DeviceTransportError(statusCode == 403 ? "lan_denied_request" : "lan_request_failed",
         "The board did not accept the local connection.")))
     } else if let error {
       completion(.failure(error))

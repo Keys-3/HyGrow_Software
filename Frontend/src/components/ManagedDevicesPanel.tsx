@@ -11,6 +11,7 @@ import { SettingsHeading } from './SettingsLayout';
 import { Button, SetupField } from './devices/DeviceControls';
 import { PairingSessionPanel, SignalBars } from './devices/PairingSessionPanel';
 import { BluetoothScanStatus } from './devices/BluetoothScanStatus';
+import { disconnectBluetooth, stopBluetooth, useBluetoothMode } from '../store/bluetoothMode';
 import { borderRadius, buttonLabelAlignment, spacing, typography, useThemeColors } from '../theme/theme';
 import {
   cancelPairing, canRevealSavedWifiPassword, changeDoctorPassword, configureWifi, getConnectedWifiSsid, identifyPairingDevice, isDeviceTransportAvailable,
@@ -19,7 +20,7 @@ import {
 } from '../services/deviceTransport';
 import { beginDeviceClaim, fetchDeviceFirmware, fetchDeviceFirmwareReleases, fetchDeviceOwners, installDeviceFirmware, releaseOwnedDevice,
   removeDeviceOwner, renameOwnedDevice, transferDeviceOwnership, type DeviceFirmwareReleases, type DeviceFirmwareStatus, type DeviceOwner, type OwnedDevice } from '../services/ownedDevices';
-import { managedSetId, refreshOwnedDevices, selectManagedDevice, useDeviceDirectory } from '../store/deviceDirectory';
+import { forgetReleasedDevice, managedSetId, refreshOwnedDevices, selectManagedDevice, useDeviceDirectory } from '../store/deviceDirectory';
 import useAppStore from '../store/useAppStore';
 import useSensorData, { resumeDeviceAfterWifi } from '../hooks/useSensorData';
 import { useIllustrationProgress } from '../hooks/useIllustrationProgress';
@@ -66,6 +67,11 @@ const actionTitles: Record<Exclude<DeviceActionsView, 'actions'>, string> = {
   hardware: 'Sensor hardware', firmware: 'Firmware update', owners: 'Device owners', info: 'Device information', remove: 'Remove from my devices?',
 };
 
+function dashboardUsesBluetooth() {
+  const { phase } = useBluetoothMode.getState();
+  return phase !== 'idle' && phase !== 'error';
+}
+
 export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initialBackLabel, onBack, onOpenDevice, onOpenCrop, onAssignCrop, onOpenThresholds, onStartSetup, onRemoved }: {
   deviceId?: string;
   initialView?: 'actions' | 'calibration' | 'hardware' | 'firmware';
@@ -87,7 +93,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
   const stackActions = contentWidth < 560;
   const styles = createStyles(theme, wide, compact, stackActions, contentWidth >= 720);
   const { uid, devices, activeDeviceId, loading, confirmed, error: listError } = useDeviceDirectory();
-  const direct = useAppStore(state => state.connectionMode === 'local' && !state.cloudFallback);
+  const direct = useAppStore(state => state.connectionMode === 'local');
   const localDevice = useAppStore(state => state.localDevice);
   const reportStatus = useOwnedDevicePresence(uid, focused && !direct && devices.length > 0);
   const [nearby, setNearby] = useState<PairingDevice[] | null>(null);
@@ -130,7 +136,9 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
   const connection = actionDevice && wifiInfo?.deviceId === actionDevice.deviceId && wifiInfo.epoch === actionDevice.ownershipEpoch
     ? wifiInfo : undefined;
   const savedSsid = connection?.ssid;
-  const modeEnabled = connection?.verified ? connection.pairingMode : undefined;
+  const bluetoothPairing = useBluetoothMode(link => !!actionDevice && link.uid === uid &&
+    link.deviceId === actionDevice.deviceId && link.ownershipEpoch === actionDevice.ownershipEpoch && link.phase === 'connected');
+  const modeEnabled = bluetoothPairing ? true : connection?.verified ? connection.pairingMode : undefined;
   const guidedOwner = guided && devices.find(device => device.deviceId === guided.deviceId && device.ownershipEpoch === guided.ownershipEpoch);
   const web = Platform.OS === 'web';
   const changeFor = setup?.action === 'password' ? setup.device : null;
@@ -149,7 +157,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
     return () => {
       alive.current = false;
       activeScan.current?.controller.abort();
-      cancelPairing();
+      if (!dashboardUsesBluetooth()) cancelPairing();
     };
   }, []);
 
@@ -157,8 +165,9 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
     setConnectionTask(null);
     setWifiAccessPassword('');
     setRevealedWifi(null);
-  }, [focused, actionsView, uid, actionDevice?.deviceId, actionDevice?.ownershipEpoch]);
+  }, [focused, actionsView, uid, actionDevice?.deviceId, actionDevice?.ownershipEpoch, bluetoothPairing]);
   useEffect(() => {
+    setActionsView(view => view === 'remove' ? 'info' : view);
     setWifiInfo(null);
     setRecentJoin(null);
     setPasswordPrompt(null);
@@ -179,13 +188,14 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
   }, [revealedWifi]);
 
   useEffect(() => {
-    if (!focused || actionsView !== 'connection' || !actionDevice || pairingActive || connectionTask) return;
+    if (!focused || (actionsView !== 'connection' && actionsView !== 'actions') || !actionDevice || pairingActive ||
+        connectionTask || bluetoothPairing || (web && browserLanError())) return;
     let active = true;
     const check = async () => {
       const { key, current } = await deviceKey(actionDevice);
       const status = web ? (await findWebBoard(actionDevice, false)).status
         : await readOwnedStatus(actionDevice.deviceId, actionDevice.ownershipEpoch, key) as Record<string, unknown>;
-      if (active && current() && typeof status.savedWifiSsid === 'string') {
+      if (active && current() && !working.current && typeof status.savedWifiSsid === 'string') {
         recordWifi(actionDevice, status);
       }
     };
@@ -196,12 +206,12 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
         return;
       }
       void check().catch(() => {
-        if (active) setWifiInfo(previous => previous ? { ...previous, verified: false, pairingMode: undefined } : null);
+        if (active && !working.current) setWifiInfo(previous => previous ? { ...previous, verified: false, pairingMode: undefined } : null);
       }).finally(() => { if (active) timeout = setTimeout(poll, 20000); });
     };
     poll();
     return () => { active = false; clearTimeout(timeout); };
-  }, [focused, actionsView, uid, actionDevice?.deviceId, actionDevice?.ownershipEpoch, pairingActive, connectionTask]);
+  }, [focused, actionsView, uid, actionDevice?.deviceId, actionDevice?.ownershipEpoch, pairingActive, connectionTask, bluetoothPairing]);
 
   useEffect(() => {
     if (!focused) {
@@ -210,7 +220,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
       else if (pairingActive) stopPairing();
       return;
     }
-    if (!deviceId && canPair && !webPairing && uid && !busy && shouldAutoScan.current) {
+    if (!deviceId && canPair && !webPairing && uid && !busy && shouldAutoScan.current && !dashboardUsesBluetooth()) {
       shouldAutoScan.current = false;
       void scan();
     }
@@ -221,7 +231,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
       activeScan.current.selected = undefined;
       activeScan.current.controller.abort();
     }
-    cancelPairing();
+    if (!dashboardUsesBluetooth()) cancelPairing();
     setNearby(null);
     setPairing(null);
     setGuided(null);
@@ -261,6 +271,9 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
 
   async function scan(target: TargetedSetup | null = null, refresh = false) {
     if (working.current) return;
+    // An explicit setup request takes over the single radio without closing
+    // the board's pairing window. Browsing settings alone keeps readings live.
+    disconnectBluetooth();
     const attempt: PairingScan = { controller: new AbortController(), target };
     await work(async () => {
       if (!refresh) {
@@ -329,11 +342,11 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
             : enrolled && proof.hasSavedWifi ? 'available' : 'none');
         }
       } catch (error) {
-        if (webPairing) cancelPairing();
+        if (webPairing && !dashboardUsesBluetooth()) cancelPairing();
         throw error;
       }
       if (!alive.current || !pageFocused.current) {
-        if (webPairing) cancelPairing();
+        if (webPairing && !dashboardUsesBluetooth()) cancelPairing();
         return;
       }
       if (target?.action === 'wifi') setShowNetworks(true);
@@ -493,15 +506,40 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
     Keyboard.dismiss();
     return work(async () => {
       try {
+        if (bluetoothPairing) {
+          const session = useBluetoothMode.getState();
+          if (session.deviceId !== device.deviceId || session.ownershipEpoch !== device.ownershipEpoch ||
+            session.uid !== uid || session.phase !== 'connected') throw new Error('Check the pairing light and try again.');
+          await stopBluetooth();
+          const result = useBluetoothMode.getState();
+          if (result.error) throw new Error(result.error);
+          if (!alive.current || !pageFocused.current) return;
+          setWifiInfo(null);
+          openConnectionTask(null);
+          setFeedback('Pairing is off.');
+          return;
+        }
         const { key, current } = await deviceKey(device);
         const board = web ? await findWebBoard(device) : null;
         const status = board?.status ?? await readOwnedStatus(device.deviceId, device.ownershipEpoch, key) as Record<string, unknown>;
         if (!current()) return;
         if (typeof status.pairingMode !== 'boolean') throw new Error('Update the firmware for app controls. You can still use BOOT.');
         const enable = !modeEnabled;
-        if (status.pairingMode !== enable) await setPairingMode(device.deviceId, device.ownershipEpoch, key, wifiAccessPassword, enable, board?.address);
+        let confirmed = status;
+        if (status.pairingMode !== enable) {
+          await setPairingMode(device.deviceId, device.ownershipEpoch, key, wifiAccessPassword, enable, board?.address);
+          // The HTTP acknowledgement queues a request. Verify the next board
+          // state before moving the switch, even when BOOT was pressed too.
+          for (const delay of [350, 700]) {
+            await new Promise(resolve => setTimeout(resolve, delay));
+            if (!current()) return;
+            confirmed = await readOwnedStatus(device.deviceId, device.ownershipEpoch, key, board?.address) as Record<string, unknown>;
+            if (confirmed.pairingMode === enable) break;
+          }
+        }
         if (!current()) return;
-        recordWifi(device, { ...status, pairingMode: enable });
+        recordWifi(device, confirmed);
+        if (confirmed.pairingMode !== enable) throw new Error('The board did not confirm the change. Check the light and try again.');
         openConnectionTask(connectionTask === 'wifi' ? 'wifi' : null);
         setFeedback(enable ? 'Pairing is on. Look for a blinking green light.' : 'Pairing is off.');
       } finally {
@@ -762,7 +800,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
           const status = guidedOwner === device
             ? <Text style={[styles.secondary, { color: theme.info }]}>Bluetooth setup</Text>
             : direct || joined || device.deviceId === activeDeviceId
-              ? <PairedDeviceStatus deviceId={device.deviceId} direct={direct} recentJoin={joined}
+              ? <PairedDeviceStatus device={device} direct={direct} recentJoin={joined}
                 cloudStatus={cloudStatus} styles={styles} theme={theme} />
               : <DeviceStatus status={cloudStatus} styles={styles} theme={theme} />;
           return <DeviceCard key={device.deviceId} device={device} wide={wide} disabled={!!guided || (busy && !scanning)}
@@ -823,7 +861,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
               <Text style={styles.itemTitle}>{actionDevice.activeCrop || 'No active crop'}</Text>
             </View>
             <View testID="device-crop-status" style={styles.cropStatus}>
-              <PairedDeviceStatus deviceId={actionDevice.deviceId} direct={direct}
+              <PairedDeviceStatus device={actionDevice} direct={direct} localVerified={connection?.verified}
                 recentJoin={recentJoin?.deviceId === actionDevice.deviceId && recentJoin.epoch === actionDevice.ownershipEpoch}
                 cloudStatus={reportStatus(actionDevice.deviceId, actionDevice.ownershipEpoch)} styles={styles} theme={theme} />
             </View>
@@ -834,6 +872,43 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
       <View key={actionsView} style={[actionsView !== 'firmware' && styles.card, wide && actionsView === 'actions' && styles.detailMenu]}>
         {actionsView === 'actions' && <Text role="heading" aria-level={2} style={styles.title}>Device settings</Text>}
         {actionsView === 'actions' && <>
+          <PressableScale testID="device-pairing-toggle"
+            accessibilityRole={modeEnabled === undefined ? 'button' : 'switch'}
+            accessibilityLabel={modeEnabled === undefined ? 'Check pairing mode' : 'Pairing mode'}
+            accessibilityState={{ checked: modeEnabled, disabled: busy, expanded: connectionTask === 'mode' }}
+            disabled={busy} style={styles.actionRow} onPress={() => {
+              if (connectionTask === 'mode') return openConnectionTask(null);
+              if (modeEnabled === undefined) {
+                if (web && browserLanError() || connection?.verified) return showActionsView('connection');
+                return checkSavedWifi(actionDevice);
+              }
+              openConnectionTask('mode');
+            }}>
+            <View><Bluetooth size={20} color={theme.info} /></View>
+            <View style={styles.ownerCopy}>
+              <Text style={styles.itemTitle}>Pairing mode</Text>
+              <Text style={styles.secondary}>{bluetoothPairing ? 'On · Bluetooth connected' : modeEnabled === true
+                ? 'On · Ready for Bluetooth' : modeEnabled === false ? 'Off · Bluetooth setup'
+                : connection?.verified ? 'Update firmware to control pairing' : 'On the same Wi-Fi, check status. Otherwise hold BOOT and release on steady blue.'}</Text>
+            </View>
+            {modeEnabled === undefined ? <Text style={styles.actionText}>{connection?.verified || (web && browserLanError()) ? 'Details' : 'Check'}</Text>
+              : <View style={[styles.pairingTrack, { borderColor: modeEnabled ? theme.info : theme.borderStrong }]}>
+                <View style={[styles.pairingThumb, { alignSelf: modeEnabled ? 'flex-end' : 'flex-start',
+                  backgroundColor: modeEnabled ? theme.info : theme.textSecondary }]} />
+              </View>}
+          </PressableScale>
+          {connectionTask === 'mode' && <View style={styles.actionForm}>
+            <Text style={styles.secondary}>{modeEnabled ? 'Turning off pairing disconnects Bluetooth and keeps your Wi-Fi and owners.'
+              : 'Open Bluetooth setup on this board. Look for the blinking green light.'}</Text>
+            {!bluetoothPairing && <SetupField label="Device access password" value={wifiAccessPassword} onChange={setWifiAccessPassword}
+              secret maxLength={64} disabled={busy} styles={styles} theme={theme} />}
+            {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+            <View style={styles.actionButtons}>
+              <Button grouped label="Cancel" disabled={busy} onPress={() => openConnectionTask(null)} theme={theme} styles={styles} />
+              <Button grouped label={busy ? 'Checking…' : modeEnabled ? 'Turn off pairing' : 'Turn on pairing'}
+                primary disabled={busy || (!bluetoothPairing && !wifiAccessPassword)} onPress={() => togglePairingMode(actionDevice)} theme={theme} styles={styles} />
+            </View>
+          </View>}
           <DeviceAction icon={Wifi} label="Connection settings" theme={theme} styles={styles}
             onPress={() => showActionsView('connection')} />
           <DeviceAction icon={Pencil} label="Edit name" theme={theme} styles={styles} onPress={() => { setName(actionDevice.name); showActionsView('rename'); }} />
@@ -910,9 +985,9 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
                 ? modeEnabled ? 'This disconnects any phone setting up this board. The saved Wi-Fi and owners stay the same.'
                   : 'Stay on the board’s Wi-Fi. Nearby users need the device access password to set up this board.'
                 : 'Stay on the same Wi-Fi. If you started pairing in the app, turn it off first. Start pairing with BOOT on the board. Release at 3 seconds when the light turns steady blue.'}</Text>
-              <SetupField label="Device access password" hint="Use the password you set for your HyGrow device."
+              {(connectionTask !== 'mode' || !bluetoothPairing) && <SetupField label="Device access password" hint="Use the password you set for your HyGrow device."
                 value={wifiAccessPassword} onChange={setWifiAccessPassword} secret maxLength={64}
-                styles={styles} theme={theme} disabled={busy} />
+                styles={styles} theme={theme} disabled={busy} />}
             </> : <>
               <Text style={styles.secondary}>{modeEnabled ? 'Pairing is on. Keep Bluetooth on and stay near the board.'
                 : modeEnabled === false && connectionTask === 'wifi' ? 'Pairing is off. Turn it on here or hold BOOT for 3 seconds and release on steady blue.'
@@ -932,7 +1007,7 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
             <View style={styles.actionButtons}>
               <Button grouped label="Cancel" disabled={busy} onPress={() => openConnectionTask(null)} theme={theme} styles={styles} />
               {connectionTask === 'mode' ? <Button grouped label={busy ? 'Updating…' : modeEnabled ? 'Turn off pairing' : 'Turn on pairing'} icon={Bluetooth}
-                primary disabled={busy || !wifiAccessPassword} onPress={() => togglePairingMode(actionDevice)} theme={theme} styles={styles} />
+                primary disabled={busy || (!bluetoothPairing && !wifiAccessPassword)} onPress={() => togglePairingMode(actionDevice)} theme={theme} styles={styles} />
                 : connectionTask === 'reveal' ? <Button grouped label={busy ? 'Checking…' : 'Show Wi-Fi password'} icon={Eye}
                 primary disabled={busy || !wifiAccessPassword} onPress={() => showWifiPassword(actionDevice)} theme={theme} styles={styles} />
                 : <Button grouped label={busy ? 'Looking for device…' : 'Find device'} icon={Bluetooth}
@@ -975,13 +1050,14 @@ export function ManagedDevicesPanel({ deviceId, initialView = 'actions', initial
           <View style={styles.actionButtons}>
             <Button grouped label="Keep device" onPress={() => showActionsView('info')} theme={theme} styles={styles} disabled={busy} />
             <Button grouped label={busy ? 'Removing…' : 'Remove device'} danger onPress={() => work(async () => {
-              await releaseOwnedDevice(actionDevice.deviceId);
-              await refreshOwnedDevices();
+              if (!uid || !captureAuthSession(uid)()) throw new Error('Sign in again before removing this device.');
+              await releaseOwnedDevice(actionDevice.deviceId, actionDevice.ownershipEpoch);
+              await forgetReleasedDevice(uid, actionDevice);
               if (alive.current) onRemoved?.();
             })} theme={theme} styles={styles} disabled={busy} />
           </View>
         </View>}
-        {actionsView !== 'connection' && error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+        {actionsView !== 'connection' && connectionTask !== 'mode' && error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       </View>
     </View>}
     {feedbackNotice}
@@ -1084,7 +1160,7 @@ function DeviceOwners({ deviceId, ownershipEpoch, onFeedback, theme, styles }: {
     setError('');
     try {
       if (transferring) await transferDeviceOwnership(deviceId, selected.id, ownershipEpoch);
-      else await removeDeviceOwner(deviceId, selected.id);
+      else await removeDeviceOwner(deviceId, selected.id, ownershipEpoch);
       if (controller?.signal.aborted) return;
       if (transferring) {
         setOwners(null);
@@ -1117,7 +1193,7 @@ function DeviceOwners({ deviceId, ownershipEpoch, onFeedback, theme, styles }: {
     {selected && <View style={styles.actionForm}>
       <Text style={styles.itemTitle}>{transferring ? 'Transfer ownership to ' + selected.name + '?' : 'Remove ' + selected.name + '?'}</Text>
       <Text style={styles.secondary}>{transferring ? 'They can manage owners and firmware. You stay paired as a co-owner.'
-        : 'This removes their cloud access. If they used Direct, reset the board’s ownership and pair it again to revoke their local access.'}</Text>
+        : 'This removes their Cloud access. To revoke saved Direct and Bluetooth access, reset ownership on the board and pair it again.'}</Text>
       <View style={styles.actionButtons}>
         <Button grouped label="Cancel" disabled={removing} onPress={() => setSelected(null)} styles={styles} theme={theme} />
         <Button grouped label={removing ? 'Saving…' : transferring ? 'Confirm transfer' : 'Remove owner'} disabled={removing}
@@ -1219,8 +1295,7 @@ function FirmwareUpdateProgress({ job, running, theme, styles }: {
     rolled_back: `Firmware ${version} failed its startup check. The device restored its previous firmware.`,
     expired: `The request to install firmware ${version} expired. Check that the device is online and try again.`,
   }[state];
-  const installing = stage === 'downloading' && typeof bytesSent === 'number' && typeof totalBytes === 'number' && totalBytes > 0 && bytesSent >= totalBytes;
-  const stageIndex = stage === 'restarting' ? 3 : installing ? 2 : stage === 'downloading' ? 1 : 0;
+  const stageIndex = stage === 'restarting' ? 2 : stage === 'downloading' ? 1 : 0;
   const good = state === 'installed';
   const bad = !running && !good;
   const failure = state === 'expired' ? 'Request expired' : state === 'rolled_back' ? 'Previous firmware restored' : 'Installation failed';
@@ -1251,7 +1326,7 @@ function FirmwareUpdateProgress({ job, running, theme, styles }: {
       }]} /> : <View style={[styles.firmwareProgressFill, { width: `${percent}%` }]} />}
     </View>}
     {running && <View style={styles.firmwareSteps}>
-      {['Waiting', 'Download', 'Install', 'Restart & verify'].map((step, index) => <View key={step} style={styles.firmwareStep}>
+      {['Waiting', 'Download', 'Install & verify'].map((step, index) => <View key={step} style={styles.firmwareStep}>
         <View style={[styles.firmwareStepDot, { backgroundColor: index <= stageIndex ? theme.info : theme.borderStrong }]} />
         <Text style={index === stageIndex ? styles.fieldLabel : styles.secondary}>{step}</Text>
       </View>)}
@@ -1505,12 +1580,20 @@ function DeviceAction({ icon: Icon, label, onPress, styles, theme, disabled, dan
   </PressableScale>;
 }
 
-function PairedDeviceStatus({ deviceId, direct, recentJoin, cloudStatus, styles, theme }: {
-  deviceId: string; direct: boolean; recentJoin?: boolean; cloudStatus: 'checking' | 'online' | 'offline'; styles: ThemedStyles; theme: DeviceTheme;
+function PairedDeviceStatus({ device, direct, recentJoin, localVerified, cloudStatus, styles, theme }: {
+  device: OwnedDevice; direct: boolean; recentJoin?: boolean; localVerified?: boolean;
+  cloudStatus: 'checking' | 'online' | 'offline'; styles: ThemedStyles; theme: DeviceTheme;
 }) {
+  const { deviceId, ownershipEpoch } = device;
+  const uid = useDeviceDirectory(state => state.activeDeviceId === deviceId ? state.uid : null);
+  const farmer = useAppStore(state => state.user?.role === 'farmer' && state.user.id === uid);
+  const bluetooth = useBluetoothMode(link => farmer && link.phase === 'connected' && link.uid === uid &&
+    link.deviceId === deviceId && link.ownershipEpoch === ownershipEpoch);
   const { localAvailable, cloudAvailable, loading, error, switchingTo } = useSensorData(managedSetId(deviceId));
+  if (bluetooth) return <Text accessibilityLiveRegion="polite" style={[styles.secondary, { color: theme.info }]}>Pairing · Bluetooth</Text>;
   if (switchingTo) return <Text accessibilityLiveRegion="polite" style={styles.secondary}>Switching…</Text>;
   const status = localAvailable || cloudAvailable ? 'online' : !direct ? cloudStatus : loading || !error ? 'checking' : 'offline';
+  if (localVerified && status !== 'online') return <Text accessibilityLiveRegion="polite" style={[styles.secondary, { color: theme.success }]}>Local Wi-Fi</Text>;
   if (recentJoin && status !== 'online') return <Text accessibilityLiveRegion="polite" style={[styles.secondary, { color: theme.info }]}>Wi-Fi joined · Waiting for readings</Text>;
   return <DeviceStatus status={status} styles={styles} theme={theme} />;
 }
@@ -1684,6 +1767,8 @@ const createStyles = (theme: ReturnType<typeof useThemeColors>, wide: boolean, c
   actionRow: { minHeight: 56, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, flexDirection: 'row', alignItems: 'center',
     gap: spacing.md, backgroundColor: theme.surfaceLight, borderRadius: borderRadius.md, borderWidth: 1, borderColor: theme.border },
   actionRowText: { ...typography.body, color: theme.text, fontWeight: '600', flex: 1 },
+  pairingTrack: { width: 46, height: 26, padding: 3, borderRadius: 13, borderWidth: 1, justifyContent: 'center', backgroundColor: theme.surfaceMuted },
+  pairingThumb: { width: 18, height: 18, borderRadius: 9 },
   actionForm: { gap: spacing.md },
   actionButtons: { ...(stackActions ? stackedActions : inlineActions), justifyContent: 'flex-end' },
   ownerRow: stackActions ? { flexDirection: 'column', alignItems: 'stretch', gap: spacing.sm } : {},

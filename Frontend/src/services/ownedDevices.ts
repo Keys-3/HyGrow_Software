@@ -148,7 +148,8 @@ export const fetchOwnedDeviceLatest = (id: string, signal?: AbortSignal, include
     devicePath(id) + '/latest' + (includeRecent ? '?recent=1' : ''), 'GET', undefined, signal, undefined, workspace,
   );
 export const renameOwnedDevice = (id: string, name: string, workspace?: AccountWorkspace) => request<{ device: OwnedDevice }>(devicePath(id), 'PATCH', { name }, undefined, undefined, workspace);
-export const releaseOwnedDevice = (id: string) => request<{ released: boolean }>(devicePath(id), 'DELETE');
+export const releaseOwnedDevice = (id: string, ownershipEpoch: number) =>
+  request<{ released: boolean }>(devicePath(id) + '?ownershipEpoch=' + ownershipEpoch, 'DELETE');
 export const fetchDeviceOwners = (id: string, signal?: AbortSignal) =>
   request<{ owners: DeviceOwner[] }>(devicePath(id) + '/owners', 'GET', undefined, signal);
 export const fetchDeviceFirmware = (id: string, signal?: AbortSignal) =>
@@ -159,8 +160,8 @@ export const installDeviceFirmware = (id: string, version: string, ownershipEpoc
   { signal, mode }: { signal?: AbortSignal; mode?: 'restore' } = {}) =>
   request<DeviceFirmwareStatus>(devicePath(id) + '/firmware', 'POST',
     { version, ownershipEpoch, ...(mode && { mode }) }, signal);
-export const removeDeviceOwner = (id: string, accountId: string) =>
-  request<{ released: boolean }>(devicePath(id) + '/owners/' + encodeURIComponent(accountId), 'DELETE');
+export const removeDeviceOwner = (id: string, accountId: string, ownershipEpoch: number) =>
+  request<{ released: boolean }>(devicePath(id) + '/owners/' + encodeURIComponent(accountId) + '?ownershipEpoch=' + ownershipEpoch, 'DELETE');
 export const transferDeviceOwnership = (id: string, accountId: string, ownershipEpoch: number) =>
   request<{ transferred: boolean }>(devicePath(id) + '/owners/transfer', 'POST', { accountId, ownershipEpoch });
 export const listDeviceCycles = (id: string) => request<{ cycles: DeviceCycle[] }>(devicePath(id) + '/cycles');

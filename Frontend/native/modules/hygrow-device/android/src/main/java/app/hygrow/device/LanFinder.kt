@@ -116,7 +116,9 @@ internal class LanFinder(private val context: Context) {
         val response = exchange(cached, deviceId, epoch, lanKey)
         cache.replace(deviceId, cached, cached.copy(verifiedAt = System.nanoTime()))
         return cached to response
-      } catch (_: Exception) {
+      } catch (error: Exception) {
+        // A cooldown is a board response. Rediscovery cannot shorten it.
+        if (error is TransportError && error.code == "access_cooldown") throw error
         cache.remove(deviceId, cached)
       }
     }
@@ -264,6 +266,7 @@ internal class LanFinder(private val context: Context) {
 
   private fun readResponse(stream: InputStream, pairing: Boolean): String {
     val status = readLine(stream).split(' ').getOrNull(1)?.toIntOrNull()
+    if (status == 429) throw accessCooldownError()
     if (status == 403 && pairing) transportError("pairing_denied", "Check the device access password and try again.")
     if (status != 200) transportError("lan_request_failed", "The board did not accept the local connection.")
     var length: Int? = null

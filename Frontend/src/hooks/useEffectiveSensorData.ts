@@ -44,7 +44,7 @@ export default function useEffectiveSensorData(): EffectiveSensorState {
   const activeDevice = useDeviceDirectory(state => state.devices.find(device => device.deviceId === activeDeviceId));
   const ownershipEpoch = activeDevice?.ownershipEpoch;
   const hardwareId = activeDevice?.hardwareId;
-  const mode = useAppStore(state => effectiveConnectionMode(state.cloudFallback ? 'cloud' : state.connectionMode,
+  const mode = useAppStore(state => effectiveConnectionMode(state.connectionMode,
     Platform.OS, globalThis.location?.protocol, Boolean(activeDeviceId), Platform.OS === 'web' && !browserLanError()));
   const {
     deviceId,
@@ -144,7 +144,7 @@ export default function useEffectiveSensorData(): EffectiveSensorState {
     isOffline: !available,
     isFallback: !liveDisplay,
     isLastKnown: !liveDisplay && Boolean(cached),
-    source: live ? rawSource || live.source : cached ? 'last_known' : 'unavailable',
+    source: liveDisplay && rawSource ? rawSource : cached ? 'last_known' : 'unavailable',
     refresh,
   };
 }

@@ -25,12 +25,18 @@ interface DeviceDirectory {
 }
 const empty: DeviceDirectory = { uid: null, devices: NO_DEVICES, activeDeviceId: null, loading: false, confirmed: false, error: null };
 export const useDeviceDirectory = create<DeviceDirectory>(() => empty);
-let pending: { uid: string; promise: Promise<void> } | undefined;
+let pending: { uid: string; promise: Promise<void>; invalidate: () => Promise<unknown> | undefined } | undefined;
+
+function activeSelection(devices: OwnedDevice[], selected: string | null) {
+  return devices.some(device => device.deviceId === selected) ? selected : devices[0]?.deviceId ?? null;
+}
 
 export function refreshOwnedDevices(uid = currentDeviceOwner()): Promise<void> {
   if (!uid || currentDeviceOwner() !== uid) return Promise.resolve();
   if (pending?.uid === uid) return pending.promise;
-  const current = () => currentDeviceOwner() === uid && useDeviceDirectory.getState().uid === uid;
+  let valid = true;
+  let writes: Promise<unknown> | undefined;
+  const current = () => valid && currentDeviceOwner() === uid && useDeviceDirectory.getState().uid === uid;
   if (current()) useDeviceDirectory.setState({ loading: true, error: null });
   const promise = (async () => {
     try {
@@ -38,23 +44,53 @@ export function refreshOwnedDevices(uid = currentDeviceOwner()): Promise<void> {
       if (!current()) return;
       const previous = useDeviceDirectory.getState().devices;
       const updated = devices.map(({ lanKey, ...device }) => device);
-      await Promise.allSettled([
+      writes = Promise.allSettled([
         ...devices.filter(device => device.lanKey || Platform.OS === 'web').map(device =>
           storeDeviceKey(uid, device.deviceId, device.ownershipEpoch, device.lanKey ?? null)),
         ...previous.filter(device => !updated.some(item => item.deviceId === device.deviceId && item.ownershipEpoch === device.ownershipEpoch))
           .map(device => storeDeviceKey(uid, device.deviceId, device.ownershipEpoch, null)),
       ]);
+      await writes;
       if (!current()) return;
-      const selected = useDeviceDirectory.getState().activeDeviceId;
-      const activeDeviceId = updated.some(device => device.deviceId === selected) ? selected : updated[0]?.deviceId ?? null;
+      const activeDeviceId = activeSelection(updated, useDeviceDirectory.getState().activeDeviceId);
       useDeviceDirectory.setState({ devices: updated, activeDeviceId, loading: false, confirmed: true, error: null });
-      await AsyncStorage.setItem(key(uid), JSON.stringify({ devices: updated, activeDeviceId })).catch(() => {});
+      writes = AsyncStorage.setItem(key(uid), JSON.stringify({ devices: updated, activeDeviceId }));
+      await writes.catch(() => {});
     } catch (error) {
       if (current()) useDeviceDirectory.setState({ loading: false, error: error instanceof Error ? error.message : 'Could not check devices.' });
     }
   })().finally(() => { if (pending?.promise === promise) pending = undefined; });
-  pending = { uid, promise };
+  pending = { uid, promise, invalidate() { valid = false; return writes; } };
   return promise;
+}
+
+// Called after a successful DELETE. A list fetched before it must never re-grant
+// local access, even if the first post-release refresh goes offline.
+export async function forgetReleasedDevice(uid: string, released: OwnedDevice) {
+  const stale = pending?.uid === uid ? pending : undefined;
+  const writes = stale?.invalidate();
+  const directory = useDeviceDirectory.getState();
+  if (directory.uid === uid) {
+    const devices = directory.devices.filter(device =>
+      device.deviceId !== released.deviceId || device.ownershipEpoch !== released.ownershipEpoch);
+    useDeviceDirectory.setState({ devices, activeDeviceId: activeSelection(devices, directory.activeDeviceId) });
+  }
+  // Android may still be storing the key on a worker. Drain local writes only,
+  // without waiting for an obsolete network request.
+  await writes?.catch(() => {});
+  const { uid: account, devices, activeDeviceId } = useDeviceDirectory.getState();
+  const cache = account === uid
+    ? AsyncStorage.setItem(key(uid), JSON.stringify({ devices, activeDeviceId }))
+    : AsyncStorage.removeItem(key(uid));
+  const clearKey = async () => {
+    // Native key slots are account-scoped. The web key ring belongs to the current session.
+    if (Platform.OS !== 'web' || currentDeviceOwner() === uid) {
+      await storeDeviceKey(uid, released.deviceId, released.ownershipEpoch, null);
+    }
+  };
+  await Promise.allSettled([cache, clearKey()]);
+  if (pending === stale) pending = undefined;
+  if (useDeviceDirectory.getState().uid === uid) await refreshOwnedDevices(uid);
 }
 
 export function DeviceDirectoryBootstrap() {
@@ -68,7 +104,7 @@ export function DeviceDirectoryBootstrap() {
       const saved = JSON.parse(value);
       const devices = Array.isArray(saved) ? saved : saved?.devices;
       if (Array.isArray(devices)) useDeviceDirectory.setState({
-        devices, activeDeviceId: devices.some(device => device.deviceId === saved.activeDeviceId) ? saved.activeDeviceId : devices[0]?.deviceId ?? null,
+        devices, activeDeviceId: activeSelection(devices, saved.activeDeviceId),
       });
     }).catch(() => {});
     void refreshOwnedDevices(uid);
@@ -80,6 +116,10 @@ export function DeviceDirectoryBootstrap() {
     });
     return () => {
       active = false;
+      if (pending?.uid === uid) {
+        pending.invalidate();
+        pending = undefined;
+      }
       clearWebDeviceKeys(uid);
       resume.remove();
       clearInterval(accessTimer);

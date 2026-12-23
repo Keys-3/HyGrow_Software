@@ -63,6 +63,15 @@ function currentClaim(device, claimId) {
   if (!device?.lanKey || device.completedClaimId !== claimId) throw new HttpError(409, 'This setup attempt is no longer current.');
 }
 
+// Revoke queued offers and open download leases in the ownership transaction.
+// A later transfer back must not reactivate the previous owner's request.
+function changePrimaryOwner(device, firstOwnerUid) {
+  const update = device.firmwareUpdate;
+  const job = update?.job;
+  if (job?.state !== 'queued' && job?.state !== 'downloading') return { firstOwnerUid };
+  return { firstOwnerUid, firmwareUpdate: { ...update, job: { ...job, state: 'failed' } } };
+}
+
 export function createDeviceSetupService(db, { now = Date.now, deviceCredentials, lookupAccountNames, readRecentTelemetry } = {}) {
   const cycles = createCycleService(db, { now, latestTelemetrySample });
   const telemetry = createDeviceTelemetryService(db, { now, verifyBootstrapProof });
@@ -154,7 +163,7 @@ export function createDeviceSetupService(db, { now = Date.now, deviceCredentials
         pendingClaim: claim,
         highestResetCounter: resetCounter,
         ...(boardWasReset && {
-          ...memberFields({}), firstOwnerUid: null,
+          ...memberFields({}), ...changePrimaryOwner(device, null),
           ownerUid: null, lanKey: null, activeCycleId: null, activeCrop: null, activeTargets: null,
           activeTimeZone: null, completedClaimId: null,
         }),
@@ -222,13 +231,16 @@ export function createDeviceSetupService(db, { now = Date.now, deviceCredentials
     });
   }
 
-  function releaseMember(uid, id, removedUid = uid) {
+  function releaseMember(uid, id, removedUid = uid, expectedEpoch) {
     const ref = registryRef(db, id);
     return db.runTransaction(async transaction => {
       const device = (await transaction.get(ref)).data();
       requireDeviceMember(device, uid);
       const first = firstDeviceOwner(device);
       if (removedUid !== uid && first !== uid) throw new HttpError(403, 'Only the first owner can remove another owner.');
+      if (expectedEpoch !== undefined && device.ownershipEpoch !== expectedEpoch) {
+        throw new HttpError(409, 'The device pairing changed. Reopen Manage devices and try again.');
+      }
       const member = requireDeviceMember(device, removedUid);
       const current = await readCurrentCycle(transaction, db, removedUid, member, device.ownershipEpoch);
       const { [removedUid]: removed, ...members } = deviceMembers(device);
@@ -236,7 +248,7 @@ export function createDeviceSetupService(db, { now = Date.now, deviceCredentials
       closeCurrentCycle(transaction, current, now(), 'device_removed');
       transaction.update(ref, {
         ...memberFields(members),
-        firstOwnerUid: first === removedUid ? successor : first,
+        ...(first === removedUid ? changePrimaryOwner(device, successor) : { firstOwnerUid: first }),
         pairingIdentity: device.pairingIdentity ?? device.ownerUid ?? deviceFirebaseUid(ref.id),
         ownerUid: null,
         ...(device.completedAccountUid === removedUid && { completedClaimId: null, completedAccountUid: null }),
@@ -329,7 +341,7 @@ export function createDeviceSetupService(db, { now = Date.now, deviceCredentials
         if (device.ownershipEpoch !== epoch) throw new HttpError(409, 'The device ownership changed. Reopen the owners list.');
         if (recipient === uid) throw new HttpError(400, 'Choose another device owner.');
         if (firstDeviceOwner(device) !== uid) throw new HttpError(403, 'Only the first owner can transfer ownership.');
-        transaction.update(ref, { firstOwnerUid: recipient });
+        transaction.update(ref, changePrimaryOwner(device, recipient));
         return { transferred: true };
       });
     },

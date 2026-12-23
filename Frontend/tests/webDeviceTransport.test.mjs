@@ -21,7 +21,7 @@ function webTransport(navigator, isSecureContext = true) {
   return exports;
 }
 
-function testBoard() {
+function testBoard({ legacy = false } = {}) {
   const key = '72'.repeat(32);
   const info = { bleSession: 1, deviceId: 'fixture', resetCounter: 0, ownershipEpoch: 7,
     challenge: '01'.repeat(16), proof: '02'.repeat(32) };
@@ -90,7 +90,8 @@ function testBoard() {
               case 'status':
                 if (state === 'joining') state = code ? 'error' : 'paired';
                 if (state === 'paired') return reply({ state });
-                return reply({ state, code, age: 759, v: [20, 54, 18, 322, 4750, 6.7, null, 1.05] });
+                return reply({ state, code, age: 759, v: [20, 54, 18, 322, 4750, 6.7, null, 1.05],
+                  ...(!legacy && { m: true, w: false, s: 21, i: 2000 }) });
               default: assert.fail('Unexpected command');
             }
           },
@@ -118,6 +119,10 @@ test('verified Bluetooth retains one link and readings across a bad Wi-Fi passwo
   const session = await transport.openPairingSession(id, info, key, 'device fixture');
   const [networks, status] = await Promise.all([session.scan(), session.status(), session.identify()]);
   assert.equal(status.age, 759);
+  assert.equal(status.measured, true);
+  assert.equal(status.wifi, false);
+  assert.equal(status.sample, 21);
+  assert.equal(status.interval, 2000);
   assert.deepEqual(networks, [{ ssid: ' Open ', rssi: -45, secure: false }, { ssid: 'Lab Net', rssi: -65, secure: true }]);
   await assert.rejects(session.join('Lab Net', 'bad password'), { code: 'wifi_auth' });
   assert.equal(gatt.connected, true);
@@ -130,6 +135,40 @@ test('verified Bluetooth retains one link and readings across a bad Wi-Fi passwo
   await retry;
   assert.equal(gatt.connected, false);
   assert.equal(sent.filter(frame => frame.action === 'verify').length, 1);
+});
+
+test('legacy setup readings leave measured sample and Wi-Fi metadata unavailable', async () => {
+  const { transport, key } = testBoard({ legacy: true });
+  const [{ id }] = await transport.listPairingDevices();
+  const info = await transport.readPairingInfo(id);
+  const session = await transport.openPairingSession(id, info, key, 'device fixture');
+  const status = await session.status();
+  assert.equal(status.age, 759);
+  assert.equal(status.v[4], 4750);
+  for (const field of ['measured', 'wifi', 'interval', 'sample']) assert.equal(status[field], undefined);
+  await session.stop();
+});
+
+test('a cancelled web connection resolving late closes only an unclaimed GATT server', async () => {
+  for (const reselect of [false, true]) {
+    const { transport, gatt, info } = testBoard();
+    const late = Promise.withResolvers();
+    const connect = gatt.connect;
+    gatt.connect = async () => { await late.promise; gatt.connected = true; };
+    const [{ id }] = await transport.listPairingDevices();
+    const pending = assert.rejects(transport.readPairingInfo(id), /cancelled/);
+    transport.cancelPairing();
+    await pending;
+    if (reselect) {
+      gatt.connect = connect;
+      await transport.listPairingDevices();
+      assert.equal((await transport.readPairingInfo(id)).deviceId, info.deviceId);
+    }
+    late.resolve();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(gatt.connected, reselect);
+    transport.cancelPairing();
+  }
 });
 
 test('new-board claim verifies before exposing networks, explicit stop clears the session', async () => {

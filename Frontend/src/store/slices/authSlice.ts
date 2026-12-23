@@ -80,7 +80,6 @@ const clearedSession = () => ({
   sensorSets: [],
   sensorData: null, lastUpdated: null, isDeviceOnline: false,
   connectionMode: 'auto' as const, activeSource: 'none' as const,
-  cloudFallback: false,
   localDevice: null, discoveredDevices: [], isSearchingLocal: false,
   adminSelectedFarmerId: null, adminSelectedCustomerId: null,
 });

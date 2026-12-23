@@ -11,12 +11,20 @@ export async function permanentlyDeleteAccount(pool, uid, email, actorId) {
     if (account.email.toLowerCase() !== email) throw new HttpError(400, 'Enter the selected account’s email to confirm deletion.');
 
     if (account.role === 'farmer') {
-      const { rowCount } = await client.query(
-        `SELECT 1 FROM hygrow_device_records WHERE collection_path = 'deviceRegistry'
-          AND (payload->>'ownerUid' = $1 OR payload->>'firstOwnerUid' = $1 OR (payload->'memberUids') ? $1
-            OR COALESCE(payload #>> '{pendingClaim,accountUid}', payload #>> '{pendingClaim,ownerUid}') = $1)
-          LIMIT 1`, [uid]);
-      if (rowCount) throw new HttpError(409, 'Transfer or release this account’s devices and resolve pending pairing before deleting it.');
+      const { rows } = await client.query(
+        `SELECT paired, claim_expiry FROM (
+           SELECT (payload->>'ownerUid' = $1 OR payload->>'firstOwnerUid' = $1 OR (payload->'memberUids') ? $1) IS TRUE AS paired,
+             COALESCE(payload #>> '{pendingClaim,accountUid}', payload #>> '{pendingClaim,ownerUid}') = $1 AS claimant,
+             payload #> '{pendingClaim,expiresAt}' AS claim_expiry
+           FROM hygrow_device_records WHERE collection_path = 'deviceRegistry'
+         ) AS links WHERE paired OR claimant FOR UPDATE`, [uid]);
+      // Setup stores the exact expiry in milliseconds for both legacy and guided claims.
+      // Only a known expired reservation can be ignored. Membership always blocks deletion.
+      const now = Date.now();
+      if (rows.some(({ paired, claim_expiry }) => paired !== false || !Number.isSafeInteger(claim_expiry)
+          || claim_expiry < 1 || claim_expiry > now)) {
+        throw new HttpError(409, 'Transfer or release this account’s devices and resolve pending pairing before deleting it.');
+      }
     }
 
     const { rowCount: openOrders } = await client.query(

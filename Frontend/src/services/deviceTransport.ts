@@ -117,7 +117,8 @@ async function characteristic(session: GattSession, uuid: string) {
       session.service = undefined;
       await session.gatt.connect();
       if (session.controller.signal.aborted) {
-        session.gatt.disconnect();
+        // Browsers can reuse the same GATT server after a fresh chooser selection.
+        if (selected?.gatt !== session.gatt) session.gatt.disconnect();
         throw new Error('Bluetooth setup was cancelled.');
       }
     }
@@ -167,6 +168,7 @@ export function cancelPairing(): void {
 
 function pairingError(code: string) {
   if (code === 'admin_password') return 'The device access password is incorrect.';
+  if (code === 'access_cooldown') return 'Too many attempts. Wait 30 seconds before trying the device access password again.';
   if (code === 'saved_wifi_unavailable') return 'This device has no saved Wi-Fi. Choose a new network.';
   if (['invalid_wifi', 'wifi_connection', 'wifi_invalid', 'wifi_auth', 'wifi_failed', 'wifi_join_failed'].includes(code)) {
     return 'The board could not join Wi-Fi. Check the name and password.';

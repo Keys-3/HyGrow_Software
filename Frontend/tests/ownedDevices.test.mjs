@@ -39,6 +39,16 @@ test('a successful device list uses the current account token', async () => {
   assert.deepEqual(client.calls.map(call => call.headers.Authorization), ['Bearer test-session']);
 });
 
+test('leave and remove owner bind the selected pairing epoch to the DELETE request', async () => {
+  const client = service([200, 200]);
+  await client.releaseOwnedDevice('board', 7);
+  await client.removeDeviceOwner('other', 'partner', 4);
+  assert.deepEqual(client.calls.map(({ method, url }) => [method, url]), [
+    ['DELETE', '/api/device-setup/devices/board?ownershipEpoch=7'],
+    ['DELETE', '/api/device-setup/devices/other/owners/partner?ownershipEpoch=4'],
+  ]);
+});
+
 test('the scoped device list uses the app API and keeps the admin token separate from the selected account', async () => {
   const client = service([200]);
   await client.fetchOwnedDevices({ actorId: 'synthetic-user', account: { id: 'selected-farmer' } });

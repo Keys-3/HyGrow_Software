@@ -36,8 +36,8 @@ function LiveSensorConnection() {
 
 function MobileDashboardIndicators({ managingDevices }) {
   const openDeviceScreen = useOpenDeviceScreen();
-  const { activeSet, activeSetAlerts, activeTelemetry, refresh, loading, switchingTo, isLastKnown, localError, source: readingSource } = useMultiSensorSets();
-  const live = readingSource === 'local' || readingSource === 'cloud';
+  const { activeSet, activeSetAlerts, activeTelemetry, refresh, loading, switchingTo, isLastKnown, isOffline, localError, source: readingSource } = useMultiSensorSets();
+  const live = readingSource === 'bluetooth' || (!isOffline && !isLastKnown && (readingSource === 'local' || readingSource === 'cloud'));
   const source = live ? readingSource : loading ? 'loading' : isLastKnown ? 'saved' : 'offline';
   return <>
     {/* Device setup reports its own link. The dashboard may have a different board selected. */}
@@ -63,7 +63,7 @@ function WebTabScene({ children }) {
 
 export default function TabLayout() {
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const router = useRouter();
   const pathname = usePathname();
   const navigation = useRootNavigationState();
@@ -160,7 +160,8 @@ export default function TabLayout() {
             </PressableScale>
             <View style={styles.mobileBrandWrap}>
               <BrandIcon size={24} />
-              <Text numberOfLines={1} style={styles.mobileBrandText}>HyGrow</Text>
+              {(!canManageFarm || width >= 385 * Math.max(1, fontScale) || route === 'manage-devices') &&
+                <Text numberOfLines={1} style={styles.mobileBrandText}>HyGrow</Text>}
             </View>
             <View style={styles.mobileHeaderActions}>
               {canManageFarm ? <MobileDashboardIndicators managingDevices={route === 'manage-devices'} /> : <PressableScale

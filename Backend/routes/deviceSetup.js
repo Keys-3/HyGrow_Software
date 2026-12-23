@@ -8,6 +8,16 @@ import { createDeviceFirmwareService, fetchFirmwareImage, verifiedFirmwareImage 
 import { identifier } from '../services/deviceCycles.js';
 import { HttpError } from '../utils/errors.js';
 
+function removalEpoch(req) {
+  const value = req.query.ownershipEpoch;
+  // Older app builds did not send the pairing epoch on DELETE.
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value))) {
+    throw new HttpError(400, 'The device pairing record is invalid.');
+  }
+  return Number(value);
+}
+
 export function createDeviceSetupRouter({
   database, authenticate, workspaceAccess = (_req, _res, next) => next(), service = createDeviceSetupService,
   firmwareService = createDeviceFirmwareService, downloadFirmwareImage = fetchFirmwareImage,
@@ -95,7 +105,8 @@ export function createDeviceSetupRouter({
   router.post('/devices/:deviceId/owners/transfer', route(async (devices, req, res) =>
     res.json(await devices.transferOwnership(workspaceAccount(req).uid, req.params.deviceId, req.body))));
   router.delete('/devices/:deviceId/owners/:accountId', route(async (devices, req, res) =>
-    res.json(await devices.release(workspaceAccount(req).uid, req.params.deviceId, identifier(req.params.accountId, 'Account ID')))));
+    res.json(await devices.release(workspaceAccount(req).uid, req.params.deviceId,
+      identifier(req.params.accountId, 'Account ID'), removalEpoch(req)))));
   router.patch('/devices/:deviceId', route(async (devices, req, res) => {
     const device = await devices.rename(workspaceAccount(req).uid, req.params.deviceId, req.body);
     if (!req.workspaceAccount) return res.json({ device });
@@ -103,7 +114,7 @@ export function createDeviceSetupRouter({
     res.json({ device: publicDevice });
   }));
   router.delete('/devices/:deviceId', route(async (devices, req, res) =>
-    res.json(await devices.release(workspaceAccount(req).uid, req.params.deviceId))));
+    res.json(await devices.release(workspaceAccount(req).uid, req.params.deviceId, undefined, removalEpoch(req)))));
 
   router.get('/cycles', route(async (devices, req, res) =>
     res.json({ cycles: await devices.listAllCycles(workspaceAccount(req).uid, req.query.include) })));

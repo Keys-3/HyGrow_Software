@@ -35,13 +35,11 @@ export interface SensorSlice {
   lastUpdated: string | null;
   isDeviceOnline: boolean;
   connectionMode: ConnectionMode;
-  cloudFallback: boolean;
   localDevice: LocalDeviceInfo | null;
   updateSensorData: (data: SensorData) => void;
   clearSensorData: () => void;
   setDeviceOnline: (online: boolean) => void;
   setConnectionMode: (mode: ConnectionMode) => void;
-  fallbackToCloud: () => void;
   setLocalDevice: (device: LocalDeviceInfo | null) => void;
 }
 
@@ -50,7 +48,6 @@ export const createSensorSlice: StateCreator<SensorSlice> = (set) => ({
   lastUpdated: null,
   isDeviceOnline: false,
   connectionMode: 'auto',
-  cloudFallback: false,
   localDevice: null,
 
   updateSensorData: (data) =>
@@ -74,10 +71,7 @@ export const createSensorSlice: StateCreator<SensorSlice> = (set) => ({
   setConnectionMode: (mode) =>
     set({
       connectionMode: mode,
-      cloudFallback: false,
     }),
-
-  fallbackToCloud: () => set(state => state.connectionMode === 'cloud' || state.cloudFallback ? state : { cloudFallback: true }),
 
   setLocalDevice: (device) =>
     set({

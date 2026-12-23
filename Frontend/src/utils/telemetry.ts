@@ -20,8 +20,9 @@ const normalizedHealthState = (value: unknown): SensorHealth['state'] => {
 export type Telemetry = {
   deviceId: string; hardwareId: string; bootId: string; sampleSequence: number;
   firmwareVersion?: string;
+  bluetoothPreview?: boolean;
   sampledUptimeMs: number; sampleAgeMs: number | null; readIntervalMs: number; uploadIntervalMs?: number;
-  source: 'local' | 'cloud'; receivedAt: number; uploadedAt: number | null; cloudUploadAgeMs?: number;
+  source: 'local' | 'cloud' | 'bluetooth'; receivedAt: number; uploadedAt: number | null; cloudUploadAgeMs?: number;
   lastSensorTimestamp: string | null; sensorStatus: Record<string, SensorHealth>;
   temperature: number | null; humidity: number | null; ph: number | null; tds: number | null;
   waterLevel: number | null; lightIntensity: number | null; vpd: number | null; waterTemp: number | null;
@@ -108,7 +109,7 @@ export function normalizeTelemetry(raw: any, deviceId: string, source: 'local' |
 
 export function freshness(data: Telemetry, now = Date.now()) {
   const threshold = Math.max(data.source === 'cloud' ? 30_000 : 10_000, 3 * data.readIntervalMs, (data.uploadIntervalMs ?? 0) * 3);
-  const baseAt = data.source === 'local' ? data.receivedAt : data.uploadedAt;
+  const baseAt = data.source === 'cloud' ? data.uploadedAt : data.receivedAt;
   const elapsed = data.source === 'cloud' && data.cloudUploadAgeMs !== undefined
     ? data.cloudUploadAgeMs + Math.max(0, now - data.receivedAt)
     : baseAt === null ? Infinity : Math.max(0, now - baseAt);
@@ -124,8 +125,8 @@ export function formatSampleAge(ageMs: number) {
   return `${Math.floor(seconds / 86400)}d ago`;
 }
 
-export function telemetrySourceName(mode: 'local' | 'cloud' | 'auto') {
-  return mode === 'local' ? 'Direct' : mode === 'cloud' ? 'Cloud' : 'Auto';
+export function telemetrySourceName(mode: 'local' | 'cloud' | 'bluetooth' | 'auto') {
+  return mode === 'local' ? 'Direct' : mode === 'cloud' ? 'Cloud' : mode === 'bluetooth' ? 'Bluetooth' : 'Auto';
 }
 
 export function telemetryIsEarlier(candidate: Telemetry, reference?: Telemetry | null): boolean {
@@ -200,13 +201,20 @@ export function sensorNote(data: Telemetry | null, key: string, stale = false): 
   if (key === 'co2') return 'Unsupported by device';
   if (!data) return 'Waiting for telemetry';
   const health = data.sensorStatus[SENSOR_HEALTH_KEYS[key]];
-  const notes = [stale ? 'Stale' : '', health?.simulated ? 'Simulated' : '', health?.state !== 'healthy' ? health?.state : '', (data as any)[key] === null && health?.state === 'healthy' ? 'Unavailable' : '', key === 'tds' && data.tdsCompensationFallback ? '25°C fallback compensation' : ''];
+  const notes = [
+    stale ? 'Stale' : '',
+    data.bluetoothPreview ? 'Bluetooth preview' : '',
+    health?.simulated ? 'Simulated' : '',
+    health?.state !== 'healthy' ? health?.state : '',
+    (data as any)[key] === null && health?.state === 'healthy' ? 'Unavailable' : '',
+    key === 'tds' && data.tdsCompensationFallback ? '25°C fallback compensation' : '',
+  ];
   return notes.filter(Boolean).join(' · ') || 'Measured';
 }
 
 export function chartPoints(values: unknown[]): (number | null)[] { return values.map(value => finite(value) ? value : null); }
 export function alertEligible(data: Telemetry | null, key: string, now = Date.now()): boolean {
-  if (!data || freshness(data,now).stale || !finite((data as any)[key])) return false;
+  if (!data || data.bluetoothPreview || freshness(data,now).stale || !finite((data as any)[key])) return false;
   const health=data.sensorStatus[SENSOR_HEALTH_KEYS[key]];
   return !!health?.enabled && health.state === 'healthy' && !health.simulated && !(key === 'tds' && data.tdsCompensationFallback);
 }

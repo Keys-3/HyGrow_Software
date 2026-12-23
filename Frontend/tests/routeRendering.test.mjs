@@ -36,6 +36,8 @@ function loadRoute(file, mocks, exportName = 'default', globals = {}) {
   } }).outputText;
   let id = 0;
   const modules = {
+    '../store/bluetoothMode': { useBluetoothMode: Object.assign(select => select({ phase: 'idle' }),
+      { getState: () => ({ phase: 'idle' }) }), disconnectBluetooth: noop },
     react: { useMemo: callback => callback(), useState: value => [value, noop], useEffect: noop,
       useRef: current => ({ current }), useId: () => 'test-id-' + ++id },
     'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' },
@@ -541,6 +543,36 @@ test('iOS notification settings allow the scroll view to reveal an active verifi
   assert.equal(SettingsPage({ keyboardAware: true }).automaticallyAdjustKeyboardInsets, false);
 });
 
+test('Manage devices identifies a verified Bluetooth board even when Wi-Fi is offline', () => {
+  const device = { deviceId: 'board-a', name: 'Fixture board', ownershipEpoch: 2 };
+  const directory = { uid: 'farmer', activeDeviceId: device.deviceId, devices: [device], confirmed: true };
+  const user = { id: 'farmer', role: 'farmer' };
+  const connected = { uid: directory.uid, deviceId: device.deviceId, ownershipEpoch: 2, phase: 'connected' };
+  let link = connected;
+  const Panel = loadRoute('../src/components/ManagedDevicesPanel.tsx', {
+    'expo-router': { useIsFocused: () => true },
+    '../theme/theme': { useThemeColors: () => theme, borderRadius: scale, spacing: scale, typography: {} },
+    '../services/deviceTransport': { isDeviceTransportAvailable: () => false, isWebDoctorAvailable: () => false },
+    '../store/deviceDirectory': { useDeviceDirectory: select => select ? select(directory) : directory, managedSetId: id => 'device:' + id },
+    '../store/useAppStore': { __esModule: true, default: select => select({ user, connectionMode: 'auto' }) },
+    '../store/bluetoothMode': { useBluetoothMode: select => select(link) },
+    '../services/ownedLocalWeb': { browserLanError: () => null },
+    '../hooks/useSensorData': { __esModule: true, default: () => ({ localAvailable: false, cloudAvailable: false }) },
+    '../hooks/useOwnedDevicePresence': { useOwnedDevicePresence: () => () => 'offline' },
+  }, 'ManagedDevicesPanel');
+  for (const props of [{}, { deviceId: device.deviceId }]) {
+    const panel = Panel(props);
+    const status = collect(panel, node => node.type?.name === 'PairedDeviceStatus' || node.status?.type?.name === 'PairedDeviceStatus')[0];
+    const row = status.status ?? status;
+    link = connected;
+    assert.equal(row.type(row).children, 'Pairing · Bluetooth');
+    for (const change of [{ phase: 'connecting' }, { phase: 'error' }, { uid: 'other' }, { deviceId: 'board-b' }, { ownershipEpoch: 3 }]) {
+      link = { ...connected, ...change };
+      assert.equal(row.type(row).status, 'offline');
+    }
+  }
+});
+
 test('calibration opens the verified board page separately and keeps native calibration in the app', async () => {
   const device = { deviceId: 'esp32-12345678f6e8', name: 'Fixture board', ownershipEpoch: 2 };
   const directory = () => ({ uid: 'farmer', devices: [device], confirmed: true });
@@ -560,7 +592,7 @@ test('calibration opens the verified board page separately and keeps native cali
         useState(initial) {
           const index = slot++;
           if (!(index in slots)) slots[index] = initial;
-          return [slots[index], value => { slots[index] = value; }];
+          return [slots[index], value => { slots[index] = typeof value === 'function' ? value(slots[index]) : value; }];
         },
         useRef: current => ({ current }),
         useEffect: effect => { effect(); },

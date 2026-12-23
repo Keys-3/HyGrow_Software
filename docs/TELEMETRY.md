@@ -101,9 +101,11 @@ flowchart TD
     CloudFresh -->|No| Saved
 ```
 
-Tap the reading source symbol to choose **Auto**, **Direct**, or **Cloud**.
-Auto highlights the live source and falls back to Cloud when Direct is
-unavailable. Browsers without Local Network Access use Cloud. On a current
+Tap the connection label to choose **Auto**, **Direct**, or **Cloud**.
+Auto prefers Direct and uses Cloud when the board is unreachable on Wi-Fi.
+After a failure it checks for two successful Direct reads before leaving a
+healthy Cloud connection. A manual choice stays selected even during outages.
+**No connection** means any readings still visible are saved. On a current
 desktop Chrome or Edge release, select **Auto** or **Direct** to grant the
 site permission when prompted. Foreground entry restarts local polling.
 Failed local requests retry with a capped backoff. Account or device changes reset the current reading and
@@ -111,6 +113,15 @@ observation window. After an initial successful login and key sync, the mobile
 app can read from an enrolled board on the same Wi-Fi with the router's
 internet connection offline. Denied LAN permissions or a network that isolates
 clients can prevent discovery.
+
+**Pairing mode** is separate from Auto. On the same Wi-Fi, open **Device
+settings → Pairing mode** and confirm the change. Away from the old network,
+hold BOOT until steady blue, then release. A blinking green light means the
+board is already ready. Open the connection panel, start pairing and verify
+the device access password. Bluetooth keeps working during a failed Wi-Fi
+attempt. Joining the new network or ending pairing closes the Bluetooth link.
+Firmware 3.2.18 and later provides sample timing and measured sensor flags.
+Readings from 3.2.17 are previews and do not contribute to alerts or history.
 
 In **Manage devices → Calibrate sensor**, choose TDS, water level, or pH.
 The web app opens the selected calibration in a separate Web Doctor tab. The

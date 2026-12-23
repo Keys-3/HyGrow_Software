@@ -22,10 +22,6 @@ const RECOVERY_POLL_MS = 2_000;
 const CLOUD_POLL_MS = 5_000;
 const CLOUD_HISTORY_RETRY_MS = 60_000;
 const SWITCH_TIMEOUT_MS = 15_000;
-const LOCAL_UNREACHABLE = new Set([
-  'device_not_found', 'wifi_unavailable', 'lan_unavailable', 'lan_unreachable',
-  'lan_denied', 'lan_bonjour_unavailable', 'lan_discovery_failed', 'lan_request_failed',
-]);
 
 function getManagedDevice(sensorSetId?: string) {
   const deviceId = sensorSetId && parseManagedSetId(sensorSetId);
@@ -43,12 +39,12 @@ function createSensorStream(sensorSetId?: string) {
   let restart: (() => void) | null = null;
   let local: Telemetry | null = null;
   let cloud: Telemetry | null = null;
+  let directRecoveryReads = 0;
   let mode: ConnectionMode = 'auto';
   let verifiedHardwareId = '';
   let trustedHardwareId = '';
-  let uploadIntervals: number[] = [];
   let history: HistoryPoint[] = [];
-  const deviceReadings = new Map<string, { cloud: Telemetry | null; verifiedHardwareId: string; history: HistoryPoint[]; uploadIntervals: number[] }>();
+  const deviceReadings = new Map<string, { cloud: Telemetry | null; verifiedHardwareId: string; history: HistoryPoint[] }>();
   let cloudError: string | null = null;
   let localError: string | null = null;
   const pendingSources = new Set<'local' | 'cloud'>();
@@ -75,7 +71,11 @@ function createSensorStream(sensorSetId?: string) {
     const last = history.at(-1);
     const preferredLocal = mode !== 'cloud' && !localError && local && !telemetryIsEarlier(local, last) ? local : null;
     const preferredCloud = mode !== 'local' && !cloudError && cloud && !telemetryIsEarlier(cloud, last) ? cloud : null;
-    let current = selectTelemetry(preferredLocal, preferredCloud, now) ??
+    // Once a local link has failed, keep fresh Cloud readings during the first
+    // successful probe. Never hold back Direct if Cloud is stale or unreachable.
+    const keepCloud = mode === 'auto' && directRecoveryReads > 0 && preferredCloud &&
+      !freshness(preferredCloud, now).stale && freshness(preferredCloud, now).reachable;
+    let current = (keepCloud ? preferredCloud : selectTelemetry(preferredLocal, preferredCloud, now)) ??
       (mode === 'local' ? local : mode === 'cloud' ? cloud : selectTelemetry(local, cloud, now));
     // A delayed cloud copy of an older boot must not reopen the previous graph window.
     if (preferredLocal && current === preferredCloud && preferredCloud && preferredCloud.bootId !== preferredLocal.bootId &&
@@ -96,7 +96,8 @@ function createSensorStream(sensorSetId?: string) {
       clearTimeout(switchTimer);
     }
     const switchingTo = pendingSources.size ? mode : null;
-    const nextState = {...state,current,history,weekly:history,stale,source:current?.source ?? null,
+    const nextState: TelemetryState = {...state,current,history,weekly:history,stale,
+      source:current?.source === 'local' || current?.source === 'cloud' ? current.source : null,
       localAvailable,cloudAvailable,localError,cloudError,trustedHardwareId,switchingTo,
       error: !deviceId ? (enrolledId ? 'Check this board in Manage devices.' : 'Pair a board in Manage devices to view its readings.') :
         deviceId.includes('/') ? 'Choose a valid device in Manage devices.' :
@@ -140,7 +141,7 @@ function createSensorStream(sensorSetId?: string) {
     let localBinding = settings()?.localDevice;
     const getMode = () => {
       const store = settings();
-      return effectiveConnectionMode(store?.cloudFallback ? 'cloud' : store?.connectionMode, Platform.OS,
+      return effectiveConnectionMode(store?.connectionMode, Platform.OS,
         globalThis.location?.protocol, Boolean(enrolledId), Platform.OS === 'web' && !browserLanError());
     };
     mode = getMode();
@@ -237,22 +238,29 @@ function createSensorStream(sensorSetId?: string) {
         local = snapshot;
         localError = null;
         failures = 0;
-        if (!paired || !freshness(snapshot).stale) interval = Math.max(RECOVERY_POLL_MS, snapshot.readIntervalMs);
+        const fresh = !freshness(snapshot).stale;
+        if (paired && mode === 'auto') {
+          directRecoveryReads = fresh ? Math.max(0, directRecoveryReads - 1) : 2;
+        }
+        if ((!paired || fresh) && !directRecoveryReads) interval = Math.max(RECOVERY_POLL_MS, snapshot.readIntervalMs);
         state = { ...state, loading: false };
         publish();
       } catch (error) {
         if (!isCurrent()) return;
-        const code = (error as { code?: string } | null)?.code;
-        if (paired && code && LOCAL_UNREACHABLE.has(code) && currentDeviceId === useDeviceDirectory.getState().activeDeviceId) {
-          settings()?.fallbackToCloud();
-          return;
-        }
         localError = 'Local unavailable: ' + message(error);
         failures++;
-        if (!paired || Platform.OS === 'web') interval = Math.min(15_000, RECOVERY_POLL_MS * 2 ** Math.min(failures - 1, 3));
+        if (mode === 'auto' && paired) directRecoveryReads = 2;
+        if (!paired || Platform.OS === 'web' || (mode === 'auto' && state.cloudAvailable)) {
+          interval = Math.min(15_000, RECOVERY_POLL_MS * 2 ** Math.min(failures - 1, 3));
+        }
         pendingSources.delete('local');
         state = { ...state, loading: false };
         publish();
+        if (mode === 'auto' && !cloudFailures && cloudRetry && needsCloudRecovery()) {
+          clearTimeout(cloudRetry);
+          cloudRetry = null;
+          void pollBackendTelemetry(generation, currentDeviceId);
+        }
       } finally {
         if (controller === abort) {
           controller = null;
@@ -316,6 +324,7 @@ function createSensorStream(sensorSetId?: string) {
 
     function resume(switching = false) {
       if (disposed) return;
+      directRecoveryReads = 0;
       pendingSources.clear();
       clearTimeout(switchTimer);
       pauseCloud();
@@ -357,7 +366,6 @@ function createSensorStream(sensorSetId?: string) {
         local = null;
         cloud = null;
         history = [];
-        uploadIntervals = [];
         localError = null;
         verifiedHardwareId = '';
         resume();
@@ -387,7 +395,6 @@ function createSensorStream(sensorSetId?: string) {
       local = null;
       cloud = null;
       history = [];
-      uploadIntervals = [];
       localError = null;
       resume();
     }) : undefined;
@@ -400,12 +407,11 @@ function createSensorStream(sensorSetId?: string) {
       if (nextDeviceId !== currentDeviceId || nextMode !== mode) {
         const switching = nextMode !== mode && nextDeviceId === currentDeviceId;
         if (nextDeviceId !== currentDeviceId) {
-          deviceReadings.set(currentDeviceId, { cloud, verifiedHardwareId, history, uploadIntervals });
+          deviceReadings.set(currentDeviceId, { cloud, verifiedHardwareId, history });
           const cached = deviceReadings.get(nextDeviceId);
           cloud = cached?.cloud ?? null;
           verifiedHardwareId = cached?.verifiedHardwareId ?? '';
           history = cached?.history ?? [];
-          uploadIntervals = cached?.uploadIntervals ?? [];
           local = null;
         }
         currentDeviceId = nextDeviceId;
@@ -449,7 +455,6 @@ function createSensorStream(sensorSetId?: string) {
       local = null;
       cloud = null;
       history = [];
-      uploadIntervals = [];
       localError = null;
       cloudError = null;
       verifiedHardwareId = '';
@@ -481,18 +486,13 @@ const dashboardStream = createSensorStream();
 const inactiveStream = createSensorStream();
 const scopedStreams = new Map<string, ReturnType<typeof createSensorStream>>();
 
-// A move can put Direct into temporary Cloud fallback before the router is
-// ready. Re-discover the selected board without changing its owner's preference.
+// Re-discover the selected board without changing its owner's preference.
 export function resumeDeviceAfterWifi(deviceId: string) {
   const directory = useDeviceDirectory.getState();
   const store = useAppStore.getState();
   if (!directory.uid || directory.uid !== currentDeviceOwner() || directory.uid !== store.user?.id ||
       directory.activeDeviceId !== deviceId || !directory.devices.some(device => device.deviceId === deviceId)) return;
-  if (store.cloudFallback && store.connectionMode !== 'cloud') {
-    store.setConnectionMode(store.connectionMode);
-  } else {
-    scopedStreams.get(managedSetId(deviceId))?.refresh();
-  }
+  scopedStreams.get(managedSetId(deviceId))?.refresh();
 }
 
 export default function useSensorData(sensorSetId?: string | null) {

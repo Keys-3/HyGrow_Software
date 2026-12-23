@@ -90,7 +90,8 @@ function SensorDetail({ sensorId, deviceId }) {
     hour: '2-digit', hourCycle: 'h23', timeZone: targetContext.timeZone,
   }), [targetContext?.timeZone]);
 
-  if (current?.sensorStatus?.[SENSOR_HEALTH_KEYS[sensorId]]?.enabled === false) return <Redirect href="/dashboard" />;
+  const health = current?.sensorStatus?.[SENSOR_HEALTH_KEYS[sensorId]];
+  if (health?.enabled === false) return <Redirect href="/dashboard" />;
   const config = SENSOR_CONFIG[sensorId];
   const sensorColor = themeColors.sensor?.[sensorId] ?? config.color ?? themeColors.primary;
 
@@ -121,30 +122,17 @@ function SensorDetail({ sensorId, deviceId }) {
   const firstLoad = loading && source === 'unavailable';
   const note = source === 'unavailable' ? firstLoad ? 'Loading' : 'No reading' : sensorNote(current, sensorId, stale);
   const hasCurrentValue = typeof currentValue === 'number';
-  let statusType = 'neutral';
-  if (note.toLowerCase().includes('optimal') || note.toLowerCase().includes('normal')) {
-    statusType = 'success';
-  } else if (
-    note.toLowerCase().includes('high') ||
-    note.toLowerCase().includes('low') ||
-    note.toLowerCase().includes('warning')
-  ) {
-    statusType = 'warning';
-  } else if (
-    note.toLowerCase().includes('critical') ||
-    note.toLowerCase().includes('error')
-  ) {
-    statusType = 'danger';
-  }
-
-  const rangeStatus = targetStatus(stale || isLastKnown ? null : currentValue, threshold);
-  const rangeLabel = { normal: 'Optimal', warning: 'Warning', critical: 'Critical', unknown: 'No fresh reading' }[rangeStatus];
+  const preview = current?.bluetoothPreview;
+  const statusType = preview ? 'local' : health?.state === 'error' ? 'critical' : health?.state === 'failing' ? 'warning' : 'info';
+  const canCompare = !preview && !stale && !isLastKnown && source !== 'unavailable';
+  const rangeStatus = targetStatus(canCompare ? currentValue : null, threshold);
+  const rangeLabel = { normal: 'Optimal', warning: 'Warning', critical: 'Critical', unknown: preview ? 'Preview only' : 'No fresh reading' }[rangeStatus];
   const rangeColor = { normal: themeColors.success, warning: themeColors.warning, critical: themeColors.danger,
     unknown: themeColors.textSecondary }[rangeStatus];
   const lowOnly = sensorId === 'waterLevel' || (sensorId === 'lightIntensity' && targetContext?.period === 'day');
   const highOnly = sensorId === 'lightIntensity' && targetContext?.period === 'night';
   const advice = criticalSensorAdvice(sensorId, currentValue, threshold,
-    !stale && !isLastKnown && source !== 'unavailable' && alertEligible(current, sensorId));
+    canCompare && alertEligible(current, sensorId));
   const adviceCard = advice && <View style={styles.adviceCard} testID="critical-sensor-steps" {...panelProps}>
     <Text accessibilityRole="header" style={styles.adviceTitle}>{advice.direction === 'low' ? 'Bring this reading up' : 'Bring this reading down'}</Text>
     <Text style={styles.adviceText}>{display(currentValue)} {config.unit} is {advice.direction === 'low' ? 'below' : 'above'} the crop target.</Text>
@@ -176,6 +164,7 @@ function SensorDetail({ sensorId, deviceId }) {
         </View>
       )}
 
+      {preview && <Text style={styles.thresholdStatusText}>Update the board firmware to use Bluetooth readings for alerts and trends.</Text>}
       {threshold && rangeStatus !== 'unknown' && (
         <View style={styles.thresholdStatusRow}>
           {rangeStatus === 'normal' ? (

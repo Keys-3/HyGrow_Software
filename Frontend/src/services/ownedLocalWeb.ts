@@ -116,6 +116,7 @@ export async function fetchOwnedLanStatus(deviceId: string, epoch: number, lanKe
       if (await localNetworkPermission() === 'denied') throw new Error(localPermissionDenied);
       throw new Error('Could not reach the board over Wi-Fi.');
     }
+    if (response.status === 429) throw new Error('Too many attempts. Wait 30 seconds before trying the device access password again.');
     if (response.status === 403 && pairing) throw new Error('Check the device access password and try again.');
     if (response.status === 403) throw new Error(adminPassword !== undefined
       ? 'Check the device access password and make sure setup mode is open. Password reveal requires firmware 3.2.14 or newer.'

@@ -73,11 +73,12 @@ export default function DashboardScreen() {
   const {
     sensorSets, activeSet, activeTelemetry: current, source,
     localError, cloudError, activeSetAlerts, history, visibleSensorKeys, targetContext,
-    loading, deviceDirectoryConfirmed, deviceDirectoryError, mode, switchingTo, isOffline, isLastKnown, selectDevice, refresh,
+    loading, deviceDirectoryConfirmed, deviceDirectoryError, mode, switchingTo, isOffline, isLastKnown, stale, selectDevice, refresh,
   } = useMultiSensorSets();
 
-  const connected = source === 'local' || source === 'cloud';
-  const live = connected && !isLastKnown;
+  const bluetooth = source === 'bluetooth';
+  const connected = bluetooth || (!isOffline && !isLastKnown && (source === 'local' || source === 'cloud'));
+  const live = connected && !stale && !current?.bluetoothPreview;
   const firstLoad = loading && !current && !switchingTo;
   const activeSource = connected ? source : null;
   const availableWidth = contentWidth ?? Math.min(MAX_CONTENT_WIDTH, windowWidth - (desktop ? getDesktopSidebarMetrics(windowWidth).reservedWidth : 0)) - inset * 2;
@@ -113,6 +114,9 @@ export default function DashboardScreen() {
   const showDeviceDashboard = !noDevices && !directoryUnavailable;
   const status = activeSet
     ? switchingTo || loading ? pendingMode === 'auto' ? 'Connecting…' : 'Connecting to ' + telemetrySourceName(pendingMode) + '…'
+      : bluetooth && current?.bluetoothPreview ? 'Bluetooth preview'
+      : bluetooth && stale ? current?.lastSensorTimestamp ? 'Stale sample' : 'Waiting for sample'
+      : bluetooth ? 'Pairing mode'
       : connected ? telemetrySourceName(activeSource) + ' connected'
       : mode !== 'auto' ? telemetrySourceName(mode) + ' unavailable' : isLastKnown ? 'Saved readings' : 'Device offline'
     : directoryUnavailable ? 'Device list unavailable' : noDevices ? 'No device paired' : 'Loading devices';
@@ -199,7 +203,7 @@ export default function DashboardScreen() {
         </View>
         {(desktop || workspace) && <View style={styles.toolbarActions}>
           {activeSet &&
-            <TelemetrySourceIcon source={sourceStatus} localError={localError} firmwareVersion={current?.firmwareVersion}
+            <TelemetrySourceIcon source={sourceStatus} allowBluetooth={!workspace} localError={localError} firmwareVersion={current?.firmwareVersion}
               switchingTo={switchingTo} offline={offline} onConnected={refresh} />}
           {desktop && <DashboardAlerts alerts={activeSetAlerts} deviceName={activeSet?.name} onAdjust={adjust} />}
         </View>}
@@ -286,6 +290,7 @@ export default function DashboardScreen() {
           </View>}
 
           {showDeviceDashboard && <View style={styles.readings} onLayout={desktop ? event => setReadingsTop(Math.ceil(event.nativeEvent.layout.y)) : undefined}>
+            {current?.bluetoothPreview && <Text style={styles.secondary}>Bluetooth preview only. Update to firmware 3.2.18 or later for measured readings, trends and automatic Wi-Fi detection.</Text>}
             <View style={styles.readingsHeader}>
               <Text accessibilityRole="header" style={styles.sectionTitle}>
                 {isLastKnown && !switchingTo ? 'Saved readings' : 'Sensor readings'}
@@ -339,7 +344,7 @@ export default function DashboardScreen() {
                       thresholds={thresholds}
                       stale={!live}
                       switching={Boolean(switchingTo)}
-                      provenance={isLastKnown && !switchingTo ? 'Saved' : undefined}
+                      provenance={current?.bluetoothPreview ? 'Preview' : isLastKnown && !switchingTo ? 'Saved' : undefined}
                       status={status}
                       health={health}
                       adviceEligible={live && !switchingTo && alertEligible(current, key)}

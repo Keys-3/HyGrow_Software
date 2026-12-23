@@ -8,6 +8,7 @@ import { createDeviceSetupRouter } from '../routes/deviceSetup.js';
 import { createDeviceSetupService } from '../services/deviceSetup.js';
 import { createDeviceCredentials } from '../services/deviceCredentials.js';
 import { createDeviceFirmwareService, fetchFirmwareImage, newerFirmware, parseFirmwareRelease, verifiedFirmwareImage } from '../services/deviceFirmware.js';
+import { errorHandler } from '../utils/errors.js';
 import { authenticated, request } from './helpers.js';
 
 const boardId = 'grow-01';
@@ -766,6 +767,70 @@ test('transferring the first-owner role keeps both memberships and their crop cy
   assert.equal((await service.devices('alice'))[0].activeCycleId, first.id);
   assert.equal((await service.devices('bob'))[0].activeCycleId, second.id);
   await assert.rejects(service.release('alice', boardId, 'bob'), rejected(403));
+});
+
+test('transferring ownership back before the next poll cannot revive a queued or downloading update', async () => {
+  for (const downloading of [false, true]) {
+    const { service: firmware, db, board } = otaFixture();
+    const setup = createDeviceSetupService(db, { now: () => startTime });
+    await firmware.poll(board, boardReport);
+    await firmware.install('buyer', boardId, installIntent);
+    const { id } = db.data.get(registry).firmwareUpdate.job;
+    let lease;
+    if (downloading) {
+      await firmware.poll(board, boardReport);
+      ({ lease } = await firmware.image(board, id));
+    }
+    await setup.transferOwnership('buyer', boardId, { accountId: 'partner', ownershipEpoch: 3 });
+    await setup.transferOwnership('partner', boardId, { accountId: 'buyer', ownershipEpoch: 3 });
+    assert.equal((await firmware.info('buyer', boardId)).job.state, 'failed');
+    if (lease) await assert.rejects(firmware.confirmDownload(board, id, lease), { status: 403 });
+    assert.deepEqual(await firmware.poll(board, boardReport), { job: null });
+    await firmware.install('buyer', boardId, installIntent);
+    assert.notEqual((await firmware.poll(board, boardReport)).job.id, id);
+  }
+});
+
+test('only the primary owner leaving cancels an active firmware request', async () => {
+  for (const leaving of ['buyer', 'partner']) {
+    const { service: firmware, db, board } = otaFixture();
+    const setup = createDeviceSetupService(db, { now: () => startTime });
+    await firmware.poll(board, boardReport);
+    await firmware.install('buyer', boardId, installIntent);
+    await setup.release(leaving, boardId);
+    assert.equal(db.data.get(registry).firmwareUpdate.job.state, leaving === 'buyer' ? 'failed' : 'queued');
+    assert.equal(Boolean((await firmware.poll(board, boardReport)).job), leaving !== 'buyer');
+  }
+});
+
+test('stale leave and owner removal requests cannot end crops on a new pairing', async () => {
+  const { db, service } = fixture();
+  const app = express();
+  app.use(createDeviceSetupRouter({ database: async () => db, service: () => service,
+    authenticate: (req, res, next) => authenticated(req, res, () => { req.user.role = 'farmer'; next(); }) }));
+  app.use(errorHandler);
+  await pair(service, 'buyer');
+  await pair(service, 'partner', 0, 'ac');
+  await pair(service, 'buyer', 1, 'ad');
+  await pair(service, 'partner', 1, 'ae');
+  const remove = suffix => request(app, '/devices/' + boardId + suffix, undefined, { method: 'DELETE' });
+  for (const [uid, suffix] of [['buyer', ''], ['partner', '/owners/partner']]) {
+    const crop = await service.startCycle(uid, boardId, cycleInput);
+    assert.equal((await remove(suffix + '?ownershipEpoch=1')).status, 409);
+    for (const invalid of ['', '0', '2x', '2&ownershipEpoch=2', '9007199254740992']) {
+      assert.equal((await remove(suffix + '?ownershipEpoch=' + invalid)).status, 400);
+    }
+    assert.equal((await service.devices(uid))[0].activeCycleId, crop.id);
+  }
+  assert.equal((await remove('/owners/partner?ownershipEpoch=2')).status, 200);
+  assert.deepEqual(await service.devices('partner'), []);
+  assert.equal((await remove('?ownershipEpoch=2')).status, 200);
+  assert.deepEqual(await service.devices('buyer'), []);
+  // Older apps omit the epoch on both DELETE endpoints.
+  await pair(service, 'buyer', 1, 'af');
+  await pair(service, 'partner', 1, 'ba');
+  assert.equal((await remove('/owners/partner')).status, 200);
+  assert.equal((await remove('')).status, 200);
 });
 
 test('BOOT reset closes old live access, and keeps the stable device UID and prior crop history', async () => {

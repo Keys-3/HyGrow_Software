@@ -22,12 +22,11 @@ function harness({deviceId='grow-01',localUrl='',hardwareId=localUrl ? 'esp32-aa
   let now=100000,id=0,snapshot,appListener,authListener;
   const timers=new Map(),effects=[],paths=[],cloudSubscriptions=[],requests=[];
   const backendRequests = [], ownedRequests = [], webRequests = [];
-  let store={sensorData:null,isDeviceOnline:false,user:{id:'owner'},connectionMode:mode,cloudFallback:false,localDevice:binding ?? (localUrl ? { deviceId, hardwareId, ip: platform === 'ios' ? localUrl.replace('192.168.0.42', 'grow-01.local') : localUrl } : null),deviceIds:assigned ? { owner: deviceId } : {}};
+  let store={sensorData:null,isDeviceOnline:false,user:{id:'owner'},connectionMode:mode,localDevice:binding ?? (localUrl ? { deviceId, hardwareId, ip: platform === 'ios' ? localUrl.replace('192.168.0.42', 'grow-01.local') : localUrl } : null),deviceIds:assigned ? { owner: deviceId } : {}};
   const settingsListeners = new Set();
   const settingsListener = () => settingsListeners.forEach(fn => fn());
   const storeApi={subscribe:fn=>{settingsListeners.add(fn);return()=>settingsListeners.delete(fn);},getState:()=>({...store,
-    fallbackToCloud: () => { if (!store.cloudFallback) { store.cloudFallback = true; settingsListener(); } },
-    setConnectionMode: mode => {store.connectionMode=mode;store.cloudFallback=false;settingsListener();},
+    setConnectionMode: mode => {store.connectionMode=mode;settingsListener();},
     updateSensorData:data=>{store.sensorData=data;},clearSensorData:()=>{store.sensorData=null;store.isDeviceOnline=false;},setDeviceOnline:online=>{store.isDeviceOnline=online;}})};
   const modules={
     react:{useSyncExternalStore:(_subscribe,get)=>{snapshot=get;return get();},useEffect:fn=>effects.push(fn())},
@@ -86,7 +85,7 @@ function harness({deviceId='grow-01',localUrl='',hardwareId=localUrl ? 'esp32-aa
     selectDevice:(id,uid="owner")=>{store.deviceIds={...store.deviceIds,[uid]:id};settingsListener();},snapshot:()=>snapshot(),mount,paths,cloudSubscriptions,requests,store,
     emit:(raw,metadata={hasPendingWrites:false,fromCache:false})=>cloudSubscriptions.findLast(sub=>!sub.closed)?.success({exists:()=>raw!==null,data:()=>raw,metadata}),
     auth:uid=>{const user=uid?{uid}:null;modules['../../firebase'].auth.currentUser=user;authListener(user);},app:next=>appListener(next),
-    setMode: next=>{store.connectionMode=next;store.cloudFallback=false;settingsListener();},
+    setMode: next=>{store.connectionMode=next;settingsListener();},
     async advance(ms){const until=now+ms;while(true){const entry=[...timers].filter(([,timer])=>timer.at<=until).sort((a,b)=>a[1].at-b[1].at)[0];if(!entry)break;const[key,timer]=entry;now=timer.at;if(timer.repeat)timer.at+=timer.delay;else timers.delete(key);timer.fn();await flush();}now=until;await flush();},
     unmount:()=>effects.pop()?.(),close:()=>{while(effects.length)effects.pop()?.();},
   };
@@ -201,7 +200,7 @@ test('paired Android Direct keeps saved readings on LAN loss and resumes on the 
   h.close();
 });
 
-test('an unreachable paired board switches Direct to Cloud for the mobile session', async () => {
+test('manual Direct retries the local board without silently changing this or another board to Cloud', async () => {
   const managed = { deviceId: 'grow-01', ownershipEpoch: 3, hardwareId: 'esp32-aabb' };
   let onLan = false;
   const h = harness({ coolify: true, platform: 'ios', mode: 'local', startSet: 'device:grow-01', managed,
@@ -215,19 +214,14 @@ test('an unreachable paired board switches Direct to Cloud for the mobile sessio
   });
   await flush();
   assert.equal(h.store.connectionMode, 'local');
-  assert.equal(h.store.cloudFallback, true);
-  assert.equal(h.snapshot().source, 'cloud');
-
+  assert.equal(h.snapshot().stale, true);
+  assert.equal(h.backendRequests.length, 0);
   onLan = true;
   h.app('background');
   h.app('active');
-  await h.advance(10_000);
-  assert.equal(h.snapshot().source, 'cloud');
-  assert.equal(h.ownedRequests.length, 1);
-
-  h.setMode('local');
   await flush();
-  assert.equal(h.store.cloudFallback, false);
+  assert.equal(h.ownedRequests.length, 2);
+  assert.equal(h.backendRequests.length, 0);
   assert.equal(h.snapshot().source, 'local');
   h.close();
 });
@@ -241,13 +235,15 @@ test('joining Wi-Fi retries Direct for the selected board and respects deliberat
       return sample();
     } });
   await flush();
-  assert.equal(h.store.cloudFallback, true);
+  assert.equal(h.store.connectionMode, 'auto');
+  assert.equal(h.snapshot().stale, true);
+  const before = h.ownedRequests.length;
   moved = true;
   h.resumeAfterWifi('other');
-  assert.equal(h.store.cloudFallback, true);
+  assert.equal(h.ownedRequests.length, before);
   h.resumeAfterWifi(managed.deviceId);
   await flush();
-  assert.equal(h.store.cloudFallback, false);
+  assert.equal(h.store.connectionMode, 'auto');
   assert.equal(h.snapshot().source, 'local');
   h.setMode('cloud');
   await flush();
@@ -256,6 +252,54 @@ test('joining Wi-Fi retries Direct for the selected board and respects deliberat
   await flush();
   assert.equal(h.store.connectionMode, 'cloud');
   assert.equal(h.ownedRequests.length, attempts);
+  h.close();
+});
+
+test('Auto retries a moved board, validates a second Direct read and never locks into Cloud', async () => {
+  const managed = { deviceId: 'grow-01', ownershipEpoch: 3, hardwareId: 'esp32-aabb' };
+  let onLan = false;
+  const h = harness({ coolify: true, platform: 'android', mode: 'auto', startSet: 'device:grow-01', managed,
+    readOwned: async () => {
+      if (!onLan) throw Object.assign(new Error('Board moved'), { code: 'device_not_found' });
+      return sample();
+    },
+    getLatest: async () => ({ latest: sample({ owner_uid: 'owner', ownershipEpoch: 3, lastUpdated: new Date(100_000).toISOString() }) }),
+  });
+  await flush();
+  assert.equal(h.snapshot().source, 'cloud');
+  onLan = true;
+  await h.advance(2_000);
+  assert.equal(h.snapshot().source, 'cloud');
+  onLan = false;
+  await h.advance(2_000);
+  assert.equal(h.snapshot().source, 'cloud');
+  onLan = true;
+  await h.advance(2_000);
+  assert.equal(h.snapshot().source, 'cloud');
+  await h.advance(2_000);
+  assert.equal(h.snapshot().source, 'local');
+  assert.equal(h.store.connectionMode, 'auto');
+  onLan = false;
+  await h.advance(2_000);
+  assert.equal(h.snapshot().source, 'cloud');
+  h.close();
+});
+
+test('Auto uses the first fresh Direct reply if the cloud has no live sample', async () => {
+  const managed = { deviceId: 'grow-01', ownershipEpoch: 3, hardwareId: 'esp32-aabb' };
+  let onLan = false;
+  const h = harness({ coolify: true, platform: 'ios', mode: 'auto', startSet: 'device:grow-01', managed,
+    readOwned: async () => {
+      if (!onLan) throw Object.assign(new Error('Router restarting'), { code: 'wifi_unavailable' });
+      return sample();
+    },
+  });
+  await flush();
+  assert.equal(h.snapshot().stale, true);
+  onLan = true;
+  await h.advance(2_000);
+  assert.equal(h.snapshot().source, 'local');
+  assert.equal(h.snapshot().stale, false);
   h.close();
 });
 

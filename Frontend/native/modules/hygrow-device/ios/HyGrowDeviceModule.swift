@@ -3,6 +3,8 @@ import ExpoModulesCore
 import Foundation
 
 struct DeviceTransportError: Error {
+  static let accessCooldown = DeviceTransportError("access_cooldown",
+    "Too many attempts. Wait 30 seconds before trying the device access password again.")
   let code: String
   let message: String
   init(_ code: String, _ message: String) {
@@ -420,6 +422,8 @@ private final class BoardBluetooth: NSObject, CBCentralManagerDelegate, CBPeriph
         case "error":
           let code = reply["code"] as? String
           switch code {
+            case "access_cooldown":
+              return callback(.failure(DeviceTransportError.accessCooldown))
           case "admin_password":
             return callback(.failure(DeviceTransportError("admin_password", "The device access password is incorrect.")))
           case "admin_new_password":

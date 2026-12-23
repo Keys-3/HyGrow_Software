@@ -35,7 +35,7 @@ function renderRoute(sensorId, preferences = {}, current = null, activeSet, targ
     '../../../src/components/TrendPie': { TrendChartPicker: 'TrendChartPicker', TrendPie: 'TrendPie' },
     '../../../src/components/AccountWorkspace': { useAccountWorkspace: () => null },
     '../../../src/hooks/useMultiSensorSets': { useMultiSensorSets: () => ({
-      activeSet, targetContext, activeTelemetry: current, source: current ? 'cloud' : 'unavailable', history: [],
+      activeSet, targetContext, activeTelemetry: current, source: current ? current.source ?? 'cloud' : 'unavailable', history: [],
     }) },
     '../../../src/utils/constants': { SENSOR_CONFIG: { temperature: { label: 'Air temperature', unit: '°C' } } },
     '../../../src/theme/theme': { useThemeColors: () => ({}), spacing: {}, typography: {}, borderRadius: {} },
@@ -83,6 +83,27 @@ test('sensor detail uses the sample period and shows the matching critical statu
   assert.match(detail, /Night targets/);
   assert.match(detail, /Critical/);
   assert.match(detail, /critical-sensor-steps.*Bring this reading down/);
+});
+
+test('Bluetooth previews keep the value visible without judging it against crop targets', () => {
+  const activeSet = { crop: 'Lettuce', thresholds: { temperature: { min: 21, max: 26, warningMin: 18, warningMax: 29 } } };
+  const sample = { source: 'bluetooth', bluetoothPreview: true, sensorStatus: {
+    dht: { enabled: true, simulated: false, state: 'healthy' },
+  } };
+  for (const temperature of [23, 39]) {
+    const route = renderRoute('temperature', {}, { ...sample, temperature }, activeSet, undefined, true);
+    const detail = JSON.stringify(route.type(route.props));
+    assert.match(detail, /Bluetooth preview/);
+    assert.match(detail, /Preview only/);
+    assert.ok(detail.includes(temperature.toFixed(1)));
+    assert.doesNotMatch(detail, /Measured|Optimal|Critical|Warning|critical-sensor-steps/);
+  }
+  assert.match(sensorNote(sample, 'temperature', true), /Stale.*Bluetooth preview/);
+  const measured = renderRoute('temperature', {}, { ...sample, bluetoothPreview: false, temperature: 39 }, activeSet, undefined, true);
+  const detail = JSON.stringify(measured.type(measured.props));
+  assert.match(detail, /Measured/);
+  assert.match(detail, /Critical/);
+  assert.match(detail, /critical-sensor-steps/);
 });
 
 test('critical tips distinguish high and low readings and skip unverified and in-range values', () => {

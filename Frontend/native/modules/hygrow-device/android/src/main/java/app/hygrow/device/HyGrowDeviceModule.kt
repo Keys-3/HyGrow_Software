@@ -42,8 +42,11 @@ private val wifiId = characteristic("0005")
 
 internal class TransportError(val code: String, val reason: String) : Exception(reason)
 internal fun transportError(code: String, message: String): Nothing = throw TransportError(code, message)
+internal fun accessCooldownError() = TransportError("access_cooldown",
+  "Too many attempts. Wait 30 seconds before trying the device access password again.")
 
 private fun pairingFailure(code: String): TransportError = when (code) {
+  "access_cooldown" -> accessCooldownError()
   "admin_password" -> TransportError(code, "The device access password is incorrect.")
   "admin_new_password" -> TransportError(code, "Use a device access password between 8 and 64 bytes.")
   "saved_wifi_unavailable" -> TransportError(code, "This device has no saved Wi-Fi. Choose a new network.")

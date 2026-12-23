@@ -1,10 +1,12 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useIsFocused } from 'expo-router';
 import { useAccountWorkspace } from '../components/AccountWorkspace';
 import { useWorkspaceDevices } from './useWorkspaceDevices';
 import { useWorkspaceTelemetry } from './useWorkspaceTelemetry';
 import useAppStore from '../store/useAppStore';
 import { managedSetId } from '../store/deviceDirectory';
+import { stopBluetooth, useBluetoothMode } from '../store/bluetoothMode';
+import { bluetoothDashboard } from '../utils/bluetoothTelemetry';
 import { getVisibleSensorKeys, alertEligible, freshness } from '../utils/telemetry';
 import useEffectiveSensorData from './useEffectiveSensorData';
 import { deviceCropTargetsAt } from '../utils/plantThresholds';
@@ -40,6 +42,27 @@ export function useMultiSensorSets(requestedDeviceId?: string) {
   const ownPreferences = useAppStore((state) => state.farmerFeatures?.sensors);
   const sensorPreferences = workspace ? workspace.account.sensors : ownPreferences;
   const effectiveSensorData = useEffectiveSensorData();
+  const link = useBluetoothMode();
+  const bluetooth = useMemo(() => !workspace && uid === directoryUid
+    ? bluetoothDashboard(link, uid, targetDevice) : null, [link, workspace, uid, directoryUid, targetDevice]);
+  // 3.2.17 has no Wi-Fi flag. A fresh, authenticated reading collected after
+  // an outage is the only evidence of recovery on that firmware.
+  const offlineSession = useRef(0);
+  const networkReading = effectiveSensorData.rawCurrent;
+  useEffect(() => {
+    if (!bluetooth || link.status?.wifi !== undefined) {
+      offlineSession.current = 0;
+      return;
+    }
+    if (!networkReading || networkReading.deviceId !== bluetooth.deviceId || effectiveSensorData.stale ||
+        effectiveSensorData.isLastKnown || effectiveSensorData.isOffline) {
+      offlineSession.current = link.startedAt;
+      return;
+    }
+    if (offlineSession.current !== link.startedAt || useBluetoothMode.getState() !== link) return;
+    const age = freshness(networkReading, networkReading.receivedAt).sampleAgeMs;
+    if (networkReading.receivedAt - age > link.startedAt) void stopBluetooth();
+  }, [bluetooth, link, networkReading, effectiveSensorData.stale, effectiveSensorData.isLastKnown, effectiveSensorData.isOffline]);
   const scopedTelemetry = useWorkspaceTelemetry(workspace, activeDeviceId, focused);
   const quality = scopedTelemetry.current ? freshness(scopedTelemetry.current) : null;
   const { deviceId, localError, cloudError, current, source, history: deviceHistory, loading, mode, switchingTo, error, stale, isOffline, isLastKnown } =
@@ -48,7 +71,7 @@ export function useMultiSensorSets(requestedDeviceId?: string) {
       source: scopedTelemetry.current ? 'cloud' as const : 'unavailable' as const, history: scopedTelemetry.history,
       loading: scopedTelemetry.loading, mode: 'cloud' as const, switchingTo: null, error: scopedTelemetry.error,
       stale: quality?.stale ?? true, isOffline: !quality?.reachable, isLastKnown: Boolean(quality?.stale),
-    } : effectiveSensorData;
+    } : bluetooth ? { ...bluetooth, mode: effectiveSensorData.mode } : effectiveSensorData;
   const baseCurrent = source === 'unavailable' ? null : current;
 
   // Active sensor set
